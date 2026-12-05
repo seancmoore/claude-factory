@@ -95,3 +95,22 @@ test('saved crew validates, builds --agents and briefs the foreman', () => {
   assert.equal(cleaned.hires[0].tools, 'research');
   assert.deepEqual(cleaned.profiles[0].crew, ['ok-one']);
 });
+
+test('the foreman can save reusable crews with a factory-save block', () => {
+  const c = crew.seedCrew();
+  const block = ['Saved it.', '```factory-save', JSON.stringify({
+    factory: { id: 'groceries', name: 'Groceries', icon: '🛒', brief: 'Weekly grocery runs', crew: ['grocery-scout'] },
+    hires: [{ id: 'grocery-scout', name: 'Penny', title: 'Price scout', tools: 'research', color: 'mint', hat: 'cap', when: 'Comparing store prices', style: 'Frugal.' }],
+  }), '```'].join('\n');
+  const [save] = crew.extractSaves(block);
+  const r = crew.applySave(c, save.data);
+  assert.equal(r.factory, 'groceries');
+  const h = r.crew.hires.find((x) => x.id === 'grocery-scout');
+  assert.equal(h.name, 'Penny 2', 'names stay unique');
+  assert.deepEqual(r.crew.profiles.find((p) => p.id === 'groceries').crew, ['grocery-scout']);
+  assert.throws(() => crew.applySave(c, { factory: { id: 'x-y', name: 'X', crew: ['nobody'] } }), /unknown worker/);
+  assert.equal(crew.extractSaves('```factory-save\n{broken\n```')[0].error.startsWith('The JSON did not parse'), true);
+  // Auto mode: no profile means every saved worker is on call and the prompt lists the factories
+  assert.equal(Object.keys(crew.agentsFor(null, c)).length, c.hires.length);
+  assert.match(crew.foremanPrompt({ maxWorkers: 4, profile: null, crew: c }), /Factory "Personal shopping"/);
+});

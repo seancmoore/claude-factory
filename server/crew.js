@@ -146,47 +146,130 @@ function loadCrew(file) {
   try { return cleanCrew(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return seedCrew(); }
 }
 
-// --agents payload for Claude Code: { slug: { description, prompt, tools?, model? } }
+function agentDef(h) {
+  const a = {
+    description: `${h.name} (${h.title || 'saved worker'}). ${h.when}`,
+    prompt: [
+      `You are ${h.name}${h.title ? `, the ${h.title.toLowerCase()}` : ''} on a Claude Factory crew.`,
+      h.style,
+      'Work independently on the job you were given. Your final message is your report to the Foreman, so make it specific and easy to act on.',
+    ].filter(Boolean).join('\n\n'),
+  };
+  if (TOOLSETS[h.tools]) a.tools = TOOLSETS[h.tools];
+  if (h.model) a.model = h.model;
+  return a;
+}
+
+// --agents payload for Claude Code: { slug: { description, prompt, tools?, model? } }.
+// With no profile (Auto), every saved worker is on call.
 function agentsFor(profile, crew) {
   const out = {};
-  for (const id of profile.crew) {
+  const ids = profile ? profile.crew : crew.hires.map((h) => h.id);
+  for (const id of ids) {
     const h = crew.hires.find((x) => x.id === id);
-    if (!h) continue;
-    const a = {
-      description: `${h.name} (${h.title || 'saved worker'}). ${h.when}`,
-      prompt: [
-        `You are ${h.name}${h.title ? `, the ${h.title.toLowerCase()}` : ''} on a Claude Factory crew.`,
-        h.style,
-        'Work independently on the job you were given. Your final message is your report to the Foreman, so make it specific and easy to act on.',
-      ].filter(Boolean).join('\n\n'),
-    };
-    if (TOOLSETS[h.tools]) a.tools = TOOLSETS[h.tools];
-    if (h.model) a.model = h.model;
-    out[h.id] = a;
+    if (h) out[h.id] = agentDef(h);
   }
   return out;
+}
+
+const SAVE_LANG = 'factory-save';
+const FENCE = '```';
+
+// How the foreman builds reusable workers and factories when the user asks for them.
+function savePromptLines() {
+  return [
+    '',
+    `Building reusable crews: when the user asks you to set up, build, create or save an agent, worker, crew or factory for a recurring kind of task (for example "make me a shopping agent I can reuse"), design it and save it by putting ONE fenced code block with the language tag ${SAVE_LANG} in your final message. Claude Factory saves it to the Hiring hall and every future shift can rehire it. Only do this when the user asks for something reusable. The block is JSON:`,
+    FENCE + SAVE_LANG,
+    '{"factory": {"id": "sneaker-shopping", "name": "Sneaker shopping", "icon": "👟", "brief": "What this factory is for and the rules every shift should follow.", "crew": ["sneaker-scout", "resale-checker"], "onlyCrew": false, "mode": "readonly"},',
+    ' "hires": [{"id": "sneaker-scout", "name": "Scout", "title": "Sneaker deal scout", "when": "When to hire this worker.", "style": "Their personality, method and rules, written as instructions to them.", "tools": "research", "model": "", "color": "blue", "hat": "cap"}]}',
+    FENCE,
+    `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}. model is "", haiku, sonnet or opus. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly, edits or full. Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
+  ];
 }
 
 function foremanPrompt({ maxWorkers, profile, crew }) {
   const cap = maxWorkers > 0 ? `up to ${maxWorkers} workers at once` : 'as many workers as the job genuinely benefits from';
   const lines = [
     'You are the Foreman of Claude Factory, a visual workspace where the user watches your crew of subagents work on a live factory floor.',
-    `For any request with more than one meaningful part, break it into independent pieces and delegate them to subagents with the Agent tool, launching several Agent calls in a single message so they run in parallel (${cap}).`,
+    `For any request with more than one meaningful part, break it into independent pieces and delegate them to subagents with the Agent tool, launching several Agent calls in a single message so they run in parallel (${cap}). If one order contains several unrelated tasks, handle them all, in parallel where possible.`,
     'Give every Agent call a short, specific description of 3 to 6 words, because it is printed on the worker\'s job ticket.',
     'Run workers in the foreground (run_in_background: false) so their reports come back to you.',
     'Do light coordination yourself, then combine the reports into one clear final answer. If the request is trivial, answer it directly without hiring anyone.',
     'The user can send you more messages while the shift is open; treat each one as a follow-up order on the same job.',
   ];
-  if (profile && profile.brief) lines.push(`\nAbout this factory: ${profile.brief}`);
-  const hires = profile ? profile.crew.map((id) => crew.hires.find((h) => h.id === id)).filter(Boolean) : [];
-  if (hires.length) {
-    lines.push('\nThis factory keeps a saved crew. Rehire them by passing their id as subagent_type when the work fits their specialty (you can hire the same one several times in parallel):');
-    for (const h of hires) lines.push(`- ${h.id}: ${h.name}, ${h.title || 'saved worker'}. Hire for: ${h.when}`);
-    lines.push(profile.onlyCrew
-      ? 'Only hire from this saved crew. Do not use the built-in worker types.'
-      : 'You may still use the built-in worker types (Explore, general-purpose) for anything the saved crew does not cover.');
+  const line = (h) => `- ${h.id}: ${h.name}, ${h.title || 'saved worker'}. Hire for: ${h.when}`;
+  if (profile) {
+    if (profile.brief) lines.push(`\nAbout this factory: ${profile.brief}`);
+    const hires = profile.crew.map((id) => crew.hires.find((h) => h.id === id)).filter(Boolean);
+    if (hires.length) {
+      lines.push('\nThis factory keeps a saved crew. Rehire them by passing their id as subagent_type when the work fits their specialty (you can hire the same one several times in parallel):');
+      for (const h of hires) lines.push(line(h));
+      lines.push(profile.onlyCrew
+        ? 'Only hire from this saved crew. Do not use the built-in worker types.'
+        : 'You may still use the built-in worker types (Explore, general-purpose) for anything the saved crew does not cover.');
+    }
+  } else if (crew && crew.hires.length) {
+    // Auto: the foreman picks the factory and crew that fit each order.
+    lines.push('\nThis Claude Factory has saved factories and a saved crew. For each order, decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type. If a factory says to only use its crew, do that for orders that belong to it. Use the built-in worker types (Explore, general-purpose) for anything no saved worker covers.');
+    const onProfile = new Set();
+    for (const p of crew.profiles) {
+      if (!p.brief && !p.crew.length) continue;
+      lines.push(`\nFactory "${p.name}"${p.brief ? `: ${p.brief}` : ''}${p.onlyCrew && p.crew.length ? ' (only hire its saved crew for these orders)' : ''}`);
+      for (const id of p.crew) { const h = crew.hires.find((x) => x.id === id); if (h) { lines.push(line(h)); onProfile.add(id); } }
+    }
+    const loose = crew.hires.filter((h) => !onProfile.has(h.id));
+    if (loose.length) { lines.push('\nOther saved workers:'); for (const h of loose) lines.push(line(h)); }
   }
+  lines.push(...savePromptLines());
   return lines.join('\n');
 }
 
-module.exports = { MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, cleanCrew, seedCrew, loadCrew, agentsFor, foremanPrompt };
+// Pull factory-save blocks out of foreman text. Returns [{raw, data?, error?}].
+const SAVE_RE = new RegExp(FENCE + SAVE_LANG + '[^\\n]*\\n([\\s\\S]*?)' + FENCE, 'g');
+function extractSaves(text) {
+  const out = [];
+  SAVE_RE.lastIndex = 0;
+  let m;
+  while ((m = SAVE_RE.exec(String(text || '')))) {
+    try { out.push({ raw: m[0], data: JSON.parse(m[1]) }); } catch (e) { out.push({ raw: m[0], error: 'The JSON did not parse: ' + e.message }); }
+  }
+  return out;
+}
+
+// Merge a factory-save payload into the crew doc. Returns { crew, hires, factory } or throws.
+function applySave(crew, data) {
+  if (!data || typeof data !== 'object') throw new Error('Expected a JSON object');
+  const next = JSON.parse(JSON.stringify(crew));
+  const savedHires = [];
+  for (const h of Array.isArray(data.hires) ? data.hires : []) {
+    const i = next.hires.findIndex((x) => x.id === h.id);
+    const merged = i === -1 ? { ...h } : { ...next.hires[i], ...h, stats: next.hires[i].stats };
+    if (i === -1 && merged.name) {
+      // keep names unique so the floor and the roster stay readable
+      const taken = new Set(next.hires.map((x) => String(x.name).toLowerCase()));
+      let n = 2, base = String(merged.name);
+      while (taken.has(String(merged.name).toLowerCase())) merged.name = base + ' ' + n++;
+    }
+    if (i === -1) next.hires.push(merged); else next.hires[i] = merged;
+    savedHires.push(h.id);
+  }
+  let factory = null;
+  if (data.factory && typeof data.factory === 'object') {
+    const f = data.factory;
+    const i = next.profiles.findIndex((x) => x.id === f.id);
+    const merged = i === -1 ? { mode: 'readonly', maxWorkers: 0, crew: [], ...f } : { ...next.profiles[i], ...f };
+    if (i === -1) next.profiles.push(merged); else next.profiles[i] = merged;
+    factory = f.id;
+  }
+  if (!savedHires.length && !factory) throw new Error('Nothing to save: include "hires" and/or "factory"');
+  const cleaned = cleanCrew(next);
+  if (factory) {
+    const p = cleaned.profiles.find((x) => x.id === factory);
+    const missing = (data.factory.crew || []).filter((id) => !p.crew.includes(id));
+    if (missing.length) throw new Error(`Factory crew lists unknown worker ids: ${missing.join(', ')}`);
+  }
+  return { crew: cleaned, hires: savedHires, factory };
+}
+
+module.exports = { MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, foremanPrompt, extractSaves, applySave };

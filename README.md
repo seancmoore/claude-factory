@@ -19,6 +19,8 @@ It runs on your machine on top of the real `claude` CLI, so you see what your ag
 - **Axolotl crew.** Twelve color morphs and ten hats, and the hat shows the worker type. Workers walk, carry tools, think with their chin in their hand, glance at the camera and wave when they clock in.
 - **Workers for rehire.** In the Hiring hall you can save a worker with a name, a look, a working style and a toolset, for example *Penny, a stingy shopper who always checks coupon codes and the price after shipping and tax*. Saved workers become real Claude Code custom subagents (`--agents`).
 - **Factories.** A factory groups saved workers with a brief and some defaults, such as "Personal shopping", "Code shop" or "Research desk". The foreman reads the brief and rehires your saved crew when their specialty fits. You can also limit it to *only* your saved crew.
+- **✨ Auto (default).** You don't have to pick anything. Every saved worker is on call and the foreman decides which factory each order belongs to. A grocery question goes to your grocery crew, and a code review goes to your code shop.
+- **The foreman builds crews for you.** Say "set up a reusable factory for my weekly grocery shopping" and the foreman designs the workers (names, styles, tools, looks) and saves them to the Hiring hall. Next time, just give the order.
 - **Talk to a running shift.** Sessions stay open, so you can send follow-up orders to the foreman while the crew works.
 - **Run as many shifts as you like** at the same time, and switch between them with the live tabs.
 - **Per-worker cost.** See tokens and an estimated cost for each worker, calibrated against the cost Claude Code reports.

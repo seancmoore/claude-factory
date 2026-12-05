@@ -132,13 +132,15 @@ function newId() {
   return new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14) + '-' + crypto.randomBytes(2).toString('hex');
 }
 
+// "auto" (the default) means no fixed factory: every saved worker is on call and the foreman picks.
 function profileById(id) {
-  return crew.profiles.find((p) => p.id === id) || crew.profiles.find((p) => p.id === crew.active) || crew.profiles[0];
+  if (!id || id === 'auto') return null;
+  return crew.profiles.find((p) => p.id === id) || null;
 }
 
 // Snapshot of the hires a shift used, so replays keep their names and looks after the roster changes.
 function crewSnapshot(profile) {
-  return crew.hires.map((h) => ({ id: h.id, name: h.name, title: h.title, color: h.color, hat: h.hat, model: h.model, onProfile: profile ? profile.crew.includes(h.id) : false }));
+  return crew.hires.map((h) => ({ id: h.id, name: h.name, title: h.title, color: h.color, hat: h.hat, model: h.model, onProfile: profile ? profile.crew.includes(h.id) : true }));
 }
 
 function newMeta(body, demo) {
@@ -155,8 +157,8 @@ function newMeta(body, demo) {
     model: demo ? '' : String(body.model || ''),
     cwd: demo ? 'demo' : body.cwd || DEFAULT_CWD,
     resumeFrom: body.resumeSessionId || null,
-    profileId: profile ? profile.id : null,
-    profileName: profile ? profile.name : null,
+    profileId: profile ? profile.id : 'auto',
+    profileName: profile ? profile.name : 'Auto',
     maxWorkers: Math.max(0, Math.min(64, Number(body.maxWorkers) || 0)),
     delegate: body.delegate !== false,
     autoResume: body.autoResume ?? config.autoResume,
@@ -189,7 +191,7 @@ function startRun(meta, extraCreated = {}) {
   const profile = profileById(meta.profileId);
   emit(run, {
     kind: 'job.created', prompt: meta.prompt, mode: meta.mode, model: meta.model, cwd: meta.cwd, demo: meta.demo,
-    resumed: !!meta.resumeFrom, profileId: meta.profileId, profileName: meta.profileName, profileIcon: profile ? profile.icon : '🏭',
+    resumed: !!meta.resumeFrom, profileId: meta.profileId, profileName: meta.profileName, profileIcon: profile ? profile.icon : '✨',
     crew: crewSnapshot(profile), maxWorkers: meta.maxWorkers, ...extraCreated,
   });
   return run;
@@ -199,7 +201,39 @@ function handleRaw(run, raw) {
   run.rawStream.write(JSON.stringify(raw) + '\n');
   for (const ev of run.norm.feed(raw)) {
     emit(run, ev);
+    if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
+  }
+}
+
+// The foreman can build reusable workers and factories by writing a factory-save block (see crew.js).
+function handleSaves(run, text) {
+  for (const block of crewLib.extractSaves(text)) {
+    let err = block.error;
+    if (!err) {
+      try {
+        const r = crewLib.applySave(crew, block.data);
+        crew = r.crew;
+        saveCrew();
+        broadcast({ type: 'crew', crew });
+        const f = r.factory && crew.profiles.find((p) => p.id === r.factory);
+        emit(run, {
+          kind: 'crew.saved',
+          hires: r.hires.map((id) => crew.hires.find((h) => h.id === id)).filter(Boolean).map((h) => ({ id: h.id, name: h.name, title: h.title, color: h.color, hat: h.hat })),
+          factory: f ? { id: f.id, name: f.name, icon: f.icon, crew: f.crew.length } : null,
+        });
+        continue;
+      } catch (e) { err = e.message; }
+    }
+    emit(run, { kind: 'crew.saveError', error: err });
+    // Give the foreman one chance to fix a bad block.
+    if (run.proc && !run.closing && !run.saveRetried && run.proc.stdin.writable) {
+      run.saveRetried = true;
+      const msg = `[Claude Factory] Your ${crewLib.SAVE_LANG} block was not saved: ${err}. Reply with a corrected ${crewLib.SAVE_LANG} block.`;
+      run.proc.stdin.write(userLine(msg));
+      run.turnActive = true;
+      emit(run, { kind: 'job.message', text: msg, auto: true });
+    }
   }
 }
 

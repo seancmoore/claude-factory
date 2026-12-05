@@ -141,6 +141,7 @@ function apply(ev) {
     case 'job.message':
       endThinking();
       S.chipRow = null;
+      if (ev.auto) { logSys('The save block had a problem, so the factory asked the foreman to fix it.'); break; }
       logEntry('user', `<div class="who">You · follow-up${ev.queued ? ' <span class="muted">(queued until the current turn ends)</span>' : ''}</div><div class="body">${esc(ev.text)}</div>`);
       if (S.meta) S.meta.status = 'running';
       S.paused = null;
@@ -165,8 +166,8 @@ function apply(ev) {
     case 'foreman.text':
       endThinking();
       S.chipRow = null;
-      logEntry('', `<div class="who">Foreman</div><div class="mdx">${md(ev.text)}</div>`);
-      S.finalText = ev.text;
+      if (stripSaves(ev.text)) logEntry('', `<div class="who">Foreman</div><div class="mdx">${md(stripSaves(ev.text))}</div>`);
+      S.finalText = stripSaves(ev.text);
       scene.foremanText(ev.text);
       break;
     case 'foreman.tool':
@@ -305,15 +306,33 @@ function apply(ev) {
       }
       if (ev.tokens) { st.tokensIn = ev.tokens.input + ev.tokens.cacheRead + ev.tokens.cacheWrite; }
       if (S.meta) S.meta.sessionId = ev.sessionId || S.meta.sessionId;
-      S.finalText = ev.result || S.finalText;
+      S.finalText = stripSaves(ev.result) || S.finalText;
       const denied = ev.permissionDenials && ev.permissionDenials.length ? `<span>blocked: ${esc([...new Set(ev.permissionDenials)].join(', '))}</span>` : '';
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'Answer';
-      logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${title}</div><div class="mdx">${md(ev.result || '(no text)')}</div><div class="result-meta"><span>${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} turns</span><span>${S.order.length} workers</span><span>${st.tools} tool calls</span>${ev.costUsd != null ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`);
+      logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${title}</div><div class="mdx">${md(stripSaves(ev.result) || '(no text)')}</div><div class="result-meta"><span>${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} turns</span><span>${S.order.length} workers</span><span>${st.tools} tool calls</span>${ev.costUsd != null ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`);
       $('btnCopyResult').disabled = !S.finalText;
       scene.result(!ev.isError, ev.limitHit);
       if (!ev.isError) chord([523, 659, 784, 1046]);
       break;
     }
+    case 'crew.saved': {
+      const hires = ev.hires || [];
+      const f = ev.factory;
+      const el = logEntry('saved', `<div class="who">★ Saved to the Hiring hall</div>
+        ${f ? `<div class="sv-f"><span>${esc(f.icon || '🏭')}</span><b>${esc(f.name)}</b><span class="muted">factory · ${f.crew} workers</span></div>` : ''}
+        <div class="sv-row">${hires.map((h) => `<div class="sv-h"><canvas class="av" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span></div>`).join('')}</div>
+        <div class="sv-a"><button class="ghost small" data-open="${esc(f ? 'factories' : 'crew')}">Open Hiring hall</button>${f ? `<button class="primary small" data-use="${esc(f.id)}">Use this factory</button>` : ''}</div>`);
+      paintAvatars(el);
+      el.querySelector('[data-open]').onclick = () => { if (f) hall.profileId = f.id; else if (hires[0]) hall.hireId = hires[0].id; openHall(el.querySelector('[data-open]').dataset.open); };
+      const use = el.querySelector('[data-use]');
+      if (use) use.onclick = () => { opt.profile.value = f.id; store.set('profile', f.id); applyProfileDefaults(); use.textContent = 'In use'; use.disabled = true; };
+      ticker(`Saved ${f ? f.name + ' with ' : ''}${hires.map((h) => h.name).join(', ')}`, '#e2bd6a');
+      chord([659, 784, 988]);
+      break;
+    }
+    case 'crew.saveError':
+      logEntry('err', 'Could not save the crew: ' + esc(ev.error));
+      break;
     case 'job.paused':
       S.paused = ev.resumeAt;
       logEntry('sys pause', `⏸ Paused for the usage limit. The crew picks this back up automatically at <b>${fmtClock(ev.resumeAt)}</b>.`);
@@ -340,6 +359,9 @@ function apply(ev) {
   }
   markDirty();
 }
+
+const SAVE_BLOCK = /```factory-save[^\n]*\n[\s\S]*?```\n?/g;
+const stripSaves = (t) => String(t || '').replace(SAVE_BLOCK, '').trim();
 
 function endThinking() {
   if (S.thinkEntry) { S.thinkEntry.remove(); S.thinkEntry = null; }
@@ -678,9 +700,9 @@ opt.profile.onchange = () => { store.set('profile', opt.profile.value); applyPro
 
 function renderProfiles() {
   if (!S.crew) return;
-  const cur = opt.profile.value || store.get('profile', S.crew.active);
-  opt.profile.innerHTML = S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.icon)} ${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
-  opt.profile.value = S.crew.profiles.some((p) => p.id === cur) ? cur : S.crew.active;
+  const cur = opt.profile.value || store.get('profile', 'auto');
+  opt.profile.innerHTML = `<option value="auto">✨ Auto (foreman picks the crew)</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.icon)} ${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
+  opt.profile.value = S.crew.profiles.some((p) => p.id === cur) ? cur : 'auto';
 }
 function applyProfileDefaults() {
   const p = S.crew && S.crew.profiles.find((x) => x.id === opt.profile.value);
@@ -927,7 +949,7 @@ function paintPreviews(root) {
 
 function renderFactories(body) {
   const C = S.crew;
-  if (!hall.profileId || !C.profiles.some((p) => p.id === hall.profileId)) hall.profileId = opt.profile.value || C.active;
+  if (hall.profileId !== '__new' && (!hall.profileId || !C.profiles.some((p) => p.id === hall.profileId))) hall.profileId = C.profiles.some((p) => p.id === opt.profile.value) ? opt.profile.value : C.profiles[0].id;
   const p = hall.profileId === '__new' ? null : C.profiles.find((x) => x.id === hall.profileId);
   const d = hall.draftProfile && hall.draftProfile.__for === hall.profileId ? hall.draftProfile : (hall.draftProfile = { ...(p ? clone(p) : { id: '', name: 'New factory', icon: '🏭', brief: '', crew: [], onlyCrew: false, mode: 'readonly', model: '', maxWorkers: 6, cwd: '' }), __for: hall.profileId });
   body.innerHTML = `
@@ -935,6 +957,8 @@ function renderFactories(body) {
       <div class="hall-list">
         ${C.profiles.map((x) => `<button class="hl-item ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic">${esc(x.icon)}</span><span><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved workers` : 'Built-in workers only'}${x.id === opt.profile.value ? ' · in use' : ''}</small></span></button>`).join('')}
         <button class="hl-item add" data-p="__new"><span class="ic">＋</span><span><b>New factory</b><small>e.g. Personal shopping, Research desk</small></span></button>
+        <button class="hl-item add ask" data-ask="factory"><span class="ic">✨</span><span><b>Ask the foreman to build one</b><small>Describe the job, it designs the crew</small></span></button>
+        <div class="hall-note">With <b>✨ Auto</b> selected in the terminal, every saved worker is on call and the foreman picks the right factory for each order.</div>
       </div>
       <div class="hall-edit">
         <div class="frow"><label class="field" style="width:84px"><span>Icon</span><input id="pfIcon" value="${esc(d.icon)}" maxlength="4"></label><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
@@ -985,6 +1009,19 @@ function renderFactories(body) {
     try { await saveCrew(next); hall.profileId = null; hall.draftProfile = null; renderHall(); } catch (e) { $('pfMsg').textContent = e.message; }
   };
 }
+function askForemanToBuild(kind) {
+  hall.dirty = false;
+  $('hall').classList.add('hidden');
+  const p = $('prompt');
+  p.value = kind === 'worker'
+    ? 'Build me a reusable worker I can rehire for: '
+    : 'Set up a reusable factory with its own saved crew for: ';
+  p.focus();
+  p.setSelectionRange(p.value.length, p.value.length);
+  ticker('Describe the recurring job, then press Start shift. The foreman designs and saves the crew.', '#e2bd6a');
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-ask]'); if (b) askForemanToBuild(b.dataset.ask); });
+
 function flashMsg(t) { const m = document.querySelector('.hall-msg'); if (m) { m.textContent = t; m.classList.add('ok'); setTimeout(() => m && (m.textContent = ''), 2200); } }
 
 function renderCrewTab(body) {
@@ -997,6 +1034,7 @@ function renderCrewTab(body) {
       <div class="hall-list crew-list">
         ${C.hires.map((h) => `<button class="hl-item ${h.id === hall.hireId ? 'on' : ''}" data-h="${esc(h.id)}"><canvas class="av" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires}×` : ''}</small></span></button>`).join('')}
         <button class="hl-item add" data-h="__new"><span class="ic">＋</span><span><b>New worker</b><small>Give them a name and a style</small></span></button>
+        <button class="hl-item add ask" data-ask="worker"><span class="ic">✨</span><span><b>Ask the foreman to build one</b><small>Describe the job, it designs the worker</small></span></button>
       </div>
       <div class="hall-edit">${editing ? hireEditor(editing, inFactories(editing.id)) : crewIntro()}</div>
     </div>`;
@@ -1040,7 +1078,7 @@ function hireEditor(h, factories) {
       ${isNew ? '' : '<button class="ghost danger-text" id="heDel">Let go</button>'}
       <span class="spacer"></span>
       <span class="hall-msg" id="heMsg"></span>
-      ${isNew ? `<label class="toggle small"><input type="checkbox" id="heAddTo" checked><span>Add to ${esc((S.crew.profiles.find((p) => p.id === opt.profile.value) || {}).name || 'current factory')}</span></label>` : ''}
+      ${isNew && opt.profile.value !== 'auto' ? `<label class="toggle small"><input type="checkbox" id="heAddTo" checked><span>Add to ${esc((S.crew.profiles.find((p) => p.id === opt.profile.value) || {}).name || 'current factory')}</span></label>` : ''}
       <button class="primary" id="heSave">${isNew ? 'Hire' : 'Save'}</button>
     </div>`;
 }
