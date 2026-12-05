@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Factory</title>
+  <meta name="description" content="Watch Claude Code subagents work on a 3D factory floor.">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="30" height="30">
+      <span class="wordmark">Claude Factory</span>
+    </div>
+    <div class="shift-head">
+      <span id="statusPill" class="pill idle"><i></i><b>Floor is quiet</b></span>
+      <span id="shiftTitle" class="shift-title"></span>
+    </div>
+    <div class="stats" id="stats">
+      <div class="stat"><span>On the floor</span><b id="stWorkers">0</b></div>
+      <div class="stat"><span>Tool calls</span><b id="stTools">0</b></div>
+      <div class="stat"><span>Tokens</span><b id="stTokens">0</b></div>
+      <div class="stat" title="Equivalent API cost reported by Claude Code (subscription plans are not billed this). While a turn is running this is an estimate."><span>Cost (equiv.)</span><b id="stCost">$0.00</b></div>
+      <div class="stat"><span>Shift time</span><b id="stTime">0:00</b></div>
+      <div class="stat limit" title="5-hour usage window"><span>5h limit</span><b id="stLimit">n/a</b><em><i id="stLimitBar"></i></em></div>
+    </div>
+    <div class="top-actions">
+      <button class="ghost" id="btnHall" title="Saved workers and factory setups (R)">Hiring hall</button>
+      <button class="ghost" id="btnShifts" title="Past shifts (H)">Shift log</button>
+      <button class="icon" id="btnSound" title="Sound effects">🔇</button>
+      <button class="icon" id="btnTheme" title="Day / night shift">☾</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="panel terminal">
+      <div class="panel-head">
+        <div><h2>Main terminal</h2><span class="muted" id="sessionLabel">Foreman · no session yet</span></div>
+        <button class="ghost small" id="btnCopyResult" title="Copy the latest answer" disabled>Copy answer</button>
+      </div>
+      <div class="log" id="log"></div>
+      <form class="composer" id="composer">
+        <div class="resume hidden" id="resumeRow">
+          <label><input type="checkbox" id="optResume"> Continue this session <span class="muted" id="resumeHint"></span></label>
+        </div>
+        <div class="live-hint hidden" id="liveHint"></div>
+        <textarea id="prompt" rows="3" placeholder="Give the foreman an order… (Enter to send, Shift+Enter for a new line)"></textarea>
+        <div class="setup" id="setupBox">
+          <div class="controls">
+            <label class="field grow" title="Factory setup: its brief, saved crew and defaults (edit in the Hiring hall)">
+              <span>Factory</span>
+              <select id="optProfile"></select>
+            </label>
+            <label class="field grow" title="Working folder the crew operates in">
+              <span>Folder</span>
+              <input id="optCwd" list="cwdList" spellcheck="false">
+              <datalist id="cwdList"></datalist>
+            </label>
+          </div>
+          <div class="controls">
+            <label class="field"><span>Model</span>
+              <select id="optModel">
+                <option value="">Default</option>
+                <option value="opus">Opus</option>
+                <option value="sonnet">Sonnet</option>
+                <option value="haiku">Haiku</option>
+              </select>
+            </label>
+            <label class="field"><span>Access</span>
+              <select id="optMode">
+                <option value="readonly">Read only</option>
+                <option value="edits">Read + edit files</option>
+                <option value="full">Full (commands too)</option>
+              </select>
+            </label>
+            <label class="field narrow" title="Most workers the foreman should hire at once. Slide all the way right for no cap."><span>Crew <b id="crewVal">4</b></span>
+              <input type="range" id="optWorkers" min="1" max="33" value="4">
+            </label>
+            <label class="toggle" title="Tell the main agent to split work across subagents"><input type="checkbox" id="optDelegate" checked><span>Delegate</span></label>
+          </div>
+        </div>
+        <div class="actions">
+          <button type="button" class="ghost" id="btnDemo" title="Plays a scripted shift. No tokens used.">Demo</button>
+          <span class="spacer"></span>
+          <button type="button" class="ghost hidden" id="btnEnd" title="Let the foreman finish the current turn, then close the session">Clock out</button>
+          <button type="button" class="danger hidden" id="btnStop" title="Kill the shift now">Stop</button>
+          <button type="button" class="ghost hidden" id="btnNew" title="Start a separate shift that runs alongside this one">New shift</button>
+          <button type="submit" class="primary" id="btnSend">Start shift</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="floor" id="floor">
+      <canvas id="canvas3d"></canvas>
+      <canvas id="canvas2d"></canvas>
+      <div class="overlay3d" id="overlay3d"></div>
+      <div class="live-tabs" id="liveTabs"></div>
+      <div class="floor-tools">
+        <div class="seg" id="viewSeg" title="Switch between the 3D floor and the flat blueprint">
+          <button data-v="3d" class="on">3D</button><button data-v="2d">Blueprint</button>
+        </div>
+        <button class="icon" id="rotL" title="Rotate left (Q)">⟲</button>
+        <button class="icon" id="rotR" title="Rotate right (E)">⟳</button>
+        <button class="icon" id="zIn" title="Zoom in">＋</button>
+        <button class="icon" id="zOut" title="Zoom out">－</button>
+        <button class="icon" id="zFit" title="Fit floor (F)">⤢</button>
+        <button class="icon" id="btnLegend" title="Station legend">?</button>
+      </div>
+      <div class="legend hidden" id="legend"></div>
+      <div class="ticker" id="ticker"></div>
+      <div class="tooltip hidden" id="tooltip"></div>
+      <div class="empty" id="empty">
+        <div class="empty-card">
+          <h3>The floor is quiet</h3>
+          <p>Send an order from the main terminal. The foreman plans it, hires a crew of axolotls for each piece, and you watch them walk to the archive, the engine room, or the radio room as they read, run commands, and search the web.</p>
+          <div class="empty-actions">
+            <button class="primary" id="btnDemo2">Watch a demo shift</button>
+            <button class="ghost" id="btnFocusPrompt">Write an order</button>
+          </div>
+          <p class="muted tiny">Demo shifts are scripted and use no tokens. Try "find me a winter jacket" for the shopping crew.</p>
+        </div>
+      </div>
+      <div class="replay hidden" id="replay">
+        <button class="icon" id="rpPlay" title="Play / pause (Space)">❚❚</button>
+        <span class="rp-time" id="rpTime">0:00</span>
+        <input type="range" id="rpScrub" min="0" max="1000" value="0">
+        <span class="rp-time" id="rpDur">0:00</span>
+        <div class="rp-speed" id="rpSpeed">
+          <button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button><button data-s="8">8×</button>
+        </div>
+        <button class="ghost small" id="rpClose">Exit replay</button>
+      </div>
+    </section>
+
+    <aside class="panel crew">
+      <div class="panel-head">
+        <div><h2>Crew</h2><span class="muted" id="crewCount">Nobody hired yet</span></div>
+      </div>
+      <div class="station-bar" id="stationBar" title="Where the crew's tool calls went"></div>
+      <div class="roster" id="roster"></div>
+      <div class="detail hidden" id="detail"></div>
+    </aside>
+  </main>
+
+  <div class="sheet hidden" id="shifts">
+    <div class="sheet-card">
+      <div class="panel-head"><div><h2>Shift log</h2><span class="muted">Every shift is saved. Open one to replay it.</span></div><button class="icon" id="shiftsClose">✕</button></div>
+      <div class="sched hidden" id="schedList"></div>
+      <div class="shift-list" id="shiftList"></div>
+    </div>
+  </div>
+
+  <div class="sheet hidden" id="hall">
+    <div class="sheet-card hall-card">
+      <div class="panel-head">
+        <div><h2>Hiring hall</h2><span class="muted">Save workers with their own style, then group them into factories you can switch between.</span></div>
+        <div class="tabs" id="hallTabs"><button data-t="factories" class="on">Factories</button><button data-t="crew">Saved crew</button><button data-t="settings">Settings</button></div>
+        <button class="icon" id="hallClose">✕</button>
+      </div>
+      <div class="hall-body" id="hallBody"></div>
+    </div>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

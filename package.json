@@ -1,0 +1,34 @@
+{
+  "name": "claude-factory",
+  "version": "2.0.0",
+  "description": "Watch Claude Code subagents work on a 3D factory floor. Send orders to a foreman, watch a crew of axolotls run around doing the work, and keep saved workers you can rehire.",
+  "license": "MIT",
+  "bin": {
+    "claude-factory": "bin/claude-factory.js"
+  },
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node bin/claude-factory.js",
+    "dev": "node server/index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin",
+    "server",
+    "public",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "claude",
+    "claude-code",
+    "agents",
+    "subagents",
+    "visualization",
+    "threejs",
+    "multi-agent"
+  ]
+}
