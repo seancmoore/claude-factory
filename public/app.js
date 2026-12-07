@@ -456,7 +456,9 @@ function renderPanels() {
     roster.innerHTML = `<div class="none">${S.meta ? 'The foreman has not hired anyone yet.<br>Small orders get handled solo.' : 'Workers show up here when the foreman hires them.'}</div>`;
   } else {
     const showCost = !S.meta?.demo;
-    roster.innerHTML = S.order.map((id) => {
+    const rank = (id) => (S.workers.get(id).status === 'working' ? 0 : 1);
+    const sorted = [...S.order].sort((a, b) => rank(a) - rank(b) || (rank(a) ? (S.workers.get(b).endT ?? 0) - (S.workers.get(a).endT ?? 0) : 0));
+    roster.innerHTML = sorted.map((id) => {
       const w = S.workers.get(id);
       const tools = w.tools.filter((t) => t.kind === 'tool');
       const mini = tools.slice(-24).map((t) => `<i style="flex:1;background:${(STATIONS[t.station] || STATIONS.switchboard).tint};opacity:${t.status === 'error' ? 0.35 : 0.9}"></i>`).join('');

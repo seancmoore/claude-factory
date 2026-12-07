@@ -302,7 +302,10 @@ export class FloorSim {
     if (!this.instant) this.launchCapsule(PIPE_SHIP, '#d9b25f', 1.6, () => { this.truck.crates++; this.burst(1640, 520, ok ? 'confetti' : 'smoke', 30, 40); }, 'crate');
     else this.truck.crates++;
   }
-  waiting() { this.shift.state = 'waiting'; }
+  waiting() {
+    this.shift.state = 'waiting';
+    if (this.foreman.bubble && this.foreman.bubble.kind !== 'think') this.foreman.bubble.until = Math.min(this.foreman.bubble.until, this.time + 2);
+  }
   end(status) {
     this.shift.state = status;
     if (status === 'stopped') this.foreman.bubble = { text: 'Shift stopped.', kind: 'say', until: this.time + 4 };
@@ -330,6 +333,9 @@ export class FloorSim {
     }
     this.particles = [];
     this.capsules = [];
+    // don't leave a stale speech bubble over the foreman after a fast-forward
+    this.foreman.bubble = null;
+    this.foreman.state = 'idle';
   }
 
   // ---------- internals ----------

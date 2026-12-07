@@ -2,6 +2,7 @@
 // and the axolotl crew. Labels, name tags and speech bubbles are an HTML overlay projected from 3D positions.
 
 import * as THREE from './vendor/three.module.js';
+import { City } from './city.js';
 import {
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, INBOX, LOBBY_DISPENSER,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, ease, clipText, lerp, mix,
@@ -16,14 +17,14 @@ const TAU = Math.PI * 2;
 
 const THEMES = {
   night: {
-    bg: '#121626', ground: '#1a1f30', base: '#232a40', aisle: '#2c3450', line: '#d9b25f', room: '#2f3653', wall: '#3d466c', wallTop: '#525c8c',
+    bg: '#15162f', ground: '#1c1f2b', base: '#232a40', aisle: '#2c3450', line: '#d9b25f', room: '#2f3653', wall: '#3d466c', wallTop: '#525c8c',
     furniture: '#454d7a', furnitureHi: '#5a639c', screen: '#0b0d16', metal: '#7d86a8', wood: '#7a5a3e', hemiSky: '#8d9cd6', hemiGround: '#141626',
-    hemi: 2.1, sun: '#c9d1ff', sunI: 2.0, pool: 0.24, lamp: 1.6, window: '#ffcf7a', windowI: 1.6, exposure: 1.2, fogNear: 30, fogFar: 70,
+    hemi: 2.1, sun: '#c9d1ff', sunI: 2.0, pool: 0.24, lamp: 1.6, window: '#ffcf7a', windowI: 1.6, exposure: 1.2, fogNear: 28, fogFar: 78,
   },
   day: {
-    bg: '#ebe5d8', ground: '#d8d1bf', base: '#f2ede3', aisle: '#e5ddcc', line: '#c39a3a', room: '#fbf8f1', wall: '#e4dccb', wallTop: '#f4efe4',
+    bg: '#9aa7b8', ground: '#9a978f', base: '#f2ede3', aisle: '#e5ddcc', line: '#c39a3a', room: '#fbf8f1', wall: '#e4dccb', wallTop: '#f4efe4',
     furniture: '#dcd3c1', furnitureHi: '#ece5d6', screen: '#2a2d3a', metal: '#a3a9bd', wood: '#b48a5e', hemiSky: '#ffffff', hemiGround: '#c9bfa8',
-    hemi: 1.6, sun: '#fff1d6', sunI: 2.4, pool: 0.12, lamp: 0.25, window: '#cfe6ff', windowI: 0.35, exposure: 1.0, fogNear: 40, fogFar: 90,
+    hemi: 1.6, sun: '#fff1d6', sunI: 2.4, pool: 0.12, lamp: 0.25, window: '#cfe6ff', windowI: 0.35, exposure: 1.0, fogNear: 36, fogFar: 95,
   },
 };
 
@@ -415,16 +416,8 @@ export class Scene3D extends FloorSim {
     ground.position.y = -0.02;
     ground.receiveShadow = true;
     world.add(ground);
+    this.ground = ground;
     this.B((W + 70) * S, 0.06, (H + 70) * S, this.tm('base'), W / 2, H / 2, -0.02, { r: 0.45, cast: false });
-    // painted name on the ground in front of the factory
-    const logo = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.9), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(1440, 180, (g, w, h) => {
-      g.font = '600 120px Georgia, "Times New Roman", serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = 'rgba(217,178,95,0.85)'; g.fillText('Claude Factory', w / 2, h / 2 + 6);
-    }) }));
-    logo.rotation.x = -Math.PI / 2;
-    logo.position.set(0, 0.002, Z(H + 95));
-    world.add(logo);
-    this.logo = logo;
 
     // aisles + corridors
     const aisle = this.tm('aisle');
@@ -944,30 +937,11 @@ export class Scene3D extends FloorSim {
   }
 
   buildOutside() {
-    // trees around the lot
-    const rnd = mulberry(99);
-    const spots = [];
-    for (let i = 0; i < 46; i++) {
-      const side = i % 4;
-      let x, y;
-      if (side === 0) { x = -300 + rnd() * (W + 600); y = -150 - rnd() * 260; }
-      else if (side === 1) { x = -300 + rnd() * (W + 300); y = H + 180 + rnd() * 260; }
-      else if (side === 2) { x = -150 - rnd() * 280; y = -100 + rnd() * (H + 200); }
-      else { x = W + 140 + rnd() * 300; y = (rnd() < 0.5 ? -100 + rnd() * 400 : 700 + rnd() * 500); }
-      spots.push([x, y, 0.7 + rnd() * 0.7]);
-    }
-    const crowns = new THREE.InstancedMesh(G.cone, mat('#3f7a5a', { rough: 0.8, flat: true }), spots.length * 2);
-    const trunks = new THREE.InstancedMesh(G.cyl6, mat('#6b4a33'), spots.length);
-    const o = new THREE.Object3D();
-    spots.forEach(([x, y, s], i) => {
-      o.rotation.set(0, rnd() * 3, 0);
-      o.position.set(X(x), 0.15 * s, Z(y)); o.scale.set(0.06 * s, 0.3 * s, 0.06 * s); o.updateMatrix(); trunks.setMatrixAt(i, o.matrix);
-      o.position.set(X(x), 0.55 * s, Z(y)); o.scale.set(0.36 * s, 0.7 * s, 0.36 * s); o.updateMatrix(); crowns.setMatrixAt(i * 2, o.matrix);
-      o.position.set(X(x), 0.85 * s, Z(y)); o.scale.set(0.26 * s, 0.5 * s, 0.26 * s); o.updateMatrix(); crowns.setMatrixAt(i * 2 + 1, o.matrix);
-    });
-    crowns.castShadow = trunks.castShadow = true;
-    this.world.add(crowns, trunks);
-    this.treeMat = crowns.material;
+    // New York around the block: skyline, streets, cabs and the river (see city.js)
+    this.city = new City(this.scene, { x0: X(-35), x1: X(W + 35), z0: Z(-35), z1: Z(H + 35) }, { roadZ: Z(533) });
+    // the ground runs out to the painted skyline
+    this.ground.geometry.dispose();
+    this.ground.geometry = new THREE.CircleGeometry(this.city.skyline.radius + 1, 64);
     // road the truck drives along
     const road = this.B(14, 0.01, 1.5, this.tm('road'), W + 700, 533, -0.015, { cast: false });
     road.receiveShadow = true;
@@ -1097,7 +1071,7 @@ export class Scene3D extends FloorSim {
     for (const [k, m] of Object.entries(this.roomMats)) m.color.set(mix(T.room, STATIONS[k].tint, this.themeName === 'night' ? 0.1 : 0.07));
     for (const l of this.lamps) l.material.emissiveIntensity = T.lamp;
     if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = T.windowI; }
-    if (this.treeMat) this.treeMat.color.set(this.themeName === 'night' ? '#2f5a48' : '#5d9a6e');
+    if (this.city) this.city.setTheme(this.themeName);
   }
   setQuality(q) {
     this.quality = q;
@@ -1140,16 +1114,16 @@ export class Scene3D extends FloorSim {
     const vfov = (this.camera.fov * Math.PI) / 180;
     const aspect = (this.cw || 1) / (this.ch || 1);
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
-    const r = Math.max((W * S + 1.6) / 2 / Math.tan(hfov / 2), (H * S + 1.0) * 0.5 / Math.tan(vfov / 2)) * 1.0;
-    Object.assign(c.t, { r, theta: 0, phi: 0.88 });
-    c.t.target.set(0.45, 0, 0.5);
+    const r = Math.max((W * S + 1.6) / 2 / Math.tan(hfov / 2), (H * S + 1.0) * 0.5 / Math.tan(vfov / 2)) * 1.24;
+    Object.assign(c.t, { r, theta: 0, phi: 1.16 });
+    c.t.target.set(0.45, 1.6, -4.6);
     c.fitted = true;
     this.followMode = false;
     if (snap) { c.r = c.t.r; c.theta = 0; c.phi = c.t.phi; c.target.copy(c.t.target); }
   }
   zoomBy(f, sx, sy) {
     const c = this.cam;
-    const nr = Math.max(2.2, Math.min(40, c.t.r / f));
+    const nr = Math.max(2.2, Math.min(34, c.t.r / f));
     if (sx !== undefined) {
       const p = this.floorAt(sx, sy);
       if (p) c.t.target.lerp(p, Math.max(-0.5, Math.min(0.5, 1 - nr / c.t.r)));
@@ -1361,6 +1335,7 @@ export class Scene3D extends FloorSim {
     // hanging lamps get in the way of close-ups
     const showLamps = this.cam.r > 8;
     if (this.lampParts[0].visible !== showLamps) for (const m of this.lampParts) m.visible = showLamps;
+    this.city.update(rawDt);
     this.renderCapsules();
     this.renderWorkers();
     this.renderForeman();
@@ -1482,7 +1457,7 @@ export class Scene3D extends FloorSim {
   renderOverlay() {
     const t = this.time;
     const dist = this.cam.r;
-    const tagScale = Math.max(0.78, Math.min(1.1, 11 / dist));
+    const tagScale = Math.max(0.78, Math.min(1.1, 11 / dist)) * Math.max(1, Math.min(1.5, this.ch / 760));
     // station labels
     for (const [key, L] of Object.entries(this.labelEls)) {
       const r = ROOMS[key];
