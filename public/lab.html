@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crew Lab</title>
+<style>
+  :root { --bg: #15162f; --fg: #e8e6f0; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 13px Inter, "Segoe UI", sans-serif; }
+  canvas#c { display: block; width: 100vw; height: 70vh; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 16px; }
+  .row canvas { width: 72px; height: 72px; border-radius: 50%; background: #262a48; }
+  .row canvas.full { width: 120px; height: 150px; border-radius: 12px; }
+</style>
+</head>
+<body>
+<!-- Dev page: the 3D crew model on its own, for tuning looks. Open /lab.html; ?focus=foreman zooms on the foreman. -->
+<canvas id="c"></canvas>
+<div class="row" id="heads"></div>
+<div class="row" id="fulls"></div>
+<script type="module">
+import * as THREE from './vendor/three.module.js';
+import { buildAxo, studioEnvironment, renderPortrait } from './axo3d.js';
+import { MORPHS } from './sim.js';
+import { surfaceRepeat } from './textures.js';
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, Math.max(1.25, devicePixelRatio)));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.2;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#15162f');
+scene.environment = studioEnvironment(renderer);
+scene.environmentIntensity = 0.35;
+scene.add(new THREE.HemisphereLight('#8d9cd6', '#141626', 1.7));
+const sun = new THREE.DirectionalLight('#c9d1ff', 2);
+sun.position.set(-3, 6, 4); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3 });
+scene.add(sun);
+const fs = surfaceRepeat('planks', 0.8);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshStandardMaterial({ color: '#4a4f74', map: fs.map, bumpMap: fs.bumpMap, bumpScale: 1.3, roughnessMap: fs.roughnessMap }));
+floor.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 12; });
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+scene.add(floor);
+
+const hats = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none'];
+const morphs = Object.keys(MORPHS);
+const crew = [];
+const fore = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
+fore.root.scale.setScalar(1.55); fore.setEyes(true); scene.add(fore.root);
+crew.push(fore);
+hats.forEach((h, i) => {
+  const p = buildAxo(morphs[i % morphs.length], h, { vest: i % 3 ? '#f2862e' : '#3d5a9e', accent: MORPHS[morphs[i % morphs.length]].ui });
+  p.root.position.set(-2.1 + (i % 5) * 1.05, 0, 0.9 + Math.floor(i / 5) * 0.9);
+  p.setEyes(true);
+  scene.add(p.root);
+  crew.push(p);
+});
+const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
+const focus = new URLSearchParams(location.search).get('focus');
+const cam = focus === 'foreman' ? { t: new THREE.Vector3(0, 0.6, 0), r: 1.6 } : { t: new THREE.Vector3(0, 0.35, 1.1), r: 4.2 };
+let theta = 0.35, phi = 1.25;
+window.lab = { set(o) { if (o.theta != null) theta = o.theta; if (o.phi != null) phi = o.phi; if (o.r) cam.r = o.r; if (o.t) cam.t.set(...o.t); }, crew };
+function size() { const w = innerWidth, h = innerHeight * 0.7; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', size); size();
+renderer.setAnimationLoop((ms) => {
+  const t = ms / 1000;
+  for (const p of crew) { p.setGills(t * 3, 0.15); p.tail.rotation.y = Math.sin(t * 2) * 0.25; }
+  camera.position.set(cam.t.x + cam.r * Math.sin(phi) * Math.sin(theta), cam.t.y + cam.r * Math.cos(phi), cam.t.z + cam.r * Math.sin(phi) * Math.cos(theta));
+  camera.lookAt(cam.t);
+  renderer.render(scene, camera);
+});
+for (const m of morphs) {
+  const c = document.createElement('canvas'); document.getElementById('heads').appendChild(c);
+  renderPortrait(c, m, hats[morphs.indexOf(m) % hats.length], { mode: 'head' });
+}
+for (const [m, h] of [['pink', 'hardhat'], ['blue', 'beanie'], ['wild', 'explorer'], ['gold', 'crown']]) {
+  const c = document.createElement('canvas'); c.className = 'full'; document.getElementById('fulls').appendChild(c);
+  renderPortrait(c, m, h, { mode: 'full', wave: true });
+}
+</script>
+</body>
+</html>

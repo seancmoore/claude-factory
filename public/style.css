@@ -382,3 +382,7 @@ canvas.av.big { width: 48px; height: 48px; border-radius: 15px; }
 .wcard.done:not(.sel) .task, .wcard.done:not(.sel) .now, .wcard.done:not(.sel) .mini { display: none; }
 .wcard.done:not(.sel) { padding: 8px 12px; }
 .wcard.done:not(.sel) .meta { margin-top: 4px; }
+
+/* v4: crew portraits are 3D renders */
+.entry canvas.av.log { width: 30px; height: 30px; border-radius: 10px; }
+canvas.av { image-rendering: auto; }

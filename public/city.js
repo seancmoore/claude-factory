@@ -37,7 +37,7 @@ function facadeTextures() {
     // a floor line between rows
     d.fillStyle = 'rgba(0,0,0,0.08)'; d.fillRect(0, r * rh, w, 2);
   }
-  const mk = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+  const mk = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; return t; };
   return { map: mk(day), glow: mk(night) };
 }
 

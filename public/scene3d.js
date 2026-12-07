@@ -3,6 +3,8 @@
 
 import * as THREE from './vendor/three.module.js';
 import { City } from './city.js';
+import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
+import { surface, surfaceRepeat } from './textures.js';
 import {
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, INBOX, LOBBY_DISPENSER,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, ease, clipText, lerp, mix,
@@ -19,14 +21,35 @@ const THEMES = {
   night: {
     bg: '#15162f', ground: '#1c1f2b', base: '#232a40', aisle: '#2c3450', line: '#d9b25f', room: '#2f3653', wall: '#3d466c', wallTop: '#525c8c',
     furniture: '#454d7a', furnitureHi: '#5a639c', screen: '#0b0d16', metal: '#7d86a8', wood: '#7a5a3e', hemiSky: '#8d9cd6', hemiGround: '#141626',
-    hemi: 2.1, sun: '#c9d1ff', sunI: 2.0, pool: 0.24, lamp: 1.6, window: '#ffcf7a', windowI: 1.6, exposure: 1.2, fogNear: 28, fogFar: 78,
+    hemi: 1.7, env: 0.32, sun: '#c9d1ff', sunI: 2.0, pool: 0.24, lamp: 1.6, window: '#ffcf7a', windowI: 1.6, exposure: 1.2, fogNear: 28, fogFar: 78,
   },
   day: {
     bg: '#9aa7b8', ground: '#9a978f', base: '#f2ede3', aisle: '#e5ddcc', line: '#c39a3a', room: '#fbf8f1', wall: '#e4dccb', wallTop: '#f4efe4',
     furniture: '#dcd3c1', furnitureHi: '#ece5d6', screen: '#2a2d3a', metal: '#a3a9bd', wood: '#b48a5e', hemiSky: '#ffffff', hemiGround: '#c9bfa8',
-    hemi: 1.6, sun: '#fff1d6', sunI: 2.4, pool: 0.12, lamp: 0.25, window: '#cfe6ff', windowI: 0.35, exposure: 1.0, fogNear: 36, fogFar: 95,
+    hemi: 1.25, env: 0.55, sun: '#fff1d6', sunI: 2.4, pool: 0.12, lamp: 0.25, window: '#cfe6ff', windowI: 0.35, exposure: 1.0, fogNear: 36, fogFar: 95,
   },
 };
+
+// Surface texture per themed material: [kind, repeats per meter, bump]. Floors and walls use meter-based UVs.
+const TM_TEX = {
+  ground: ['asphalt', 22, 1.2], base: ['concrete', 0.45, 1.5], aisle: ['concrete', 0.7, 1.2], road: ['asphalt', 0.6, 1.4],
+  wall: ['block', 0.9, 2.2], wallTop: ['brushed', 1.5, 0.5], furniture: ['brushed', 1.2, 0.6], furnitureHi: ['brushed', 1.2, 0.5],
+  metal: ['brushed', 2, 0.6], wood: ['planks', 0.9, 1.4],
+};
+const ROOM_FLOOR = { archive: 'planks', office: 'planks', lobby: 'tile', planning: 'planks', pods: 'tile', switchboard: 'tile', dock: 'concrete', workbench: 'concrete', engine: 'tile', antenna: 'tile' };
+
+// Unit box whose UVs are scaled by the face size, so textures keep a fixed size in meters on any box.
+const boxUVCache = new Map();
+function boxUV(w, h, d) {
+  const key = w.toFixed(3) + ',' + h.toFixed(3) + ',' + d.toFixed(3);
+  let g = boxUVCache.get(key);
+  if (g) return g;
+  g = new THREE.BoxGeometry(1, 1, 1);
+  const uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * dims[f][0], uv.getY(i) * dims[f][1]); }
+  boxUVCache.set(key, g);
+  return g;
+}
 
 // ---------- shared geometry + materials ----------
 const G = {
@@ -84,7 +107,7 @@ function canvasTex(w, h, draw) {
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -92,165 +115,12 @@ function mulberry(seed) {
   return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// ---------- axolotl builder ----------
-const HAT_BUILDERS = {
-  hardhat(g) { add(g, G.dome, mat('#f2c14e', { rough: 0.45 }), 0, 0, 0, [0.15, 0.12, 0.15]); add(g, G.cyl, mat('#f2c14e', { rough: 0.45 }), 0, 0.005, 0.02, [0.19, 0.012, 0.19]); add(g, G.box, mat('#d9a536'), 0, 0.11, 0, [0.03, 0.03, 0.2]); },
-  explorer(g) { add(g, G.dome, mat('#9bbf7a'), 0, 0, 0, [0.13, 0.11, 0.13]); add(g, G.cyl, mat('#86a868'), 0, 0.01, 0, [0.24, 0.012, 0.24]); add(g, G.ball, mat('#fff1b0', { emissive: '#fff1b0', ei: 1.5 }), 0, 0.06, 0.13, [0.026, 0.026, 0.02]); },
-  beret(g) { const m = add(g, G.sphere, mat('#d96c6c'), -0.02, 0.03, -0.01, [0.17, 0.05, 0.16]); m.rotation.z = 0.18; add(g, G.cyl, mat('#b85656'), 0.02, 0.08, 0, [0.012, 0.04, 0.012]); },
-  antenna(g) { add(g, G.cyl, mat('#c7cbe0', { metal: 0.6, rough: 0.3 }), 0, 0.09, 0, [0.008, 0.18, 0.008]); g.userData.blink = add(g, G.ball, mat('#b59cff', { emissive: '#b59cff', ei: 2 }), 0, 0.19, 0, [0.03, 0.03, 0.03]); },
-  beanie(g) { add(g, G.dome, mat('#e46a6a'), 0, -0.03, 0, [0.175, 0.15, 0.165]); const b = add(g, G.torus, mat('#f3efe6'), 0, -0.03, 0, [0.17, 0.17, 0.3]); b.rotation.x = Math.PI / 2; add(g, G.ball, mat('#f3efe6'), 0, 0.16, 0, [0.035, 0.035, 0.035]); },
-  cap(g) { add(g, G.dome, mat('#5b8def'), 0, 0, 0, [0.155, 0.11, 0.155]); add(g, G.cyl, mat('#4d79d1'), 0, 0.01, 0.15, [0.1, 0.012, 0.09]); },
-  tophat(g) { add(g, G.cyl, mat('#2b2d3a', { rough: 0.4 }), 0, 0.09, 0, [0.1, 0.17, 0.1]); add(g, G.cyl, mat('#2b2d3a', { rough: 0.4 }), 0, 0.005, 0, [0.17, 0.012, 0.17]); add(g, G.cyl, mat('#d9b25f', { metal: 0.5, rough: 0.35 }), 0, 0.035, 0, [0.103, 0.03, 0.103]); },
-  chef(g) { add(g, G.cyl, mat('#ffffff'), 0, 0.04, 0, [0.11, 0.08, 0.11]); for (let i = 0; i < 4; i++) add(g, G.ball, mat('#ffffff'), Math.cos(i * 1.57) * 0.06, 0.11, Math.sin(i * 1.57) * 0.06, [0.075, 0.06, 0.075]); add(g, G.ball, mat('#ffffff'), 0, 0.14, 0, [0.07, 0.06, 0.07]); },
-  visor(g) { const b = add(g, G.torus, mat('#7fd6a0'), 0, -0.06, 0, [0.2, 0.2, 0.45]); b.rotation.x = Math.PI / 2; b.scale.set(0.205, 0.18, 0.45); add(g, G.cyl, mat('#6cc28d'), 0, -0.05, 0.19, [0.12, 0.012, 0.09]); },
-  crown(g) {
-    const gold = mat('#ffd56a', { metal: 0.65, rough: 0.28, emissive: '#5a3c00', ei: 0.6 });
-    add(g, G.cyl, gold, 0, 0.03, 0, [0.12, 0.06, 0.12]);
-    for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; add(g, G.cone, gold, Math.cos(a) * 0.1, 0.1, Math.sin(a) * 0.1, [0.03, 0.08, 0.03]); add(g, G.ball, mat('#ff6b8b', { emissive: '#ff2d55', ei: 0.4 }), Math.cos(a) * 0.12, 0.04, Math.sin(a) * 0.12, [0.014, 0.014, 0.014]); }
-  },
-  none() {},
-};
-
 function add(parent, geo, material, x, y, z, s) {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
   if (s) Array.isArray(s) ? m.scale.set(s[0], s[1], s[2]) : m.scale.setScalar(s);
   parent.add(m);
   return m;
-}
-
-const CARRY_BUILDERS = {
-  book: (g) => { add(g, G.box, mat('#6d8fe0'), 0, 0, 0, [0.09, 0.12, 0.03]); add(g, G.box, mat('#f4efe2'), 0.004, 0, 0, [0.085, 0.11, 0.032]); },
-  wrench: (g) => { add(g, G.cyl, mat('#c7cbe0', { metal: 0.7, rough: 0.3 }), 0, 0.03, 0, [0.012, 0.14, 0.012]); const r = add(g, G.torus, mat('#c7cbe0', { metal: 0.7, rough: 0.3 }), 0, 0.11, 0, [0.03, 0.03, 0.06]); r.rotation.y = Math.PI / 2; },
-  laptop: (g) => { add(g, G.box, mat('#3a3f5c'), 0, 0, 0, [0.14, 0.012, 0.1]); const s = add(g, G.box, mat('#7fe0b0', { emissive: '#7fe0b0', ei: 0.9 }), 0, 0.05, -0.05, [0.13, 0.09, 0.006]); s.rotation.x = -0.25; },
-  radio: (g) => { add(g, G.box, mat('#9e86e8'), 0, 0, 0, [0.07, 0.1, 0.04]); add(g, G.cyl, mat('#c7cbe0'), 0.02, 0.1, 0, [0.005, 0.1, 0.005]); },
-  clipboard: (g) => { add(g, G.box, mat('#c49a68'), 0, 0, 0, [0.09, 0.12, 0.01]); add(g, G.box, mat('#fffdf5'), 0, -0.005, 0.006, [0.075, 0.095, 0.004]); add(g, G.box, mat('#8a8f9e', { metal: 0.6 }), 0, 0.055, 0.008, [0.04, 0.015, 0.008]); },
-  plug: (g) => { add(g, G.box, mat('#7ad3e8'), 0, 0, 0, [0.05, 0.06, 0.05]); add(g, G.box, mat('#c7cbe0', { metal: 0.7 }), -0.012, 0.045, 0, [0.008, 0.03, 0.008]); add(g, G.box, mat('#c7cbe0', { metal: 0.7 }), 0.012, 0.045, 0, [0.008, 0.03, 0.008]); },
-  package: (g) => { add(g, G.box, mat('#d9b46a'), 0, 0.02, 0.03, [0.15, 0.12, 0.12]); add(g, G.box, mat('#b8902f'), 0, 0.02, 0.03, [0.03, 0.122, 0.122]); },
-  ticket: (g) => { add(g, G.box, mat('#f6f2ea'), 0, 0, 0, [0.1, 0.06, 0.006]); add(g, G.box, mat('#d9b25f'), 0, 0.01, 0.004, [0.07, 0.008, 0.002]); },
-};
-
-function buildAxo(morphKey, hat, opts = {}) {
-  const M = morphOf(morphKey);
-  const skin = mat(M.body, { rough: 0.55 });
-  const skinD = mat(mix(M.body, '#000000', 0.12), { rough: 0.6 });
-  const belly = mat(M.belly, { rough: 0.6 });
-  const gill = mat(M.gill, { rough: 0.5, emissive: M.gill, ei: 0.12 });
-  const ink = mat('#17151f', { rough: 0.25 });
-  const shine = mat('#ffffff', { emissive: '#ffffff', ei: 0.6 });
-  const blush = mat('#ff8fa8', { rough: 0.9, opacity: 0.7 });
-
-  const root = new THREE.Group();
-  const bob = new THREE.Group();
-  root.add(bob);
-  const parts = { root, bob, legs: [], gills: [] };
-
-  const body = add(bob, G.sphere, skin, 0, 0.17, 0, [0.15, 0.135, 0.15]);
-  add(bob, G.sphere, belly, 0, 0.155, 0.075, [0.105, 0.095, 0.08]);
-  // tail with a gill-colored fin
-  const tail = new THREE.Group();
-  tail.position.set(0, 0.13, -0.12);
-  bob.add(tail);
-  const tm = add(tail, G.cone, skin, 0, 0, -0.1, [0.065, 0.24, 0.035]);
-  tm.rotation.x = -Math.PI / 2 - 0.25;
-  const fin = add(tail, G.sphere, gill, 0, 0.035, -0.1, [0.012, 0.05, 0.12]);
-  fin.rotation.x = -0.25;
-  parts.tail = tail;
-  // legs
-  for (const [lx, lz] of [[-0.08, 0.06], [0.08, 0.06], [-0.08, -0.06], [0.08, -0.06]]) {
-    const leg = add(root, G.ball, skinD, lx, 0.035, lz, [0.042, 0.04, 0.05]);
-    parts.legs.push(leg);
-  }
-  // arms (pivot at the shoulder)
-  parts.arms = [-1, 1].map((side) => {
-    const piv = new THREE.Group();
-    piv.position.set(side * 0.125, 0.21, 0.03);
-    bob.add(piv);
-    add(piv, G.sphere, skinD, 0, -0.045, 0, [0.034, 0.065, 0.034]);
-    const hand = new THREE.Group();
-    hand.position.set(0, -0.1, 0.02);
-    piv.add(hand);
-    return { piv, hand, side };
-  });
-  // head
-  const head = new THREE.Group();
-  head.position.set(0, 0.385, 0);
-  bob.add(head);
-  parts.head = head;
-  add(head, G.sphere, skin, 0, 0, 0, [0.215, 0.165, 0.18]);
-  add(head, G.sphere, shine, -0.06, 0.12, 0.06, [0.05, 0.018, 0.03]).material = mat('#ffffff', { opacity: 0.35, emissive: '#ffffff', ei: 0.3 });
-  const eyes = [];
-  for (const side of [-1, 1]) {
-    const e = add(head, G.ball, ink, side * 0.085, 0.022, 0.158, [0.03, 0.032, 0.02]);
-    add(e, G.ball, shine, 0.3, 0.35, 0.8, 0.32);
-    eyes.push(e);
-    add(head, G.ball, blush, side * 0.135, -0.035, 0.125, [0.032, 0.018, 0.012]);
-  }
-  parts.eyes = eyes;
-  const smile = add(head, G.smile, ink, 0, -0.035, 0.168, [0.04, 0.03, 0.02]);
-  smile.rotation.z = Math.PI;
-  parts.smile = smile;
-  // gills: three fronds a side, each a stalk with a fluffy tip
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 3; i++) {
-      const piv = new THREE.Group();
-      piv.position.set(side * 0.18, 0.045 - i * 0.045, -0.03);
-      piv.rotation.z = side * (-0.55 + i * 0.45) + (side < 0 ? Math.PI : 0);
-      piv.userData.base = piv.rotation.z;
-      piv.userData.side = side;
-      piv.userData.i = i;
-      head.add(piv);
-      const st = add(piv, G.sphere, gill, 0.05, 0, 0, [0.06, 0.02, 0.02]);
-      add(piv, G.ball, gill, 0.105, 0, 0, [0.036, 0.032, 0.03]);
-      for (const k of [0.04, 0.075]) { add(piv, G.ball, gill, k, 0.022, 0, [0.016, 0.022, 0.014]); add(piv, G.ball, gill, k, -0.02, 0, [0.014, 0.018, 0.012]); }
-      parts.gills.push(piv);
-    }
-  }
-  // hat
-  const hatG = new THREE.Group();
-  hatG.position.set(0, 0.135, 0);
-  head.add(hatG);
-  (HAT_BUILDERS[hat] || HAT_BUILDERS.hardhat)(hatG);
-  parts.hat = hatG;
-  if (opts.headset) {
-    const hs = add(head, G.torus, mat('#3a3f5c'), 0, 0.02, 0, [0.2, 0.2, 0.3]);
-    hs.rotation.y = Math.PI / 2;
-    hs.scale.set(0.2, 0.19, 0.25);
-    add(head, G.ball, mat('#3a3f5c'), -0.2, -0.01, 0, [0.03, 0.045, 0.045]);
-    const mic = add(head, G.cyl, mat('#3a3f5c'), -0.16, -0.08, 0.1, [0.006, 0.14, 0.006]);
-    mic.rotation.x = 1.1; mic.rotation.z = 0.4;
-  }
-  // carried item slot (right hand)
-  parts.carry = new THREE.Group();
-  parts.arms[1].hand.add(parts.carry);
-  parts.carryKind = null;
-  // selection ring on the floor
-  const ring = new THREE.Mesh(G.ring, basic('#e2bd6a', { opacity: 0.9 }));
-  ring.position.y = 0.012;
-  ring.scale.setScalar(0.26);
-  ring.visible = false;
-  root.add(ring);
-  parts.ring = ring;
-  // headlamp beam for explorers
-  if (hat === 'explorer') {
-    const beam = new THREE.Mesh(G.cone, basic('#fff1b0', { opacity: 0.12, add: true }));
-    beam.scale.set(0.12, 0.6, 0.12);
-    beam.rotation.x = -Math.PI / 2 - 0.25;
-    beam.position.set(0, 0.06, 0.42);
-    head.add(beam);
-    beam.visible = false;
-    parts.beam = beam;
-  }
-  root.traverse((o) => { if (o.isMesh && o !== ring && o.material.opacity === 1) { o.castShadow = true; } });
-  body.receiveShadow = true;
-  return parts;
-}
-
-function setCarry(parts, kind) {
-  if (parts.carryKind === kind) return;
-  parts.carryKind = kind;
-  parts.carry.clear();
-  if (kind && CARRY_BUILDERS[kind]) { CARRY_BUILDERS[kind](parts.carry); parts.carry.traverse((o) => { if (o.isMesh) o.castShadow = true; }); }
 }
 
 // ---------- particles (one draw call, per-particle size + alpha) ----------
@@ -373,22 +243,29 @@ export class Scene3D extends FloorSim {
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -12; sc.right = 12; sc.top = 9; sc.bottom = -9; sc.near = 1; sc.far = 40;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.radius = 3;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.hemi, this.sun, this.sun.target);
+    this.scene.environment = studioEnvironment(this.renderer);
     this.scene.fog = new THREE.Fog('#000000', 30, 70);
   }
 
   // Themed materials are shared so a theme switch is just a recolor.
   tm(key) {
     this.themed = this.themed || {};
-    if (!this.themed[key]) this.themed[key] = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+    if (!this.themed[key]) {
+      const m = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+      const t = TM_TEX[key];
+      if (t) { const s = surfaceRepeat(t[0], t[1]); Object.assign(m, { map: s.map, bumpMap: s.bumpMap, bumpScale: t[2], roughnessMap: s.roughnessMap }); m.userData.boost = 1.22; }
+      this.themed[key] = m;
+    }
     return this.themed[key];
   }
 
   B(w, h, d, material, xpx, ypx, elev = 0, o = {}) {
-    const m = new THREE.Mesh(o.r ? slabGeo(w, h, d, o.r) : G.box, material);
+    const m = new THREE.Mesh(o.r ? slabGeo(w, h, d, o.r) : material.map ? boxUV(w, h, d) : G.box, material);
     if (!o.r) { m.scale.set(w, h, d); m.position.set(X(xpx), elev + h / 2, Z(ypx)); } else m.position.set(X(xpx), elev, Z(ypx));
     if (o.rotY) m.rotation.y = o.rotY;
     m.castShadow = o.cast !== false;
@@ -459,7 +336,8 @@ export class Scene3D extends FloorSim {
     const r = ROOMS[key];
     const st = STATIONS[key];
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-    const fm = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+    const fs = surfaceRepeat(ROOM_FLOOR[key] || 'tile', ROOM_FLOOR[key] === 'planks' ? 0.8 : 0.9);
+    const fm = new THREE.MeshStandardMaterial({ roughness: 1, map: fs.map, bumpMap: fs.bumpMap, bumpScale: 1.3, roughnessMap: fs.roughnessMap });
     this.roomMats[key] = fm;
     this.B(r.w * S, 0.03, r.h * S, fm, cx, cy, 0.04, { r: 0.22, cast: false });
     // light pool on the floor, brightens with activity
@@ -949,7 +827,7 @@ export class Scene3D extends FloorSim {
   }
 
   buildForeman() {
-    const parts = buildAxo('gold', 'crown', { headset: true });
+    const parts = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
     parts.root.scale.setScalar(1.55);
     parts.root.position.set(X(FOREMAN_POS.x), 0.12, Z(FOREMAN_POS.y - 16));
     this.scene.add(parts.root);
@@ -1011,7 +889,7 @@ export class Scene3D extends FloorSim {
     super.spawn(w);
     const ent = this.workers.get(w.id);
     if (!ent || this.vis.has(w.id)) return;
-    const parts = buildAxo(ent.morph, ent.hat);
+    const parts = buildAxo(ent.morph, ent.hat, { accent: ent.color }); // vest in the morph's color, same as the portraits
     parts.root.visible = false;
     this.scene.add(parts.root);
     const tag = this.mkTag(ent.name, ent.color, false);
@@ -1068,7 +946,9 @@ export class Scene3D extends FloorSim {
     set('line', T.line, { emissive: T.line, ei: this.themeName === 'night' ? 0.35 : 0.05 });
     set('wall', T.wall); set('wallTop', T.wallTop); set('furniture', T.furniture); set('furnitureHi', T.furnitureHi);
     set('metal', T.metal, { metal: 0.5, rough: 0.4 }); set('wood', T.wood); set('road', this.themeName === 'night' ? '#1c1f2b' : '#9a978f');
-    for (const [k, m] of Object.entries(this.roomMats)) m.color.set(mix(T.room, STATIONS[k].tint, this.themeName === 'night' ? 0.1 : 0.07));
+    for (const [k, m] of Object.entries(this.roomMats)) m.color.set(mix(T.room, STATIONS[k].tint, this.themeName === 'night' ? 0.1 : 0.07)).multiplyScalar(1.22);
+    for (const m of Object.values(this.themed)) if (m.userData.boost) m.color.multiplyScalar(m.userData.boost);
+    this.scene.environmentIntensity = T.env;
     for (const l of this.lamps) l.material.emissiveIntensity = T.lamp;
     if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = T.windowI; }
     if (this.city) this.city.setTheme(this.themeName);
@@ -1099,7 +979,8 @@ export class Scene3D extends FloorSim {
     const el = this.canvas.parentElement;
     this.cw = el.clientWidth; this.ch = el.clientHeight;
     if (!this.cw || !this.ch) return;
-    const dpr = Math.min(this.quality === 'high' ? 1.75 : 1, window.devicePixelRatio || 1);
+    // high quality renders slightly above screen resolution on 1x displays for crisper edges
+    const dpr = this.quality === 'high' ? Math.min(2, Math.max(1.25, window.devicePixelRatio || 1)) : Math.min(1, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.cw, this.ch, false);
     this.canvas.style.width = this.cw + 'px';
@@ -1416,8 +1297,8 @@ export class Scene3D extends FloorSim {
       const want = walking ? 0 : Math.max(-1.25, Math.min(1.25, rel)) * (working ? 0.75 : 1);
       P.head.rotation.y += (want - P.head.rotation.y) * 0.08;
       const blink = w.blink < 0;
-      P.eyes.forEach((e) => { e.scale.y = blink || w.state === 'think' ? 0.006 : 0.032; });
-      P.smile.scale.y = w.cur && w.cur.result === 'error' ? -0.03 : 0.03;
+      P.setEyes(!(blink || w.state === 'think'));
+      P.setMood(w.cur && w.cur.result === 'error');
       if (P.hat.userData.blink) P.hat.userData.blink.material.emissiveIntensity = Math.sin(t * 6) > 0 ? 2.5 : 0.4;
       if (P.beam) P.beam.visible = working;
       setCarry(P, w.carry);
@@ -1440,7 +1321,7 @@ export class Scene3D extends FloorSim {
     else { la.piv.rotation.x = -0.5; ra.piv.rotation.x = -0.5; ra.piv.rotation.z = 0; }
     P.head.rotation.y = f.state === 'thinking' ? Math.sin(t * 1.5) * 0.4 : 0;
     P.head.rotation.z = f.state === 'thinking' ? Math.sin(t * 1.1) * 0.1 : 0;
-    P.eyes.forEach((e) => { e.scale.y = f.blink < 0 || f.state === 'thinking' ? 0.006 : 0.032; });
+    P.setEyes(!(f.blink < 0 || f.state === 'thinking'));
     P.tail.rotation.y = Math.sin(t * 2) * 0.2;
     P.gills.forEach((g) => { g.rotation.z = g.userData.base + Math.sin(t * 3 + g.userData.i) * 0.1 * g.userData.side; });
     const sel = this.selected === 'foreman' || this.hover === 'foreman';

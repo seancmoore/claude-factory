@@ -1,5 +1,6 @@
-import { STATIONS, MORPHS, crewIdentity, morphOf } from './sim.js';
+import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
 import { Scene2D, drawAxoPreview } from './scene2d.js';
+import { renderPortrait } from './axo3d.js';
 import { md, esc } from './md.js';
 
 const $ = (id) => document.getElementById(id);
@@ -207,7 +208,7 @@ function apply(ev) {
       S.order.push(w.id);
       const parent = w.parent && S.workers.get(w.parent);
       const role = hire ? `${esc(hire.title || 'saved worker')} <span class="star" title="Saved worker">★</span>` : esc(w.type);
-      logEntry('hire', `<div class="avatar" style="background:${w.color}">${esc(w.name[0])}</div><div class="line"><b>${parent ? esc(parent.name) + ' hired' : hire ? 'Rehired' : 'Hired'} ${esc(w.name)}</b> <span class="muted">· ${role}</span><span class="sub">${esc(w.description)}</span></div>`, () => selectWorker(w.id));
+      logEntry('hire', `${avatarHtml(w)}<div class="line"><b>${parent ? esc(parent.name) + ' hired' : hire ? 'Rehired' : 'Hired'} ${esc(w.name)}</b> <span class="muted">· ${role}</span><span class="sub">${esc(w.description)}</span></div>`, () => selectWorker(w.id));
       scene.spawn({ id: w.id, name: w.name, color: w.color, morph: w.morph, hat: w.hat, hire: w.hire, type: w.type, description: w.description, parentWorker: w.parent });
       ticker(`${hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
       blip(880, 0.09);
@@ -278,7 +279,7 @@ function apply(ev) {
       if (ev.toolUses != null) w.toolUses = ev.toolUses;
       w.activity = w.status === 'completed' ? 'Report delivered' : `Ended: ${w.status}`;
       for (const t of w.tools) if (t.status === 'running') t.status = 'ok';
-      logEntry('ret', `<div class="avatar" style="background:${w.color}">${esc(w.name[0])}</div><div class="line"><b>${esc(w.name)} ${w.status === 'completed' ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(firstLine(w.summary) || w.description)}</span></div>`, () => selectWorker(w.id));
+      logEntry('ret', `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${w.status === 'completed' ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(firstLine(w.summary) || w.description)}</span></div>`, () => selectWorker(w.id));
       scene.done(w.id, w.status);
       ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color);
       blip(990, 0.1, 'triangle'); setTimeout(() => blip(1320, 0.12, 'triangle'), 90);
@@ -376,6 +377,7 @@ function logEntry(cls, html, onClick) {
   const log = $('log');
   const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.appendChild(el);
+  if (el.querySelector('canvas.av')) paintAvatars(el);
   if (stick || S.instant) log.scrollTop = log.scrollHeight;
   return el;
 }
@@ -464,7 +466,7 @@ function renderPanels() {
       const mini = tools.slice(-24).map((t) => `<i style="flex:1;background:${(STATIONS[t.station] || STATIONS.switchboard).tint};opacity:${t.status === 'error' ? 0.35 : 0.9}"></i>`).join('');
       const cost = showCost && w.usage.length ? workerCost(w) : null;
       return `<div class="wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}" data-id="${esc(id)}" style="--wc:${w.color}">
-        <div class="row1"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(w.hat || '')}"></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? ' <span class="star" title="Saved worker">★</span>' : ''}</div><div class="ty">${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}</div></div><span class="st ${esc(w.status)}">${w.status === 'working' ? 'working' : w.status === 'completed' ? 'done' : esc(w.status)}</span></div>
+        <div class="row1"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? ' <span class="star" title="Saved worker">★</span>' : ''}</div><div class="ty">${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}</div></div><span class="st ${esc(w.status)}">${w.status === 'working' ? 'working' : w.status === 'completed' ? 'done' : esc(w.status)}</span></div>
         <div class="task">${esc(w.description)}</div>
         <div class="now">${esc(w.activity || '')}</div>
         ${mini ? `<div class="mini">${mini}</div>` : ''}
@@ -480,23 +482,20 @@ function renderPanels() {
   renderLiveTabs();
 }
 
-const avatarCache = new Map();
+// Crew pictures are renders of the 3D model (axo3d.js); the 2D drawing is the fallback without WebGL.
+function portrait(c, morph, hat, o = {}) {
+  if (renderPortrait(c, morph, hat || 'hardhat', o)) return;
+  drawAxoPreview(c, morph, hat || 'hardhat', o.mode === 'head' ? { zoom: 1.45 } : { zoom: 1, wave: o.wave });
+}
 function paintAvatars(root) {
   for (const c of root.querySelectorAll('canvas.av')) {
-    const key = c.dataset.morph + '|' + c.dataset.hat;
-    let src = avatarCache.get(key);
-    if (!src) {
-      src = document.createElement('canvas');
-      src.style.width = '40px'; src.style.height = '40px';
-      document.body.appendChild(src);
-      drawAxoPreview(src, c.dataset.morph, c.dataset.hat || 'hardhat', { zoom: 1.45 });
-      src.remove();
-      avatarCache.set(key, src);
-    }
-    c.width = src.width; c.height = src.height;
-    c.getContext('2d').drawImage(src, 0, 0);
+    if (c.dataset.painted === c.dataset.morph + '|' + c.dataset.hat) continue;
+    portrait(c, c.dataset.morph, c.dataset.hat, { mode: 'head' });
+    c.dataset.painted = c.dataset.morph + '|' + c.dataset.hat;
   }
 }
+const hatOf = (w) => w.hat || HAT_OF_TYPE[w.type] || 'hardhat';
+const avatarHtml = (w) => `<canvas class="av log" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas>`;
 
 function renderStatus() {
   const pill = $('statusPill');
@@ -585,7 +584,7 @@ function renderDetail() {
   const report = w.report || w.summary;
   const cost = !S.meta?.demo && w.usage.length ? workerCost(w) : null;
   box.innerHTML = `
-    <div class="dh"><canvas class="av big" data-morph="${esc(w.morph)}" data-hat="${esc(w.hat || '')}"></canvas>
+    <div class="dh"><canvas class="av big" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas>
       <div style="flex:1;min-width:0"><h2>${esc(w.name)}${w.hire ? ' <span class="star">★</span>' : ''}</h2><span class="muted">${esc(w.hire ? (w.title || w.type) + ' · saved worker' : w.type)} · ${w.status === 'working' ? 'on the floor' : w.status === 'completed' ? 'clocked out' : esc(w.status)}</span></div>
       <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
     <div class="dbody">
@@ -945,7 +944,7 @@ function renderHall() {
   paintPreviews(body);
 }
 function paintPreviews(root) {
-  for (const c of root.querySelectorAll('canvas.pv')) drawAxoPreview(c, c.dataset.morph, c.dataset.hat, { zoom: +c.dataset.zoom || 1, wave: c.dataset.wave === '1' });
+  for (const c of root.querySelectorAll('canvas.pv')) portrait(c, c.dataset.morph, c.dataset.hat, { mode: c.clientWidth >= 90 ? 'full' : 'head', wave: c.dataset.wave === '1' });
   paintAvatars(root);
 }
 
@@ -1086,7 +1085,7 @@ function hireEditor(h, factories) {
 }
 function bindHireEditor(h) {
   const isNew = hall.hireId === '__new';
-  const repaint = () => { const c = $('hePreview'); c.dataset.morph = h.color; c.dataset.hat = h.hat; drawAxoPreview(c, h.color, h.hat, { wave: true }); };
+  const repaint = () => { const c = $('hePreview'); c.dataset.morph = h.color; c.dataset.hat = h.hat; portrait(c, h.color, h.hat, { mode: 'full', wave: true }); };
   const mark = () => { hall.dirty = true; };
   $('heName').oninput = () => { h.name = $('heName').value; if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify($('heTitle').value || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
   $('heTitle').oninput = () => { h.title = $('heTitle').value; if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify(h.title || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
