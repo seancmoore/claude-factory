@@ -17,23 +17,24 @@ const WALL_H = 0.42;
 const PIPE_Y = 1.25;
 const TAU = Math.PI * 2;
 
+// Night is dusk and gold: cool lavender sky fill, a warm low key light, plum-slate floors, pale plaster walls.
 const THEMES = {
   night: {
-    bg: '#15162f', ground: '#1c1f2b', base: '#232a40', aisle: '#2c3450', line: '#d9b25f', room: '#2f3653', wall: '#3d466c', wallTop: '#525c8c',
-    furniture: '#454d7a', furnitureHi: '#5a639c', screen: '#0b0d16', metal: '#7d86a8', wood: '#7a5a3e', hemiSky: '#8d9cd6', hemiGround: '#141626',
-    hemi: 1.7, env: 0.32, sun: '#c9d1ff', sunI: 2.0, pool: 0.24, lamp: 1.6, window: '#ffcf7a', windowI: 1.6, exposure: 1.2, fogNear: 28, fogFar: 78,
+    bg: '#191630', ground: '#1b1a27', base: '#2b2739', aisle: '#3d3749', line: '#e2bd6a', room: '#4e455c', wall: '#9a95b0', wallTop: '#b3aec8',
+    furniture: '#6c6583', furnitureHi: '#8a82a1', screen: '#0b0d16', metal: '#8f92ab', wood: '#8d6646', hemiSky: '#959ddd', hemiGround: '#2c2233',
+    hemi: 1.4, env: 0.34, sun: '#ffd0a0', sunI: 1.95, pool: 0.5, poolRest: '#ffc46e', lamp: 2.4, beam: 0.05, roomTint: 0.24, window: '#ffcf7a', windowI: 1.6, exposure: 1.16, fogNear: 30, fogFar: 82,
   },
   day: {
-    bg: '#9aa7b8', ground: '#9a978f', base: '#f2ede3', aisle: '#e5ddcc', line: '#c39a3a', room: '#fbf8f1', wall: '#e4dccb', wallTop: '#f4efe4',
-    furniture: '#dcd3c1', furnitureHi: '#ece5d6', screen: '#2a2d3a', metal: '#a3a9bd', wood: '#b48a5e', hemiSky: '#ffffff', hemiGround: '#c9bfa8',
-    hemi: 1.25, env: 0.55, sun: '#fff1d6', sunI: 2.4, pool: 0.12, lamp: 0.25, window: '#cfe6ff', windowI: 0.35, exposure: 1.0, fogNear: 36, fogFar: 95,
+    bg: '#9aa7b8', ground: '#8d8a82', base: '#cfc5b2', aisle: '#bfb4a0', line: '#b8902f', room: '#d6cab4', wall: '#ece4d4', wallTop: '#f4eee2',
+    furniture: '#c2b59e', furnitureHi: '#d6cab4', screen: '#2a2d3a', metal: '#a3a9bd', wood: '#b48a5e', hemiSky: '#f4f7ff', hemiGround: '#b9ad95',
+    hemi: 0.85, env: 0.42, sun: '#fff0d8', sunI: 1.9, pool: 0.1, poolRest: '#fff1cf', lamp: 0.3, beam: 0, roomTint: 0.14, window: '#cfe6ff', windowI: 0.35, exposure: 0.88, fogNear: 36, fogFar: 95,
   },
 };
 
 // Surface texture per themed material: [kind, repeats per meter, bump]. Floors and walls use meter-based UVs.
 const TM_TEX = {
   ground: ['asphalt', 22, 1.2], base: ['concrete', 0.45, 1.5], aisle: ['concrete', 0.7, 1.2], road: ['asphalt', 0.6, 1.4],
-  wall: ['block', 0.9, 2.2], wallTop: ['brushed', 1.5, 0.5], furniture: ['brushed', 1.2, 0.6], furnitureHi: ['brushed', 1.2, 0.5],
+  wall: ['plaster', 0.5, 0.35], wallTop: ['brushed', 1.5, 0.5], furniture: ['brushed', 1.2, 0.6], furnitureHi: ['brushed', 1.2, 0.5],
   metal: ['brushed', 2, 0.6], wood: ['planks', 0.9, 1.4],
 };
 const ROOM_FLOOR = { archive: 'planks', office: 'planks', lobby: 'tile', planning: 'planks', pods: 'tile', switchboard: 'tile', dock: 'concrete', workbench: 'concrete', engine: 'tile', antenna: 'tile' };
@@ -66,6 +67,9 @@ const G = {
   disc: new THREE.CircleGeometry(1, 40),
   plane: new THREE.PlaneGeometry(1, 1),
 };
+G.post = new THREE.CapsuleGeometry(0.075, WALL_H - 0.08, 4, 14);
+G.shade = new THREE.CylinderGeometry(0.06, 0.2, 0.17, 28, 1, true);
+G.beam = new THREE.CylinderGeometry(0.17, 0.85, 1, 28, 1, true);
 G.ring.rotateX(-Math.PI / 2);
 G.disc.rotateX(-Math.PI / 2);
 
@@ -109,6 +113,18 @@ function canvasTex(w, h, draw) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 16;
   return t;
+}
+
+// Soft radial falloff for the light pools under the lamps (white; the material color tints it).
+let glowT = null;
+function glowTex() {
+  if (glowT) return glowT;
+  glowT = canvasTex(256, 256, (g) => {
+    const r = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.72)'); r.addColorStop(0.55, 'rgba(255,255,255,0.28)'); r.addColorStop(0.8, 'rgba(255,255,255,0.07)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 256, 256);
+  });
+  return glowT;
 }
 
 function mulberry(seed) {
@@ -196,7 +212,7 @@ export class Scene3D extends FloorSim {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = this.quality === 'high';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 200);
     this.cam = { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9, t: { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9 }, fitted: true };
@@ -219,6 +235,7 @@ export class Scene3D extends FloorSim {
     this.resize();
     this.fit(true);
     this.bindInput();
+    this.shadowDirty = 3;
 
     this.last = performance.now();
     const loop = (now) => {
@@ -243,8 +260,11 @@ export class Scene3D extends FloorSim {
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -12; sc.right = 12; sc.top = 9; sc.bottom = -9; sc.near = 1; sc.far = 40;
-    this.sun.shadow.mapSize.set(4096, 4096);
-    this.sun.shadow.radius = 3;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.radius = 2.5;
+    // only static things cast (the crew have blob shadows), so the map is redrawn on demand, not every frame
+    this.sun.shadow.autoUpdate = false;
+    this.shadowDirty = 3;
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.hemi, this.sun, this.sun.target);
@@ -293,6 +313,7 @@ export class Scene3D extends FloorSim {
     ground.position.y = -0.02;
     ground.receiveShadow = true;
     world.add(ground);
+    ground.userData.dyn = true;
     this.ground = ground;
     this.B((W + 70) * S, 0.06, (H + 70) * S, this.tm('base'), W / 2, H / 2, -0.02, { r: 0.45, cast: false });
 
@@ -329,7 +350,49 @@ export class Scene3D extends FloorSim {
     this.buildPipes();
     this.buildOutside();
     world.updateMatrixWorld(true);
-    T.staticCount = world.children.length;
+    this.mergeStatic(world);
+    this.mergeStatic(this.lampGroup);
+  }
+
+  // Bake static meshes that share a material into one mesh each: the same picture in far fewer draw calls.
+  // Anything that moves later is tagged userData.dyn (or lives in its own group) and is left alone.
+  mergeStatic(parent) {
+    const groups = new Map();
+    for (const m of parent.children) {
+      if (!m.isMesh || m.isInstancedMesh || m.children.length || m.userData.dyn || Array.isArray(m.material)) continue;
+      const a = m.geometry.attributes;
+      if (!a.position || !a.normal || !a.uv) continue;
+      const key = m.material.uuid + (m.castShadow ? 'c' : '-') + (m.receiveShadow ? 'r' : '-') + m.renderOrder;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(m);
+    }
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      let n = 0;
+      const parts = list.map((m) => {
+        m.updateMatrixWorld(true);
+        const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        g.applyMatrix4(m.matrix);
+        n += g.attributes.position.count;
+        return g;
+      });
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+      let o = 0;
+      for (const g of parts) {
+        pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); uv.set(g.attributes.uv.array, o * 2);
+        o += g.attributes.position.count;
+        g.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      const first = list[0];
+      const mesh = new THREE.Mesh(geo, first.material);
+      mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; mesh.renderOrder = first.renderOrder;
+      for (const m of list) parent.remove(m);
+      parent.add(mesh);
+    }
   }
 
   buildRoom(key) {
@@ -340,30 +403,37 @@ export class Scene3D extends FloorSim {
     const fm = new THREE.MeshStandardMaterial({ roughness: 1, map: fs.map, bumpMap: fs.bumpMap, bumpScale: 1.3, roughnessMap: fs.roughnessMap });
     this.roomMats[key] = fm;
     this.B(r.w * S, 0.03, r.h * S, fm, cx, cy, 0.04, { r: 0.22, cast: false });
-    // light pool on the floor, brightens with activity
-    const pool = new THREE.Mesh(G.disc, basic(st.tint, { opacity: 0.1, add: true }));
-    pool.scale.set(r.w * S * 0.48, 1, r.h * S * 0.48);
-    pool.position.set(X(cx), 0.075, Z(cy));
+    // light pool on the floor: warm gold at rest, leaning to the station color when busy
+    const lampAt = { x: lerp(X(r.x + r.w - 4), X(cx), 0.6), z: lerp(Z(r.y + 4), Z(cy), 0.6) };
+    const pool = new THREE.Mesh(G.disc, new THREE.MeshBasicMaterial({ map: glowTex(), color: '#ffc46e', transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
+    pool.scale.set(r.w * S * 0.6, 1, r.h * S * 0.66);
+    pool.position.set(lerp(X(cx), lampAt.x, 0.3), 0.075, lerp(Z(cy), lampAt.z, 0.3));
     pool.renderOrder = 1;
+    pool.userData.tint = new THREE.Color(st.tint);
     this.world.add(pool);
     this.pools[key] = pool;
-    // walls with door gaps
+    // walls with door gaps: smooth plaster with a rounded cap in the station color
     const door = doorOf(key);
     const gaps = { n: [], s: [], w: [], e: [] };
     (door.y === r.y ? gaps.n : gaps.s).push([door.x - 36, door.x + 36]);
     if (key === 'pods') for (const d of DESKS) (d.row === 0 ? gaps.n : gaps.s).push([d.x - 26, d.x + 26]);
     if (key === 'lobby') gaps.w.push([488, 562]);
     if (key === 'dock') gaps.e.push([462, 604]);
-    const wallM = this.tm('wall'), topM = new THREE.MeshStandardMaterial({ color: st.tint, roughness: 0.5, emissive: st.tint, emissiveIntensity: 0.18 });
+    const wallM = this.tm('wall'), topM = new THREE.MeshStandardMaterial({ color: st.tint, roughness: 0.45, emissive: st.tint, emissiveIntensity: 0.18 });
     this.wallTops = this.wallTops || {};
     this.wallTops[key] = topM;
     const seg = (x1, y1, x2, y2) => {
       const len = Math.hypot(x2 - x1, y2 - y1) * S;
       if (len < 0.05) return;
       const horiz = y1 === y2;
-      const m = this.B(horiz ? len : 0.08, WALL_H, horiz ? 0.08 : len, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04);
+      const m = this.B(horiz ? len : 0.1, WALL_H, horiz ? 0.1 : len, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04);
       m.userData.wall = key;
-      this.B(horiz ? len : 0.1, 0.03, horiz ? 0.1 : len, topM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04 + WALL_H, { cast: false });
+      const cap = new THREE.Mesh(G.cyl, topM);
+      cap.scale.set(0.062, len, 0.062);
+      if (horiz) cap.rotation.z = Math.PI / 2; else cap.rotation.x = Math.PI / 2;
+      cap.position.set(X((x1 + x2) / 2), 0.04 + WALL_H, Z((y1 + y2) / 2));
+      cap.receiveShadow = true;
+      this.world.add(cap);
     };
     const run = (fixed, from, to, list, horiz) => {
       const gs = list.slice().sort((a, b) => a[0] - b[0]);
@@ -375,23 +445,31 @@ export class Scene3D extends FloorSim {
     run(r.y + r.h - 4, r.x + 4, r.x + r.w - 4, gaps.s, true);
     run(r.x + 4, r.y + 4, r.y + r.h - 4, gaps.w, false);
     run(r.x + r.w - 4, r.y + 4, r.y + r.h - 4, gaps.e, false);
-    // corner posts
-    for (const [px, py] of [[r.x + 4, r.y + 4], [r.x + r.w - 4, r.y + 4], [r.x + 4, r.y + r.h - 4], [r.x + r.w - 4, r.y + r.h - 4]]) this.C(0.07, WALL_H + 0.05, topM, px, py, 0.04, { geo: G.cyl6 });
-    // ceiling lamp disc that glows (a hanging light)
-    const lamp = new THREE.Mesh(G.cyl, new THREE.MeshStandardMaterial({ color: '#fff6dc', emissive: '#ffe6a8', emissiveIntensity: 1 }));
-    lamp.scale.set(0.16, 0.03, 0.16);
-    lamp.position.set(X(cx), 1.7, Z(cy));
-    const cord = new THREE.Mesh(G.cyl, mat('#555a70'));
-    cord.scale.set(0.006, 0.6, 0.006);
-    cord.position.set(X(cx), 2.0, Z(cy));
-    const shade = new THREE.Mesh(G.cone, mat('#2b2f45', { rough: 0.5 }));
-    shade.scale.set(0.22, 0.14, 0.22);
-    shade.position.set(X(cx), 1.76, Z(cy));
-    this.world.add(lamp, cord, shade);
-    this.lampParts = this.lampParts || [];
-    this.lampParts.push(lamp, cord, shade);
+    // rounded corner posts
+    for (const [px, py] of [[r.x + 4, r.y + 4], [r.x + r.w - 4, r.y + 4], [r.x + 4, r.y + r.h - 4], [r.x + r.w - 4, r.y + r.h - 4]]) {
+      const post = new THREE.Mesh(G.post, topM);
+      post.position.set(X(px), 0.04 + (WALL_H + 0.02) / 2, Z(py));
+      post.castShadow = true; post.receiveShadow = true;
+      this.world.add(post);
+    }
+    // arc lamp: a brass stem rising from the back corner and bowing over the room, with a warm shade and bulb
+    const bx = X(r.x + r.w - 4), bz = Z(r.y + 4), LH = 1.28;
+    const at = (k, y) => new THREE.Vector3(lerp(bx, lampAt.x, k), y, lerp(bz, lampAt.z, k));
+    const stem = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([at(0, 0.3), at(0.02, 1.0), at(0.2, LH + 0.3), at(0.6, LH + 0.36), at(0.92, LH + 0.24), at(1, LH + 0.1)]), 28, 0.026, 8), mat('#d9b25f', { metal: 0.55, rough: 0.3, emissive: '#6b4f1c', ei: 0.5 }));
+    const bulbM = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd58a', emissiveIntensity: 2 });
+    const bulb = new THREE.Mesh(G.ball, bulbM);
+    bulb.scale.setScalar(0.07);
+    bulb.position.set(lampAt.x, LH - 0.02, lampAt.z);
+    const shade = new THREE.Mesh(G.shade, this.shadeMat || (this.shadeMat = new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.6, emissive: '#ffcf85', emissiveIntensity: 0.5, side: THREE.DoubleSide })));
+    shade.position.set(lampAt.x, LH + 0.03, lampAt.z);
+    const beam = new THREE.Mesh(G.beam, this.beamMat || (this.beamMat = new THREE.MeshBasicMaterial({ color: '#ffd08a', transparent: true, opacity: 0.05, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })));
+    beam.scale.set(1, LH - 0.1, 1);
+    beam.position.set(lampAt.x, (LH - 0.1) / 2 + 0.08, lampAt.z);
+    beam.renderOrder = 2;
+    if (!this.lampGroup) { this.lampGroup = new THREE.Group(); this.world.add(this.lampGroup); }
+    this.lampGroup.add(stem, bulb, shade, beam);
     this.lamps = this.lamps || [];
-    this.lamps.push(lamp);
+    this.lamps.push(bulb);
   }
 
   buildArchive() {
@@ -473,7 +551,6 @@ export class Scene3D extends FloorSim {
     this.B(0.62, 0.16, 0.42, this.tm('furnitureHi'), INBOX.x, INBOX.y, 0.05, { r: 0.06 });
     this.inboxStack = new THREE.InstancedMesh(G.box, mat('#e6c27a'), 12);
     this.inboxStack.count = 0;
-    this.inboxStack.castShadow = true;
     this.world.add(this.inboxStack);
     this.B(0.5, 0.5, 0.42, this.tm('furnitureHi'), 1132, 128, 0.05, { r: 0.08 });
     this.B(0.3, 0.04, 0.05, mat('#7fe0b0', { emissive: '#7fe0b0', ei: 0.5 }), 1132, 150, 0.4);
@@ -519,7 +596,6 @@ export class Scene3D extends FloorSim {
     bowl.material = new THREE.MeshStandardMaterial({ color: '#d8dcf0', metalness: 0.3, roughness: 0.35, side: THREE.DoubleSide });
     bowl.rotation.x = Math.PI / 2 + 0.6;
     bowl.position.z = 0.15;
-    bowl.castShadow = true;
     const arm = add(dish, G.cyl, mat('#9aa2c4', { metal: 0.5 }), 0, 0.1, -0.05, [0.012, 0.42, 0.012]);
     arm.rotation.x = 0.95;
     this.anim.dishTip = add(dish, G.ball, mat('#b59cff', { emissive: '#b59cff', ei: 2 }), 0, 0.27, -0.2, 0.04);
@@ -562,12 +638,14 @@ export class Scene3D extends FloorSim {
     this.B(0.6, 0.62, 0.36, this.tm('furnitureHi'), LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 30, 0.05, { r: 0.1 });
     this.B(0.3, 0.05, 0.04, mat('#e2bd6a', { emissive: '#e2bd6a', ei: 0.6 }), LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 10, 0.5);
     this.lobbyTicket = this.B(0.12, 0.08, 0.01, mat('#f6f2ea'), LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 8, 0.38, { cast: false });
+    this.lobbyTicket.userData.dyn = true;
     // time clock on a post
     this.B(0.26, 0.36, 0.14, this.tm('furniture'), 263, 445, 0.5, { r: 0.04 });
     this.C(0.025, 0.46, this.tm('metal'), 263, 445, 0.05);
     const face = this.C(0.085, 0.02, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.25 }), 263, 452, 0.72);
     face.rotation.x = Math.PI / 2;
     this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(263), 0.8, Z(452) + 0.07, [0.008, 0.06, 0.004]);
+    this.anim.clockHand.userData.dyn = true;
     // bench + plants + door frame
     this.B(1.1, 0.06, 0.3, this.tm('wood'), 255, 585, 0.26, { r: 0.06 });
     for (const dx of [-0.45, 0.45]) this.B(0.06, 0.22, 0.26, this.tm('furniture'), 255 + dx * 100, 585, 0.05);
@@ -618,6 +696,7 @@ export class Scene3D extends FloorSim {
       const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.012, 6), mat(col));
       m.castShadow = true;
       this.world.add(m);
+      m.userData.dyn = true;
       this.cables.push(m);
     }
     // operator stools
@@ -646,22 +725,23 @@ export class Scene3D extends FloorSim {
     const gold = mat('#d9b25f', { rough: 0.45, metal: 0.2 });
     add(tr, G.box, white, 0.7, 0.48, 0, [1.4, 0.06, 0.78]);
     const bed = add(tr, G.box, white, 0.7, 0.3, 0, [1.4, 0.32, 0.8]);
-    bed.castShadow = true;
     const side = new THREE.Mesh(G.plane, new THREE.MeshStandardMaterial({ map: canvasTex(512, 128, (g, w, h) => { g.fillStyle = '#ece7db'; g.fillRect(0, 0, w, h); g.fillStyle = '#b8902f'; g.font = '700 54px Inter, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CLAUDE CO.', w / 2, h / 2); }) }));
     side.scale.set(1.3, 0.3, 1);
     side.position.set(0.7, 0.3, 0.405);
     tr.add(side);
     const cab = add(tr, G.box, gold, 1.62, 0.42, 0, [0.44, 0.62, 0.8]);
-    cab.castShadow = true;
     add(tr, G.box, mat('#0b0d16', { rough: 0.15 }), 1.82, 0.56, 0, [0.06, 0.24, 0.66]);
     for (const [x, z] of [[0.25, 0.4], [1.0, 0.4], [1.6, 0.4], [0.25, -0.4], [1.0, -0.4], [1.6, -0.4]]) {
       const wh = add(tr, G.cyl, mat('#22242e', { rough: 0.6 }), x, 0.12, z, [0.13, 0.07, 0.13]);
       wh.rotation.x = Math.PI / 2;
-      wh.castShadow = true;
     }
     for (const z of [0.28, -0.28]) add(tr, G.ball, mat('#fff3c4', { emissive: '#fff3c4', ei: 2 }), 1.85, 0.3, z, 0.05);
     this.truckCrates = [];
-    for (let i = 0; i < 3; i++) { const c = add(tr, G.box, crate, 0.3 + i * 0.4, 0.62, 0, 0.26); c.castShadow = true; c.visible = false; this.truckCrates.push(c); }
+    for (let i = 0; i < 3; i++) { const c = add(tr, G.box, crate, 0.3 + i * 0.4, 0.62, 0, 0.26); c.visible = false; this.truckCrates.push(c); }
+    // the truck moves, so it gets a soft blob instead of a mapped shadow
+    const tsh = new THREE.Mesh(G.disc, new THREE.MeshBasicMaterial({ map: glowTex(), color: '#000000', transparent: true, opacity: 0.6, depthWrite: false }));
+    tsh.scale.set(1.35, 1, 0.7); tsh.position.set(0.95, 0.012, 0.05); tsh.renderOrder = 1;
+    tr.add(tsh);
     tr.position.set(X(r.x + r.w + 8), 0, Z(533));
     this.world.add(tr);
     this.truckG = tr;
@@ -697,24 +777,24 @@ export class Scene3D extends FloorSim {
     for (let i = 0; i < 6; i++) this.B(0.06, 0.3, 0.5, this.tm('furniture'), r.x + 40 + i * 96, beltY, 0.04);
     this.beltBoxes = [];
     const boxM = [mat('#ff9f86'), mat('#ffc58a'), mat('#e9a7c9')];
-    for (let i = 0; i < 6; i++) { const b = this.B(0.24, 0.2, 0.24, boxM[i % 3], r.x, beltY, 0.42, { r: 0.03 }); this.beltBoxes.push(b); }
+    for (let i = 0; i < 6; i++) { const b = this.B(0.24, 0.2, 0.24, boxM[i % 3], r.x, beltY, 0.42, { r: 0.03, cast: false }); b.userData.dyn = true; this.beltBoxes.push(b); }
     // robotic arms
     this.robotArms = [];
     for (const ax of [r.x + 170, r.x + 400]) {
       const base = new THREE.Group();
       base.position.set(X(ax), 0.05, Z(beltY - 45));
-      add(base, G.cyl, mat('#ff9f86', { rough: 0.4 }), 0, 0.06, 0, [0.16, 0.12, 0.16]).castShadow = true;
+      add(base, G.cyl, mat('#ff9f86', { rough: 0.4 }), 0, 0.06, 0, [0.16, 0.12, 0.16]);
       const turn = new THREE.Group();
       turn.position.y = 0.12;
       base.add(turn);
       const upper = new THREE.Group();
       turn.add(upper);
-      add(upper, G.box, mat('#f2c14e', { rough: 0.4 }), 0, 0.25, 0, [0.07, 0.5, 0.07]).castShadow = true;
+      add(upper, G.box, mat('#f2c14e', { rough: 0.4 }), 0, 0.25, 0, [0.07, 0.5, 0.07]);
       const elbow = new THREE.Group();
       elbow.position.y = 0.5;
       upper.add(elbow);
       add(elbow, G.ball, mat('#3a3f5c'), 0, 0, 0, 0.06);
-      add(elbow, G.box, mat('#f2c14e', { rough: 0.4 }), 0, 0, 0.18, [0.06, 0.06, 0.36]).castShadow = true;
+      add(elbow, G.box, mat('#f2c14e', { rough: 0.4 }), 0, 0, 0.18, [0.06, 0.06, 0.36]);
       const tip = add(elbow, G.ball, mat('#ffd27a', { emissive: '#ff9a3c', ei: 0.3 }), 0, -0.02, 0.37, 0.045);
       this.world.add(base);
       this.robotArms.push({ turn, upper, elbow, tip, phase: ax * 0.01 });
@@ -736,6 +816,7 @@ export class Scene3D extends FloorSim {
     for (let i = 0; i < 4; i++) {
       this.C(0.09, 0.16, mat('#7d86a8', { metal: 0.6, rough: 0.35 }), r.x + 105 + i * 44, r.y + 60, 0.6);
       const p = this.C(0.06, 0.24, mat('#c7cbe0', { metal: 0.8, rough: 0.25 }), r.x + 105 + i * 44, r.y + 60, 0.62);
+      p.userData.dyn = true;
       this.pistons.push(p);
     }
     this.flywheel = this.C(0.32, 0.08, mat('#2f3345', { metal: 0.5, rough: 0.4 }), r.x + 300, r.y + 60, 0.2);
@@ -843,9 +924,9 @@ export class Scene3D extends FloorSim {
       const st = STATIONS[key];
       const el = document.createElement('div');
       el.className = 'f3-label';
-      el.innerHTML = `<i style="background:${st.tint}"></i><div><b>${st.label}</b><span>${st.sub}</span></div><em class="f3-badge hidden" style="background:${st.tint}"></em>`;
+      el.innerHTML = `<i style="background:${st.tint}"></i><b>${st.label}</b><span>${st.sub}</span><em class="f3-badge hidden" style="background:${st.tint}"></em>`;
       ov.appendChild(el);
-      this.labelEls[key] = { el, badge: el.querySelector('em'), last: -1 };
+      this.labelEls[key] = { el, badge: el.querySelector('em'), last: -1, open: false };
     }
     this.foremanTag = this.mkTag('Foreman', '#e2bd6a', true);
     this.foremanBubble = this.mkBubble();
@@ -946,10 +1027,14 @@ export class Scene3D extends FloorSim {
     set('line', T.line, { emissive: T.line, ei: this.themeName === 'night' ? 0.35 : 0.05 });
     set('wall', T.wall); set('wallTop', T.wallTop); set('furniture', T.furniture); set('furnitureHi', T.furnitureHi);
     set('metal', T.metal, { metal: 0.5, rough: 0.4 }); set('wood', T.wood); set('road', this.themeName === 'night' ? '#1c1f2b' : '#9a978f');
-    for (const [k, m] of Object.entries(this.roomMats)) m.color.set(mix(T.room, STATIONS[k].tint, this.themeName === 'night' ? 0.1 : 0.07)).multiplyScalar(1.22);
+    for (const [k, m] of Object.entries(this.roomMats)) m.color.set(mix(T.room, STATIONS[k].tint, T.roomTint)).multiplyScalar(1.22);
     for (const m of Object.values(this.themed)) if (m.userData.boost) m.color.multiplyScalar(m.userData.boost);
     this.scene.environmentIntensity = T.env;
     for (const l of this.lamps) l.material.emissiveIntensity = T.lamp;
+    this.shadeMat.emissiveIntensity = T.lamp * 0.22;
+    this.beamMat.opacity = T.beam; this.beamMat.visible = T.beam > 0;
+    this.poolRest = new THREE.Color(T.poolRest);
+    this.shadowDirty = 3;
     if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = T.windowI; }
     if (this.city) this.city.setTheme(this.themeName);
   }
@@ -957,6 +1042,7 @@ export class Scene3D extends FloorSim {
     this.quality = q;
     this.renderer.shadowMap.enabled = q === 'high';
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    this.shadowDirty = 3;
     this.resize();
   }
   watchPerf(dt) {
@@ -990,21 +1076,43 @@ export class Scene3D extends FloorSim {
     for (const p of [this.sparks, this.bits]) if (p) p.material.uniforms.scale.value = this.ch * dpr * 0.9;
     if (this.cam.fitted) this.fit(true);
   }
+  // Frame the whole factory as large as the panel allows, leaving a band on top for the river and skyline.
   fit(snap) {
     const c = this.cam;
-    const vfov = (this.camera.fov * Math.PI) / 180;
     const aspect = (this.cw || 1) / (this.ch || 1);
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
-    const r = Math.max((W * S + 1.6) / 2 / Math.tan(hfov / 2), (H * S + 1.0) * 0.5 / Math.tan(vfov / 2)) * 1.24;
-    Object.assign(c.t, { r, theta: 0, phi: 1.16 });
-    c.t.target.set(0.45, 1.6, -4.6);
+    // wide panels can afford a lower, more cinematic angle; squarer ones look down more so the floor fills the height
+    const phi = Math.max(0.7, Math.min(1.0, 0.5 + aspect * 0.2));
+    const cam = this.fitCam || (this.fitCam = new THREE.PerspectiveCamera());
+    cam.fov = this.camera.fov; cam.aspect = aspect; cam.near = 0.1; cam.far = 300; cam.updateProjectionMatrix();
+    const xa = X(-40), xb = X(W) + 1.3, za = Z(-36), zb = Z(H + 36);
+    const pts = [[xa, 0, za], [xb, 0, za], [xa, 0, zb], [xb, 0, zb], [xa, 1.6, za + 0.4], [xb, 1.6, za + 0.4]];
+    const m = { l: -0.985, r: 0.985, b: -0.93, t: 0.72 };
+    const target = new THREE.Vector3(0.4, 0, 0.3), v = this.tmpV;
+    const half = Math.tan((cam.fov * Math.PI) / 360);
+    let r = 30;
+    for (let it = 0; it < 14; it++) {
+      cam.position.set(target.x, target.y + r * Math.cos(phi), target.z + r * Math.sin(phi));
+      cam.lookAt(target);
+      cam.updateMatrixWorld(true);
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+      for (const p of pts) { v.set(p[0], p[1], p[2]).project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      const k = Math.max((x1 - x0) / (m.r - m.l), (y1 - y0) / (m.t - m.b));
+      const slack = Math.max(0, (m.t - m.b) - (y1 - y0) / k);
+      const offX = (x0 + x1) / 2 - (m.l + m.r) / 2;
+      const offY = (y0 + y1) / 2 - (m.b + (y1 - y0) / 2 + slack * 0.34);
+      target.x += offX * half * aspect * r * 0.9;
+      target.z -= (offY * half * r * 0.9) / Math.cos(phi);
+      r *= 1 + (k - 1) * 0.9;
+    }
+    Object.assign(c.t, { r, theta: 0, phi });
+    c.t.target.copy(target);
     c.fitted = true;
     this.followMode = false;
     if (snap) { c.r = c.t.r; c.theta = 0; c.phi = c.t.phi; c.target.copy(c.t.target); }
   }
   zoomBy(f, sx, sy) {
     const c = this.cam;
-    const nr = Math.max(2.2, Math.min(34, c.t.r / f));
+    const nr = Math.max(2.2, Math.min(40, c.t.r / f));
     if (sx !== undefined) {
       const p = this.floorAt(sx, sy);
       if (p) c.t.target.lerp(p, Math.max(-0.5, Math.min(0.5, 1 - nr / c.t.r)));
@@ -1026,6 +1134,13 @@ export class Scene3D extends FloorSim {
     const p = new THREE.Vector3();
     return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : null;
   }
+  roomAt(sx, sy) {
+    const p = this.floorAt(sx, sy);
+    if (!p) return null;
+    const px = p.x / S + W / 2, py = p.z / S + H / 2;
+    for (const [k, r] of Object.entries(ROOMS)) if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return k;
+    return null;
+  }
   updateCamera(rawDt) {
     const c = this.cam;
     const follow = this.selected && this.workers.get(this.selected);
@@ -1037,7 +1152,7 @@ export class Scene3D extends FloorSim {
     this.camera.position.set(c.target.x + c.r * sp * Math.sin(c.theta), c.target.y + c.r * cp, c.target.z + c.r * sp * Math.cos(c.theta));
     this.camera.lookAt(c.target);
     // characters get a little bigger when the camera is far away so they stay readable
-    this.charScale = Math.max(1, Math.min(1.75, c.r / 10));
+    this.charScale = Math.max(1, Math.min(1.45, c.r / 11));
   }
   pick(sx, sy) {
     let best = null, bd = 34;
@@ -1098,6 +1213,7 @@ export class Scene3D extends FloorSim {
       } else {
         const h = this.pick(e.clientX - r.left, e.clientY - r.top);
         this.hover = h;
+        this.hoverRoom = this.roomAt(e.clientX - r.left, e.clientY - r.top);
         cv.style.cursor = h ? 'pointer' : 'grab';
         this.opts.onHover && this.opts.onHover(h, e.clientX - r.left, e.clientY - r.top);
       }
@@ -1111,7 +1227,7 @@ export class Scene3D extends FloorSim {
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.opts.onHover && this.opts.onHover(null); });
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverRoom = null; this.opts.onHover && this.opts.onHover(null); });
     cv.addEventListener('dblclick', () => this.fit());
   }
 
@@ -1130,7 +1246,8 @@ export class Scene3D extends FloorSim {
     // light pools + wall trims
     for (const [k, pool] of Object.entries(this.pools)) {
       const v = L[k] || 0;
-      pool.material.opacity = this.T.pool * 0.5 + v * 0.38;
+      pool.material.opacity = this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.position.x * 3) * 0.06) + v * 0.3;
+      pool.material.color.copy(this.poolRest).lerp(pool.userData.tint, Math.min(0.85, v));
       if (this.wallTops[k]) this.wallTops[k].emissiveIntensity = 0.15 + v * 1.2;
     }
     // archive
@@ -1215,11 +1332,12 @@ export class Scene3D extends FloorSim {
 
     // hanging lamps get in the way of close-ups
     const showLamps = this.cam.r > 8;
-    if (this.lampParts[0].visible !== showLamps) for (const m of this.lampParts) m.visible = showLamps;
+    if (this.lampGroup.visible !== showLamps) this.lampGroup.visible = showLamps;
     this.city.update(rawDt);
     this.renderCapsules();
     this.renderWorkers();
     this.renderForeman();
+    if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; }
     this.renderer.render(this.scene, this.camera);
     this.renderOverlay();
   }
@@ -1342,12 +1460,15 @@ export class Scene3D extends FloorSim {
     // station labels
     for (const [key, L] of Object.entries(this.labelEls)) {
       const r = ROOMS[key];
-      const p = this.proj(X(r.x + 18), WALL_H + 0.12, Z(r.y + 14));
+      // a one-line chip centred on top of the back wall; the sub-line shows when the room is busy or hovered
+      const p = this.proj(X(r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));
       if (!p) { L.el.style.display = 'none'; continue; }
       L.el.style.display = '';
-      L.el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(0,-100%) scale(${tagScale.toFixed(3)})`;
+      L.el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-100%) scale(${tagScale.toFixed(3)})`;
       const n = key === 'office' ? 0 : this.occupancy[key] || 0;
       if (n !== L.last) { L.last = n; L.badge.textContent = `${n} working`; L.badge.classList.toggle('hidden', !n); L.el.classList.toggle('busy', !!n); }
+      const open = this.hoverRoom === key;
+      if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); }
     }
     // workers
     const many = this.workers.size > 10;

@@ -132,7 +132,7 @@ export function deskSpot(i) {
   return { x: d.x + off, y: d.y - 30, room: 'pods', door: { x: d.x + off, y: 610 }, aisle: 'L', desk: i, face: [d.x + off, d.y] };
 }
 
-function routeBetween(from, fromSpot, to, lane) {
+export function routeBetween(from, fromSpot, to, lane) {
   const pts = [];
   let curAisle;
   let curX;
@@ -176,6 +176,9 @@ export class FloorSim {
     this.particles = [];
     this.capsules = [];
     this.floaters = [];
+    // Hand-off arcs for renderers: { from: {x, y}, to: {x, y}, color, t, dur, kind: 'report' | 'hire' }.
+    // t runs 0..1 over dur seconds (same convention as capsules); finished ones are pruned in update().
+    this.handoffs = [];
     this.inboxCount = 0;
     this.stickies = 0;
     this.slotUse = {};
@@ -223,7 +226,7 @@ export class FloorSim {
   spawn(w) {
     if (this.workers.has(w.id)) return;
     const idx = this.order.length;
-    const deskIdx = this.claimDesk();
+    const deskIdx = this.claimDesk(w.id);
     const lane = ((idx % 5) - 2) * 7;
     const parent = w.parentWorker && this.workers.get(w.parentWorker);
     const ent = {
@@ -239,12 +242,15 @@ export class FloorSim {
     const go = () => {
       ent.state = 'walk';
       ent.carry = null;
+      const walkIn = [];
       if (!parent) {
-        ent.queue.push({ kind: 'goto', spot: { x: LOBBY_DISPENSER.x + 20, y: LOBBY_DISPENSER.y + 22, room: 'lobby', door: doorOf('lobby'), aisle: 'U' }, label: 'Clocking in' });
-        ent.queue.push({ kind: 'pickup' });
+        walkIn.push({ kind: 'goto', spot: { x: LOBBY_DISPENSER.x + 20, y: LOBBY_DISPENSER.y + 22, room: 'lobby', door: doorOf('lobby'), aisle: 'U' }, label: 'Clocking in' });
+        walkIn.push({ kind: 'pickup' });
       }
-      ent.queue.push({ kind: 'goto', spot: deskSpot(deskIdx), label: 'Heading to desk' });
-      ent.queue.push({ kind: 'settle' });
+      walkIn.push({ kind: 'goto', spot: deskSpot(deskIdx), label: 'Heading to desk' });
+      walkIn.push({ kind: 'settle' });
+      // Clocking in comes first even if work was already queued while the hiring ticket was still in the pipe.
+      ent.queue.unshift(...walkIn);
     };
     if (parent && !parent.gone) {
       // A sub-hire: the parent worker calls them over; they appear next to the parent.
@@ -252,6 +258,7 @@ export class FloorSim {
       parent.bubble = { text: `Calling in ${w.name}`, kind: 'say', until: this.time + 2.5 };
       this.floatText(parent.x, parent.y, 'sub-hire!', w.color, 70);
       this.burst(ent.x, ent.y, 'confetti', 12, 30);
+      this.handoff({ x: parent.x, y: parent.y }, { x: ent.x, y: ent.y }, w.color, 'hire');
       go();
       return;
     }
@@ -315,7 +322,7 @@ export class FloorSim {
   settle() {
     for (const w of this.workers.values()) {
       const lastTool = [...w.queue].reverse().find((a) => a.kind === 'tool');
-      if (w.doneQueued) { w.gone = true; w.state = 'gone'; w.queue = []; w.cur = null; this.releaseDesk(w.desk); this.onWorkerGone && this.onWorkerGone(w); continue; }
+      if (w.doneQueued) { w.gone = true; w.state = 'gone'; w.queue = []; w.cur = null; this.releaseSlot(w); this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); continue; }
       let target;
       if (lastTool) {
         target = this.claimSlot(w, lastTool.station);
@@ -333,19 +340,23 @@ export class FloorSim {
     }
     this.particles = [];
     this.capsules = [];
+    this.handoffs = [];
     // don't leave a stale speech bubble over the foreman after a fast-forward
     this.foreman.bubble = null;
     this.foreman.state = 'idle';
   }
 
   // ---------- internals ----------
-  claimDesk() {
-    let i = this.deskUse.findIndex((u) => !u);
+  // deskUse[i] holds the id of the worker who owns desk i (null when free).
+  claimDesk(id) {
+    let i = this.deskUse.findIndex((u) => u == null);
     if (i === -1) i = this.deskUse.length;
-    this.deskUse[i] = true;
+    this.deskUse[i] = id;
     return i;
   }
-  releaseDesk(i) { this.deskUse[i] = false; }
+  // Only the owner can free a desk, so a second release (exit starts, then the fade-out ends) cannot pull the
+  // desk out from under whoever claimed it in between.
+  releaseDesk(w) { if (this.deskUse[w.desk] === w.id) this.deskUse[w.desk] = null; }
   claimSlot(w, station) {
     const slots = SLOTS[station];
     const use = (this.slotUse[station] = this.slotUse[station] || []);
@@ -369,6 +380,10 @@ export class FloorSim {
   launchCapsule(pts, color, dur, onArrive, kind) {
     if (this.instant) { onArrive && onArrive(); return; }
     this.capsules.push({ pts, color, t: 0, dur, onArrive, kind });
+  }
+  handoff(from, to, color, kind) {
+    if (this.instant) return;
+    this.handoffs.push({ from, to, color, t: 0, dur: 0.9, kind });
   }
   // h = height above the floor, in floor pixels.
   floatText(x, y, text, color, h = 50) {
@@ -452,6 +467,10 @@ export class FloorSim {
       if (p.kind === 'page') { p.vx *= 0.98; p.rot += dt * 3; }
     }
     this.particles = this.particles.filter((p) => p.life < p.max);
+    if (this.handoffs.length) {
+      for (const h of this.handoffs) h.t += dt / h.dur;
+      this.handoffs = this.handoffs.filter((h) => h.t < 1);
+    }
     for (const ft of this.floaters) ft.t += dt;
     this.floaters = this.floaters.filter((ft) => ft.t < 1.6);
 
@@ -566,13 +585,14 @@ export class FloorSim {
           this.burst(INBOX.x, INBOX.y, 'confetti', good ? 14 : 0, 40);
           this.floatText(INBOX.x, INBOX.y, good ? 'report in' : a.status, good ? '#e6c27a' : '#ff7a7a', 60);
           w.bubble = { text: good ? 'Report delivered!' : a.status === 'paused' ? 'Paused for the limit' : 'Had to stop here', kind: 'say', until: this.time + 1.8 };
+          this.handoff({ x: w.x, y: w.y }, { x: INBOX.x, y: INBOX.y }, w.color, 'report');
           this.onDeliver && this.onDeliver(w);
         }
         if (a.t > 0.9) w.cur = null;
         break;
       case 'exit':
         w.alpha = Math.max(0, w.alpha - dt * 2);
-        if (w.alpha <= 0) { w.gone = true; w.state = 'gone'; this.releaseDesk(w.desk); this.onWorkerGone && this.onWorkerGone(w); this.opts.onGone && this.opts.onGone(w.id); }
+        if (w.alpha <= 0) { w.gone = true; w.state = 'gone'; this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); this.opts.onGone && this.opts.onGone(w.id); }
         break;
       default:
         w.cur = null;
@@ -612,7 +632,7 @@ export class FloorSim {
         break;
       case 'exit':
         w.bubble = { text: 'Clocking out 👋', kind: 'say', until: this.time + 999 };
-        this.releaseDesk(w.desk);
+        this.releaseDesk(w);
         w.path = routeBetween({ x: w.x, y: w.y }, w.spot, { x: LOBBY_DISPENSER.x + 20, y: 525, room: 'lobby', door: doorOf('lobby'), aisle: 'U' }, w.lane);
         w.path.push({ x: LOBBY_IN.x, y: 525 });
         w.target = { x: LOBBY_IN.x, y: 525, room: 'out', door: { x: 0, y: 525 }, aisle: 'U' };

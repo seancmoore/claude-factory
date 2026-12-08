@@ -98,6 +98,14 @@ const SURFACES = {
       height: (u, v) => 0.2 + 0.6 * mortar(u, v) + (grit(u, v) - 0.5) * 0.25, rough: () => 215,
     };
   },
+  // smooth painted plaster: soft trowel blotches, barely any relief
+  plaster(n) {
+    const big = fbm(47, 3, 4), fine = fbm(48, 48, 2);
+    return {
+      color: (u, v) => { const k = 236 + (big(u, v) - 0.5) * 16 + (fine(u, v) - 0.5) * 7; return [k, k, k - 1]; },
+      height: (u, v) => 0.5 + (big(u, v) - 0.5) * 0.5 + (fine(u, v) - 0.5) * 0.12, rough: (u, v) => 205 + (big(u, v) - 0.5) * 30,
+    };
+  },
   // brushed metal: streaks along u
   brushed(n) {
     const streak = fbm(51, 2, 3), fine = fbm(52, 128, 1);

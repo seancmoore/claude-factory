@@ -82,7 +82,7 @@
           </div>
         </div>
         <div class="actions">
-          <button type="button" class="ghost" id="btnDemo" title="Plays a scripted shift. No tokens used.">Demo</button>
+          <button type="button" class="ghost" id="btnDemo" title="Plays a scripted shift. No tokens used. Type &quot;rush hour&quot; first for a packed floor.">Demo</button>
           <span class="spacer"></span>
           <button type="button" class="ghost hidden" id="btnEnd" title="Let the foreman finish the current turn, then close the session">Clock out</button>
           <button type="button" class="danger hidden" id="btnStop" title="Kill the shift now">Stop</button>
@@ -111,6 +111,7 @@
       <div class="legend hidden" id="legend"></div>
       <div class="ticker" id="ticker"></div>
       <div class="tooltip hidden" id="tooltip"></div>
+      <div class="hidden" id="perf" title="Performance readout (P)" style="position:absolute;right:14px;bottom:14px;z-index:4;padding:7px 11px;border-radius:12px;background:rgba(12,14,20,0.8);color:#ece8dd;font:11.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;pointer-events:none"></div>
       <div class="empty" id="empty">
         <div class="empty-card">
           <h3>The floor is quiet</h3>
@@ -119,7 +120,7 @@
             <button class="primary" id="btnDemo2">Watch a demo shift</button>
             <button class="ghost" id="btnFocusPrompt">Write an order</button>
           </div>
-          <p class="muted tiny">Demo shifts are scripted and use no tokens. Try "find me a winter jacket" for the shopping crew.</p>
+          <p class="muted tiny">Demo shifts are scripted and use no tokens. Try "find me a winter jacket" for the shopping crew, or "rush hour" for a packed floor.</p>
         </div>
       </div>
       <div class="replay hidden" id="replay">

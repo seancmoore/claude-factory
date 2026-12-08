@@ -80,7 +80,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .panel-head .muted { font-size: 12px; }
 
 /* ---------- terminal ---------- */
-.log { flex: 1; overflow-y: auto; padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 8px; scroll-behavior: smooth; }
+#log { flex: 1; overflow-y: auto; padding: 6px 14px 14px; display: flex; flex-direction: column; gap: 8px; scroll-behavior: smooth; }
 .entry { border-radius: 16px; padding: 10px 13px; background: var(--term); box-shadow: inset 0 0 0 1px var(--ring); animation: rise .35s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .entry .who { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 3px; display: flex; gap: 6px; align-items: center; }
@@ -116,10 +116,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .mdx pre code { background: none; padding: 0; }
 .mdx a { color: var(--gold); }
 .mdx blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--gold); color: var(--soft); }
-.md-table { overflow-x: auto; margin: 6px 0; }
-.mdx table { border-collapse: collapse; font-size: 12.5px; width: 100%; }
+.md-table { overflow-x: auto; margin: 6px 0; max-width: 100%; }
+.mdx table { border-collapse: collapse; font-size: 12.5px; width: 100%; overflow-wrap: normal; word-break: normal; }
 .mdx th, .mdx td { text-align: left; padding: 5px 9px; border-bottom: 1px solid var(--ring); }
-.mdx th { color: var(--faint); font-weight: 600; }
+.mdx th { color: var(--faint); font-weight: 600; white-space: nowrap; }
 
 .composer { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 9px; border-top: 1px solid var(--ring); background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.06)); }
 .composer textarea { width: 100%; resize: none; border: 0; border-radius: 16px; padding: 11px 14px; background: var(--term); color: var(--text); font: 13.5px/1.5 var(--sans); box-shadow: inset 0 0 0 1px var(--ring-hi); }
@@ -128,6 +128,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .field.grow { flex: 1; }
 .field.narrow { width: 74px; flex: none; }
+.controls .field:not(.grow):not(.narrow) { min-width: 84px; flex: 1 1 auto; }
+.controls .field:not(.grow):not(.narrow) select { padding-right: 2px; }
+.controls .field.narrow { width: 54px; }
+.controls .toggle { white-space: nowrap; gap: 5px; }
 .field span { font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .5px; padding-left: 4px; }
 .field input:not([type=range]), .field select { border: 0; border-radius: 11px; padding: 6px 9px; background: var(--term); color: var(--text); font: 12.5px var(--sans); box-shadow: inset 0 0 0 1px var(--ring); min-width: 0; width: 100%; }
 .field input[type=range] { accent-color: var(--gold); width: 100%; margin: 6px 0 4px; }
@@ -247,17 +251,18 @@ button:disabled { opacity: 0.45; cursor: default; }
 .floor #canvas2d, .floor #canvas3d { position: absolute; inset: 0; }
 .overlay3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; contain: strict; }
 .overlay3d > * { position: absolute; left: 0; top: 0; will-change: transform; transform-origin: 0 0; }
-.f3-label { display: flex; align-items: flex-start; gap: 7px; padding: 5px 10px 5px 8px; border-radius: 12px; background: color-mix(in srgb, var(--panel) 80%, transparent); box-shadow: inset 0 0 0 1px var(--ring); backdrop-filter: blur(4px); white-space: nowrap; transition: box-shadow .3s; }
-.f3-label i { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex: none; }
-.f3-label b { display: block; font-size: 12.5px; font-weight: 650; line-height: 1.3; }
-.f3-label span { display: block; font-size: 10.5px; color: var(--faint); line-height: 1.2; }
-.f3-label.busy { box-shadow: inset 0 0 0 1px var(--ring-hi), 0 0 18px var(--gold-glow); }
-.f3-badge { font-style: normal; font-size: 10.5px; font-weight: 700; color: #1a1d2b; padding: 1px 8px; border-radius: 99px; margin: 3px 0 0 4px; }
-.f3-tag { transform-origin: 50% 0 !important; font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: 99px; background: rgba(20, 23, 36, .78); color: #f3efe6; white-space: nowrap; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
+.f3-label { transform-origin: 50% 100% !important; z-index: 0; display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 80%, transparent); box-shadow: inset 0 0 0 1px var(--ring); white-space: nowrap; transition: box-shadow .3s, background .3s; }
+.f3-label i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.f3-label b { font-size: 12px; font-weight: 650; line-height: 1.5; }
+.f3-label span { display: none; font-size: 11px; color: var(--soft); line-height: 1.5; }
+.f3-label.busy span, .f3-label.open span { display: inline; }
+.f3-label.busy, .f3-label.open { background: color-mix(in srgb, var(--panel) 90%, transparent); box-shadow: inset 0 0 0 1px var(--ring-hi), 0 0 18px var(--gold-glow); }
+.f3-badge { font-style: normal; font-size: 10.5px; font-weight: 700; color: #1a1d2b; padding: 0 8px; border-radius: 99px; line-height: 1.6; }
+.f3-tag { z-index: 1; transform-origin: 50% 0 !important; font-size: 11px; font-weight: 700; padding: 1px 9px; border-radius: 99px; background: rgba(20, 23, 36, .78); color: #f3efe6; white-space: nowrap; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
 .f3-tag.hire::before { content: "★ "; color: var(--gold); }
 .f3-tag.sel { background: var(--c); color: #141724; }
 .f3-tag.gold { background: color-mix(in srgb, #e2bd6a 95%, transparent); color: #1a1d2b; }
-.f3-bubble { max-width: 240px; padding: 5px 11px 5px 15px; border-radius: 13px; background: #f6f2ea; color: #2e2a24; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: visible; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0,0,0,.25); margin-top: -10px; }
+.f3-bubble { z-index: 2; max-width: 240px; padding: 5px 11px 5px 15px; border-radius: 13px; background: #f6f2ea; color: #2e2a24; font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: visible; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0,0,0,.25); margin-top: -10px; }
 .f3-bubble::before { content: ""; position: absolute; left: 6px; top: 7px; bottom: 7px; width: 4px; border-radius: 3px; background: var(--c); }
 .f3-bubble::after { content: ""; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: #f6f2ea; }
 .f3-bubble.err { background: #ffe3e0; color: #b3261e; }

@@ -332,7 +332,7 @@ export class City {
     this.cabs = [];
     for (let i = 0; i < 7; i++) {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.28), yellow); body.position.y = 0.14; body.castShadow = true;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.16, 0.28), yellow); body.position.y = 0.14;
       const top = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.24), dark); top.position.set(-0.03, 0.27, 0);
       const sign = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.12), new THREE.MeshBasicMaterial({ color: '#fff3a0' })); sign.position.set(-0.03, 0.35, 0);
       g.add(body, top, sign);

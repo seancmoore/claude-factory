@@ -155,9 +155,10 @@ function morphMats(key) {
   return cached('morph:' + key, () => {
     const spots = SPOTTED.has(key) ? 1 : 0;
     const pore = poreBump();
-    const skin = phys({ map: skinTexture(M.body, { spots }), bumpMap: pore, bumpScale: 0.35, roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.32, sheen: 0.35, sheenColor: new THREE.Color(M.belly), sheenRoughness: 0.5 });
-    const limb = phys({ map: skinTexture(mix(M.body, '#000000', 0.08), { spots }), bumpMap: pore, bumpScale: 0.3, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 });
-    const belly = phys({ color: M.belly, bumpMap: pore, bumpScale: 0.25, roughness: 0.48, clearcoat: 0.4, clearcoatRoughness: 0.4, sheen: 0.4, sheenColor: new THREE.Color('#ffffff') });
+    const body = key === 'melanoid' ? mix(M.body, '#aab4dc', 0.2) : M.body; // lifted a touch so the face still reads
+    const skin = phys({ map: skinTexture(body, { spots }), bumpMap: pore, bumpScale: 0.16, roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.32, sheen: 0.35, sheenColor: new THREE.Color(M.belly), sheenRoughness: 0.5 });
+    const limb = phys({ map: skinTexture(mix(body, '#000000', 0.08), { spots }), bumpMap: pore, bumpScale: 0.14, roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 });
+    const belly = phys({ color: M.belly, bumpMap: pore, bumpScale: 0.12, roughness: 0.48, clearcoat: 0.4, clearcoatRoughness: 0.4, sheen: 0.4, sheenColor: new THREE.Color('#ffffff') });
     const gill = phys({ color: M.gill, roughness: 0.42, emissive: M.gill, emissiveIntensity: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.3, sheen: 0.6, sheenColor: new THREE.Color(mix(M.gill, '#ffffff', 0.5)) });
     const fin = phys({ color: mix(M.body, M.gill, 0.35), roughness: 0.4, transparent: true, opacity: 0.72, side: THREE.DoubleSide, clearcoat: 0.5, depthWrite: false });
     return { M, skin, limb, belly, gill, fin };
@@ -255,9 +256,10 @@ const HATS = {
   },
   visor(g) {
     const G = geo();
-    const band = add(g, new THREE.TorusGeometry(1, 0.08, 10, 48), glossy('#5fbf86'), 0, -0.06, 0, null, [Math.PI / 2, 0, 0]);
-    band.scale.set(0.205, 0.18, 0.4);
-    add(g, G.sphere, phys({ color: '#7fe0a8', transparent: true, opacity: 0.55, roughness: 0.1, clearcoat: 1, depthWrite: false }), 0, -0.05, 0.2, [0.12, 0.012, 0.085]);
+    // a slim cream headband with a tinted peak out front (reads as a visor, not a bowl on the head)
+    const band = add(g, new THREE.TorusGeometry(1, 0.08, 10, 48), fabricMat('#f4f1ea', 'fabric', { bump: 0.4 }), 0, -0.046, 0, null, [Math.PI / 2 + 0.07, 0, 0]);
+    band.scale.set(0.187, 0.157, 0.2);
+    add(g, G.sphere, phys({ color: '#5fbf86', transparent: true, opacity: 0.82, roughness: 0.15, clearcoat: 1, depthWrite: false }), 0, -0.05, 0.172, [0.125, 0.008, 0.085], [0.24, 0, 0]);
   },
   crown(g) {
     const G = geo(), gold = metal('#ffcf5c', 0.22);
@@ -338,6 +340,7 @@ export function buildAxo(morphKey, hat, opts = {}) {
     head.add(eg);
     add(eg, G.ball, COMMON.ink, 0, 0, 0, [0.033, 0.035, 0.024]);
     if (SPOTTED.has(morphKey)) add(eg, new THREE.TorusGeometry(1, 0.12, 6, 24), glossy('#c9a24a', { rough: 0.3 }), 0, 0, 0.012, [0.028, 0.03, 0.02]);
+    else if (morphKey === 'melanoid') add(eg, new THREE.TorusGeometry(1, 0.13, 6, 24), glossy('#aeb7dc', { rough: 0.35 }), 0, 0, 0.011, [0.031, 0.033, 0.02]); // soft eye ring: dark eyes on dark skin
     add(eg, G.tip, COMMON.glint, -side * 0.009, 0.012, 0.021, 0.0085);
     add(eg, G.tip, COMMON.glint, side * 0.01, -0.01, 0.022, 0.0042);
     eyes.push(eg);
@@ -402,7 +405,9 @@ export function buildAxo(morphKey, hat, opts = {}) {
     beam.visible = false;
     parts.beam = beam;
   }
-  root.traverse((o) => { if (o.isMesh && o !== ring && o !== blob && !o.userData.noShadow && !o.material.transparent && !o.material.isMeshBasicMaterial) o.castShadow = true; });
+  // The factory floor uses blob contact shadows; pass { cast: true } where a real shadow map is wanted (the lab page).
+  parts.cast = !!opts.cast;
+  if (parts.cast) root.traverse((o) => { if (o.isMesh && o !== ring && o !== blob && !o.userData.noShadow && !o.material.transparent && !o.material.isMeshBasicMaterial) o.castShadow = true; });
   body.receiveShadow = true;
   // animation helpers
   parts.setEyes = (open) => { for (const e of eyes) e.scale.y = open ? 1 : 0.12; };
@@ -457,7 +462,7 @@ export function setCarry(parts, kind) {
   if (parts.carryKind === kind) return;
   parts.carryKind = kind;
   parts.carry.clear();
-  if (kind && CARRY_BUILDERS[kind]) { CARRY_BUILDERS[kind](parts.carry); parts.carry.traverse((o) => { if (o.isMesh) o.castShadow = true; }); }
+  if (kind && CARRY_BUILDERS[kind]) { CARRY_BUILDERS[kind](parts.carry); if (parts.cast) parts.carry.traverse((o) => { if (o.isMesh) o.castShadow = true; }); }
 }
 
 // ---------- environment (soft studio reflections) ----------

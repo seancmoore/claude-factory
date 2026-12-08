@@ -14,7 +14,7 @@ const PALETTES = {
   },
   day: {
     sky: ['#5f9fdc', '#86b9e8', '#b5d3ef', '#dbe7f0', '#efe6d8'], stars: false, moon: null,
-    far: '#a9b8cb', mid: '#8798b0', near: '#6b7c95', lit: ['#dbe8f5', '#c9d8ea'], litChance: [0.0, 0.08, 0.12], glow: 'rgba(255,255,255,0.0)',
+    far: '#b9c5d8', mid: '#94a4c0', near: '#7583a2', lit: ['#eef4fb', '#fbe6c2', '#d6e4f4'], litChance: [0.05, 0.13, 0.18], glow: 'rgba(255,216,172,0.42)',
   },
 };
 

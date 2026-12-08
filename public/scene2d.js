@@ -1,22 +1,32 @@
 // 2D "blueprint" renderer for the factory floor: a flat canvas view of the same simulation the 3D view runs.
-import { FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, polyAt, lerp, ease, clipText, morphOf } from './sim.js';
+import { FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
 
+const FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
+
+// Blueprint at dusk: a deep navy sheet with light line work and gold annotations. Day is ink on warm paper.
 const THEMES = {
   night: {
-    bg: '#141724', floor: '#1a1e2e', grid: 'rgba(255,255,255,0.028)', aisle: '#1f2437', aisleLine: 'rgba(217,178,95,0.22)',
-    room: '#232842', roomHi: '#2a3050', wall: '#151827', lip: '#2f365a', ring: 'rgba(255,255,255,0.06)',
-    text: '#ece8de', soft: '#aab0c6', faint: '#767d99', gold: '#d9b25f', shadow: 'rgba(0,0,0,0.35)',
-    furniture: '#30365a', furnitureHi: '#3a4170', screen: '#0d0f18', glass: 'rgba(160,190,255,0.06)', pipe: 'rgba(200,210,240,0.16)', pipeHi: 'rgba(255,255,255,0.10)',
-    face: '#151826', eye: '#9ff3ff', lightAlpha: 0.22,
+    bg: '#0e1830', sheetGlow: 'rgba(86,118,196,0.16)', grid: 'rgba(160,188,240,0.055)', gridMajor: 'rgba(160,188,240,0.13)',
+    slab: '#12203f', slabLine: 'rgba(196,214,246,0.26)', aisle: '#182b52', aisleLine: 'rgba(226,189,106,0.5)',
+    room: '#1c305a', wallLine: '#d3def5', wallInner: 'rgba(211,222,245,0.3)',
+    prop: '#263f70', propHi: '#30508a', propLine: 'rgba(211,222,245,0.6)', paper: '#f4f1ea', leaf: '#5c9a6e', glassLine: '#9fd4ff',
+    text: '#f1f3fa', soft: '#bcc8e4', faint: '#8494ba', gold: '#e2bd6a', shadow: 'rgba(0,0,0,0.4)',
+    screen: '#0a1222', pipe: 'rgba(206,220,248,0.22)', pipeHi: 'rgba(255,255,255,0.16)',
+    lightAlpha: 0.26,
   },
   day: {
-    bg: '#efeae0', floor: '#f6f2ea', grid: 'rgba(60,50,30,0.035)', aisle: '#ece6da', aisleLine: 'rgba(184,144,47,0.35)',
-    room: '#fffdf8', roomHi: '#ffffff', wall: '#ddd5c4', lip: '#e9e1d1', ring: 'rgba(60,50,30,0.08)',
-    text: '#37332c', soft: '#6d665a', faint: '#9a9283', gold: '#b8902f', shadow: 'rgba(80,60,30,0.16)',
-    furniture: '#e8e1d3', furnitureHi: '#f1ebdf', screen: '#2a2d3a', glass: 'rgba(120,150,220,0.05)', pipe: 'rgba(90,80,60,0.16)', pipeHi: 'rgba(255,255,255,0.6)',
-    face: '#242838', eye: '#8cf0ff', lightAlpha: 0.16,
+    bg: '#f3eee3', sheetGlow: 'rgba(255,255,255,0.55)', grid: 'rgba(51,71,107,0.06)', gridMajor: 'rgba(51,71,107,0.13)',
+    slab: '#f9f5ec', slabLine: 'rgba(51,71,107,0.28)', aisle: '#ece5d5', aisleLine: 'rgba(166,124,30,0.6)',
+    room: '#fffdf7', wallLine: '#33476b', wallInner: 'rgba(51,71,107,0.28)',
+    prop: '#ece5d6', propHi: '#e1d8c6', propLine: 'rgba(51,71,107,0.6)', paper: '#ffffff', leaf: '#5c9a6e', glassLine: '#4f86c6',
+    text: '#26344f', soft: '#4d5d7e', faint: '#8a93a8', gold: '#a67c1e', shadow: 'rgba(80,60,30,0.16)',
+    screen: '#26344f', pipe: 'rgba(51,71,107,0.18)', pipeHi: 'rgba(255,255,255,0.7)',
+    lightAlpha: 0.18,
   },
 };
+
+// What the fitted view frames: the plan (with the entrance mat and the truck), plus a header and a footer strip.
+const SHEET = { x0: -75, x1: 1932, planTop: -50, planBot: H + 16, head: 150, foot: 190 };
 
 function rr(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -96,9 +106,18 @@ export class Scene2D extends FloorSim {
     if (this.cam.fitted) this.fit(true);
   }
   fit(snap) {
-    const z = Math.min(this.cw / (W + 40), this.ch / (H + 40));
-    Object.assign(this.cam, { tx: W / 2, ty: H / 2, tz: z, fitted: true });
-    if (snap) Object.assign(this.cam, { x: W / 2, y: H / 2, z });
+    const cw = this.cw || 1200, ch = this.ch || 800;
+    const bw = SHEET.x1 - SHEET.x0, bh = SHEET.planBot - SHEET.planTop + SHEET.head + SHEET.foot;
+    const z = Math.min(cw / bw, ch / bh);
+    // the sheet is the whole panel; spare height goes to the header and (mostly) the footer
+    const vw = cw / z, vh = ch / z, extra = vh - bh;
+    const head = SHEET.head + extra * 0.4, foot = SHEET.foot + extra * 0.6;
+    const sheet = { x: Math.round((SHEET.x0 + SHEET.x1) / 2 - vw / 2), y: Math.round(SHEET.planTop - head), w: Math.round(vw), h: Math.round(vh) };
+    const old = this.sheet;
+    if (!old || old.x !== sheet.x || old.y !== sheet.y || old.w !== sheet.w || old.h !== sheet.h) { this.sheet = sheet; this.static = null; }
+    const tx = this.sheet.x + this.sheet.w / 2, ty = this.sheet.y + this.sheet.h / 2;
+    Object.assign(this.cam, { tx, ty, tz: z, fitted: true });
+    if (snap) Object.assign(this.cam, { x: tx, y: ty, z });
     this.followMode = false;
   }
   zoomBy(f, sx, sy) {
@@ -172,10 +191,11 @@ export class Scene2D extends FloorSim {
     ctx.setTransform(s, 0, 0, s, dpr * (this.cw / 2 - cam.x * cam.z), dpr * (this.ch / 2 - cam.y * cam.z));
 
     // Keep sprites, bubbles and tags readable when zoomed out.
-    this.k = Math.max(1, Math.min(2.1, 0.72 / cam.z));
-    const want = Math.min(2.2, s);
+    this.k = Math.max(1, Math.min(2.1, 0.95 / cam.z));
+    const sh = this.sheet;
+    const want = Math.min(2.2, s, Math.sqrt(11e6 / (sh.w * sh.h)));
     if (!this.static || Math.abs(want - this.staticScale) / this.staticScale > 0.2) this.buildStatic(want);
-    ctx.drawImage(this.static, -60, -60, W + 120, H + 120);
+    ctx.drawImage(this.static, sh.x, sh.y, sh.w, sh.h);
 
     this.drawLights(ctx);
     this.drawDynamicProps(ctx);
@@ -184,7 +204,7 @@ export class Scene2D extends FloorSim {
     ents.sort((a, b) => a.y - b.y);
     let foremanDrawn = false;
     for (const w of ents) {
-      if (!foremanDrawn && w.y > FOREMAN_POS.y + 10) { this.drawForeman(ctx); foremanDrawn = true; }
+      if (!foremanDrawn && w.y > FOREMAN_POS.y + 72) { this.drawForeman(ctx); foremanDrawn = true; }
       this.scaled(ctx, w.x, w.y, this.k, () => this.drawWorker(ctx, w));
     }
     if (!foremanDrawn) this.drawForeman(ctx);
@@ -204,169 +224,304 @@ export class Scene2D extends FloorSim {
   }
 
   buildStatic(scale) {
-    const T = this.T;
+    const T = this.T, sh = this.sheet;
     const c = document.createElement('canvas');
-    c.width = Math.round((W + 120) * scale);
-    c.height = Math.round((H + 120) * scale);
+    c.width = Math.round(sh.w * scale);
+    c.height = Math.round(sh.h * scale);
     const g = c.getContext('2d');
     g.scale(scale, scale);
-    g.translate(60, 60);
-    // floor
-    g.fillStyle = T.floor;
-    rr(g, -30, -30, W + 60, H + 60, 40); g.fill();
-    g.strokeStyle = T.grid; g.lineWidth = 1;
-    for (let x = 0; x <= W; x += 40) { g.beginPath(); g.moveTo(x, -20); g.lineTo(x, H + 20); g.stroke(); }
-    for (let y = 0; y <= H; y += 40) { g.beginPath(); g.moveTo(-20, y); g.lineTo(W + 20, y); g.stroke(); }
+    g.translate(-sh.x, -sh.y);
+    const x0 = sh.x, y0 = sh.y, x1 = sh.x + sh.w, y1 = sh.y + sh.h;
+    // the sheet: deep paper, a soft glow behind the plan, fine + major grid (one major square = 1 m)
+    g.fillStyle = T.bg; g.fillRect(x0, y0, sh.w, sh.h);
+    const glow = g.createRadialGradient(W / 2, H / 2, 120, W / 2, H / 2, Math.max(sh.w, sh.h) * 0.6);
+    glow.addColorStop(0, T.sheetGlow); glow.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = glow; g.fillRect(x0, y0, sh.w, sh.h);
+    g.lineWidth = Math.max(1, 1 / scale);
+    for (let x = Math.ceil(x0 / 20) * 20; x <= x1; x += 20) { g.strokeStyle = x % 100 === 0 ? T.gridMajor : T.grid; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
+    for (let y = Math.ceil(y0 / 20) * 20; y <= y1; y += 20) { g.strokeStyle = y % 100 === 0 ? T.gridMajor : T.grid; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); }
+
+    // building slab
+    g.save();
+    g.shadowColor = T.shadow; g.shadowBlur = 34 * scale; g.shadowOffsetY = 12 * scale;
+    g.fillStyle = T.slab; rr(g, 8, -22, W - 16, H + 34, 40); g.fill();
+    g.restore();
+    g.strokeStyle = T.slabLine; g.lineWidth = 1.5; rr(g, 8, -22, W - 16, H + 34, 40); g.stroke();
+    // road stub out of the shipping dock, where the truck waits
+    const dk = ROOMS.dock;
+    g.fillStyle = T.aisle; g.fillRect(dk.x + dk.w + 2, dk.y + 126, x1 - dk.x - dk.w, 62);
+    g.setLineDash([16, 14]); g.strokeStyle = T.aisleLine; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(dk.x + dk.w + 16, dk.y + 180); g.lineTo(x1, dk.y + 180); g.stroke();
+    g.setLineDash([]);
     // aisles
     g.fillStyle = T.aisle;
-    rr(g, 10, UA - 40, W - 20, 80, 30); g.fill();
-    rr(g, 10, LA - 45, W - 20, 90, 30); g.fill();
-    for (const cx of CORRIDORS) { g.fillRect(cx - 32, UA, 64, LA - UA); }
-    g.setLineDash([18, 16]); g.strokeStyle = T.aisleLine; g.lineWidth = 3;
-    g.beginPath(); g.moveTo(40, UA); g.lineTo(W - 40, UA); g.stroke();
-    g.beginPath(); g.moveTo(40, LA); g.lineTo(W - 40, LA); g.stroke();
+    rr(g, 22, UA - 40, W - 44, LA + 44 - (UA - 40), 34); g.fill();
+    g.setLineDash([18, 16]); g.strokeStyle = T.aisleLine; g.lineWidth = 2.5;
+    g.beginPath(); g.moveTo(52, UA - 9); g.lineTo(W - 52, UA - 9); g.stroke();
+    g.beginPath(); g.moveTo(52, LA); g.lineTo(W - 52, LA); g.stroke();
     g.setLineDash([]);
-    // entrance mat
-    g.fillStyle = alpha('#d9b25f', 0.18); rr(g, -26, 488, 70, 64, 14); g.fill();
+    // entrance: threshold mat with an arrow in
+    g.fillStyle = alpha(T.gold, 0.1); rr(g, -56, 492, 98, 66, 14); g.fill();
+    g.setLineDash([6, 6]); g.strokeStyle = alpha(T.gold, 0.7); g.lineWidth = 1.6; rr(g, -56, 492, 98, 66, 14); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = T.gold; g.lineWidth = 2.5; g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(-36, 525); g.lineTo(18, 525); g.moveTo(6, 514); g.lineTo(18, 525); g.lineTo(6, 536); g.stroke();
+    this.note(g, 'ENTRY', -7, 476);
 
     for (const key of Object.keys(ROOMS)) this.drawRoom(g, key);
+    this.drawTitleBlock(g);
     this.static = c;
     this.staticScale = scale;
+    this.staticSheet = sh;
+  }
+
+  // small gold capitals used for annotations on the sheet
+  note(g, txt, x, y, align = 'center') {
+    g.save();
+    g.font = '700 14px ' + FONT;
+    try { g.letterSpacing = '1.4px'; } catch {}
+    g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = this.T.gold;
+    g.fillText(txt, x, y);
+    g.restore();
+  }
+
+  // header (title, scale, compass) and footer (station key) that use the spare height of the panel
+  drawTitleBlock(g) {
+    const T = this.T, sh = this.sheet;
+    const L = Math.max(sh.x + 44, SHEET.x0 + 4), R = Math.min(sh.x + sh.w - 44, SHEET.x1 - 4);
+    g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    // ---- header ----
+    const hb = SHEET.planTop - 26; // header baseline zone ends here
+    g.font = '650 46px ' + FONT; g.fillStyle = T.text;
+    g.fillText('Claude Factory', L, hb - 40);
+    const tw = g.measureText('Claude Factory').width;
+    g.font = '400 46px ' + FONT; g.fillStyle = T.faint;
+    g.fillText('Floor plan', L + tw + 18, hb - 40);
+    this.note(g, 'BLUEPRINT  ·  NORTH UP  ·  ONE GRID SQUARE = 1 M', L + 2, hb - 8, 'left');
+    // compass
+    const cx = R - 40, cy = hb - 46, cr = 34;
+    g.strokeStyle = T.wallInner; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, cr, 0, 7); g.stroke();
+    g.fillStyle = T.gold; g.beginPath(); g.moveTo(cx, cy - cr + 5); g.lineTo(cx + 10, cy + 6); g.lineTo(cx, cy); g.closePath(); g.fill();
+    g.fillStyle = alpha(T.gold, 0.45); g.beginPath(); g.moveTo(cx, cy - cr + 5); g.lineTo(cx - 10, cy + 6); g.lineTo(cx, cy); g.closePath(); g.fill();
+    g.strokeStyle = T.wallInner; g.beginPath(); g.moveTo(cx, cy + 6); g.lineTo(cx, cy + cr - 6); g.stroke();
+    this.note(g, 'N', cx, cy - cr - 13);
+    // scale bar
+    const sx = cx - cr - 360, sy = cy + 14;
+    for (let i = 0; i < 3; i++) { g.fillStyle = i % 2 ? alpha(T.gold, 0.25) : T.gold; g.fillRect(sx + i * 100, sy, 100, 7); }
+    g.strokeStyle = T.gold; g.lineWidth = 1.2; g.strokeRect(sx, sy, 300, 7);
+    g.font = '600 15px ' + FONT; g.fillStyle = T.soft; g.textAlign = 'center';
+    ['0', '1', '2', '3 m'].forEach((s, i) => g.fillText(s, sx + i * 100, sy - 9));
+    g.textAlign = 'left';
+    // ---- footer: station key ----
+    const fy = SHEET.planBot + 16, fh = sh.y + sh.h - fy;
+    g.strokeStyle = T.slabLine; g.lineWidth = 1.5; g.beginPath(); g.moveTo(L, fy); g.lineTo(R, fy); g.stroke();
+    const kx = L + (R - L) * 0.4;
+    this.note(g, 'LIVE FEED', L + 2, fy + 30, 'left');
+    this.note(g, 'STATION KEY', kx, fy + 30, 'left');
+    const keys = Object.keys(STATIONS), cols = 5, cw = (R - kx) / cols;
+    const rh = Math.max(50, Math.min(96, (fh - 110) / 2));
+    keys.forEach((k, i) => {
+      const st = STATIONS[k], x = kx + (i % cols) * cw, y = fy + 62 + Math.floor(i / cols) * rh;
+      g.fillStyle = alpha(st.tint, 0.22); rr(g, x, y, 26, 26, 8); g.fill();
+      g.strokeStyle = st.tint; g.lineWidth = 2; rr(g, x, y, 26, 26, 8); g.stroke();
+      g.textBaseline = 'top';
+      g.font = '650 19px ' + FONT; g.fillStyle = T.text; g.fillText(st.label, x + 36, y - 3);
+      g.font = '500 15.5px ' + FONT; g.fillStyle = T.soft; g.fillText(st.sub, x + 36, y + 20);
+    });
+    this.note(g, 'CLAUDE CO.  ·  SHEET A-01', R, sh.y + sh.h - 30, 'right');
+    g.textBaseline = 'alphabetic';
   }
 
   drawRoom(g, key) {
     const T = this.T;
     const r = ROOMS[key];
     const st = STATIONS[key];
-    // shadow
-    g.save();
-    g.shadowColor = T.shadow; g.shadowBlur = 30; g.shadowOffsetY = 10;
-    g.fillStyle = T.room; rr(g, r.x, r.y, r.w, r.h, 26); g.fill();
-    g.restore();
-    // tint wash
+    const night = this.themeName === 'night';
+    const R = 22, wTop = night ? 0.2 : 0.16, wBot = 0.05;
+    // floor with a wash of the station color
+    g.fillStyle = T.room; rr(g, r.x, r.y, r.w, r.h, R); g.fill();
     const grad = g.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
-    grad.addColorStop(0, alpha(st.tint, this.themeName === 'night' ? 0.10 : 0.10));
-    grad.addColorStop(1, alpha(st.tint, 0.02));
-    g.fillStyle = grad; rr(g, r.x, r.y, r.w, r.h, 26); g.fill();
-    // back wall lip
-    g.save(); rr(g, r.x, r.y, r.w, r.h, 26); g.clip();
-    g.fillStyle = T.lip; g.fillRect(r.x, r.y, r.w, 16);
-    g.fillStyle = alpha(st.tint, 0.35); g.fillRect(r.x, r.y + 16, r.w, 2);
-    g.restore();
-    g.strokeStyle = T.ring; g.lineWidth = 2; rr(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 25); g.stroke();
-    // door gap
+    grad.addColorStop(0, alpha(st.tint, wTop));
+    grad.addColorStop(1, alpha(st.tint, wBot));
+    g.fillStyle = grad; rr(g, r.x, r.y, r.w, r.h, R); g.fill();
+    // walls: a bright drawn line with a hairline inside it
+    g.strokeStyle = T.wallLine; g.lineWidth = 3; rr(g, r.x, r.y, r.w, r.h, R); g.stroke();
+    g.strokeStyle = T.wallInner; g.lineWidth = 1.2; rr(g, r.x + 7, r.y + 7, r.w - 14, r.h - 14, R - 6); g.stroke();
+
+    // openings. s = +1 when the room is below the wall line (top wall), -1 for a bottom wall.
+    const inside = (wy) => mix(T.room, st.tint, lerp(wTop, wBot, (wy - r.y) / r.h));
+    const gapH = (x, wy, half, leaf) => {
+      const s = wy === r.y ? 1 : -1;
+      g.fillStyle = T.slab; g.fillRect(x - half, wy - 3, half * 2, 6);
+      g.fillStyle = inside(wy); g.fillRect(x - half, s > 0 ? wy : wy - 10, half * 2, 10);
+      g.strokeStyle = T.gold; g.lineWidth = 2.6; g.lineCap = 'round';
+      for (const jx of [x - half, x + half]) { g.beginPath(); g.moveTo(jx, wy - 6); g.lineTo(jx, wy + 6); g.stroke(); }
+      if (!leaf) return;
+      const L = half * 2 - 6;
+      g.beginPath(); g.moveTo(x - half, wy); g.lineTo(x - half, wy + s * L); g.stroke();
+      g.strokeStyle = alpha(T.gold, 0.5); g.lineWidth = 1.2; g.setLineDash([4, 5]);
+      g.beginPath(); g.arc(x - half, wy, L, 0, s * Math.PI / 2, s < 0); g.stroke();
+      g.setLineDash([]);
+    };
+    const gapV = (wx, ya, yb, kind) => {
+      const s = wx === r.x ? 1 : -1;
+      g.fillStyle = T.slab; g.fillRect(wx - 3, ya, 6, yb - ya);
+      g.fillStyle = inside((ya + yb) / 2); g.fillRect(s > 0 ? wx : wx - 10, ya, 10, yb - ya);
+      g.strokeStyle = T.gold; g.lineWidth = 2.6; g.lineCap = 'round';
+      for (const jy of [ya, yb]) { g.beginPath(); g.moveTo(wx - 6, jy); g.lineTo(wx + 6, jy); g.stroke(); }
+      if (kind === 'double') {
+        const L = (yb - ya) / 2 - 4;
+        g.beginPath(); g.moveTo(wx, ya); g.lineTo(wx + s * L, ya); g.moveTo(wx, yb); g.lineTo(wx + s * L, yb); g.stroke();
+        g.strokeStyle = alpha(T.gold, 0.5); g.lineWidth = 1.2; g.setLineDash([4, 5]);
+        g.beginPath(); g.arc(wx, ya, L, 0, Math.PI / 2); g.stroke();
+        g.beginPath(); g.arc(wx, yb, L, 0, -Math.PI / 2, true); g.stroke();
+        g.setLineDash([]);
+      } else { // roll-up door
+        g.setLineDash([10, 7]); g.lineWidth = 2; g.beginPath(); g.moveTo(wx, ya + 8); g.lineTo(wx, yb - 8); g.stroke(); g.setLineDash([]);
+      }
+    };
     const d = doorOf(key);
-    g.fillStyle = T.aisle;
-    const top = d.y === r.y;
-    rr(g, d.x - 30, top ? r.y - 4 : r.y + r.h - 10, 60, 14, 6); g.fill();
-    g.fillStyle = alpha(st.tint, 0.5);
-    g.fillRect(d.x - 30, top ? r.y - 4 : r.y + r.h + 2, 60, 2);
-    // label
-    g.font = '650 19px Inter, "Segoe UI", system-ui, sans-serif';
-    g.fillStyle = T.text; g.textBaseline = 'top';
-    const lx = r.x + 22, ly = r.y + 28;
-    g.fillStyle = st.tint; rr(g, lx, ly + 5, 9, 9, 4.5); g.fill();
-    g.fillStyle = T.text; g.fillText(st.label, lx + 16, ly);
-    g.font = '500 13px Inter, "Segoe UI", system-ui, sans-serif'; g.fillStyle = T.faint;
-    g.fillText(st.sub, lx + 16, ly + 24);
+    gapH(d.x, d.y, 28, key !== 'pods');
+    if (key === 'pods') for (const dk of DESKS) gapH(dk.x, dk.row === 0 ? r.y : r.y + r.h, 17, false);
+    if (key === 'lobby') gapV(r.x, 488, 562, 'double');
+    if (key === 'dock') gapV(r.x + r.w, 464, 602, 'roll');
+
+    // title sits outside the room (above, or below for the bottom row) so workers and bubbles never cover it
+    const ty = r.y > 700 ? r.y + r.h + 11 : r.y - 31;
+    g.textBaseline = 'top'; g.textAlign = 'left';
+    g.fillStyle = st.tint; rr(g, r.x + 6, ty + 6, 11, 11, 5.5); g.fill();
+    g.font = '650 23px ' + FONT; g.fillStyle = T.text; g.fillText(st.label, r.x + 25, ty);
+    const tw = g.measureText(st.label).width;
+    g.font = '500 17.5px ' + FONT; g.fillStyle = T.soft; g.fillText(st.sub, r.x + 25 + tw + 12, ty + 4.5);
 
     const rnd = mulberry(key.length * 977 + r.x);
-    const F = (x, y, w, h, rad = 8, col = T.furniture) => { g.fillStyle = col; rr(g, x, y, w, h, rad); g.fill(); };
+    const P = (x, y, w, h, rad = 7, col = T.prop) => { g.fillStyle = col; rr(g, x, y, w, h, rad); g.fill(); g.strokeStyle = T.propLine; g.lineWidth = 1.4; g.stroke(); };
+    const O = (x, y, rad, col = T.prop) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, rad, 0, 7); g.fill(); g.strokeStyle = T.propLine; g.lineWidth = 1.4; g.stroke(); };
+    const plant = (x, y, s = 1) => {
+      g.fillStyle = T.leaf;
+      for (let i = 0; i < 7; i++) { g.beginPath(); g.ellipse(x + Math.cos(i * 0.9) * 9 * s, y + Math.sin(i * 0.9) * 9 * s, 9 * s, 4.5 * s, i * 0.9, 0, 7); g.fill(); }
+      O(x, y, 5.5 * s, '#b9774f');
+    };
     switch (key) {
       case 'archive': {
+        // shelves along the back wall, seen from above: rows of spines
         for (let s = 0; s < 3; s++) {
-          const sx = r.x + 40 + s * 130, sy = r.y + 70;
-          F(sx, sy, 110, 66, 8, T.furnitureHi);
-          for (let row = 0; row < 2; row++) {
-            let bx = sx + 6;
-            while (bx < sx + 100) {
-              const bw = 5 + rnd() * 7, bh = 22 + rnd() * 6;
-              g.fillStyle = shade(['#8fb3ff', '#ffb38a', '#7fe0b0', '#e2bd6a', '#c79bff', '#ff8fb8'][(rnd() * 6) | 0], this.themeName === 'night' ? -0.15 : 0.1);
-              rr(g, bx, sy + 6 + row * 31 + (28 - bh), bw, bh, 2); g.fill();
-              bx += bw + 1.5;
-            }
+          const sx = r.x + 25 + s * 134, sy = r.y + 14;
+          P(sx, sy, 122, 38, 7, T.propHi);
+          let bx = sx + 6;
+          while (bx < sx + 110) {
+            const bw = 5 + rnd() * 7;
+            g.fillStyle = shade(['#8fb3ff', '#ffb38a', '#7fe0b0', '#e2bd6a', '#c79bff', '#ff8fb8'][(rnd() * 6) | 0], night ? -0.12 : 0.05);
+            rr(g, bx, sy + 6 + rnd() * 4, bw, 24, 2); g.fill();
+            bx += bw + 1.6;
           }
         }
-        F(r.x + 120, r.y + 215, 200, 36, 12);
-        g.fillStyle = alpha('#ffd98a', 0.14); g.beginPath(); g.ellipse(r.x + 220, r.y + 233, 60, 22, 0, 0, 7); g.fill();
+        // long reading table with a lamp
+        P(r.x + 60, r.y + 174, 320, 26, 13, T.propHi);
+        g.fillStyle = alpha('#ffd98a', night ? 0.22 : 0.3); g.beginPath(); g.ellipse(r.x + 220, r.y + 187, 46, 18, 0, 0, 7); g.fill();
+        O(r.x + 220, r.y + 187, 5, '#ffe3a0');
+        for (const bx of [r.x + 104, r.x + 318]) { g.fillStyle = T.paper; rr(g, bx, r.y + 180, 24, 14, 2); g.fill(); g.strokeStyle = T.propLine; g.lineWidth = 1; g.beginPath(); g.moveTo(bx + 12, r.y + 180); g.lineTo(bx + 12, r.y + 194); g.stroke(); }
         break;
       }
       case 'office': {
-        g.fillStyle = T.glass; rr(g, r.x + 10, r.y + 10, r.w - 20, r.h - 20, 20); g.fill();
-        g.fillStyle = alpha('#e2bd6a', 0.08); g.beginPath(); g.ellipse(900, 180, 210, 90, 0, 0, 7); g.fill();
-        F(780, 170, 240, 52, 18, T.furnitureHi); // desk
-        F(642, 108, 52, 40, 10); // ticket printer
-        g.fillStyle = T.faint; g.font = '600 9px Inter, sans-serif'; g.fillText('TICKETS', 648, 152);
-        F(985, 236, 64, 40, 10); // inbox tray
-        g.fillText('INBOX', 1001, 280);
-        F(1110, 108, 44, 40, 10); // shipping chute
-        g.fillText('SHIP', 1120, 152);
-        // plant
-        g.fillStyle = '#5c8f6a'; for (let i = 0; i < 6; i++) { g.beginPath(); g.ellipse(668 + Math.cos(i) * 12, 262 + Math.sin(i * 1.7) * 8, 12, 6, i, 0, 7); g.fill(); }
-        F(656, 268, 24, 20, 6, '#a77d55');
+        // windows in the back wall
+        for (const wx of [700, 1100]) {
+          g.fillStyle = T.slab; g.fillRect(wx - 56, r.y - 4, 112, 8);
+          g.strokeStyle = T.glassLine; g.lineWidth = 1.6;
+          g.strokeRect(wx - 56, r.y - 4, 112, 8);
+          g.beginPath(); g.moveTo(wx - 56, r.y); g.lineTo(wx + 56, r.y); g.stroke();
+        }
+        // rug
+        g.fillStyle = alpha(T.gold, 0.07); g.beginPath(); g.ellipse(900, 196, 200, 78, 0, 0, 7); g.fill();
+        g.setLineDash([3, 6]); g.strokeStyle = alpha(T.gold, 0.35); g.lineWidth = 1.2; g.beginPath(); g.ellipse(900, 196, 200, 78, 0, 0, 7); g.stroke(); g.setLineDash([]);
+        P(642, 106, 52, 42, 10, T.propHi); this.note(g, 'TICKETS', 668, 163);
+        P(1106, 106, 52, 42, 10, T.propHi); this.note(g, 'SHIP', 1132, 163);
+        P(983, 236, 64, 36, 9); this.note(g, 'INBOX', 1015, 223);
+        O(900, 62, 15, T.propHi); g.strokeStyle = T.gold; g.lineWidth = 1.6; g.beginPath(); g.arc(900, 62, 9, 0, 7); g.stroke();
+        plant(652, 294, 1.1); plant(1150, 296, 0.95);
+        P(1128, 44, 34, 28, 7); g.fillStyle = '#ff7a7a'; g.beginPath(); g.arc(1145, 58, 3.5, 0, 7); g.fill();
         break;
       }
       case 'antenna': {
-        F(r.x + 40, r.y + 190, 70, 40, 10); F(r.x + r.w - 110, r.y + 190, 70, 40, 10);
-        F(r.x + 50, r.y + 90, 60, 44, 10); F(r.x + r.w - 110, r.y + 90, 60, 44, 10);
-        g.fillStyle = T.furnitureHi; g.beginPath(); g.arc(r.x + r.w / 2, r.y + 160, 54, 0, 7); g.fill();
+        // consoles on the side walls, the dish pad in the middle (the dish itself turns, see drawDynamicProps)
+        for (const cx of [r.x + 14, r.x + r.w - 46]) for (const cy of [r.y + 62, r.y + 166]) {
+          P(cx, cy, 32, 84, 8, T.propHi);
+          g.fillStyle = T.screen; rr(g, cx + 6, cy + 10, 20, 64, 4); g.fill();
+          g.strokeStyle = alpha('#b59cff', 0.8); g.lineWidth = 1.4; g.beginPath();
+          for (let i = 0; i <= 56; i += 4) g.lineTo(cx + 16 + Math.sin(i * 0.45) * 5 * Math.sin(i * 0.06), cy + 14 + i);
+          g.stroke();
+        }
+        O(r.x + r.w / 2, r.y + 90, 60, T.prop);
+        g.setLineDash([4, 7]); g.strokeStyle = alpha('#b59cff', 0.4); g.lineWidth = 1.3;
+        g.beginPath(); g.arc(r.x + r.w / 2, r.y + 90, 76, Math.PI * 0.05, Math.PI * 0.95); g.stroke(); g.setLineDash([]);
+        O(r.x + r.w - 72, r.y + 28, 7, T.propHi); g.fillStyle = '#ff5a5a'; g.beginPath(); g.arc(r.x + r.w - 72, r.y + 28, 3, 0, 7); g.fill();
         break;
       }
       case 'planning': {
-        F(r.x + 40, r.y + 60, r.w - 80, 70, 10, '#f4f1ea');
-        g.strokeStyle = 'rgba(0,0,0,0.08)'; g.lineWidth = 2; rr(g, r.x + 40, r.y + 60, r.w - 80, 70, 10); g.stroke();
-        F(r.x + 110, r.y + 175, 220, 60, 22);
-        for (let i = 0; i < 4; i++) { g.fillStyle = T.furnitureHi; g.beginPath(); g.arc(r.x + 140 + i * 55, r.y + 165, 9, 0, 7); g.fill(); g.beginPath(); g.arc(r.x + 140 + i * 55, r.y + 246, 9, 0, 7); g.fill(); }
+        // pin boards either side of the door (stickies are added live)
+        P(r.x + 20, r.y + 14, 162, 60, 6, T.paper);
+        P(r.x + 258, r.y + 14, 162, 60, 6, T.paper);
+        // round table with chairs
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.52; O(r.x + 220 + Math.cos(a) * 58, r.y + 226 + Math.sin(a) * 40, 9, T.prop); }
+        O(r.x + 220, r.y + 226, 42, T.propHi);
+        g.fillStyle = T.paper; g.save(); g.translate(r.x + 212, r.y + 220); g.rotate(-0.2); rr(g, -12, -9, 26, 18, 2); g.fill(); g.restore();
         break;
       }
       case 'workbench': {
-        for (let i = 0; i < 4; i++) {
-          const bx = r.x + 40 + i * 130;
-          F(bx, r.y + 80, 100, 50, 12, T.furnitureHi);
-          g.strokeStyle = alpha('#ff9f86', 0.6); g.lineWidth = 3;
-          g.beginPath(); g.arc(bx + 30, r.y + 105, 10, 0, 7); g.stroke();
-          g.beginPath(); g.arc(bx + 70, r.y + 105, 7, 0, 7); g.stroke();
+        // conveyor in two runs (the door is between them), robot arms behind, benches for the front row
+        for (const bx of [r.x + 30, r.x + 330]) {
+          P(bx, r.y + 52, 200, 34, 17, T.prop);
+          g.strokeStyle = T.wallInner; g.lineWidth = 1.5;
+          for (let x = bx + 20; x < bx + 190; x += 18) { g.beginPath(); g.moveTo(x, r.y + 57); g.lineTo(x, r.y + 81); g.stroke(); }
         }
-        // conveyor strip
-        F(r.x + 30, r.y + 175, r.w - 60, 26, 13, T.furniture);
-        g.strokeStyle = T.ring; g.lineWidth = 2;
-        for (let x = r.x + 50; x < r.x + r.w - 40; x += 24) { g.beginPath(); g.moveTo(x, r.y + 178); g.lineTo(x, r.y + 198); g.stroke(); }
+        for (const ax of [r.x + 130, r.x + 430]) {
+          g.strokeStyle = '#f2c14e'; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, r.y + 30); g.lineTo(ax + 20, r.y + 56); g.stroke();
+          O(ax, r.y + 30, 11, '#ff9f86'); O(ax + 20, r.y + 58, 5, '#ffd27a');
+        }
+        for (const bx of [700, 900, 1100]) {
+          P(bx - 48, r.y + 186, 96, 24, 8, T.propHi);
+          g.strokeStyle = alpha('#ff9f86', 0.9); g.lineWidth = 2.4; g.beginPath(); g.arc(bx - 26, r.y + 198, 6, 0, 7); g.stroke();
+          g.fillStyle = '#e46a6a'; rr(g, bx + 14, r.y + 193, 20, 10, 3); g.fill();
+        }
         break;
       }
       case 'engine': {
-        for (let i = 0; i < 5; i++) F(r.x + 40 + i * 76, r.y + 60, 56, 90, 8, T.furnitureHi);
-        for (let i = 0; i < 4; i++) F(r.x + 50 + i * 90, r.y + 180, 70, 30, 8);
+        // engine block with pistons, server racks (LEDs are live), two terminals for the front row
+        P(r.x + 18, r.y + 16, 166, 64, 12, night ? '#2c4a4a' : '#cfe3da');
+        for (let i = 0; i < 4; i++) { O(r.x + 44 + i * 38, r.y + 48, 13, T.propHi); O(r.x + 44 + i * 38, r.y + 48, 6, T.prop); }
+        for (let i = 0; i < 3; i++) P(r.x + 262 + i * 56, r.y + 16, 46, 64, 6, T.screen);
+        for (const tx of [1420, 1640]) P(tx - 31, r.y + 196, 62, 26, 7, T.propHi);
         break;
       }
       case 'switchboard': {
-        F(r.x + 30, r.y + 50, r.w - 60, 50, 10, T.furnitureHi);
-        for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) { g.fillStyle = T.screen; g.beginPath(); g.arc(r.x + 50 + i * 22, r.y + 62 + j * 13, 3.2, 0, 7); g.fill(); }
+        // patch panels either side of the door (lit jacks and cables are live)
+        for (const px of [r.x + 16, r.x + 192]) {
+          P(px, r.y + 12, 92, 40, 8, T.propHi);
+          for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { g.fillStyle = T.screen; g.beginPath(); g.arc(px + 13 + i * 22, r.y + 21 + j * 11, 3.2, 0, 7); g.fill(); }
+        }
         break;
       }
       case 'pods': {
-        DESKS.forEach((d, i) => {
-          const y = d.row === 0 ? d.y - 6 : d.y - 18;
-          F(d.x - 38, y, 76, 30, 10, T.furnitureHi);
-          F(d.x - 16, d.row === 0 ? y + 2 : y + 2, 32, 12, 4, T.screen);
+        DESKS.forEach((d) => {
+          const y = d.row === 0 ? d.y - 24 : d.y - 16;
+          P(d.x - 36, y, 72, 26, 9, T.propHi);
+          g.fillStyle = T.screen; rr(g, d.x - 15, y + (d.row === 0 ? 4 : 10), 30, 12, 4); g.fill();
         });
         break;
       }
       case 'lobby': {
-        // entrance door on the left wall
-        g.fillStyle = T.aisle; rr(g, r.x - 6, 490, 20, 64, 6); g.fill();
-        g.fillStyle = alpha('#d9b25f', 0.6); g.fillRect(r.x - 2, 490, 3, 64);
-        F(95, 508, 60, 30, 10, T.furnitureHi); // dispenser
-        g.fillStyle = T.faint; g.font = '600 9px Inter, sans-serif'; g.fillText('TICKETS', 105, 527);
-        F(250, 500, 26, 34, 6); // time clock
-        g.fillStyle = T.screen; g.beginPath(); g.arc(263, 512, 8, 0, 7); g.fill();
-        F(200, 570, 110, 22, 11); // bench
-        g.fillStyle = '#5c8f6a'; for (let i = 0; i < 6; i++) { g.beginPath(); g.ellipse(310 + Math.cos(i) * 10, 478 + Math.sin(i * 1.7) * 7, 11, 5, i, 0, 7); g.fill(); }
+        P(95, 492, 60, 36, 9, T.propHi); this.note(g, 'TICKETS', 125, 478);
+        O(300, 470, 14, T.paper); g.strokeStyle = '#3a3f5c'; g.lineWidth = 1.8; g.lineCap = 'round'; g.beginPath(); g.moveTo(300, 470); g.lineTo(300, 461); g.moveTo(300, 470); g.lineTo(306, 473); g.stroke();
+        P(196, 574, 116, 22, 11);
+        plant(328, 586, 0.9); plant(74, 588, 0.8);
         break;
       }
       case 'dock': {
-        F(r.x + 30, r.y + 120, 40, 34, 6, '#b48a5a'); F(r.x + 76, r.y + 128, 30, 26, 6, '#c49a68');
-        g.fillStyle = alpha('#e6c27a', 0.25);
-        for (let i = 0; i < 6; i++) g.fillRect(r.x + r.w - 18, r.y + 50 + i * 16, 10, 8);
+        P(1590, 450, 44, 40, 9, T.propHi);
+        // roller conveyor out to the truck
+        P(1640, 526, 108, 26, 8, T.prop);
+        g.strokeStyle = T.wallInner; g.lineWidth = 1.5;
+        for (let x = 1652; x < 1742; x += 12) { g.beginPath(); g.moveTo(x, 530); g.lineTo(x, 548); g.stroke(); }
+        P(1498, 552, 36, 36, 5, '#b48a5a'); P(1538, 564, 26, 24, 5, '#c49a68'); P(1503, 524, 26, 24, 5, '#c9a777');
         break;
       }
       default: break;
@@ -384,41 +539,29 @@ export class Scene2D extends FloorSim {
       gr.addColorStop(0, alpha(st.tint, this.T.lightAlpha * v * 1.4));
       gr.addColorStop(1, alpha(st.tint, 0));
       ctx.fillStyle = gr;
-      rr(ctx, r.x, r.y, r.w, r.h, 26); ctx.fill();
-      ctx.strokeStyle = alpha(st.tint, 0.55 * v); ctx.lineWidth = 2.5;
-      rr(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 25); ctx.stroke();
+      rr(ctx, r.x, r.y, r.w, r.h, 22); ctx.fill();
+      ctx.strokeStyle = alpha(st.tint, 0.8 * v); ctx.lineWidth = 3.5;
+      rr(ctx, r.x, r.y, r.w, r.h, 22); ctx.stroke();
     }
   }
 
   drawDynamicProps(ctx) {
     const T = this.T, t = this.time;
-    // office monitors
-    const f = this.foreman;
-    for (let i = 0; i < 3; i++) {
-      const mx = 830 + i * 50, my = 158;
-      ctx.fillStyle = T.screen; rr(ctx, mx - 20, my - 26, 40, 26, 5); ctx.fill();
-      const active = f.state !== 'idle';
-      ctx.fillStyle = active ? alpha(i === 1 ? '#e2bd6a' : '#8fb3ff', 0.9) : alpha('#8fb3ff', 0.35);
-      for (let l = 0; l < 4; l++) {
-        const wdt = active ? 8 + ((Math.sin(t * 7 + l * 2 + i) + 1) * 11) : 14 + l * 3;
-        ctx.fillRect(mx - 16, my - 22 + l * 5, wdt, 2.2);
-      }
-    }
     // inbox pile
     for (let i = 0; i < Math.min(this.inboxCount, 8); i++) {
       ctx.fillStyle = shade('#e6c27a', -0.05 * (i % 3));
-      rr(ctx, 995 + (i % 2) * 14, 262 - Math.floor(i / 2) * 7, 20, 10, 3); ctx.fill();
+      rr(ctx, 995 + (i % 2) * 14, 258 - Math.floor(i / 2) * 6, 20, 10, 3); ctx.fill();
     }
     // dish
     const ant = ROOMS.antenna;
     const busy = this.stationLight.antenna;
     const ang = t * (0.3 + busy * 2.5);
-    const dx = ant.x + ant.w / 2, dy = ant.y + 160;
+    const dx = ant.x + ant.w / 2, dy = ant.y + 90;
     ctx.save(); ctx.translate(dx, dy); ctx.rotate(ang);
-    ctx.fillStyle = '#d8dcf0'; ctx.beginPath(); ctx.ellipse(0, 0, 40, 26, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#b8bfdc'; ctx.beginPath(); ctx.ellipse(0, 0, 26, 16, 0, 0, 7); ctx.fill();
-    ctx.strokeStyle = '#9aa2c4'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(34, 0); ctx.stroke();
-    ctx.fillStyle = '#b59cff'; ctx.beginPath(); ctx.arc(34, 0, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = '#d8dcf0'; ctx.beginPath(); ctx.ellipse(0, 0, 42, 28, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#b8bfdc'; ctx.beginPath(); ctx.ellipse(0, 0, 28, 17, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#9aa2c4'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(36, 0); ctx.stroke();
+    ctx.fillStyle = '#b59cff'; ctx.beginPath(); ctx.arc(36, 0, 5, 0, 7); ctx.fill();
     ctx.restore();
     if (busy > 0.05) {
       for (let i = 0; i < 3; i++) {
@@ -427,68 +570,76 @@ export class Scene2D extends FloorSim {
         ctx.beginPath(); ctx.arc(dx, dy, 50 + ph * 90, 0, 7); ctx.stroke();
       }
     }
-    // engine racks LEDs + console text
+    // engine rack LEDs + terminal text
     const eng = ROOMS.engine; const eb = this.stationLight.engine;
-    for (let i = 0; i < 5; i++) for (let j = 0; j < 6; j++) {
-      const on = Math.sin(t * (3 + eb * 12) + i * 3.1 + j * 1.7) > (0.4 - eb * 0.6);
-      ctx.fillStyle = on ? (j % 3 === 0 ? '#ffc65c' : '#7fe0b0') : alpha('#7fe0b0', 0.15);
-      ctx.beginPath(); ctx.arc(eng.x + 52 + i * 76, eng.y + 76 + j * 12, 2.6, 0, 7); ctx.fill();
+    for (let i = 0; i < 3; i++) for (let c = 0; c < 3; c++) for (let j = 0; j < 4; j++) {
+      const n = i * 12 + c * 4 + j;
+      const on = Math.sin(t * (3 + eb * 12) + n * 3.1 + j * 1.7) > (0.4 - eb * 0.6);
+      ctx.fillStyle = on ? (n % 3 === 0 ? '#ffc65c' : '#7fe0b0') : alpha('#7fe0b0', 0.18);
+      ctx.beginPath(); ctx.arc(eng.x + 273 + i * 56 + c * 12, eng.y + 28 + j * 13, 2.6, 0, 7); ctx.fill();
     }
-    for (let i = 0; i < 4; i++) {
-      const x = eng.x + 50 + i * 90, y = eng.y + 180;
-      ctx.fillStyle = T.screen; rr(ctx, x + 6, y + 4, 58, 22, 4); ctx.fill();
-      ctx.fillStyle = alpha('#7fe0b0', 0.4 + eb * 0.6);
-      for (let l = 0; l < 3; l++) ctx.fillRect(x + 10, y + 8 + l * 6, 10 + ((Math.sin(t * (2 + eb * 8) + l + i) + 1) * 18), 2);
-    }
+    [1420, 1640].forEach((tx, i) => {
+      const x = tx - 31, y = eng.y + 196;
+      ctx.fillStyle = T.screen; rr(ctx, x + 5, y + 4, 52, 18, 4); ctx.fill();
+      ctx.fillStyle = alpha('#7fe0b0', 0.45 + eb * 0.55);
+      for (let l = 0; l < 3; l++) ctx.fillRect(x + 9, y + 7 + l * 5, 8 + ((Math.sin(t * (2 + eb * 8) + l + i) + 1) * 17), 2);
+    });
     // switchboard jacks + cables
     const sw = ROOMS.switchboard; const sb = this.stationLight.switchboard;
-    for (let i = 0; i < 10; i++) for (let j = 0; j < 3; j++) {
+    const jack = (i, j) => [sw.x + (i < 4 ? 29 : 205) + (i % 4) * 22, sw.y + 21 + j * 11];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
       const lit = Math.sin(t * (1 + sb * 9) + i * 1.3 + j * 2.2) > 0.6 - sb * 0.8;
-      if (lit) { ctx.fillStyle = alpha('#7ad3e8', 0.9); ctx.beginPath(); ctx.arc(sw.x + 50 + i * 22, sw.y + 62 + j * 13, 2.6, 0, 7); ctx.fill(); }
+      if (lit) { const [jx, jy] = jack(i, j); ctx.fillStyle = alpha('#7ad3e8', 0.95); ctx.beginPath(); ctx.arc(jx, jy, 2.7, 0, 7); ctx.fill(); }
     }
-    ctx.lineWidth = 2.5;
-    [['#ff8fb8', 2, 7], ['#ffc65c', 4, 1], ['#7ad3e8', 6, 9]].forEach(([col, a, b], i) => {
-      ctx.strokeStyle = alpha(col, 0.7);
-      ctx.beginPath(); ctx.moveTo(sw.x + 50 + a * 22, sw.y + 62 + i * 13);
-      ctx.quadraticCurveTo(sw.x + 50 + ((a + b) / 2) * 22, sw.y + 112 + Math.sin(t + i) * 4, sw.x + 50 + b * 22, sw.y + 62 + ((i + 1) % 3) * 13);
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    [['#ff8fb8', 0, 3], ['#ffc65c', 5, 7], ['#7ad3e8', 1, 2]].forEach(([col, a, b], i) => {
+      const [ax, ay] = jack(a, i), [bx, by] = jack(b, (i + 1) % 3);
+      ctx.strokeStyle = alpha(col, 0.8);
+      ctx.beginPath(); ctx.moveTo(ax, ay);
+      ctx.quadraticCurveTo((ax + bx) / 2, sw.y + 66 + Math.sin(t + i) * 3, bx, by);
       ctx.stroke();
     });
     // planning stickies
     const pl = ROOMS.planning;
-    for (let i = 0; i < this.stickies + 3; i++) {
+    for (let i = 0; i < Math.min(16, this.stickies + 3); i++) {
       const col = ['#ffd27a', '#ff9fb8', '#9fe0b8', '#a8c8ff'][i % 4];
-      const x = pl.x + 56 + (i % 9) * 38, y = pl.y + 68 + Math.floor(i / 9) * 26;
-      if (y > pl.y + 120) break;
+      const c = i % 8, x = (c < 4 ? pl.x + 28 : pl.x + 266) + (c % 4) * 38, y = pl.y + 20 + Math.floor(i / 8) * 25;
       ctx.fillStyle = col; ctx.save(); ctx.translate(x + 12, y + 10); ctx.rotate(Math.sin(i * 7.3) * 0.08); rr(ctx, -12, -10, 26, 20, 3); ctx.fill(); ctx.restore();
     }
-    // workbench conveyor motion
+    // conveyor motion
     const wb = ROOMS.workbench; const wbl = this.stationLight.workbench;
-    ctx.fillStyle = alpha('#ff9f86', 0.5 + wbl * 0.4);
-    for (let i = 0; i < 5; i++) {
-      const x = wb.x + 40 + (((t * (20 + wbl * 70)) + i * 100) % (wb.w - 90));
-      rr(ctx, x, wb.y + 179, 22, 18, 4); ctx.fill();
+    ctx.fillStyle = alpha('#ff9f86', 0.6 + wbl * 0.4);
+    for (const bx of [wb.x + 30, wb.x + 330]) for (let i = 0; i < 3; i++) {
+      const u = ((t * (16 + wbl * 60)) + i * 58) % 174;
+      ctx.globalAlpha = Math.min(1, u / 14, (174 - u) / 14);
+      rr(ctx, bx + 2 + u, wb.y + 60, 22, 18, 4); ctx.fill();
     }
+    ctx.globalAlpha = 1;
     // pod desk screens light up for occupied desks
     for (const w of this.workers.values()) {
       if (w.gone) continue;
       const d = DESKS[w.desk % DESKS.length];
-      const y = d.row === 0 ? d.y - 4 : d.y - 16;
-      ctx.fillStyle = alpha(w.color, w.state === 'think' ? 0.95 : 0.5);
-      rr(ctx, d.x - 14, y + 2, 28, 8, 3); ctx.fill();
+      const y = (d.row === 0 ? d.y - 24 : d.y - 16) + (d.row === 0 ? 4 : 10);
+      ctx.fillStyle = alpha(w.color, w.state === 'think' ? 0.95 : 0.55);
+      rr(ctx, d.x - 13, y + 2, 26, 8, 3); ctx.fill();
     }
-    // dock + truck
+    // the truck waits on the road outside the dock
     const dk = ROOMS.dock;
-    const tx = dk.x + dk.w - 70 + this.truck.x;
-    ctx.save();
-    ctx.globalAlpha = tx > W + 160 ? 0 : 1;
-    ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(tx + 70, dk.y + 160, 80, 10, 0, 0, 7); ctx.fill();
-    ctx.fillStyle = '#e9e4d8'; rr(ctx, tx, dk.y + 60, 110, 92, 10); ctx.fill();
-    ctx.fillStyle = '#d9b25f'; rr(ctx, tx + 110, dk.y + 88, 46, 64, 10); ctx.fill();
-    ctx.fillStyle = T.screen; rr(ctx, tx + 128, dk.y + 96, 22, 20, 5); ctx.fill();
-    ctx.fillStyle = '#2a2d3a'; [tx + 26, tx + 84, tx + 134].forEach((x) => { ctx.beginPath(); ctx.arc(x, dk.y + 154, 11, 0, 7); ctx.fill(); });
-    ctx.fillStyle = '#b8902f'; ctx.font = '700 12px Inter, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('CLAUDE CO.', tx + 55, dk.y + 112);
-    for (let i = 0; i < this.truck.crates; i++) { ctx.fillStyle = '#c49a68'; rr(ctx, tx + 12 + i * 26, dk.y + 124, 22, 20, 4); ctx.fill(); }
-    ctx.restore();
+    const tx = dk.x + dk.w + 16 + this.truck.x, ty = dk.y + 76;
+    const ta = Math.max(0, Math.min(1, 1 - (this.truck.x - 30) / 110));
+    if (ta > 0) {
+      ctx.save();
+      ctx.globalAlpha = ta;
+      ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(tx + 66, ty + 92, 74, 8, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ece7db'; rr(ctx, tx, ty, 94, 80, 10); ctx.fill();
+      ctx.fillStyle = '#d9b25f'; rr(ctx, tx + 94, ty + 24, 40, 56, 10); ctx.fill();
+      ctx.fillStyle = T.screen; rr(ctx, tx + 110, ty + 32, 19, 18, 5); ctx.fill();
+      ctx.fillStyle = '#2a2d3a'; [tx + 22, tx + 70, tx + 114].forEach((x) => { ctx.beginPath(); ctx.arc(x, ty + 83, 10, 0, 7); ctx.fill(); });
+      ctx.fillStyle = '#8f96ab'; [tx + 22, tx + 70, tx + 114].forEach((x) => { ctx.beginPath(); ctx.arc(x, ty + 83, 4, 0, 7); ctx.fill(); });
+      ctx.fillStyle = '#b8902f'; ctx.font = '700 11.5px ' + FONT; ctx.textAlign = 'center'; ctx.fillText('CLAUDE CO.', tx + 47, ty + 30);
+      for (let i = 0; i < Math.min(3, this.truck.crates); i++) { ctx.fillStyle = '#c49a68'; rr(ctx, tx + 9 + i * 27, ty + 46, 22, 20, 4); ctx.fill(); }
+      ctx.restore();
+    }
     ctx.textAlign = 'left';
   }
 
@@ -543,38 +694,54 @@ export class Scene2D extends FloorSim {
 
   drawStationBadges(ctx) {
     const occ = this.occupancy || {};
-    ctx.font = '700 11px Inter, "Segoe UI", sans-serif';
+    ctx.font = '700 15px ' + FONT;
     for (const key of Object.keys(occ)) {
       if (!ROOMS[key] || key === 'office') continue;
       const r = ROOMS[key];
       const n = occ[key];
       const txt = `${n} working`;
-      const w = ctx.measureText(txt).width + 18;
-      const x = r.x + r.w - w - 18, y = r.y + 26;
-      ctx.fillStyle = alpha(STATIONS[key].tint, 0.9); rr(ctx, x, y, w, 20, 10); ctx.fill();
-      ctx.fillStyle = '#1a1d2b'; ctx.fillText(txt, x + 9, y + 14);
+      const w = ctx.measureText(txt).width + 22;
+      const x = r.x + r.w - w - 4, y = r.y > 700 ? r.y + r.h + 9 : r.y - 33;
+      ctx.fillStyle = alpha(STATIONS[key].tint, 0.95); rr(ctx, x, y, w, 25, 12.5); ctx.fill();
+      ctx.fillStyle = '#1a1d2b'; ctx.fillText(txt, x + 11, y + 17.5);
     }
   }
 
+  // The foreman sits behind his desk: chair, then him, then the desk and monitors over his lap.
   drawForeman(ctx) {
     const f = this.foreman, T = this.T, t = this.time;
     const x = FOREMAN_POS.x, y = FOREMAN_POS.y;
     const bob = f.state === 'typing' ? Math.sin(t * 18) * 1.2 : Math.sin(t * 2) * 1;
-    // chair
-    ctx.fillStyle = T.furniture; rr(ctx, x - 26, y - 10, 52, 30, 12); ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.2)'; ctx.beginPath(); ctx.ellipse(x, y + 22, 26, 7, 0, 0, 7); ctx.fill();
     const kf = Math.max(1, (this.k || 1) * 0.8);
+    const edge = () => { ctx.strokeStyle = T.propLine; ctx.lineWidth = 1.4; ctx.stroke(); };
+    ctx.fillStyle = T.prop; rr(ctx, x - 31, y - 64, 62, 80, 18); ctx.fill(); edge();
     drawAxo(ctx, {
-      x, y: y + 14 + bob, morph: morphOf('gold'), scale: 1.45 * kf, dir: 1, phase: 0, walking: false, blink: f.blink, T, hat: 'crown',
+      x, y: y + 28 + bob, morph: morphOf('gold'), scale: 1.45 * kf, dir: 1, phase: 0, walking: false, blink: f.blink, T, hat: 'crown',
       look: f.state === 'thinking' ? Math.sin(t * 1.5) * 0.6 : 0, arms: f.state === 'typing' ? 'type' : f.state === 'dispatching' ? 'wave' : 'rest', t,
-      selected: this.selected === 'foreman' || this.hover === 'foreman', faceMode: f.state === 'thinking' ? 'think' : 'normal',
+      selected: this.selected === 'foreman' || this.hover === 'foreman', faceMode: f.state === 'thinking' ? 'think' : 'normal', noShadow: true,
     });
-    // name
-    ctx.font = '700 12px Inter, "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+    // desk
+    ctx.save(); ctx.shadowColor = T.shadow; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
+    ctx.fillStyle = T.propHi; rr(ctx, x - 128, y + 10, 256, 58, 20); ctx.fill(); ctx.restore();
+    rr(ctx, x - 128, y + 10, 256, 58, 20); edge();
+    // monitors on the desk
+    const active = f.state !== 'idle';
+    for (let i = 0; i < 3; i++) {
+      const mx = x - 80 + i * 80, my = y + 24;
+      ctx.fillStyle = T.propLine; ctx.fillRect(mx - 3, my - 2, 6, 8);
+      ctx.fillStyle = T.screen; rr(ctx, mx - 25, my - 30, 50, 30, 6); ctx.fill();
+      ctx.fillStyle = active ? alpha(i === 1 ? '#e2bd6a' : '#8fb3ff', 0.95) : alpha('#8fb3ff', 0.4);
+      for (let l = 0; l < 4; l++) {
+        const wdt = active ? 9 + ((Math.sin(t * 7 + l * 2 + i) + 1) * 14) : 16 + l * 4;
+        ctx.fillRect(mx - 19, my - 25 + l * 6, wdt, 2.6);
+      }
+    }
+    // nameplate on the desk front
+    ctx.font = '700 15px ' + FONT; ctx.textAlign = 'center';
     const label = 'Foreman';
-    const lw = ctx.measureText(label).width + 20;
-    ctx.fillStyle = alpha('#e2bd6a', 0.95); rr(ctx, x - lw / 2, y + 30, lw, 20, 10); ctx.fill();
-    ctx.fillStyle = '#1a1d2b'; ctx.fillText(label, x, y + 44);
+    const lw = ctx.measureText(label).width + 26;
+    ctx.fillStyle = alpha('#e2bd6a', 0.97); rr(ctx, x - lw / 2, y + 34, lw, 25, 12.5); ctx.fill();
+    ctx.fillStyle = '#1a1d2b'; ctx.fillText(label, x, y + 52);
     ctx.textAlign = 'left';
   }
 
@@ -599,7 +766,7 @@ export class Scene2D extends FloorSim {
   drawNameTag(ctx, w) {
     if (w.alpha < 0.3) return;
     const sel = w.id === this.selected || w.id === this.hover;
-    ctx.font = '700 10.5px Inter, "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+    ctx.font = '700 11.5px Inter, "Segoe UI", sans-serif'; ctx.textAlign = 'center';
     const tw = ctx.measureText(w.name).width + 14;
     ctx.globalAlpha = w.alpha;
     ctx.fillStyle = sel ? w.color : alpha('#141724', 0.78);

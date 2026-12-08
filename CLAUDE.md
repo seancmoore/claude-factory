@@ -20,8 +20,11 @@ shifts, per-worker cost, auto-resume). Zero npm dependencies, no build step. Ope
 - `server/crew.js`: saved workers ("hires") + factory profiles; `agentsFor()` builds the `--agents` JSON file;
   `foremanPrompt()` builds the appended system prompt (written to `data/runs/<id>/foreman.md`).
 - `server/limits.js`: parses "resets 2:30am (America/New_York)" for auto-resume.
-- `server/demo.js`: scripted shifts as raw stream-json (shopping one uses the saved shopping crew ids).
+- `server/demo.js`: scripted shifts as raw stream-json (shopping one uses the saved shopping crew ids). The prompt
+  picks the scenario; "rush hour" is the 12-worker stress floor (sub-hire, failed worker, background worker, two answers).
 - `public/sim.js`: shared simulation (rooms, slots, routing, worker action queue with lag-aware hurry, morph palettes).
+  `deskUse[i]` holds the owning worker id; `handoffs` lists report/sub-hire arcs for renderers.
+- `test/server.test.js` (normalizer, demos, limits, crew) and `test/sim.test.js` (loads `public/sim.js` in node).
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
 - `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` used by roster/Hiring hall avatars.

@@ -3,7 +3,133 @@
 
 const SCENARIOS = [
   {
-    match: /shop|buy|deal|price|cheap|sneaker|jacket|gift/i,
+    // A deliberately crowded floor: 12 workers, every room in use, a sub-hire, a failed worker and a background
+    // worker that outlives the first answer. Used to look at crowding, slot overflow and catch-up without tokens.
+    id: 'rush', profileId: 'auto', stagger: 320,
+    match: /\b(rush|stress|busy)\b/i,
+    prompt: 'Rush hour: checkout is slow on launch day. Find the cause, patch what is safe, and tell me what is still open.',
+    plan: "All hands for this one. I'm sending eleven workers at once: log readers, two profilers, a fixer, a tracker sweep, a status check and a background test run. Anyone who needs a second pair of hands can hire their own helper.",
+    interim: "## First pass: the slow query is patched\n\nThe checkout slowdown comes from an unindexed lookup on `orders.customer_id`. The profiler hired a helper to add the index, and the p95 is back under 300 ms.\n\nOne worker could not reach the payments sandbox, and the end-to-end suite is still running in the background. I'll report again when it lands.",
+    workers: [
+      {
+        type: 'Explore', description: 'Read the checkout error logs',
+        steps: [
+          ['Glob', { pattern: 'logs/checkout-*.log' }, '14 files'],
+          ['Grep', { pattern: 'timeout|ECONNRESET' }, 'checkout-0412.log:881\ncheckout-0412.log:902 ...'],
+          ['Read', { file_path: 'logs/checkout-0412.log' }, '12:01:07 WARN slow query 4.2s orders.customer_id'],
+        ],
+        report: 'The logs show 312 slow-query warnings since noon, all on the orders lookup by customer_id.',
+      },
+      {
+        type: 'Explore', description: 'Trace the checkout request path',
+        steps: [
+          ['Grep', { pattern: 'router.post\\(.*/checkout' }, 'src/routes/checkout.js:18'],
+          ['Read', { file_path: 'src/routes/checkout.js' }, 'router.post("/checkout", loadCart, loadOrders, charge)'],
+          ['Read', { file_path: 'src/db/orders.js' }, 'SELECT * FROM orders WHERE customer_id = $1'],
+          ['TodoWrite', { todos: [{ content: 'Map the request path', status: 'completed' }, { content: 'Flag the slow hop', status: 'in_progress' }] }, 'Todos updated'],
+        ],
+        report: 'Checkout runs loadCart, loadOrders, then charge. loadOrders does a full scan of orders for every request.',
+      },
+      {
+        type: 'general-purpose', description: 'Profile the orders query',
+        steps: [
+          ['Read', { file_path: 'src/db/schema.sql' }, 'CREATE TABLE orders ( id serial, customer_id int, ... )'],
+          ['Bash', { command: 'psql -c "EXPLAIN ANALYZE SELECT * FROM orders WHERE customer_id = 42"' }, 'Seq Scan on orders  (actual time=0.02..4180.11 rows=17)'],
+          ['Bash', { command: 'psql -c "\\d orders"' }, 'Indexes: "orders_pkey" PRIMARY KEY, btree (id)'],
+        ],
+        sub: {
+          after: 1, type: 'general-purpose', description: 'Add the missing index',
+          steps: [
+            ['Write', { file_path: 'migrations/0042_orders_customer_idx.sql', content: 'CREATE INDEX CONCURRENTLY orders_customer_idx ON orders (customer_id);' }, 'File created successfully'],
+            ['Bash', { command: 'npm run migrate -- 0042' }, 'Applied 0042_orders_customer_idx (11.4s)'],
+            ['Bash', { command: 'psql -c "EXPLAIN ANALYZE SELECT * FROM orders WHERE customer_id = 42"' }, 'Index Scan using orders_customer_idx  (actual time=0.03..0.09 rows=17)'],
+          ],
+          report: 'Added orders_customer_idx. The lookup went from 4.2 s to under 1 ms.',
+        },
+        report: 'The orders lookup was a 4.2 s sequential scan. I hired a helper to add the index, and it now takes under 1 ms.',
+      },
+      {
+        type: 'general-purpose', description: 'Sweep the issue tracker',
+        steps: [
+          ['ToolSearch', { query: 'select:mcp__github__search_issues' }, '1 tool loaded'],
+          ['mcp__github__search_issues', { query: 'checkout slow is:open' }, '3 open issues: #481, #486, #490'],
+          ['mcp__github__get_issue', { number: 486 }, '#486 Checkout spinner hangs for 5s (14 reactions)'],
+          ['Read', { file_path: 'CHANGELOG.md' }, '## 4.12.0\n- Order history on the checkout page'],
+        ],
+        report: 'Three open issues describe the same hang (#481, #486, #490). All started with 4.12.0, which added order history to checkout.',
+      },
+      {
+        type: 'general-purpose', description: 'Check the error monitor',
+        steps: [
+          ['mcp__sentry__list_events', { project: 'storefront', query: 'transaction:/checkout' }, '1,204 events, p95 4.6s'],
+          ['mcp__sentry__get_event', { id: 'e7f3' }, 'span db.query 4,180 ms (orders)'],
+          ['Grep', { pattern: 'tracesSampleRate' }, 'src/monitor.js:9'],
+        ],
+        report: 'Monitoring agrees: p95 for /checkout is 4.6 s and one database span accounts for almost all of it.',
+      },
+      {
+        type: 'general-purpose', description: 'Chart the latency timeline',
+        steps: [
+          ['Read', { file_path: 'metrics/checkout-latency.csv' }, 'ts,p50,p95\n11:00,180,260\n12:00,2100,4600'],
+          ['Skill', { skill: 'dataviz' }, 'Skill loaded'],
+          ['Write', { file_path: 'reports/checkout-latency.html', content: '<svg> ... </svg>' }, 'File created successfully'],
+        ],
+        report: 'Wrote reports/checkout-latency.html. Latency jumped at 12:00 PM, the minute 4.12.0 went out.',
+      },
+      {
+        type: 'web-fetch', description: 'Check the payment provider status',
+        steps: [
+          ['WebSearch', { query: 'payment provider status page incidents today' }, '5 results'],
+          ['WebFetch', { url: 'https://status.example-pay.com/' }, 'All systems operational'],
+          ['WebFetch', { url: 'https://status.example-pay.com/history' }, 'No incidents in the last 7 days'],
+        ],
+        report: 'The payment provider reports no incidents today or this week, so the slowdown is ours.',
+      },
+      {
+        type: 'general-purpose', description: 'Test the payments sandbox',
+        fail: true,
+        steps: [
+          ['Read', { file_path: 'config/payments.sandbox.json' }, '{ "baseUrl": "https://sandbox.example-pay.com" }'],
+          ['WebFetch', { url: 'https://sandbox.example-pay.com/v1/health' }, 'Error: 401 Unauthorized', true],
+          ['Bash', { command: 'curl -s -o /dev/null -w "%{http_code}" https://sandbox.example-pay.com/v1/health' }, '401', true],
+        ],
+        report: 'Could not reach the payments sandbox: every call returns 401. The sandbox key in config looks expired.',
+      },
+      {
+        type: 'general-purpose', description: 'Add a slow-query alert',
+        steps: [
+          ['Grep', { pattern: 'alert\\(' }, 'ops/alerts.js:4\nops/alerts.js:31'],
+          ['Read', { file_path: 'ops/alerts.js' }, 'export const alerts = [ ... ]'],
+          ['Edit', { file_path: 'ops/alerts.js', old_string: '];', new_string: "  { name: 'slow-query', over: '1s' },\n];" }, 'The file has been updated.'],
+          ['Bash', { command: 'npm run lint -- ops/alerts.js' }, 'No problems found'],
+        ],
+        report: 'Added a slow-query alert that fires when any query takes over 1 s.',
+      },
+      {
+        type: 'Plan', description: 'Draft the customer update',
+        steps: [
+          ['Read', { file_path: 'docs/incident-template.md' }, '# Incident update\n## What happened'],
+          ['TodoWrite', { todos: [{ content: 'What happened', status: 'completed' }, { content: 'What we fixed', status: 'in_progress' }, { content: 'What is next', status: 'pending' }] }, 'Todos updated'],
+          ['Write', { file_path: 'docs/incident-0412.md', content: '# Checkout slowdown, April 12 ...' }, 'File created successfully'],
+        ],
+        report: 'Drafted docs/incident-0412.md: what happened, what was fixed, and what is still open.',
+      },
+      {
+        type: 'general-purpose', description: 'Run the end-to-end suite',
+        background: true, delay: 5000,
+        steps: [
+          ['Read', { file_path: 'e2e/checkout.spec.js' }, 'test("guest checkout", async ({ page }) => { ... })'],
+          ['Bash', { command: 'npm run build' }, 'built in 21.3s'],
+          ['Bash', { command: 'npx playwright test e2e/checkout.spec.js' }, '18 passed (1.4m)'],
+        ],
+        report: 'End-to-end checkout suite: 18 of 18 passed against the patched build.',
+      },
+    ],
+    final: "## Rush hour report\n\n| Item | Status |\n|---|---|\n| Slow checkout | **Fixed.** Missing index on `orders.customer_id`, now added |\n| Slow-query alert | Added, fires over 1 s |\n| End-to-end suite | 18 of 18 passed in the background run |\n| Payments sandbox | **Still open.** Every call returns 401, the sandbox key looks expired |\n\nThe incident note is in `docs/incident-0412.md` and the latency chart is in `reports/checkout-latency.html`.",
+  },
+  {
+    id: 'shopping', profileId: 'shopping',
+    match: /\b(shop(ping|per)?|buy|deals?|prices?|cheap(er|est)?|sneakers?|jackets?|gifts?)\b/i,
     prompt: 'Find me the best winter jacket under $200. Check prices, reviews and sizing, and tell me which one to buy.',
     plan: "I'll send my saved shopping crew: Penny hunts the lowest prices, Quinn checks build quality, and Vera reads the reviews for red flags. Then I'll pick one.",
     workers: [
@@ -39,6 +165,7 @@ const SCENARIOS = [
     final: "## Buy the Trail Parka\n\n| Jacket | Price | Warmth | Red flags |\n|---|---|---|---|\n| **Trail Parka** | **$127** with COLD15 | Good, best in wet snow | Runs large, size down |\n| Summit Down | $189 | Warmest | Down leaks after a season |\n\nPenny found it at $127 with code **COLD15**, Quinn says it handles wet weather better, and Vera found no durability complaints. Size down a half size.",
   },
   {
+    id: 'site', profileId: 'auto',
     match: /site|web|perf|speed|page|audit|a11y/i,
     prompt: 'Audit the landing page for performance and accessibility problems and fix the easy ones.',
     plan: "I'll split this into four parallel jobs: a bundle-size audit, an accessibility sweep, an image check, and a quick look at how the site performs live. Then I'll apply the safe fixes.",
@@ -88,6 +215,7 @@ const SCENARIOS = [
     final: "## Shift report\n\n**Fixed**\n- Hero image converted to WebP: 2.4 MB down to 214 KB (this was the 4.1 s LCP).\n- Added alt text to 2 images and an aria-label to the close button. pa11y: 0 issues.\n\n**Recommended next**\n- Switch `import * as THREE` to named imports in `scene.js` and `lights.js` (about 180 kB smaller bundle).\n- Convert `about.jpg` (880 KB) to WebP too.",
   },
   {
+    id: 'keyboards', profileId: 'auto',
     match: /.*/,
     prompt: 'Research the best budget mechanical keyboards, compare the top three, and write a short buying guide to keyboards.md.',
     plan: "I'll send three researchers out in parallel, one per price tier, plus a writer who drafts the guide once the numbers are in.",
@@ -136,11 +264,27 @@ const SCENARIOS = [
   },
 ];
 
+// Rush hour opens with the whole crew reading the same brief, so the Archive (8 spots) overflows and the team
+// can see how a packed room looks. The long hold keeps them there until the late arrivals have walked in.
+for (const w of SCENARIOS.find((s) => s.id === 'rush').workers) {
+  w.steps.unshift(['Read', { file_path: 'docs/incident-brief.md' }, '# Checkout is slow\nStarted 12:00 PM. Customers report a 5 second hang on Pay.', false, 11000]);
+  if (w.sub) w.sub.after++;
+}
+
 const rid = () => 'toolu_demo' + Math.random().toString(36).slice(2, 12);
 const tid = () => 'a' + Math.random().toString(16).slice(2, 15);
 const mid = () => 'msg_demo' + Math.random().toString(36).slice(2, 12);
 
-// Build a timeline [{at, raw}] for a prompt.
+// Build a timeline [{at, raw}] for a prompt. Also returns which scenario was picked (`scenario`) and the factory
+// it belongs to (`profileId`), so the server labels the shift from the scenario and not from the prompt text.
+//
+// Worker options beyond type/description/steps/report:
+//   delay       ms added before the hire
+//   fail        the hand-back comes back with is_error (the worker shows as failed)
+//   background  hired with run_in_background; the foreman answers once without it, then again when it lands
+//   sub         { after, ...worker }: a helper this worker hires itself after step index `after`
+// A step is [toolName, input, resultText, forceError, holdMs]. forceError true or false fixes the outcome
+// (left out, Bash fails at random); holdMs replaces the usual 2.6 to 5.2 s the tool takes.
 function buildTimeline(prompt) {
   const sc = SCENARIOS.find((s) => s.match.test(prompt || '')) || SCENARIOS[SCENARIOS.length - 1];
   const session = 'demo-' + Math.random().toString(36).slice(2, 10);
@@ -154,18 +298,24 @@ function buildTimeline(prompt) {
   t += 600;
   at(t, { type: 'assistant', parent_tool_use_id: null, message: { id: mid(), model: 'demo-foreman', content: [{ type: 'text', text: sc.plan }], usage: { input_tokens: 2, cache_read_input_tokens: 14000, output_tokens: 120 } } });
 
-  let maxEnd = t;
+  const t0 = t;
   let totalTools = 0;
-  sc.workers.forEach((w, i) => {
+  // Emits one worker's whole life starting at `start`; returns when its report is handed back.
+  // parentId is the hiring worker's Agent tool_use id for a sub-hire, or null when the foreman hires.
+  // notBefore holds a background worker's last tool open until that time.
+  const emitWorker = (w, start, parentId, notBefore = 0) => {
     const id = rid();
     const task = tid();
-    let wt = t + 700 + i * 650 + (w.delay || 0);
-    at(wt, { type: 'assistant', parent_tool_use_id: null, message: { id: mid(), content: [{ type: 'tool_use', id, name: 'Agent', input: { description: w.description, subagent_type: w.type, prompt: `${w.description}. Report back with specifics.`, run_in_background: false } }] } });
+    let wt = start;
+    at(wt, { type: 'assistant', parent_tool_use_id: parentId, message: { id: mid(), content: [{ type: 'tool_use', id, name: 'Agent', input: { description: w.description, subagent_type: w.type, prompt: `${w.description}. Report back with specifics.`, run_in_background: !!w.background } }] } });
     wt += 250;
-    at(wt, { type: 'system', subtype: 'task_started', task_id: task, tool_use_id: id, description: w.description, subagent_type: w.type, is_backgrounded: false, spawn_depth: 1, prompt: w.description });
-    wt += jitter(2600, 3800); // walk in from the door
+    at(wt, { type: 'system', subtype: 'task_started', task_id: task, tool_use_id: id, description: w.description, subagent_type: w.type, is_backgrounded: !!w.background, spawn_depth: parentId ? 2 : 1, prompt: w.description });
+    if (w.background) {
+      at(wt + 120, { type: 'user', parent_tool_use_id: parentId, message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: `Async agent launched successfully. agentId: ${task}. The agent is working in the background. You will be notified when it completes.` }] }] } });
+    }
+    wt += parentId ? jitter(1200, 1800) : jitter(2600, 3800); // walk in from the door (a sub-hire is already inside)
     let tokens = 12000;
-    w.steps.forEach(([name, input, result], s) => {
+    w.steps.forEach(([name, input, result, forceError, holdMs], s) => {
       const tu = rid();
       if (s === 0 || Math.random() < 0.4) {
         at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), content: [{ type: 'thinking', thinking: '' }] } });
@@ -173,32 +323,56 @@ function buildTimeline(prompt) {
       }
       const usage = { input_tokens: 3, cache_read_input_tokens: Math.round(jitter(8000, 20000)), cache_creation_input_tokens: Math.round(jitter(500, 3000)), output_tokens: Math.round(jitter(80, 400)) };
       at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), model: 'demo-worker', content: [{ type: 'tool_use', id: tu, name, input }], usage } });
-      wt += jitter(2600, 5200); // walk + work
-      const isError = name === 'Bash' && Math.random() < 0.12;
-      at(wt, { type: 'user', parent_tool_use_id: id, message: { content: [{ type: 'tool_result', tool_use_id: tu, content: isError ? 'Error: command exited with code 1' : result, is_error: isError }] } });
+      wt += holdMs || jitter(2600, 5200); // walk + work
+      if (s === w.steps.length - 1) wt = Math.max(wt, notBefore);
+      const isError = !!forceError || (name === 'Bash' && forceError === undefined && Math.random() < 0.12);
+      at(wt, { type: 'user', parent_tool_use_id: id, message: { content: [{ type: 'tool_result', tool_use_id: tu, content: isError ? (forceError ? result : 'Error: command exited with code 1') : result, is_error: isError }] } });
       tokens += Math.round(jitter(1500, 4000));
       totalTools++;
-      at(wt + 50, { type: 'system', subtype: 'task_progress', task_id: task, tool_use_id: id, description: w.steps[s + 1] ? `Working on ${w.description.toLowerCase()}` : 'Writing report', last_tool_name: name, usage: { total_tokens: tokens, tool_uses: s + 1, duration_ms: Math.round(wt - t) } });
+      at(wt + 50, { type: 'system', subtype: 'task_progress', task_id: task, tool_use_id: id, description: w.steps[s + 1] ? `Working on ${w.description.toLowerCase()}` : 'Writing report', last_tool_name: name, usage: { total_tokens: tokens, tool_uses: s + 1, duration_ms: Math.round(wt - t0) } });
       wt += jitter(300, 900);
+      // The Agent call blocks its caller, so the parent carries on only after the helper reports back.
+      if (w.sub && (w.sub.after ?? 0) === s) wt = emitWorker(w.sub, wt, id) + jitter(500, 1100);
     });
+    const status = w.fail ? 'failed' : 'completed';
     at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), content: [{ type: 'text', text: w.report }] } });
     wt += 800;
-    at(wt, { type: 'system', subtype: 'task_updated', task_id: task, patch: { status: 'completed' } });
-    at(wt + 30, { type: 'system', subtype: 'task_notification', task_id: task, tool_use_id: id, status: 'completed', summary: w.report, usage: { total_tokens: tokens, tool_uses: w.steps.length, duration_ms: Math.round(wt - t) } });
-    at(wt + 60, { type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: '[Subagent hand-back] The report follows:\n  ' + w.report }] }] } });
-    maxEnd = Math.max(maxEnd, wt + 60);
-  });
+    at(wt, { type: 'system', subtype: 'task_updated', task_id: task, patch: { status } });
+    at(wt + 30, { type: 'system', subtype: 'task_notification', task_id: task, tool_use_id: id, status, summary: w.report, usage: { total_tokens: tokens, tool_uses: w.steps.length, duration_ms: Math.round(wt - t0) } });
+    // A background worker already returned its launch note; its report reaches the foreman as the notification.
+    if (!w.background) at(wt + 60, { type: 'user', parent_tool_use_id: parentId, message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: !!w.fail, content: [{ type: 'text', text: '[Subagent hand-back] The report follows:\n  ' + w.report }] }] } });
+    return wt + 60;
+  };
 
-  t = maxEnd + 3200; // workers walk back to the office
-  at(t, { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { five_hour: { utilization: 0.12 }, seven_day: { utilization: 0.08 } } } });
-  for (let k = 1; k <= 3; k++) { t += 400; at(t, { type: 'system', subtype: 'thinking_tokens', estimated_tokens: k * 120 }); }
-  t += 900;
-  at(t, { type: 'assistant', parent_tool_use_id: null, message: { id: mid(), content: [{ type: 'text', text: sc.final }], usage: { input_tokens: 2, cache_read_input_tokens: 30000, output_tokens: 420 } } });
-  t += 400;
-  at(t, { type: 'result', subtype: 'success', is_error: false, result: sc.final, total_cost_usd: 0, duration_ms: Math.round(t), num_turns: 3 + totalTools, usage: { input_tokens: 40, cache_read_input_tokens: 180000, cache_creation_input_tokens: 42000, output_tokens: 6200 }, permission_denials: [] });
+  const usageTotal = { input_tokens: 40, cache_read_input_tokens: 180000, cache_creation_input_tokens: 42000, output_tokens: 6200 };
+  // The foreman reads what came back, writes `text`, and the turn ends with a `result` line.
+  const answer = (from, text) => {
+    let ft = from + 3200; // workers walk back to the office
+    at(ft, { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { five_hour: { utilization: 0.12 }, seven_day: { utilization: 0.08 } } } });
+    for (let k = 1; k <= 3; k++) { ft += 400; at(ft, { type: 'system', subtype: 'thinking_tokens', estimated_tokens: k * 120 }); }
+    ft += 900;
+    at(ft, { type: 'assistant', parent_tool_use_id: null, message: { id: mid(), content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_read_input_tokens: 30000, output_tokens: 420 } } });
+    ft += 400;
+    at(ft, { type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: Math.round(ft), num_turns: 3 + totalTools, usage: usageTotal, permission_denials: [] });
+    return ft;
+  };
+
+  const stagger = sc.stagger || 650;
+  const startOf = (w) => t + 700 + sc.workers.indexOf(w) * stagger + (w.delay || 0);
+  const fg = sc.workers.filter((w) => !w.background);
+  const bg = sc.workers.filter((w) => w.background);
+  let end = t;
+  for (const w of fg) end = Math.max(end, emitWorker(w, startOf(w), null));
+  if (bg.length) {
+    // Turn one ends while the background crew is still out; they land afterwards and the foreman answers again.
+    const firstAnswer = answer(end, sc.interim || sc.final);
+    end = firstAnswer;
+    for (const w of bg) end = Math.max(end, emitWorker(w, startOf(w), null, firstAnswer + 3500));
+  }
+  answer(end, sc.final);
 
   out.sort((a, b) => a.at - b.at);
-  return { prompt: prompt || sc.prompt, timeline: out };
+  return { prompt: prompt || sc.prompt, timeline: out, scenario: sc.id, profileId: sc.profileId || 'auto' };
 }
 
 module.exports = { buildTimeline, SCENARIOS };

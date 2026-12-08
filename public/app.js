@@ -112,6 +112,7 @@ function resetView() {
   S.finalText = '';
   S.ended = false;
   S.thinkEntry = null;
+  S.lastForeman = null;
   S.toolChips = new Map();
   S.chipRow = null;
   S.crewSnap = [];
@@ -142,6 +143,7 @@ function apply(ev) {
     case 'job.message':
       endThinking();
       S.chipRow = null;
+      S.lastForeman = null;
       if (ev.auto) { logSys('The save block had a problem, so the factory asked the foreman to fix it.'); break; }
       logEntry('user', `<div class="who">You · follow-up${ev.queued ? ' <span class="muted">(queued until the current turn ends)</span>' : ''}</div><div class="body">${esc(ev.text)}</div>`);
       if (S.meta) S.meta.status = 'running';
@@ -164,13 +166,16 @@ function apply(ev) {
       if (ev.tokens) S.thinkEntry.querySelector('.tk').textContent = `${fmtNum(ev.tokens)} tokens`;
       scene.foremanThinking(ev.tokens);
       break;
-    case 'foreman.text':
+    case 'foreman.text': {
       endThinking();
       S.chipRow = null;
-      if (stripSaves(ev.text)) logEntry('', `<div class="who">Foreman</div><div class="mdx">${md(stripSaves(ev.text))}</div>`);
-      S.finalText = stripSaves(ev.text);
+      const text = stripSaves(ev.text);
+      // Remembered so job.result can turn this entry into the answer card when it carries the same text.
+      S.lastForeman = text ? { text, el: logEntry('', `<div class="who">Foreman</div><div class="mdx">${md(text)}</div>`) } : null;
+      S.finalText = text;
       scene.foremanText(ev.text);
       break;
+    }
     case 'foreman.tool':
       endThinking();
       st.tools++; st.foremanTools++;
@@ -310,7 +315,22 @@ function apply(ev) {
       S.finalText = stripSaves(ev.result) || S.finalText;
       const denied = ev.permissionDenials && ev.permissionDenials.length ? `<span>blocked: ${esc([...new Set(ev.permissionDenials)].join(', '))}</span>` : '';
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'Answer';
-      logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${title}</div><div class="mdx">${md(stripSaves(ev.result) || '(no text)')}</div><div class="result-meta"><span>${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} turns</span><span>${S.order.length} workers</span><span>${st.tools} tool calls</span>${ev.costUsd != null ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`);
+      const resText = stripSaves(ev.result);
+      const showCost = ev.costUsd != null && !S.meta?.demo;
+      const metaRow = `<div class="result-meta"><span>${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} turns</span><span>${S.order.length} workers</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`;
+      const prev = S.lastForeman;
+      S.lastForeman = null;
+      if (prev && resText && prev.text === resText && prev.el.isConnected) {
+        // The foreman's last message is the answer: promote that entry instead of printing the text twice.
+        prev.el.classList.add('result');
+        if (ev.isError) prev.el.classList.add('bad');
+        prev.el.querySelector('.who').textContent = title;
+        prev.el.insertAdjacentHTML('beforeend', metaRow);
+        const log = $('log');
+        if (S.instant || log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
+      } else {
+        logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${title}</div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
+      }
       $('btnCopyResult').disabled = !S.finalText;
       scene.result(!ev.isError, ev.limitHit);
       if (!ev.isError) chord([523, 659, 784, 1046]);
@@ -626,11 +646,14 @@ function onJobs(msg) {
   renderShifts();
   markDirty();
 }
+let helloSeen = false;
 function connect() {
   const es = new EventSource('/api/stream');
   es.onmessage = (m) => {
     const msg = JSON.parse(m.data);
     if (msg.type === 'hello' || msg.type === 'jobs') onJobs(msg);
+    // A second hello means the stream dropped and came back, so events may have been missed.
+    if (msg.type === 'hello') { if (helloSeen) resync().catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
     if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); if (!$('hall').classList.contains('hidden') && !hall.dirty) renderHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
@@ -662,17 +685,64 @@ function onLiveEvent(ev) {
 // Open a running shift (e.g. after refresh): fast-forward its history, then follow live.
 async function attachLive(id) {
   S.viewing = id; S.mode = 'live'; S.lastSeq = 0; S.initLogged = false;
-  S.attaching = true; S.pending = [];
+  const hold = holdLive();
   resetView();
   try {
     const { events } = await api(`/api/jobs/${id}/events`);
+    if (!hold.mine()) return; // a newer attach took over while this one was loading
     fastApply(events);
     S.lastSeq = events.length ? events[events.length - 1].seq : 0;
     S.stats.startAt = Date.now() - (events.length ? events[events.length - 1].t : 0);
   } finally {
-    S.attaching = false;
-    for (const ev of S.pending.splice(0)) if (ev.seq > S.lastSeq) { S.lastSeq = ev.seq; apply(ev); }
+    hold.release();
   }
+}
+// While history loads, live events for the viewed shift are parked in S.pending. Only the newest holder may
+// release them, so an attach and a resync that overlap cannot switch each other off.
+function holdLive() {
+  const token = (S.attachToken = {});
+  S.attaching = true; S.pending = [];
+  const mine = () => S.attachToken === token;
+  return {
+    mine,
+    release() {
+      if (!mine()) return;
+      S.attaching = false;
+      for (const ev of S.pending.splice(0)) if (ev.job === S.viewing && ev.seq > (S.lastSeq || 0)) { S.lastSeq = ev.seq; apply(ev); }
+    },
+  };
+}
+
+// The event stream reconnected (the laptop slept, the network blinked, or the server restarted).
+// Catch up on what the viewed shift did in the meantime, or close it out if it is no longer running.
+const RESYNC_REPLAY_MAX = 80; // more missed events than this and the floor jumps to the current state
+async function resync() {
+  const id = S.viewing;
+  if (S.mode !== 'live' || !id || !S.meta || S.ended || S.attaching) return;
+  if (S.live.has(id)) {
+    const hold = holdLive();
+    let missed = [];
+    try {
+      const { events } = await api(`/api/jobs/${id}/events`);
+      if (!hold.mine() || S.viewing !== id || S.mode !== 'live') return;
+      missed = events.filter((e) => e.seq > (S.lastSeq || 0));
+      if (missed.length && missed.length <= RESYNC_REPLAY_MAX) {
+        for (const ev of missed) { S.lastSeq = ev.seq; apply(ev); }
+        missed = [];
+      }
+    } finally {
+      hold.release();
+    }
+    if (missed.length) await attachLive(id);
+    return;
+  }
+  // Not running any more. Its saved history has the real ending unless the server died mid-shift.
+  try { await attachLive(id); } catch { /* history is gone; close out what is on screen */ }
+  if (S.viewing !== id || S.mode !== 'live' || S.ended) return;
+  const last = Date.now() - S.stats.startAt;
+  for (const wid of S.order) if (S.workers.get(wid).status === 'working') apply({ kind: 'worker.done', workerId: wid, status: 'interrupted', summary: '', t: last });
+  const job = S.jobs.find((j) => j.id === id);
+  apply({ kind: 'job.end', status: job && !['running', 'waiting'].includes(job.status) ? job.status : 'interrupted' });
 }
 
 function fastApply(events) {
@@ -763,6 +833,7 @@ async function startDemo() {
   try {
     const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value }) });
     S.mine.add(job.id);
+    $('prompt').value = '';
     if (S.viewing !== job.id) await attachLive(job.id);
   } catch (err) { logEntry('err', esc(err.message)); }
 }
@@ -907,16 +978,33 @@ function openHall(tab, o = {}) {
   $('hall').classList.remove('hidden');
   renderHall();
 }
+// Every way out of the Hiring hall (✕, Esc, backdrop, switching tabs) comes through here.
 function closeHall() {
   if (hall.dirty && !confirmDiscard()) return;
-  hall.dirty = false; hall.draft = null;
+  hall.dirty = false; hall.draft = null; hall.draftProfile = null; hall.warned = false;
   $('hall').classList.add('hidden');
 }
-function confirmDiscard() { const n = $('hallBody').querySelector('.unsaved'); if (n) { n.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 200 }); return false; } return true; }
+// First attempt with unsaved edits shows a warning and stays open; a second attempt discards them.
+function confirmDiscard() {
+  if (hall.warned) return true;
+  const m = $('hallBody').querySelector('.hall-msg');
+  if (!m) return true;
+  hall.warned = true;
+  m.classList.remove('ok');
+  m.textContent = 'Unsaved changes. Close again to discard them.';
+  m.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 200 });
+  return false;
+}
+function markHallDirty() { hall.dirty = true; hall.warned = false; }
 $('btnHall').onclick = () => openHall();
-$('hallClose').onclick = () => { hall.dirty = false; $('hall').classList.add('hidden'); };
+$('hallClose').onclick = closeHall;
 $('hall').addEventListener('click', (e) => { if (e.target.id === 'hall') closeHall(); });
-$('hallTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; hall.tab = b.dataset.t; hall.dirty = false; hall.draft = null; renderHall(); });
+$('hallTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.dataset.t === hall.tab) return;
+  if (hall.dirty && !confirmDiscard()) return;
+  hall.tab = b.dataset.t; hall.dirty = false; hall.draft = null; hall.draftProfile = null; renderHall();
+});
 
 function slugify(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^(\d)/, 'w-$1').slice(0, 40) || 'worker'; }
 function uniqueId(base, taken) { let id = base.length < 2 ? base + '-1' : base; let n = 2; while (taken.has(id)) id = `${base}-${n++}`; return id; }
@@ -935,6 +1023,7 @@ async function saveCrew(next) {
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 function renderHall() {
+  hall.warned = false;
   for (const b of $('hallTabs').children) b.classList.toggle('on', b.dataset.t === hall.tab);
   const body = $('hallBody');
   if (!S.crew) { body.innerHTML = '<div class="muted">Loading…</div>'; return; }
@@ -983,8 +1072,9 @@ function renderFactories(body) {
         </div>
       </div>
     </div>`;
-  body.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { hall.profileId = b.dataset.p; hall.draftProfile = null; renderHall(); }));
+  body.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { hall.profileId = b.dataset.p; hall.draftProfile = null; hall.dirty = false; renderHall(); }));
   const read = () => {
+    markHallDirty();
     d.icon = $('pfIcon').value.trim() || '🏭'; d.name = $('pfName').value.trim(); d.brief = $('pfBrief').value; d.mode = $('pfMode').value; d.model = $('pfModel').value;
     d.maxWorkers = Math.max(0, Math.min(64, +$('pfMax').value || 0)); d.cwd = $('pfCwd').value.trim(); d.onlyCrew = $('pfOnly').checked;
     d.crew = [...body.querySelectorAll('.crew-pick input:checked')].map((i) => i.dataset.h);
@@ -998,7 +1088,7 @@ function renderFactories(body) {
     const { __for, ...clean } = d;
     if (!p) { clean.id = uniqueId(slugify(d.name), new Set(C.profiles.map((x) => x.id))); next.profiles.push(clean); }
     else next.profiles = next.profiles.map((x) => (x.id === p.id ? { ...clean, id: p.id } : x));
-    try { await saveCrew(next); hall.profileId = clean.id || p.id; hall.draftProfile = null; renderHall(); flashMsg('Saved'); } catch (e) { $('pfMsg').textContent = e.message; }
+    try { await saveCrew(next); hall.profileId = clean.id || p.id; hall.draftProfile = null; hall.dirty = false; renderHall(); flashMsg('Saved'); } catch (e) { $('pfMsg').textContent = e.message; }
   };
   if ($('pfUse')) $('pfUse').onclick = () => { opt.profile.value = p.id; store.set('profile', p.id); applyProfileDefaults(); renderHall(); flashMsg(`${p.name} will run your next shift`); };
   if ($('pfDel')) $('pfDel').onclick = async () => {
@@ -1007,7 +1097,7 @@ function renderFactories(body) {
     const next = clone(C);
     next.profiles = next.profiles.filter((x) => x.id !== p.id);
     if (next.active === p.id) next.active = next.profiles[0].id;
-    try { await saveCrew(next); hall.profileId = null; hall.draftProfile = null; renderHall(); } catch (e) { $('pfMsg').textContent = e.message; }
+    try { await saveCrew(next); hall.profileId = null; hall.draftProfile = null; hall.dirty = false; renderHall(); } catch (e) { $('pfMsg').textContent = e.message; }
   };
 }
 function askForemanToBuild(kind) {
@@ -1042,9 +1132,10 @@ function renderCrewTab(body) {
   body.querySelectorAll('.hl-item[data-h]').forEach((b) => (b.onclick = () => {
     hall.hireId = b.dataset.h;
     hall.draft = b.dataset.h === '__new' ? blankHire() : null;
+    hall.dirty = false;
     renderHall();
   }));
-  body.querySelectorAll('[data-tpl]').forEach((b) => (b.onclick = () => { hall.hireId = '__new'; hall.draft = blankHire(TEMPLATES[+b.dataset.tpl]); renderHall(); }));
+  body.querySelectorAll('[data-tpl]').forEach((b) => (b.onclick = () => { hall.hireId = '__new'; hall.draft = blankHire(TEMPLATES[+b.dataset.tpl]); hall.dirty = false; renderHall(); }));
   if (editing) bindHireEditor(editing);
 }
 function crewIntro() {
@@ -1086,7 +1177,7 @@ function hireEditor(h, factories) {
 function bindHireEditor(h) {
   const isNew = hall.hireId === '__new';
   const repaint = () => { const c = $('hePreview'); c.dataset.morph = h.color; c.dataset.hat = h.hat; portrait(c, h.color, h.hat, { mode: 'full', wave: true }); };
-  const mark = () => { hall.dirty = true; };
+  const mark = markHallDirty;
   $('heName').oninput = () => { h.name = $('heName').value; if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify($('heTitle').value || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
   $('heTitle').oninput = () => { h.title = $('heTitle').value; if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify(h.title || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
   $('heId').oninput = () => { $('heId').dataset.touched = '1'; h.id = slugify($('heId').value); mark(); };
@@ -1171,10 +1262,43 @@ function paintSound() { $('btnSound').textContent = soundOn ? '🔊' : '🔇'; }
 paintSound();
 $('btnSound').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); paintSound(); blip(660, 0.08); };
 
+// ---------- perf readout (P) ----------
+// One shared number for tuning: frames per second, plus draw calls and triangles when the 3D floor is showing.
+// The latest sample is also on window.factory.perf for scripts.
+const perf = { on: false, frames: 0, since: 0, worst: 0, last: 0, sample: null };
+function perfLine(s) {
+  const head = `${s.fps.toFixed(0)} fps · worst frame ${s.worstMs.toFixed(0)} ms · ${s.workers} on floor`;
+  return s.calls == null ? `${head}\n${s.view}` : `${head}\n${s.view} · ${s.calls} draw calls · ${fmtNum(s.triangles)} triangles`;
+}
+function perfTick(now) {
+  if (!perf.on) return;
+  if (perf.last) perf.worst = Math.max(perf.worst, now - perf.last);
+  perf.last = now;
+  perf.frames++;
+  if (now - perf.since >= 500) {
+    const info = view === '3d' && scene3d && scene3d.renderer ? scene3d.renderer.info.render : null;
+    let onFloor = 0;
+    for (const w of activeScene().workers.values()) if (!w.gone) onFloor++;
+    perf.sample = {
+      fps: (perf.frames * 1000) / (now - perf.since), worstMs: perf.worst, workers: onFloor, view: view === '3d' ? '3D' : 'Blueprint',
+      calls: info ? info.calls : null, triangles: info ? info.triangles : null,
+    };
+    $('perf').textContent = perfLine(perf.sample);
+    perf.frames = 0; perf.worst = 0; perf.since = now;
+  }
+  requestAnimationFrame(perfTick);
+}
+function togglePerf() {
+  perf.on = !perf.on;
+  store.set('perf', perf.on);
+  $('perf').classList.toggle('hidden', !perf.on);
+  if (perf.on) { perf.frames = 0; perf.worst = 0; perf.last = 0; perf.since = performance.now(); $('perf').textContent = 'measuring…'; requestAnimationFrame(perfTick); }
+}
+
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
   if (e.key === 'Escape') {
-    if (!$('hall').classList.contains('hidden')) { hall.dirty = false; $('hall').classList.add('hidden'); }
+    if (!$('hall').classList.contains('hidden')) closeHall();
     else if (!$('shifts').classList.contains('hidden')) closeShifts();
     else selectWorker(null);
   }
@@ -1183,6 +1307,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') openShifts();
   if (e.key === 'r' || e.key === 'R') openHall();
   if (e.key === 'v' || e.key === 'V') setView(view === '3d' ? '2d' : '3d');
+  if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) togglePerf();
   if ((e.key === 'q' || e.key === 'Q') && scene3d) scene3d.rotateBy(Math.PI / 4);
   if ((e.key === 'e' || e.key === 'E') && scene3d) scene3d.rotateBy(-Math.PI / 4);
   if (e.key === ' ' && S.mode === 'replay') { e.preventDefault(); $('rpPlay').click(); }
@@ -1198,7 +1323,7 @@ function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filt
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // Handy for poking at the floor from the browser console.
-window.factory = { S, get scene3d() { return scene3d; }, scene2d };
+window.factory = { S, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf };
 
 // ---------- boot ----------
 (async function boot() {
@@ -1221,4 +1346,5 @@ window.factory = { S, get scene3d() { return scene3d; }, scene2d };
   }
   connect();
   markDirty();
+  if (store.get('perf', false)) togglePerf();
 })();

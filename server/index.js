@@ -382,17 +382,21 @@ function endShift(id, reason = 'user') {
 }
 
 function runDemo(body) {
-  const { prompt, timeline } = buildTimeline(body.prompt);
-  const meta = newMeta({ ...body, prompt, profileId: /shop|buy|deal|price|jacket/i.test(prompt) ? 'shopping' : body.profileId }, true);
+  // The scenario decides the factory label: scripted workers do not come from whatever factory is selected.
+  const { prompt, timeline, scenario, profileId } = buildTimeline(body.prompt);
+  const meta = newMeta({ ...body, prompt, profileId }, true);
+  meta.scenario = scenario;
   const run = startRun(meta);
   const speed = Math.max(0.25, Math.min(4, Number(body.speed) || 1));
-  for (const { at, raw } of timeline) {
+  // A scenario with background workers has more than one `result`; the shift ends after the last one.
+  const lastResult = timeline.reduce((n, e, i) => (e.raw.type === 'result' ? i : n), -1);
+  timeline.forEach(({ at, raw }, i) => {
     run.timers.push(setTimeout(() => {
       if (run.ended) return;
       handleRaw(run, raw);
-      if (raw.type === 'result') run.timers.push(setTimeout(() => endRun(run, 'done'), 400));
+      if (i === lastResult) run.timers.push(setTimeout(() => endRun(run, 'done'), 400));
     }, at / speed));
-  }
+  });
   return meta;
 }
 

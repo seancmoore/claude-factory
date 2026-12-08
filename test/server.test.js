@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Normalizer, stationFor, summarize } = require('../server/normalize');
-const { buildTimeline } = require('../server/demo');
+const { buildTimeline, SCENARIOS } = require('../server/demo');
 const { parseReset, isLimitMessage } = require('../server/limits');
 const crew = require('../server/crew');
 
@@ -10,23 +10,78 @@ function run(timeline) {
   const n = new Normalizer();
   const out = [];
   for (const { raw } of timeline) out.push(...n.feed(raw));
-  out.push(...n.finish('done'));
+  // A scripted shift closes every worker itself; nothing should be left for the exit sweep.
+  assert.deepEqual(n.finish('done'), [], 'no worker is left open when the stream ends');
   return out;
 }
 
 test('demo shifts normalize into a full worker lifecycle', () => {
-  for (const prompt of ['find me a jacket', 'audit my site', 'keyboards']) {
+  for (const prompt of ['find me a jacket', 'audit my site', 'keyboards', 'rush hour']) {
     const { timeline } = buildTimeline(prompt);
     const ev = run(timeline);
     const kinds = (k) => ev.filter((e) => e.kind === k);
     const spawns = kinds('worker.spawn');
     assert.ok(spawns.length >= 3, 'hires workers');
+    assert.equal(new Set(spawns.map((s) => s.workerId)).size, spawns.length, 'worker ids are unique');
+    assert.equal(kinds('worker.done').length, spawns.length, 'no worker.done without a spawn');
     for (const s of spawns) {
       assert.equal(kinds('worker.done').filter((d) => d.workerId === s.workerId).length, 1, 'each worker finishes exactly once');
       assert.ok(kinds('worker.tool').some((t) => t.workerId === s.workerId), 'each worker uses tools');
+      assert.ok(ev.findIndex((e) => e.kind === 'worker.done' && e.workerId === s.workerId) > ev.indexOf(s), 'a worker finishes after it is hired');
     }
-    assert.equal(kinds('job.result').length, 1);
+    assert.equal(kinds('job.result').length, prompt === 'rush hour' ? 2 : 1);
+    assert.equal(ev[ev.length - 1].kind, 'job.result', 'the shift ends on an answer');
     assert.ok(kinds('worker.usage').length > 0, 'per-worker usage is reported');
+    for (let i = 1; i < timeline.length; i++) assert.ok(timeline[i].at >= timeline[i - 1].at, 'the timeline is in time order');
+  }
+});
+
+test('demo scenarios are picked by intent and carry their own factory label', () => {
+  const pick = (p) => { const { scenario, profileId } = buildTimeline(p); return [scenario, profileId]; };
+  assert.deepEqual(pick(''), ['keyboards', 'auto']);
+  assert.deepEqual(pick(undefined), ['keyboards', 'auto']);
+  // The default keyboard order mentions a "buying guide"; that must not make it a shopping shift.
+  assert.deepEqual(pick(buildTimeline('').prompt), ['keyboards', 'auto']);
+  assert.deepEqual(pick('find me a winter jacket'), ['shopping', 'shopping']);
+  assert.deepEqual(pick('which sneakers should I buy'), ['shopping', 'shopping']);
+  assert.deepEqual(pick('audit my site'), ['site', 'auto']);
+  for (const p of ['rush hour', 'Stress test the floor', 'make it busy']) assert.deepEqual(pick(p), ['rush', 'auto']);
+  // Every scenario's own prompt leads back to that scenario.
+  for (const sc of SCENARIOS) assert.equal(buildTimeline(sc.prompt).scenario, sc.id);
+  assert.equal(new Set(SCENARIOS.map((s) => s.id)).size, SCENARIOS.length);
+});
+
+test('the rush hour demo fills every room and covers the awkward cases', () => {
+  for (let round = 0; round < 5; round++) { // timings are jittered, so check the ordering holds across builds
+    const { timeline } = buildTimeline('rush hour');
+    const ev = run(timeline);
+    const kinds = (k) => ev.filter((e) => e.kind === k);
+    const spawns = kinds('worker.spawn');
+    assert.ok(spawns.length >= 10 && spawns.length <= 12, 'ten to twelve workers');
+
+    const stations = new Set(kinds('worker.tool').map((t) => t.station));
+    for (const room of ['archive', 'antenna', 'planning', 'workbench', 'engine', 'switchboard']) assert.ok(stations.has(room), room + ' is used');
+    assert.ok(kinds('worker.tool').some((t) => t.name.startsWith('mcp__')), 'an MCP tool is called');
+    assert.ok(kinds('worker.tool').some((t) => t.name === 'Skill'), 'a skill is used');
+
+    const subs = spawns.filter((s) => s.parentWorker);
+    assert.equal(subs.length, 1, 'one worker hires a helper');
+    const boss = spawns.find((s) => s.workerId === subs[0].parentWorker);
+    assert.ok(boss && !boss.parentWorker, 'the helper belongs to a worker the foreman hired');
+    const doneAt = (id) => ev.findIndex((e) => e.kind === 'worker.done' && e.workerId === id);
+    assert.ok(ev.indexOf(subs[0]) > ev.indexOf(boss) && doneAt(subs[0].workerId) < doneAt(boss.workerId), 'the helper comes and goes inside its boss\'s shift');
+
+    const failed = kinds('worker.done').filter((d) => d.status === 'failed');
+    assert.equal(failed.length, 1, 'one worker fails');
+    assert.ok(kinds('worker.handback').some((h) => h.workerId === failed[0].workerId && h.isError), 'its hand-back is an error');
+
+    const bg = spawns.filter((s) => s.background);
+    assert.equal(bg.length, 1, 'one background worker');
+    assert.ok(kinds('worker.backgrounded').some((b) => b.workerId === bg[0].workerId));
+    const [first, second] = kinds('job.result').map((r) => ev.indexOf(r));
+    assert.ok(doneAt(bg[0].workerId) > first && doneAt(bg[0].workerId) < second, 'the background worker lands between the two answers');
+    for (const s of spawns) if (!s.background) assert.ok(doneAt(s.workerId) < first, 'foreground workers finish before the first answer');
+    assert.notEqual(ev[first].result, ev[second].result, 'the two answers differ');
   }
 });
 
