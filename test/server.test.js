@@ -85,6 +85,28 @@ test('the rush hour demo fills every room and covers the awkward cases', () => {
   }
 });
 
+test('a seeded demo is repeatable: same prompt and seed, same events', () => {
+  for (const prompt of ['rush hour', 'find me a jacket', 'audit my site', '']) {
+    const a = buildTimeline(prompt, 1234);
+    const b = buildTimeline(prompt, 1234);
+    assert.equal(a.seed, 1234);
+    assert.deepEqual(a.timeline, b.timeline, 'the raw timelines match line for line');
+    // And the events the UI sees match too: same ids, order, tools and outcomes.
+    assert.deepEqual(run(a.timeline), run(b.timeline));
+    const c = buildTimeline(prompt, 1235);
+    assert.notDeepEqual(a.timeline.map((e) => e.at), c.timeline.map((e) => e.at), 'another seed gives other timings');
+  }
+  // A string seed from the API or the ?seed= address bar parameter works the same as a number.
+  assert.deepEqual(buildTimeline('rush hour', '77').timeline, buildTimeline('rush hour', 77).timeline);
+  // No seed: a fresh one is picked, reported, and replays the same shift when passed back.
+  const free = buildTimeline('rush hour');
+  assert.ok(Number.isInteger(free.seed) && free.seed >= 0);
+  assert.deepEqual(buildTimeline('rush hour', free.seed).timeline, free.timeline);
+  // Ids never collide inside one shift.
+  const ids = run(buildTimeline('rush hour', 5).timeline).filter((e) => e.kind === 'worker.tool').map((e) => e.toolId);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
 test('foreman usage is counted once per message id', () => {
   const n = new Normalizer();
   const msg = (content) => ({ type: 'assistant', parent_tool_use_id: null, message: { id: 'm1', model: 'claude-x', content: [content], usage: { input_tokens: 1, output_tokens: 50 } } });
@@ -147,6 +169,13 @@ test('saved crew validates, builds --agents and briefs the foreman', () => {
   assert.throws(() => crew.cleanCrew({ hires: [{ id: 'explore', name: 'x' }] }));
   const cleaned = crew.cleanCrew({ hires: [{ id: 'ok-one', name: 'Ok', color: 'nope', tools: 'weird' }], profiles: [{ id: 'pf', crew: ['ok-one', 'missing'] }] });
   assert.equal(cleaned.hires[0].color, 'pink');
+  assert.equal(cleaned.hires[0].hat, 'hardhat', 'a missing hat falls back to the hard hat');
+  for (const hat of ['bucket', 'flower', 'party']) {
+    assert.ok(crew.HATS.includes(hat));
+    assert.equal(crew.cleanCrew({ hires: [{ id: 'hat-test', name: 'Hat', hat }] }).hires[0].hat, hat, hat + ' is kept');
+  }
+  assert.equal(crew.cleanCrew({ hires: [{ id: 'hat-test', name: 'Hat', hat: 'sombrero' }] }).hires[0].hat, 'hardhat', 'unknown hats fall back');
+  assert.match(crew.foremanPrompt({ maxWorkers: 4, profile: null, crew: c }), /bucket, flower, party/, 'the foreman is told about the new hats');
   assert.equal(cleaned.hires[0].tools, 'research');
   assert.deepEqual(cleaned.profiles[0].crew, ['ok-one']);
 });

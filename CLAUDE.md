@@ -22,9 +22,14 @@ shifts, per-worker cost, auto-resume). Zero npm dependencies, no build step. Ope
 - `server/limits.js`: parses "resets 2:30am (America/New_York)" for auto-resume.
 - `server/demo.js`: scripted shifts as raw stream-json (shopping one uses the saved shopping crew ids). The prompt
   picks the scenario; "rush hour" is the 12-worker stress floor (sub-hire, failed worker, background worker, two answers).
+  `body.seed` (or `?seed=` in the page URL) makes a demo repeatable.
 - `public/sim.js`: shared simulation (rooms, slots, routing, worker action queue with lag-aware hurry, morph palettes).
-  `deskUse[i]` holds the owning worker id; `handoffs` lists report/sub-hire arcs for renderers.
-- `test/server.test.js` (normalizer, demos, limits, crew) and `test/sim.test.js` (loads `public/sim.js` in node).
+  `deskUse[i]` holds the owning worker id; `handoffs` lists report/sub-hire arcs for renderers. `update(dt)` catches up
+  lost wall-clock time by calling `step()`. `PROPS` is the furniture footprint table for both views: standing spots
+  (`standSpots()`) and in-room routes (`roomLeg()`, A* around props) are tested against it, so update it when furniture moves.
+- `public/sound.js`: WebAudio synth (no audio files), off by default; all tuning lives in its MIX, HUM and CUES tables.
+- `test/server.test.js` (normalizer, demos, limits, crew), `test/sim.test.js` (loads `public/sim.js` in node; runs whole
+  seeded demos on the floor and checks nobody overlaps) and `test/sound.test.js` (fake AudioContext).
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
 - `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` used by roster/Hiring hall avatars.

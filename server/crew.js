@@ -8,7 +8,7 @@ const fs = require('fs');
 
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 const MORPHS = ['pink', 'blue', 'gold', 'wild', 'lavender', 'melanoid', 'mint', 'peach', 'copper', 'snow', 'coral', 'sky'];
-const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none'];
+const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'bucket', 'flower', 'party', 'none'];
 const TOOLSETS = {
   read: ['Read', 'Glob', 'Grep'],
   research: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite'],

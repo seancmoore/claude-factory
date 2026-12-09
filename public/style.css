@@ -151,6 +151,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .legend i { width: 10px; height: 10px; border-radius: 4px; flex: none; margin-top: 4px; }
 .legend b { font-weight: 600; } .legend span { color: var(--faint); display: block; font-size: 11.5px; }
 .ticker { position: absolute; left: 14px; bottom: 14px; display: flex; flex-direction: column-reverse; gap: 6px; pointer-events: none; max-width: 46%; }
+/* the heading rides on top of the newest pill, so it can never end up underneath the feed */
+.ticker:not(:empty)::after { content: "LIVE FEED"; align-self: flex-start; margin: 0 0 1px 4px; font-size: 10px; font-weight: 700; letter-spacing: .14em; color: var(--gold); opacity: .9; text-shadow: 0 1px 6px rgba(0,0,0,.35); }
+/* fps readout (P). app.js carries the same look inline as a fallback. */
+#perf { position: absolute !important; right: 14px !important; bottom: 14px !important; z-index: 4; padding: 8px 13px !important; border-radius: 14px !important; background: color-mix(in srgb, var(--panel) 86%, transparent) !important; color: var(--soft) !important; box-shadow: inset 0 0 0 1px var(--ring), 0 6px 18px rgba(0,0,0,.18); font: 11px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace !important; white-space: pre; pointer-events: none; backdrop-filter: blur(6px); }
 .tick { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 88%, transparent); box-shadow: inset 0 0 0 1px var(--ring); font-size: 12px; backdrop-filter: blur(6px); animation: rise .3s ease-out; transition: opacity .6s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tick i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .tick.fade { opacity: 0; }
@@ -184,6 +188,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .st.working { background: color-mix(in srgb, var(--gold) 20%, transparent); color: var(--gold); }
 .st.completed { color: var(--ok); }
 .st.failed, .st.killed { color: var(--bad); }
+.st.interrupted, .st.paused { color: var(--warn); }
 .wcard .task { margin-top: 6px; font-size: 12.5px; color: var(--text); }
 .wcard .now { margin-top: 4px; font-size: 12px; color: var(--soft); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wcard .meta { margin-top: 7px; display: flex; gap: 10px; font-size: 11px; color: var(--faint); font-family: var(--mono); }
@@ -271,6 +276,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 .f3-bubble.think::before { display: none; }
 .f3-bubble.think .dots i { background: #6d665a; }
 .f3-bubble .tk { color: #6d665a; font-weight: 600; }
+.f3-bubble.dot { width: 10px; height: 10px; min-width: 0; padding: 0; margin-top: -7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px rgba(20, 23, 36, .5), 0 2px 6px rgba(0,0,0,.3); display: block; }
+.f3-bubble.dot::before, .f3-bubble.dot::after { display: none; }
+.f3-bubble.dot.err { background: #ff7a7a; }
+.f3-bubble.dot.think { opacity: .75; }
 .f3-float { font-weight: 800; font-size: 16px; text-shadow: 0 2px 8px rgba(0,0,0,.45); white-space: nowrap; }
 [data-theme="day"] .f3-tag:not(.sel):not(.gold) { background: rgba(255,255,255,.9); color: #37332c; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 
@@ -331,6 +340,7 @@ canvas.av.big { width: 48px; height: 48px; border-radius: 15px; }
 .hall-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 6px; }
 .hall-msg { font-size: 12px; color: var(--bad); }
 .hall-msg.ok { color: var(--ok); }
+.hall-msg.warn { color: var(--warn); }
 .danger-text { color: var(--bad) !important; }
 .hire-top { display: flex; gap: 16px; align-items: flex-start; }
 .hire-top .grow { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }

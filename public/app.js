@@ -2,6 +2,7 @@ import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
 import { Scene2D, drawAxoPreview } from './scene2d.js';
 import { renderPortrait } from './axo3d.js';
 import { md, esc } from './md.js';
+import { createSound } from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -17,6 +18,8 @@ const S = {
   stats: null, rate: null, finalText: '', ended: false,
   replay: null, mine: new Set(),
 };
+// What the foreman himself did this shift, for his panel: tool calls, messages and hires in order.
+function freshForeman() { return { model: '', orders: 0, numTurns: null, items: [] }; }
 function freshStats() {
   return { tools: 0, tokensOut: 0, tokensIn: 0, cost: null, startAt: Date.now(), endAt: null, durationMs: null, byStation: {}, foremanTools: 0, foremanUsage: [], factor: {} };
 }
@@ -42,7 +45,6 @@ function liveCostEstimate() {
 const sceneOpts = {
   onPick: (id) => {
     if (!id) { selectWorker(null); return; }
-    if (id === 'foreman') { flash($('log')); return; }
     selectWorker(id);
   },
   onHover: (id, x, y) => showTooltip(id, x, y),
@@ -86,22 +88,12 @@ function setView(v) {
 }
 const activeScene = () => (view === '3d' && scene3d ? scene3d : scene2d);
 
-// ---------- sound (off by default) ----------
-let soundOn = store.get('sound', false);
-let actx = null;
-function blip(freq = 660, dur = 0.08, type = 'sine', vol = 0.05) {
-  if (!soundOn || S.instant) return;
-  try {
-    actx = actx || new AudioContext();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = type; o.frequency.value = freq;
-    g.gain.setValueAtTime(vol, actx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
-    o.connect(g).connect(actx.destination);
-    o.start(); o.stop(actx.currentTime + dur);
-  } catch { /* no audio */ }
-}
-function chord(notes) { notes.forEach((n, i) => setTimeout(() => blip(n, 0.22, 'triangle', 0.04), i * 90)); }
+// ---------- sound (off by default; the synth and its tuning tables live in sound.js) ----------
+const sound = createSound({ on: store.get('sound', false), volume: store.get('volume', 0.5) });
+// Nothing plays while history is being fast-forwarded.
+function cue(name) { if (!S.instant) sound.cue(name); }
+function stationCue(station) { if (!S.instant) sound.station(station); }
+function setSound(on) { sound.setOn(on); store.set('sound', sound.on); paintSound(); }
 
 // ---------- view reset ----------
 function resetView() {
@@ -111,6 +103,7 @@ function resetView() {
   S.stats = freshStats();
   S.finalText = '';
   S.ended = false;
+  S.foreman = freshForeman();
   S.thinkEntry = null;
   S.lastForeman = null;
   S.toolChips = new Map();
@@ -137,8 +130,9 @@ function apply(ev) {
       logEntry('user', `<div class="who">You${ev.resumed ? ' · continuing session' : ''}${ev.profileName ? ` · <span class="fac">${esc(ev.profileIcon || '')} ${esc(ev.profileName)}</span>` : ''}</div><div class="body">${esc(ev.prompt)}</div>`);
       if (ev.demo) logSys('Demo shift: scripted events, no tokens used.');
       if (ev.hires && ev.hires.length) logSys(`Saved crew on call: ${ev.hires.map((id) => (S.crewSnap.find((c) => c.id === id) || { name: id }).name).join(', ')}`);
+      S.foreman.orders++;
       scene.prompt(ev.prompt);
-      blip(520, 0.12, 'triangle');
+      cue('order'); cue('whoosh');
       break;
     case 'job.message':
       endThinking();
@@ -148,8 +142,9 @@ function apply(ev) {
       logEntry('user', `<div class="who">You · follow-up${ev.queued ? ' <span class="muted">(queued until the current turn ends)</span>' : ''}</div><div class="body">${esc(ev.text)}</div>`);
       if (S.meta) S.meta.status = 'running';
       S.paused = null;
+      S.foreman.orders++;
       scene.prompt(ev.text, true);
-      blip(520, 0.12, 'triangle');
+      cue('order'); cue('whoosh');
       break;
     case 'job.status':
       if (S.meta) S.meta.status = ev.status;
@@ -157,6 +152,7 @@ function apply(ev) {
       break;
     case 'job.init':
       if (S.meta) S.meta.sessionId = ev.sessionId;
+      if (ev.model) S.foreman.model = ev.model;
       $('sessionLabel').textContent = `Foreman · ${ev.model}${ev.permissionMode && ev.permissionMode !== 'demo' ? ' · ' + ev.permissionMode : ''}`;
       if (!S.initLogged) logSys(`Shift started · ${ev.model} · ${ev.toolCount} tools available`);
       S.initLogged = true;
@@ -173,6 +169,7 @@ function apply(ev) {
       // Remembered so job.result can turn this entry into the answer card when it carries the same text.
       S.lastForeman = text ? { text, el: logEntry('', `<div class="who">Foreman</div><div class="mdx">${md(text)}</div>`) } : null;
       S.finalText = text;
+      if (text) S.foreman.items.push({ kind: 'note', text, t: ev.t });
       scene.foremanText(ev.text);
       break;
     }
@@ -181,18 +178,24 @@ function apply(ev) {
       st.tools++; st.foremanTools++;
       st.byStation[ev.station] = (st.byStation[ev.station] || 0) + 1;
       addChip(ev);
+      S.foreman.items.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
       scene.foremanTool(ev.summary, ev.station);
+      stationCue(ev.station);
       ticker(`Foreman · ${ev.summary}`, '#e2bd6a');
       break;
     case 'foreman.toolResult': {
       const c = S.toolChips.get(ev.toolId);
       if (c && ev.isError) c.classList.add('err');
+      const ft = S.foreman.items.find((x) => x.id === ev.toolId);
+      if (ft) { ft.status = ev.isError ? 'error' : 'ok'; ft.preview = ev.preview; ft.endT = ev.t; }
       scene.foremanToolResult(ev.isError);
+      if (ev.isError) cue('error');
       break;
     }
     case 'foreman.usage':
       st.tokensOut += ev.output || 0;
       st.foremanUsage.push(ev);
+      if (ev.model && !S.foreman.model) S.foreman.model = ev.model;
       break;
     case 'worker.spawn': {
       endThinking();
@@ -215,8 +218,9 @@ function apply(ev) {
       const role = hire ? `${esc(hire.title || 'saved worker')} <span class="star" title="Saved worker">★</span>` : esc(w.type);
       logEntry('hire', `${avatarHtml(w)}<div class="line"><b>${parent ? esc(parent.name) + ' hired' : hire ? 'Rehired' : 'Hired'} ${esc(w.name)}</b> <span class="muted">· ${role}</span><span class="sub">${esc(w.description)}</span></div>`, () => selectWorker(w.id));
       scene.spawn({ id: w.id, name: w.name, color: w.color, morph: w.morph, hat: w.hat, hire: w.hire, type: w.type, description: w.description, parentWorker: w.parent });
+      if (!w.parent) S.foreman.items.push({ kind: 'hire', workerId: w.id, t: ev.t });
       ticker(`${hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
-      blip(880, 0.09);
+      cue('hire');
       break;
     }
     case 'worker.started': {
@@ -252,7 +256,7 @@ function apply(ev) {
       w.activity = ev.summary;
       scene.tool(w.id, ev);
       ticker(`${w.name} · ${ev.summary}`, w.color);
-      blip(1200 + Math.random() * 300, 0.03, 'sine', 0.025);
+      stationCue(ev.station);
       break;
     }
     case 'worker.toolResult': {
@@ -261,7 +265,7 @@ function apply(ev) {
       const t = w.tools.find((x) => x.id === ev.toolId);
       if (t) { t.status = ev.isError ? 'error' : 'ok'; t.preview = ev.preview; t.endT = ev.t; }
       scene.toolResult(w.id, ev.toolId, ev.isError);
-      if (ev.isError) blip(220, 0.12, 'square', 0.03);
+      if (ev.isError) cue('error');
       break;
     }
     case 'worker.thinking':
@@ -287,7 +291,7 @@ function apply(ev) {
       logEntry('ret', `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${w.status === 'completed' ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(firstLine(w.summary) || w.description)}</span></div>`, () => selectWorker(w.id));
       scene.done(w.id, w.status);
       ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color);
-      blip(990, 0.1, 'triangle'); setTimeout(() => blip(1320, 0.12, 'triangle'), 90);
+      cue(w.status === 'completed' ? 'report' : 'error');
       break;
     }
     case 'worker.handback': {
@@ -312,6 +316,8 @@ function apply(ev) {
       }
       if (ev.tokens) { st.tokensIn = ev.tokens.input + ev.tokens.cacheRead + ev.tokens.cacheWrite; }
       if (S.meta) S.meta.sessionId = ev.sessionId || S.meta.sessionId;
+      if (ev.numTurns != null) S.foreman.numTurns = ev.numTurns;
+      for (const x of S.foreman.items) if (x.status === 'running') x.status = 'ok';
       S.finalText = stripSaves(ev.result) || S.finalText;
       const denied = ev.permissionDenials && ev.permissionDenials.length ? `<span>blocked: ${esc([...new Set(ev.permissionDenials)].join(', '))}</span>` : '';
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'Answer';
@@ -333,7 +339,7 @@ function apply(ev) {
       }
       $('btnCopyResult').disabled = !S.finalText;
       scene.result(!ev.isError, ev.limitHit);
-      if (!ev.isError) chord([523, 659, 784, 1046]);
+      if (ev.isError) cue('error'); else if (!ev.limitHit) { cue('whoosh'); cue('chord'); }
       break;
     }
     case 'crew.saved': {
@@ -348,7 +354,7 @@ function apply(ev) {
       const use = el.querySelector('[data-use]');
       if (use) use.onclick = () => { opt.profile.value = f.id; store.set('profile', f.id); applyProfileDefaults(); use.textContent = 'In use'; use.disabled = true; };
       ticker(`Saved ${f ? f.name + ' with ' : ''}${hires.map((h) => h.name).join(', ')}`, '#e2bd6a');
-      chord([659, 784, 988]);
+      cue('saved');
       break;
     }
     case 'crew.saveError':
@@ -433,7 +439,7 @@ function showTooltip(id, x, y) {
   const tt = $('tooltip');
   if (!id) { tt.classList.add('hidden'); return; }
   if (id === 'foreman') {
-    tt.innerHTML = `<b>Foreman</b><span class="muted">The main agent. Plans the order, hires workers, writes the final answer.</span>`;
+    tt.innerHTML = `<b>Foreman</b><span class="muted">The main agent. Plans the order, hires workers, writes the final answer. Click to open his panel.</span>`;
   } else {
     const w = S.workers.get(id);
     if (!w) { tt.classList.add('hidden'); return; }
@@ -470,36 +476,75 @@ function renderPanels() {
   }
   renderStatus();
   const total = Object.values(st.byStation).reduce((a, b) => a + b, 0);
-  $('stationBar').innerHTML = total ? Object.entries(st.byStation).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<i style="width:${(v / total) * 100}%;background:${(STATIONS[k] || STATIONS.switchboard).tint}" title="${esc((STATIONS[k] || STATIONS.switchboard).label)}: ${v}"></i>`).join('') : '';
+  setHTML($('stationBar'), total ? Object.entries(st.byStation).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<i style="width:${(v / total) * 100}%;background:${(STATIONS[k] || STATIONS.switchboard).tint}" title="${esc((STATIONS[k] || STATIONS.switchboard).label)}: ${v}"></i>`).join('') : '');
+  sound.setBusy(working, S.mode === 'replay' ? !!S.replay?.playing : !!S.meta && !S.ended);
   const done = S.order.length - working;
   $('crewCount').textContent = S.order.length ? `${working} on the floor · ${done} clocked out` : 'Nobody hired yet';
-  const roster = $('roster');
-  if (!S.order.length) {
-    roster.innerHTML = `<div class="none">${S.meta ? 'The foreman has not hired anyone yet.<br>Small orders get handled solo.' : 'Workers show up here when the foreman hires them.'}</div>`;
-  } else {
-    const showCost = !S.meta?.demo;
-    const rank = (id) => (S.workers.get(id).status === 'working' ? 0 : 1);
-    const sorted = [...S.order].sort((a, b) => rank(a) - rank(b) || (rank(a) ? (S.workers.get(b).endT ?? 0) - (S.workers.get(a).endT ?? 0) : 0));
-    roster.innerHTML = sorted.map((id) => {
-      const w = S.workers.get(id);
-      const tools = w.tools.filter((t) => t.kind === 'tool');
-      const mini = tools.slice(-24).map((t) => `<i style="flex:1;background:${(STATIONS[t.station] || STATIONS.switchboard).tint};opacity:${t.status === 'error' ? 0.35 : 0.9}"></i>`).join('');
-      const cost = showCost && w.usage.length ? workerCost(w) : null;
-      return `<div class="wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}" data-id="${esc(id)}" style="--wc:${w.color}">
-        <div class="row1"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? ' <span class="star" title="Saved worker">★</span>' : ''}</div><div class="ty">${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}</div></div><span class="st ${esc(w.status)}">${w.status === 'working' ? 'working' : w.status === 'completed' ? 'done' : esc(w.status)}</span></div>
-        <div class="task">${esc(w.description)}</div>
-        <div class="now">${esc(w.activity || '')}</div>
-        ${mini ? `<div class="mini">${mini}</div>` : ''}
-        <div class="meta"><span>${tools.length} tools</span><span>${w.tokens ? fmtNum(w.tokens) + ' tok' : ''}</span>${cost != null ? `<span title="Estimated share of the shift cost">${S.ended || st.cost != null ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span>${elapsed(w)}</span></div>
-      </div>`;
-    }).join('');
-    paintAvatars(roster);
-  }
+  renderRoster(working, st);
   if (S.selected) renderDetail();
   const n = [...S.live].length;
   document.title = (n ? `● ${n} live · ` : '') + 'Claude Factory';
   $('empty').classList.toggle('hidden', !!S.meta);
   renderLiveTabs();
+}
+
+// Write innerHTML only when it changed. The panels re-render on every event and once a second, and most of
+// those passes change nothing; rebuilding the DOM anyway was the main cost on the frame rate.
+const lastHTML = new WeakMap();
+function setHTML(el, html) {
+  if (lastHTML.get(el) === html) return false;
+  lastHTML.set(el, html);
+  el.innerHTML = html;
+  return true;
+}
+
+// The roster keeps one element per worker. A card's head (portrait, name, status) and body (task, activity,
+// tool strip, numbers) are rebuilt only when their own HTML changes, the clock is a text node of its own, and
+// cards are moved only when the order changes.
+const rosterCards = new Map(); // worker id -> { el, head, body, time, cls }
+function renderRoster(working, st) {
+  const roster = $('roster');
+  if (!S.order.length) {
+    for (const c of rosterCards.values()) c.el.remove();
+    rosterCards.clear();
+    setHTML(roster, `<div class="none">${S.meta ? 'The foreman has not hired anyone yet.<br>Small orders get handled solo.' : 'Workers show up here when the foreman hires them.'}</div>`);
+    return;
+  }
+  if (!rosterCards.size) setHTML(roster, '');
+  for (const [id, c] of rosterCards) if (!S.workers.has(id)) { c.el.remove(); rosterCards.delete(id); }
+  const showCost = !S.meta?.demo;
+  const rank = (id) => (S.workers.get(id).status === 'working' ? 0 : 1);
+  const sorted = [...S.order].sort((a, b) => rank(a) - rank(b) || (rank(a) ? (S.workers.get(b).endT ?? 0) - (S.workers.get(a).endT ?? 0) : 0));
+  let prev = null;
+  for (const id of sorted) {
+    const w = S.workers.get(id);
+    let c = rosterCards.get(id);
+    if (!c) {
+      const el = document.createElement('div');
+      el.dataset.id = id;
+      el.style.setProperty('--wc', w.color);
+      el.innerHTML = '<div style="display:contents"></div><div style="display:contents"></div>';
+      c = { el, headEl: el.children[0], bodyEl: el.children[1], timeEl: null, time: null, cls: null };
+      rosterCards.set(id, c);
+    }
+    const cls = `wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}`;
+    if (c.cls !== cls) { c.el.className = cls; c.cls = cls; }
+    const head = `<div class="row1"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? ' <span class="star" title="Saved worker">★</span>' : ''}</div><div class="ty">${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}</div></div><span class="st ${esc(w.status)}">${w.status === 'working' ? 'working' : w.status === 'completed' ? 'done' : esc(w.status)}</span></div>`;
+    if (setHTML(c.headEl, head)) paintAvatars(c.headEl);
+    const tools = w.tools.filter((t) => t.kind === 'tool');
+    const mini = tools.slice(-24).map((t) => `<i style="flex:1;background:${(STATIONS[t.station] || STATIONS.switchboard).tint};opacity:${t.status === 'error' ? 0.35 : 0.9}"></i>`).join('');
+    const cost = showCost && w.usage.length ? workerCost(w) : null;
+    const body = `<div class="task">${esc(w.description)}</div>
+        <div class="now">${esc(w.activity || '')}</div>
+        ${mini ? `<div class="mini">${mini}</div>` : ''}
+        <div class="meta"><span>${tools.length} tools</span><span>${w.tokens ? fmtNum(w.tokens) + ' tok' : ''}</span>${cost != null ? `<span title="Estimated share of the shift cost">${S.ended || st.cost != null ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
+    if (setHTML(c.bodyEl, body)) { c.timeEl = c.bodyEl.querySelector('.el'); c.time = null; }
+    const time = elapsed(w);
+    if (c.time !== time && c.timeEl) { c.timeEl.textContent = time; c.time = time; }
+    const want = prev ? prev.nextSibling : roster.firstChild;
+    if (want !== c.el) roster.insertBefore(c.el, want);
+    prev = c.el;
+  }
 }
 
 // Crew pictures are renders of the 3D model (axo3d.js); the 2D drawing is the fallback without WebGL.
@@ -540,7 +585,7 @@ function renderStatus() {
   $('btnEnd').classList.toggle('hidden', !realOpen);
   $('btnNew').classList.toggle('hidden', !realOpen);
   $('btnDemo').classList.toggle('hidden', !!open);
-  $('btnSend').textContent = realOpen ? 'Send' : 'Start shift';
+  $('btnSend').textContent = S.armedDemo ? 'Run demo' : realOpen ? 'Send' : 'Start shift';
   $('btnSend').disabled = false;
   $('setupBox').classList.toggle('collapsed', !!realOpen);
   $('liveHint').classList.toggle('hidden', !realOpen);
@@ -557,12 +602,12 @@ setInterval(() => { if (S.meta && !S.ended && S.mode === 'live') { renderStatus(
 function renderLiveTabs() {
   const box = $('liveTabs');
   const ids = [...S.live];
-  if (!ids.length || (ids.length === 1 && ids[0] === S.viewing && S.mode === 'live')) { box.innerHTML = ''; return; }
-  box.innerHTML = '<span class="lt-h">Live shifts</span>' + ids.map((id) => {
+  if (!ids.length || (ids.length === 1 && ids[0] === S.viewing && S.mode === 'live')) { setHTML(box, ''); return; }
+  setHTML(box, '<span class="lt-h">Live shifts</span>' + ids.map((id) => {
     const j = S.jobs.find((x) => x.id === id) || { title: id };
     const on = id === S.viewing && S.mode === 'live';
     return `<button class="lt ${on ? 'on' : ''}" data-id="${esc(id)}" title="${esc(j.title)}"><i class="${esc(j.status || 'running')}"></i>${esc(clip(j.title || 'shift', 28))}</button>`;
-  }).join('');
+  }).join(''));
 }
 $('liveTabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-id]');
@@ -587,23 +632,44 @@ function selectWorker(id) {
   markDirty();
 }
 
-function renderDetail() {
-  const w = S.workers.get(S.selected);
-  const box = $('detail');
-  if (!w) { box.classList.add('hidden'); return; }
-  const openIds = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.k));
-  const scrollTop = box.querySelector('.dbody')?.scrollTop || 0;
-  const tools = w.tools.filter((t) => t.kind === 'tool');
-  const tl = w.tools.map((t, i) => {
+// Activity list shared by the worker panel and the foreman panel. Items: tool calls, notes, and (foreman) hires.
+function timelineHtml(items, openIds) {
+  return items.map((t, i) => {
     if (t.kind === 'note') return `<div class="tl note">“${esc(t.text.slice(0, 240))}${t.text.length > 240 ? '…' : ''}”</div>`;
+    if (t.kind === 'hire') {
+      const h = S.workers.get(t.workerId);
+      return h ? `<div class="tl" data-w="${esc(h.id)}" style="cursor:pointer"><summary><i class="dot" style="background:${h.color}"></i><span class="nm">Hired</span><span class="sm">${esc(h.name)} · ${esc(h.description)}</span></summary></div>` : '';
+    }
     const stc = (STATIONS[t.station] || STATIONS.switchboard);
     const stIcon = t.status === 'ok' ? '<span class="ok">✓</span>' : t.status === 'error' ? '<span class="bad">✕</span>' : '<span class="run">…</span>';
     return `<details class="tl" data-k="${i}" ${openIds.has(String(i)) ? 'open' : ''}><summary><i class="dot" style="background:${stc.tint}"></i><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span>${stIcon}</summary>
       <pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</details>`;
   }).join('');
+}
+
+function renderDetail() {
+  const box = $('detail');
+  const openIds = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.k));
+  const scrollTop = box.querySelector('.dbody')?.scrollTop || 0;
+  let changed;
+  if (S.selected === 'foreman') changed = renderForemanDetail(box, openIds);
+  else {
+    const w = S.workers.get(S.selected);
+    if (!w) { box.classList.add('hidden'); return; }
+    changed = renderWorkerDetail(box, w, openIds);
+  }
+  if (!changed) return; // same HTML as last time: leave the panel (and its open rows and scroll) alone
+  box.querySelector('#detailClose').onclick = () => selectWorker(null);
+  paintAvatars(box);
+  box.querySelector('.dbody').scrollTop = scrollTop;
+}
+
+function renderWorkerDetail(box, w, openIds) {
+  const tools = w.tools.filter((t) => t.kind === 'tool');
+  const tl = timelineHtml(w.tools, openIds);
   const report = w.report || w.summary;
   const cost = !S.meta?.demo && w.usage.length ? workerCost(w) : null;
-  box.innerHTML = `
+  const html = `
     <div class="dh"><canvas class="av big" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas>
       <div style="flex:1;min-width:0"><h2>${esc(w.name)}${w.hire ? ' <span class="star">★</span>' : ''}</h2><span class="muted">${esc(w.hire ? (w.title || w.type) + ' · saved worker' : w.type)} · ${w.status === 'working' ? 'on the floor' : w.status === 'completed' ? 'clocked out' : esc(w.status)}</span></div>
       <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
@@ -614,11 +680,45 @@ function renderDetail() {
       ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
       ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">★ Save ${esc(w.name)} as a rehire</button></div>` : ''}
     </div>`;
-  box.querySelector('#detailClose').onclick = () => selectWorker(null);
+  if (!setHTML(box, html)) return false;
   const sv = box.querySelector('#btnSaveHire');
   if (sv) sv.onclick = () => openHall('crew', { draft: { name: w.name, title: w.description, color: w.morph, hat: w.hat || 'hardhat', when: w.description, style: w.prompt ? w.prompt.slice(0, 1500) : '' } });
-  paintAvatars(box);
-  box.querySelector('.dbody').scrollTop = scrollTop;
+  return true;
+}
+
+// The foreman's own panel: what the main agent did, who he hired and his latest answer.
+function foremanSummary() {
+  const f = S.foreman, stt = st();
+  const tools = f.items.filter((t) => t.kind === 'tool');
+  const hired = S.order.map((id) => S.workers.get(id)).filter((w) => !w.parent);
+  const tokens = stt.foremanUsage.reduce((a, u) => a + (u.output || 0), 0);
+  let cost = null, share = null;
+  if (!S.meta?.demo && stt.foremanUsage.length) {
+    cost = stt.foremanUsage.reduce((a, u) => a + usageCost(u, stt.factor), 0);
+    const total = liveCostEstimate();
+    share = total > 0 ? cost / total : null;
+  }
+  const m = S.meta;
+  const status = !m ? 'no shift yet' : S.ended ? 'clocked out' : S.paused ? 'paused for the usage limit' : m.status === 'waiting' ? 'waiting for orders' : 'running the shift';
+  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, tokens, cost, share, status, answer: S.finalText };
+}
+function renderForemanDetail(box, openIds) {
+  const f = foremanSummary();
+  const tl = timelineHtml(S.foreman.items, openIds);
+  const costText = f.cost == null ? '–' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ' · ' + Math.round(f.share * 100) + '%' : ''}`;
+  const html = `
+    <div class="dh"><canvas class="av big" data-morph="gold" data-hat="crown"></canvas>
+      <div style="flex:1;min-width:0"><h2>Foreman</h2><span class="muted">Main agent${f.model ? ' · ' + esc(f.model) : ''} · ${esc(f.status)}</span></div>
+      <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
+    <div class="dbody">
+      <div class="kv"><div><span>Turns</span><b>${f.turns || 0}</b></div><div><span>Tools</span><b>${f.tools.length}</b></div><div><span>Tokens</span><b>${f.tokens ? fmtNum(f.tokens) : '…'}</b></div><div title="His own share of the shift cost; the rest went to the crew"><span>Cost share</span><b>${costText}</b></div></div>
+      <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="sv-row">${f.hired.map((w) => `<div class="sv-h" data-w="${esc(w.id)}" style="cursor:pointer" title="Open ${esc(w.name)}"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas><span><b>${esc(w.name)}</b><small>${esc(w.status === 'working' ? w.description : w.status === 'completed' ? 'done · ' + w.description : w.status + ' · ' + w.description)}</small></span></div>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
+      <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
+      ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
+    </div>`;
+  if (!setHTML(box, html)) return false;
+  box.querySelectorAll('[data-w]').forEach((el) => (el.onclick = () => selectWorker(el.dataset.w)));
+  return true;
 }
 
 $('roster').addEventListener('click', (e) => {
@@ -810,6 +910,7 @@ $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); return; }
+  if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
   $('btnSend').disabled = true;
   try {
     await startShift(prompt);
@@ -827,18 +928,48 @@ $('btnNew').onclick = async () => {
   if (!prompt) { $('prompt').focus(); $('prompt').placeholder = 'Write the order for the new shift, then press New shift'; return; }
   try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; } catch (err) { logEntry('err', esc(err.message)); }
 };
-async function startDemo() {
+// ?seed=123 in the address bar makes every demo started from this tab repeatable.
+const urlSeed = new URLSearchParams(location.search).get('seed');
+async function startDemo(o = {}) {
   if (S.mode === 'replay') exitReplay(true);
   const prompt = $('prompt').value.trim();
+  const armed = S.armedDemo && S.armedDemo.prompt === prompt ? S.armedDemo : null;
+  const seed = o.seed ?? armed?.seed ?? urlSeed ?? undefined;
   try {
-    const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value }) });
+    const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) });
     S.mine.add(job.id);
+    S.armedDemo = null;
     $('prompt').value = '';
     if (S.viewing !== job.id) await attachLive(job.id);
   } catch (err) { logEntry('err', esc(err.message)); }
+  renderStatus();
 }
-$('btnDemo').onclick = startDemo;
-$('btnDemo2').onclick = startDemo;
+$('btnDemo').onclick = () => startDemo();
+$('btnDemo2').onclick = () => startDemo();
+// "Run again" from the shift log: put that shift's order and settings back in the composer. Nothing is sent.
+// A demo stays a demo: the send button becomes "Run demo" until the text is changed.
+function runAgain(j) {
+  closeShifts();
+  const p = $('prompt');
+  p.value = j.prompt || j.title || '';
+  if (j.demo) {
+    S.armedDemo = { prompt: p.value.trim(), seed: j.seed };
+    ticker('Demo order loaded. Press Run demo to play it again. No tokens used.', '#e2bd6a');
+  } else {
+    S.armedDemo = null;
+    const has = (sel, v) => [...sel.options].some((x) => x.value === v);
+    opt.profile.value = has(opt.profile, j.profileId) ? j.profileId : 'auto'; store.set('profile', opt.profile.value);
+    if (has(opt.mode, j.mode)) { opt.mode.value = j.mode; store.set('mode', j.mode); }
+    opt.model.value = has(opt.model, j.model || '') ? j.model || '' : ''; store.set('model', opt.model.value);
+    if (j.cwd) { opt.cwd.value = j.cwd; store.set('cwd', j.cwd); }
+    if (j.maxWorkers != null) { opt.workers.value = j.maxWorkers === 0 ? 33 : j.maxWorkers; opt.workers.oninput(); }
+    if (j.delegate != null) { opt.delegate.checked = !!j.delegate; store.set('delegate', opt.delegate.checked); }
+    ticker(liveShiftOpen() ? 'Order loaded. Send adds it to the open shift; New shift runs it on its own.' : 'Order and settings loaded. Nothing was sent.', '#e2bd6a');
+  }
+  renderStatus();
+  p.focus();
+}
+$('prompt').addEventListener('input', () => { if (S.armedDemo && $('prompt').value.trim() !== S.armedDemo.prompt) { S.armedDemo = null; renderStatus(); } });
 $('btnFocusPrompt').onclick = () => $('prompt').focus();
 $('btnStop').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/stop`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnEnd').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/end`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
@@ -853,16 +984,40 @@ function renderShifts() {
   sch.classList.toggle('hidden', !S.schedule.length);
   sch.innerHTML = S.schedule.map((s) => `<div class="srow sched-row"><div class="tt"><b>⏸ Auto-resume at ${esc(fmtClock(s.at))}</b><span>${esc(s.title || '')} · waiting for the usage limit to reset</span></div><div class="acts"><button class="ghost small" data-s="now" data-id="${esc(s.id)}">Resume now</button><button class="icon" data-s="del" data-id="${esc(s.id)}" title="Cancel">✕</button></div></div>`).join('');
   if (!S.jobs.length) { list.innerHTML = '<div class="muted" style="padding:20px;text-align:center">No shifts yet.</div>'; return; }
-  list.innerHTML = S.jobs.map((j) => {
+  const shown = S.jobs.filter(shiftMatches);
+  if (!shown.length) { list.innerHTML = '<div class="muted" style="padding:20px;text-align:center">No shifts match. Clear the search or pick All.</div>'; return; }
+  list.innerHTML = shown.map((j) => {
     const live = S.live.has(j.id);
-    const when = new Date(j.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const when = new Date(j.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
     return `<div class="srow"><div class="tt"><b>${esc(j.title || '(empty)')}${j.demo ? '<span class="tag">demo</span>' : ''}${live ? `<span class="tag" style="color:var(--gold)">${j.status === 'waiting' ? 'open' : 'live'}</span>` : ''}${j.profileName && j.profileId !== 'general' ? `<span class="tag">${esc(j.profileName)}</span>` : ''}</b>
       <span>${when} · ${esc(j.status)} · ${j.workers || 0} workers · ${j.tools || 0} tools${j.turns > 1 ? ` · ${j.turns} turns` : ''}${j.durationMs ? ' · ' + fmtDur(j.durationMs) : ''}${j.costUsd ? ' · $' + j.costUsd.toFixed(2) : ''}${j.cwd && j.cwd !== 'demo' ? ' · ' + esc(shortPath(j.cwd)) : ''}</span></div>
       <div class="acts">${live ? `<button class="primary small" data-a="watch" data-id="${j.id}">Watch</button>` : `<button class="primary small" data-a="replay" data-id="${j.id}">Replay</button><button class="ghost small" data-a="open" data-id="${j.id}" title="Jump to the end">Open</button>`}
+      <button class="ghost small" data-a="again" data-id="${j.id}" title="${j.demo ? 'Load this demo into the terminal' : 'Copy this order, factory, access, model and folder into the terminal. Nothing is sent.'}">Run again</button>
       ${j.demo ? '' : `<a class="ghost small" style="text-decoration:none;border-radius:999px;padding:5px 12px" href="/api/jobs/${j.id}/raw" title="Raw Claude stream (jsonl)">Raw</a>`}
       ${live ? '' : `<button class="icon" data-a="del" data-id="${j.id}" title="Delete">🗑</button>`}</div></div>`;
   }).join('');
 }
+// Shift log filter: a status chip (all, live, done, failed) plus free text over title, factory and status.
+const shiftFilter = { q: '', status: 'all' };
+function shiftMatches(j) {
+  const live = S.live.has(j.id);
+  const f = shiftFilter.status;
+  if (f === 'live' && !live) return false;
+  if (f === 'done' && (live || j.status !== 'done')) return false;
+  if (f === 'failed' && (live || j.status === 'done')) return false;
+  const q = shiftFilter.q.trim().toLowerCase();
+  if (!q) return true;
+  const hay = [j.title, j.prompt, j.profileName, j.status, live ? 'live open' : '', j.demo ? 'demo' : ''].join(' ').toLowerCase();
+  return q.split(/\s+/).every((word) => hay.includes(word));
+}
+$('shiftSearch').addEventListener('input', () => { shiftFilter.q = $('shiftSearch').value; renderShifts(); });
+$('shiftChips').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-f]');
+  if (!b) return;
+  shiftFilter.status = b.dataset.f;
+  for (const c of $('shiftChips').children) c.classList.toggle('on', c === b);
+  renderShifts();
+});
 $('schedList').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-s]');
   if (!b) return;
@@ -876,6 +1031,7 @@ $('shiftList').addEventListener('click', async (e) => {
   if (!b) return;
   const id = b.dataset.id;
   if (b.dataset.a === 'del') { await api(`/api/jobs/${id}`, { method: 'DELETE' }).catch((err) => alertInline(err)); return; }
+  if (b.dataset.a === 'again') { const j = S.jobs.find((x) => x.id === id); if (j) runAgain(j); return; }
   closeShifts();
   if (b.dataset.a === 'watch') { exitReplay(true); await attachLive(id); }
   if (b.dataset.a === 'replay') await startReplay(id, false);
@@ -953,7 +1109,7 @@ function replayTick(now) {
   requestAnimationFrame(replayTick);
 }
 requestAnimationFrame(replayTick);
-$('rpPlay').onclick = () => { const R = S.replay; if (!R?.events) return; if (R.head >= R.dur) seek(0); R.playing = !R.playing; updateReplayUI(); };
+$('rpPlay').onclick = () => { const R = S.replay; if (!R?.events) return; if (R.head >= R.dur) seek(0); R.playing = !R.playing; updateReplayUI(); markDirty(); };
 $('rpSpeed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setReplaySpeed(+b.dataset.s); });
 $('rpScrub').addEventListener('input', () => { S.scrubbing = true; $('rpTime').textContent = fmtDur((+$('rpScrub').value / 1000) * S.replay.dur); });
 $('rpScrub').addEventListener('change', () => { S.scrubbing = false; seek((+$('rpScrub').value / 1000) * S.replay.dur); });
@@ -962,7 +1118,7 @@ $('rpClose').onclick = () => exitReplay();
 // ---------- Hiring hall ----------
 const TOOLSET_LABEL = { read: 'Read files only', research: 'Research (read + web)', edit: 'Research + edit files', all: 'Everything the shift allows' };
 const MODEL_LABEL = { '': 'Same as shift', haiku: 'Haiku (fast, cheap)', sonnet: 'Sonnet', opus: 'Opus (smartest)' };
-const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', none: 'No hat' };
+const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', party: 'Party hat', none: 'No hat' };
 const TEMPLATES = [
   { name: 'Penny', title: 'Stingy shopper', color: 'gold', hat: 'visor', tools: 'research', when: 'Finding the lowest real price for something.', style: 'You are extremely frugal. Hunt for coupon codes, cashback, refurbished options and cheaper equivalents. Always report the out-the-door price with shipping and tax, and link the exact listing.' },
   { name: 'Clio', title: 'Fact checker', color: 'sky', hat: 'explorer', tools: 'research', when: 'Verifying claims, numbers and quotes against primary sources.', style: 'You verify everything against primary sources. Mark each claim as confirmed, disputed or unverifiable, with a link for each.' },
@@ -980,18 +1136,19 @@ function openHall(tab, o = {}) {
 }
 // Every way out of the Hiring hall (✕, Esc, backdrop, switching tabs) comes through here.
 function closeHall() {
-  if (hall.dirty && !confirmDiscard()) return;
+  if (hall.dirty && !confirmDiscard('close')) return;
   hall.dirty = false; hall.draft = null; hall.draftProfile = null; hall.warned = false;
   $('hall').classList.add('hidden');
 }
 // First attempt with unsaved edits shows a warning and stays open; a second attempt discards them.
-function confirmDiscard() {
+function confirmDiscard(how) {
   if (hall.warned) return true;
   const m = $('hallBody').querySelector('.hall-msg');
   if (!m) return true;
   hall.warned = true;
   m.classList.remove('ok');
-  m.textContent = 'Unsaved changes. Close again to discard them.';
+  m.classList.add('warn');
+  m.textContent = how === 'tab' ? 'Unsaved changes. Click the tab again to discard them.' : 'Unsaved changes. Close again to discard them.';
   m.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 200 });
   return false;
 }
@@ -1002,7 +1159,7 @@ $('hall').addEventListener('click', (e) => { if (e.target.id === 'hall') closeHa
 $('hallTabs').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b.dataset.t === hall.tab) return;
-  if (hall.dirty && !confirmDiscard()) return;
+  if (hall.dirty && !confirmDiscard('tab')) return;
   hall.tab = b.dataset.t; hall.dirty = false; hall.draft = null; hall.draftProfile = null; renderHall();
 });
 
@@ -1113,7 +1270,7 @@ function askForemanToBuild(kind) {
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-ask]'); if (b) askForemanToBuild(b.dataset.ask); });
 
-function flashMsg(t) { const m = document.querySelector('.hall-msg'); if (m) { m.textContent = t; m.classList.add('ok'); setTimeout(() => m && (m.textContent = ''), 2200); } }
+function flashMsg(t) { const m = document.querySelector('.hall-msg'); if (m) { m.textContent = t; m.classList.remove('warn'); m.classList.add('ok'); setTimeout(() => m && (m.textContent = ''), 2200); } }
 
 function renderCrewTab(body) {
   const C = S.crew;
@@ -1222,6 +1379,8 @@ function renderSettings(body) {
       <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 = close right after each answer).</span></div><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"></div>
       <div class="set-row"><div><b>Auto-resume after usage limits</b><span>If a shift hits your Claude usage limit, the factory pauses and picks it back up on its own when the limit resets.</span></div><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></div>
       <div class="set-row"><div><b>3D quality</b><span>Auto turns shadows off if the floor runs slowly on this computer.</span></div><select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Low</option></select></div>
+      <div class="set-row"><div><b>Sound</b><span>A soft factory hum that rises as the floor gets busy, plus a short cue for each station, hire, report and the final answer. Off until you turn it on.</span></div><label class="switch"><input type="checkbox" id="setSound" ${sound.on ? 'checked' : ''}><i></i></label></div>
+      <div class="set-row"><div><b>Volume</b><span id="setVolLabel">${Math.round(sound.volume * 100)}%</span></div><input id="setVolume" type="range" min="0" max="100" step="1" value="${Math.round(sound.volume * 100)}" style="width:160px;accent-color:var(--gold)" aria-label="Sound volume"></div>
       <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><button class="ghost" id="setReset">Reset crew</button></div>
       <div class="set-row"><div><b>Claude Code</b><span class="mono">${esc(S.claude || '')}</span></div></div>
       <div class="hall-actions"><span class="spacer"></span><span class="hall-msg" id="setMsg"></span></div>
@@ -1237,6 +1396,9 @@ function renderSettings(body) {
   $('setIdle').onchange = saveSettings;
   $('setResume').onchange = saveSettings;
   $('setQuality').onchange = () => { const v = $('setQuality').value; store.set('quality', v); if (scene3d) { scene3d.perfChecked = v !== 'auto'; scene3d.setQuality(v === 'low' ? 'low' : 'high'); } flashMsg('Saved'); };
+  $('setSound').onchange = () => { setSound($('setSound').checked); cue('toggle'); };
+  $('setVolume').oninput = () => { sound.setVolume(+$('setVolume').value / 100); store.set('volume', sound.volume); $('setVolLabel').textContent = Math.round(sound.volume * 100) + '%'; };
+  $('setVolume').onchange = () => cue('report'); // a sample at the new level once the slider is let go
   $('setReset').onclick = async () => {
     const b = $('setReset');
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Click again to reset'; return; }
@@ -1258,9 +1420,11 @@ function setTheme(t) {
   store.set('theme', t);
 }
 $('btnTheme').onclick = () => setTheme(document.documentElement.dataset.theme === 'night' ? 'day' : 'night');
-function paintSound() { $('btnSound').textContent = soundOn ? '🔊' : '🔇'; }
+function paintSound() { $('btnSound').textContent = sound.on ? '🔊' : '🔇'; $('btnSound').title = sound.on ? 'Sound is on (volume is in Hiring hall, Settings)' : 'Sound is off'; const sw = $('setSound'); if (sw) sw.checked = sound.on; }
 paintSound();
-$('btnSound').onclick = () => { soundOn = !soundOn; store.set('sound', soundOn); paintSound(); blip(660, 0.08); };
+$('btnSound').onclick = () => { setSound(!sound.on); cue('toggle'); };
+// Browsers hold audio until the first click or key press; this wakes it if sound was left on last time.
+for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => sound.unlock(), { passive: true });
 
 // ---------- perf readout (P) ----------
 // One shared number for tuning: frames per second, plus draw calls and triangles when the 3D floor is showing.
@@ -1323,7 +1487,7 @@ function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filt
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // Handy for poking at the floor from the browser console.
-window.factory = { S, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf };
+window.factory = { S, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound };
 
 // ---------- boot ----------
 (async function boot() {

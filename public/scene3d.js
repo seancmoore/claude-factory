@@ -7,7 +7,7 @@ import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
 import { surface, surfaceRepeat } from './textures.js';
 import {
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, INBOX, LOBBY_DISPENSER,
-  PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, ease, clipText, lerp, mix,
+  PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, ease, clipText, lerp, mix,
 } from './sim.js';
 
 const S = 0.01; // floor pixels -> meters
@@ -16,6 +16,11 @@ const Z = (y) => (y - H / 2) * S;
 const WALL_H = 0.42;
 const PIPE_Y = 1.25;
 const TAU = Math.PI * 2;
+const FOREMAN_DY = -26; // floor pixels behind FOREMAN_POS: at full size his belly stops short of the desk edge
+const FOREMAN_Y = 0.2; // seat height: high enough that his face clears the desk console
+const ARC_SEGS = 40;
+const LOBBY_GAP = [474, 576]; // street door: wide and tall enough for gills and a top hat
+const CLEAR = 27; // floor pixels kept between where a worker stands and the furniture they face (they are drawn up to 1.45x)
 
 // Night is dusk and gold: cool lavender sky fill, a warm low key light, plum-slate floors, pale plaster walls.
 const THEMES = {
@@ -25,7 +30,7 @@ const THEMES = {
     hemi: 1.4, env: 0.34, sun: '#ffd0a0', sunI: 1.95, pool: 0.5, poolRest: '#ffc46e', lamp: 2.4, beam: 0.05, roomTint: 0.24, window: '#ffcf7a', windowI: 1.6, exposure: 1.16, fogNear: 30, fogFar: 82,
   },
   day: {
-    bg: '#9aa7b8', ground: '#8d8a82', base: '#cfc5b2', aisle: '#bfb4a0', line: '#b8902f', room: '#d6cab4', wall: '#ece4d4', wallTop: '#f4eee2',
+    bg: '#9aa7b8', ground: '#b9ae9b', base: '#cfc5b2', aisle: '#bfb4a0', line: '#b8902f', room: '#d6cab4', wall: '#ece4d4', wallTop: '#f4eee2',
     furniture: '#c2b59e', furnitureHi: '#d6cab4', screen: '#2a2d3a', metal: '#a3a9bd', wood: '#b48a5e', hemiSky: '#f4f7ff', hemiGround: '#b9ad95',
     hemi: 0.85, env: 0.42, sun: '#fff0d8', sunI: 1.9, pool: 0.1, poolRest: '#fff1cf', lamp: 0.3, beam: 0, roomTint: 0.14, window: '#cfe6ff', windowI: 0.35, exposure: 0.88, fogNear: 36, fogFar: 95,
   },
@@ -230,6 +235,7 @@ export class Scene3D extends FloorSim {
     this.bits = new Particles(700, false);
     this.scene.add(this.sparks.points, this.bits.points);
     this.buildForeman();
+    this.buildArcs();
     this.buildOverlay();
     this.applyTheme();
     this.resize();
@@ -417,7 +423,7 @@ export class Scene3D extends FloorSim {
     const gaps = { n: [], s: [], w: [], e: [] };
     (door.y === r.y ? gaps.n : gaps.s).push([door.x - 36, door.x + 36]);
     if (key === 'pods') for (const d of DESKS) (d.row === 0 ? gaps.n : gaps.s).push([d.x - 26, d.x + 26]);
-    if (key === 'lobby') gaps.w.push([488, 562]);
+    if (key === 'lobby') gaps.w.push([LOBBY_GAP[0], LOBBY_GAP[1]]);
     if (key === 'dock') gaps.e.push([462, 604]);
     const wallM = this.tm('wall'), topM = new THREE.MeshStandardMaterial({ color: st.tint, roughness: 0.45, emissive: st.tint, emissiveIntensity: 0.18 });
     this.wallTops = this.wallTops || {};
@@ -434,6 +440,12 @@ export class Scene3D extends FloorSim {
       cap.position.set(X((x1 + x2) / 2), 0.04 + WALL_H, Z((y1 + y2) / 2));
       cap.receiveShadow = true;
       this.world.add(cap);
+      // rounded ends, so a wall that stops at a doorway finishes softly instead of in a sawn-off edge
+      for (const [ex, ey] of [[x1, y1], [x2, y2]]) {
+        add(this.world, G.ball, topM, X(ex), 0.04 + WALL_H, Z(ey), 0.062).receiveShadow = true;
+        const end = add(this.world, G.cyl, wallM, X(ex), 0.04 + WALL_H / 2, Z(ey), [0.05, WALL_H, 0.05]);
+        end.castShadow = true; end.receiveShadow = true;
+      }
     };
     const run = (fixed, from, to, list, horiz) => {
       const gs = list.slice().sort((a, b) => a[0] - b[0]);
@@ -478,15 +490,16 @@ export class Scene3D extends FloorSim {
     const books = [];
     const shelfM = this.tm('furnitureHi');
     // tall shelves on the back wall + two freestanding stacks
-    const shelves = [[r.x + 95, r.y + 40, 1.3], [r.x + 220, r.y + 40, 1.3], [r.x + 345, r.y + 40, 1.3], [r.x + 140, r.y + 235, 0.8], [r.x + 400, r.y + 235, 0.8]];
-    for (const [sx, sy, sh] of shelves) {
-      this.B(1.1, sh, 0.3, shelfM, sx, sy, 0.05);
+    // the two low stacks sit in the front corners, clear of the door and of every standing spot
+    const shelves = [[r.x + 95, r.y + 40, 1.3], [r.x + 220, r.y + 40, 1.3], [r.x + 345, r.y + 40, 1.3], [r.x + 55, r.y + 240, 0.8, 0.9], [r.x + r.w - 55, r.y + 240, 0.8, 0.9]];
+    for (const [sx, sy, sh, sw = 1.1] of shelves) {
+      this.B(sw, sh, 0.3, shelfM, sx, sy, 0.05);
       const rows = Math.round(sh / 0.32);
       for (let row = 0; row < rows; row++) {
         const y0 = 0.08 + row * (sh / rows);
-        this.B(1.06, 0.02, 0.28, this.tm('furniture'), sx, sy, y0 - 0.02, { cast: false });
-        let bx = -0.5;
-        while (bx < 0.46) {
+        this.B(sw - 0.04, 0.02, 0.28, this.tm('furniture'), sx, sy, y0 - 0.02, { cast: false });
+        let bx = -sw / 2 + 0.05;
+        while (bx < sw / 2 - 0.09) {
           const bw = 0.03 + rnd() * 0.04, bh = 0.13 + rnd() * 0.08;
           books.push({ x: X(sx) + bx + bw / 2, y: y0 + bh / 2, z: Z(sy) + 0.02, w: bw, h: bh, c: ['#7d9fe8', '#ef9d7a', '#6cc99d', '#d8b25c', '#b18ae8', '#ee7fa5', '#e9e1cf'][(rnd() * 7) | 0], tilt: rnd() < 0.08 ? 0.25 : 0 });
           bx += bw + 0.006;
@@ -499,16 +512,15 @@ export class Scene3D extends FloorSim {
     books.forEach((b, i) => { o.position.set(b.x, b.y, b.z); o.rotation.set(0, 0, b.tilt); o.scale.set(b.w, b.h, 0.2); o.updateMatrix(); bm.setMatrixAt(i, o.matrix); bm.setColorAt(i, c.set(b.c)); });
     bm.castShadow = true; bm.receiveShadow = true;
     this.world.add(bm);
-    // reading table with a lamp
-    this.B(1.6, 0.04, 0.5, this.tm('wood'), r.x + 270, r.y + 232, 0.36, { r: 0.08 });
-    for (const dx of [-0.7, 0.7]) this.B(0.05, 0.36, 0.4, this.tm('furniture'), r.x + 270 + dx * 100, r.y + 232, 0.04);
-    this.C(0.012, 0.22, mat('#c7cbe0', { metal: 0.6 }), r.x + 330, r.y + 225, 0.4);
-    this.anim.archiveLamp = this.C(0.06, 0.05, new THREE.MeshStandardMaterial({ color: '#ffe3a0', emissive: '#ffd27a', emissiveIntensity: 0.6 }), r.x + 330, r.y + 225, 0.6, { geo: G.cone });
+    // a reading rug in the middle (flat, so the way in from the door stays open) and a lamp on the east stack
+    this.B(2.2, 0.008, 0.9, mat('#5d6fa8', { rough: 1 }), r.x + r.w / 2, r.y + 190, 0.07, { r: 0.3, cast: false });
+    this.C(0.012, 0.2, mat('#c7cbe0', { metal: 0.6 }), r.x + r.w - 55, r.y + 240, 0.85);
+    this.anim.archiveLamp = this.C(0.06, 0.05, new THREE.MeshStandardMaterial({ color: '#ffe3a0', emissive: '#ffd27a', emissiveIntensity: 0.6 }), r.x + r.w - 55, r.y + 240, 1.03, { geo: G.cone });
     // rolling ladder
     const lad = new THREE.Group();
     for (const dx of [-0.12, 0.12]) { const s = add(lad, G.box, mat('#a07850'), dx, 0.65, 0, [0.03, 1.3, 0.03]); s.castShadow = true; }
     for (let i = 0; i < 6; i++) add(lad, G.box, mat('#a07850'), 0, 0.15 + i * 0.2, 0, [0.24, 0.02, 0.03]);
-    lad.position.set(X(r.x + 160), 0.05, Z(r.y + 70));
+    lad.position.set(X(r.x + 408), 0.05, Z(r.y + 68));
     lad.rotation.x = -0.18;
     this.world.add(lad);
     this.anim.ladder = lad;
@@ -534,21 +546,23 @@ export class Scene3D extends FloorSim {
     this.B(2.5, 0.06, 0.62, this.tm('wood'), 900, 192, 0.5, { r: 0.12 });
     this.B(2.4, 0.46, 0.08, this.tm('furniture'), 900, 220, 0.05);
     this.officeScreens = [];
+    // two screens splayed out to the sides and a low console in the middle, so the foreman's face is never hidden
     for (let i = 0; i < 3; i++) {
-      const mx = 830 + i * 70;
+      const side = i - 1;
+      const mx = FOREMAN_POS.x + side * 92;
       const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#8fb3ff', emissiveIntensity: 0.4, emissiveMap: this.screenTex(i) });
-      const scr = this.B(0.58, 0.36, 0.03, sm, mx, 178, 0.6, { rotY: (i - 1) * -0.25 });
-      this.C(0.02, 0.06, this.tm('metal'), mx, 182, 0.56);
+      const scr = side ? this.B(0.5, 0.25, 0.03, sm, mx, 186, 0.6, { rotY: side * -0.55 }) : this.B(0.46, 0.11, 0.03, sm, mx, 196, 0.575);
+      if (!side) scr.rotation.x = -0.9;
+      if (side) this.C(0.02, 0.06, this.tm('metal'), mx, 188, 0.56);
       this.officeScreens.push(scr);
     }
-    // chair behind the desk
-    this.B(0.5, 0.06, 0.45, mat('#3a3f5c'), FOREMAN_POS.x, FOREMAN_POS.y - 18, 0.34, { r: 0.12 });
-    this.B(0.5, 0.5, 0.08, mat('#3a3f5c'), FOREMAN_POS.x, FOREMAN_POS.y - 40, 0.38, { r: 0.04 });
-    this.C(0.03, 0.3, this.tm('metal'), FOREMAN_POS.x, FOREMAN_POS.y - 18, 0.05);
+    // a round pouf: he sits on top of it, and his tail hangs free behind (no backrest to poke through)
+    this.C(0.3, FOREMAN_Y - 0.11, mat('#3a3f5c', { rough: 0.9 }), FOREMAN_POS.x, FOREMAN_POS.y + FOREMAN_DY, 0.1);
+    this.C(0.2, 0.06, this.tm('metal'), FOREMAN_POS.x, FOREMAN_POS.y + FOREMAN_DY, 0.05);
     // ticket printer (left), inbox tray, shipping chute (right)
     this.B(0.5, 0.5, 0.42, this.tm('furnitureHi'), 668, 128, 0.05, { r: 0.08 });
     this.B(0.3, 0.04, 0.05, mat('#e2bd6a', { emissive: '#e2bd6a', ei: 0.5 }), 668, 150, 0.4);
-    this.B(0.62, 0.16, 0.42, this.tm('furnitureHi'), INBOX.x, INBOX.y, 0.05, { r: 0.06 });
+    this.B(0.5, 0.16, 0.24, this.tm('furnitureHi'), INBOX.x, INBOX.y, 0.05, { r: 0.06 });
     this.inboxStack = new THREE.InstancedMesh(G.box, mat('#e6c27a'), 12);
     this.inboxStack.count = 0;
     this.world.add(this.inboxStack);
@@ -606,7 +620,7 @@ export class Scene3D extends FloorSim {
     this.anim.mastLight = this.C(0.05, 0.05, new THREE.MeshStandardMaterial({ color: '#ff5a5a', emissive: '#ff3030', emissiveIntensity: 2 }), r.x + r.w - 40, r.y + 30, 1.95, { geo: G.ball });
     // radio consoles with screens
     this.radioScreens = [];
-    for (const [x, y, rot] of [[r.x + 75, r.y + 230, 0], [r.x + r.w - 75, r.y + 230, 0], [r.x + 75, r.y + 115, 0], [r.x + r.w - 75, r.y + 115, 0]]) {
+    for (const [x, y, rot] of [[r.x + 46, r.y + r.h - 4, 0], [r.x + r.w - 46, r.y + r.h - 4, 0], [r.x + 75, r.y + 68, 0], [r.x + r.w - 75, r.y + 68, 0]]) {
       this.B(0.62, 0.42, 0.32, this.tm('furnitureHi'), x, y - 25, 0.05, { r: 0.06, rotY: rot });
       const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#b59cff', emissiveIntensity: 0.4, emissiveMap: this.waveTex() });
       const s = this.B(0.46, 0.22, 0.02, sm, x, y - 42, 0.5);
@@ -634,79 +648,92 @@ export class Scene3D extends FloorSim {
 
   buildLobby() {
     const r = ROOMS.lobby;
-    // ticket dispenser where new hires clock in
-    this.B(0.6, 0.62, 0.36, this.tm('furnitureHi'), LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 30, 0.05, { r: 0.1 });
-    this.B(0.3, 0.05, 0.04, mat('#e2bd6a', { emissive: '#e2bd6a', ei: 0.6 }), LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 10, 0.5);
-    this.lobbyTicket = this.B(0.12, 0.08, 0.01, mat('#f6f2ea'), LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 8, 0.38, { cast: false });
+    // ticket dispenser where new hires clock in: a slim pedestal against the north side, clear of the walk out
+    const dx = LOBBY_DISPENSER.x, dy = Math.min(LOBBY_DISPENSER.y - 58, r.y + 60);
+    this.dispenserY = dy;
+    this.B(0.44, 0.62, 0.2, this.tm('furnitureHi'), dx, dy, 0.05, { r: 0.08 });
+    this.B(0.3, 0.05, 0.04, mat('#e2bd6a', { emissive: '#e2bd6a', ei: 0.6 }), dx, dy + 11, 0.5);
+    this.lobbyTicket = this.B(0.12, 0.08, 0.01, mat('#f6f2ea'), dx, dy + 12, 0.38, { cast: false });
     this.lobbyTicket.userData.dyn = true;
-    // time clock on a post
-    this.B(0.26, 0.36, 0.14, this.tm('furniture'), 263, 445, 0.5, { r: 0.04 });
-    this.C(0.025, 0.46, this.tm('metal'), 263, 445, 0.05);
-    const face = this.C(0.085, 0.02, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.25 }), 263, 452, 0.72);
+    // time clock on a post, in the corner by the door
+    const cx = r.x + r.w - 26;
+    this.B(0.26, 0.36, 0.14, this.tm('furniture'), cx, 445, 0.5, { r: 0.04 });
+    this.C(0.025, 0.46, this.tm('metal'), cx, 445, 0.05);
+    const face = this.C(0.085, 0.02, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.25 }), cx, 452, 0.72);
     face.rotation.x = Math.PI / 2;
-    this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(263), 0.8, Z(452) + 0.07, [0.008, 0.06, 0.004]);
+    this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(cx), 0.8, Z(452) + 0.07, [0.008, 0.06, 0.004]);
     this.anim.clockHand.userData.dyn = true;
-    // bench + plants + door frame
-    this.B(1.1, 0.06, 0.3, this.tm('wood'), 255, 585, 0.26, { r: 0.06 });
-    for (const dx of [-0.45, 0.45]) this.B(0.06, 0.22, 0.26, this.tm('furniture'), 255 + dx * 100, 585, 0.05);
-    this.plant(318, 462, 1.1);
-    this.plant(80, 465, 0.8);
+    // bench against the south wall + plants + door frame
+    this.B(1.1, 0.06, 0.2, this.tm('wood'), 255, r.y + r.h - 17, 0.26, { r: 0.06 });
+    for (const ox of [-0.45, 0.45]) this.B(0.06, 0.22, 0.18, this.tm('furniture'), 255 + ox * 100, r.y + r.h - 17, 0.05);
+    this.plant(r.x + r.w - 26, 492, 0.9);
+    this.plant(r.x + 26, r.y + 22, 0.8);
     const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
-    this.B(0.1, 0.9, 0.1, frame, r.x + 4, 484, 0.04);
-    this.B(0.1, 0.9, 0.1, frame, r.x + 4, 566, 0.04);
-    this.B(0.1, 0.1, 0.92, frame, r.x + 4, 525, 0.9);
+    this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
+    this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[1] + 4, 0.04);
+    this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
   }
 
   buildPods() {
     this.deskScreens = [];
-    for (const d of DESKS) {
-      const top = d.row === 0 ? d.y - 4 : d.y - 12;
-      this.B(0.78, 0.04, 0.4, this.tm('furnitureHi'), d.x, top, 0.38, { r: 0.06 });
-      for (const dx of [-0.33, 0.33]) this.B(0.04, 0.34, 0.34, this.tm('furniture'), d.x + dx * 100, top, 0.04);
+    const pr = ROOMS.pods;
+    DESKS.forEach((d, i) => {
+      // the desk sits just beyond where its worker stands (deskSpot), on the side they face, and never in a wall
+      const sp = deskSpot(i), dir = Math.sign(sp.face[1] - sp.y) || -1, depth = 24;
+      let top = sp.y + dir * (CLEAR + depth / 2);
+      top = Math.max(pr.y + 8 + depth / 2, Math.min(pr.y + pr.h - 8 - depth / 2, top));
+      this.B(0.74, 0.04, depth * S, this.tm('furnitureHi'), d.x, top, 0.4, { r: 0.06 });
+      for (const ox of [-0.32, 0.32]) this.B(0.04, 0.36, depth * S - 0.04, this.tm('furniture'), d.x + ox * 100, top, 0.04);
       const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#8fb3ff', emissiveIntensity: 0.15, emissiveMap: this.screenTex(d.x) });
-      const sy = d.row === 0 ? top - 10 : top + 10;
-      const s = this.B(0.36, 0.22, 0.02, sm, d.x, sy, 0.46, { rotY: d.row === 0 ? 0 : Math.PI });
-      this.C(0.015, 0.06, this.tm('metal'), d.x, sy, 0.42);
+      const sy = top + dir * 7;
+      const s = this.B(0.36, 0.22, 0.02, sm, d.x, sy, 0.48, { rotY: dir < 0 ? 0 : Math.PI });
+      this.C(0.015, 0.06, this.tm('metal'), d.x, sy, 0.44);
       this.deskScreens.push({ mat: sm, mesh: s });
-      // chair
-      const cy = d.row === 0 ? d.y + 30 : d.y - 38;
-      this.B(0.3, 0.04, 0.3, mat('#3a3f5c'), d.x, cy, 0.26, { r: 0.08 });
-      this.C(0.02, 0.22, this.tm('metal'), d.x, cy, 0.04);
-    }
-    // a little water cooler
-    this.C(0.1, 0.3, mat('#d9dce8'), 1005, 460, 0.05);
-    this.C(0.09, 0.22, mat('#7fc4ff', { opacity: 0.6, rough: 0.1 }), 1005, 460, 0.35);
+    });
+    // a little water cooler by the east wall, out of every desk's footprint
+    this.C(0.1, 0.3, mat('#d9dce8'), pr.x + pr.w - 18, pr.y + pr.h / 2 - 34, 0.05);
+    this.C(0.09, 0.22, mat('#7fc4ff', { opacity: 0.6, rough: 0.1 }), pr.x + pr.w - 18, pr.y + pr.h / 2 - 34, 0.35);
   }
 
   buildSwitchboard() {
     const r = ROOMS.switchboard;
-    this.B(2.5, 0.78, 0.16, this.tm('furnitureHi'), r.x + r.w / 2, r.y + 22, 0.05, { r: 0.04 });
-    this.B(2.5, 0.2, 0.34, this.tm('furniture'), r.x + r.w / 2, r.y + 38, 0.32, { r: 0.04 });
+    // patch panels either side of the doorway
+    const door = doorOf('switchboard'), back = door.y === r.y;
+    const runs = back ? [[r.x + 14, door.x - 70], [door.x + 70, r.x + r.w - 14]].filter(([a, b]) => b - a > 40) : [[r.x + 25, r.x + r.w - 25]];
     const lamps = [];
-    for (let i = 0; i < 12; i++) for (let j = 0; j < 4; j++) lamps.push([r.x + 42 + i * 19.5, 0.42 + j * 0.1]);
+    this.cables = [];
+    const cols = ['#ff8fb8', '#ffc65c', '#7ad3e8', '#a3e2c6'];
+    runs.forEach(([x0, x1], ri) => {
+      const cx = (x0 + x1) / 2, len = (x1 - x0) * S;
+      this.B(len, 0.78, 0.16, this.tm('furnitureHi'), cx, r.y + 22, 0.05, { r: 0.04 });
+      this.B(len, 0.2, 0.34, this.tm('furniture'), cx, r.y + 38, 0.32, { r: 0.04 });
+      const n = Math.max(2, Math.floor((x1 - x0 - 24) / 18));
+      const lx = (i) => cx + (i - (n - 1) / 2) * 18;
+      for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) lamps.push([lx(i), 0.42 + j * 0.1]);
+      // patch cables that sway
+      for (let c = 0; c < 2; c++) {
+        const a = c, b = n - 1 - ((c + ri) % 2);
+        const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(X(lx(a)), 0.5 + c * 0.1, Z(r.y + 33)), new THREE.Vector3(X(lx((a + b) / 2)), 0.25, Z(r.y + 45)), new THREE.Vector3(X(lx(b)), 0.62 - c * 0.1, Z(r.y + 33)));
+        const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.012, 6), mat(cols[(ri * 2 + c) % 4]));
+        m.castShadow = true;
+        this.world.add(m);
+        m.userData.dyn = true;
+        this.cables.push(m);
+      }
+    });
     this.switchLamps = new THREE.InstancedMesh(G.ball, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.9 }), lamps.length);
     const o = new THREE.Object3D();
     lamps.forEach(([x, y], i) => { o.position.set(X(x), y, Z(r.y + 31)); o.scale.setScalar(0.022); o.updateMatrix(); this.switchLamps.setMatrixAt(i, o.matrix); this.switchLamps.setColorAt(i, new THREE.Color('#1a2a33')); });
     this.world.add(this.switchLamps);
     this.switchLampCount = lamps.length;
-    // patch cables that sway
-    this.cables = [];
-    for (const [col, a, b] of [['#ff8fb8', 1, 7], ['#ffc65c', 3, 10], ['#7ad3e8', 5, 2], ['#a3e2c6', 8, 11]]) {
-      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(X(r.x + 42 + a * 19.5), 0.5, Z(r.y + 33)), new THREE.Vector3(X(r.x + 42 + ((a + b) / 2) * 19.5), 0.25, Z(r.y + 45)), new THREE.Vector3(X(r.x + 42 + b * 19.5), 0.62, Z(r.y + 33)));
-      const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.012, 6), mat(col));
-      m.castShadow = true;
-      this.world.add(m);
-      m.userData.dyn = true;
-      this.cables.push(m);
-    }
-    // operator stools
-    for (const x of [1160, 1220, 1280, 1340]) { this.C(0.1, 0.03, mat('#3a3f5c'), x, 500, 0.3); this.C(0.018, 0.26, this.tm('metal'), x, 500, 0.04); }
+    // operator stools tucked under the panels, clear of the doorway and the standing spots
+    for (const x of [r.x + 30, r.x + r.w - 30]) { this.C(0.1, 0.03, mat('#3a3f5c'), x, r.y + 64, 0.3); this.C(0.018, 0.26, this.tm('metal'), x, r.y + 64, 0.04); }
   }
 
   buildDock() {
     const r = ROOMS.dock;
     // chute from the ship tube + a conveyor out to the truck
-    this.B(0.42, 0.5, 0.42, this.tm('furnitureHi'), 1612, 470, 0.05, { r: 0.06 });
+    this.B(0.34, 0.5, 0.36, this.tm('furnitureHi'), 1614, 470, 0.05, { r: 0.06 });
     this.B(1.5, 0.12, 0.36, mat('#3d4258'), 1690, 540, 0.3);
     for (let i = 0; i < 7; i++) this.C(0.025, 0.36, this.tm('metal'), 1630 + i * 22, 540, 0.33, { cast: false }).rotation.x = Math.PI / 2;
     for (const x of [1630, 1750]) this.B(0.06, 0.3, 0.3, this.tm('furniture'), x, 540, 0.04);
@@ -749,11 +776,21 @@ export class Scene3D extends FloorSim {
 
   buildPlanning() {
     const r = ROOMS.planning;
-    // cork board on the back wall
-    this.B(3.6, 0.85, 0.06, mat('#c9a06c', { rough: 1 }), r.x + r.w / 2, r.y + 12, 0.35);
-    this.B(3.7, 0.95, 0.04, this.tm('wood'), r.x + r.w / 2, r.y + 9, 0.3);
-    const stickies = [];
-    for (let i = 0; i < 24; i++) stickies.push([r.x + 60 + (i % 12) * 28, 0.45 + Math.floor(i / 12) * 0.32 + (i % 3) * 0.06, ['#ffd27a', '#ff9fb8', '#9fe0b8', '#a8c8ff'][i % 4]]);
+    // cork boards on the back wall, one either side of the doorway
+    const door = doorOf('planning'), back = door.y === r.y;
+    const runs = back ? [[r.x + 22, door.x - 42], [door.x + 42, r.x + r.w - 22]].filter(([a, b]) => b - a > 60) : [[r.x + 40, r.x + r.w - 40]];
+    const pins = [];
+    for (const [x0, x1] of runs) {
+      const cx = (x0 + x1) / 2, len = (x1 - x0) * S;
+      this.B(len, 0.85, 0.06, mat('#c9a06c', { rough: 1 }), cx, r.y + 12, 0.35);
+      this.B(len + 0.1, 0.95, 0.04, this.tm('wood'), cx, r.y + 9, 0.3);
+      const n = Math.max(1, Math.floor((x1 - x0 - 20) / 28));
+      for (let row = 0; row < 2; row++) for (let i = 0; i < n; i++) pins.push([cx + (i - (n - 1) / 2) * 28, row]);
+    }
+    // fill order alternates between the boards so notes spread out as plans are written
+    pins.sort((a, b) => (a[1] - b[1]) || (Math.sin(a[0] * 12.9898) - Math.sin(b[0] * 12.9898)));
+    const stickies = pins.map(([x, row], i) => [x, 0.45 + row * 0.32 + (i % 3) * 0.06, ['#ffd27a', '#ff9fb8', '#9fe0b8', '#a8c8ff'][i % 4]]);
+    this.stickyMax = stickies.length;
     this.stickyMesh = new THREE.InstancedMesh(G.box, new THREE.MeshStandardMaterial({ roughness: 0.9 }), stickies.length);
     const o = new THREE.Object3D();
     stickies.forEach(([x, y, c], i) => { o.position.set(X(x), y, Z(r.y + 17)); o.rotation.set(0, 0, Math.sin(i * 7.3) * 0.12); o.scale.set(0.2, 0.18, 0.01); o.updateMatrix(); this.stickyMesh.setMatrixAt(i, o.matrix); this.stickyMesh.setColorAt(i, new THREE.Color(c)); });
@@ -764,17 +801,22 @@ export class Scene3D extends FloorSim {
     this.C(0.06, 0.34, this.tm('metal'), r.x + 220, r.y + 205, 0.04);
     for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU + 0.3; this.C(0.13, 0.04, mat('#3a3f5c'), r.x + 220 + Math.cos(a) * 95, r.y + 205 + Math.sin(a) * 60, 0.26); }
     // whiteboard on wheels
-    this.B(0.9, 0.6, 0.04, mat('#f7f6f2', { rough: 0.3 }), r.x + 400, r.y + 150, 0.45, { rotY: -0.5 });
-    this.B(0.05, 0.45, 0.05, this.tm('metal'), r.x + 400, r.y + 150, 0.04);
+    this.B(0.8, 0.6, 0.04, mat('#f7f6f2', { rough: 0.3 }), r.x + r.w - 52, r.y + 168, 0.45, { rotY: -0.5 });
+    this.B(0.05, 0.45, 0.05, this.tm('metal'), r.x + r.w - 52, r.y + 168, 0.04);
   }
 
   buildAssembly() {
     const r = ROOMS.workbench;
     // conveyor belt across the room
     const beltY = r.y + 80;
-    this.B(4.9, 0.08, 0.5, mat('#2b2f40', { rough: 0.6 }), r.x + r.w / 2, beltY, 0.34);
-    this.B(5.0, 0.05, 0.56, this.tm('metal'), r.x + r.w / 2, beltY, 0.3);
-    for (let i = 0; i < 6; i++) this.B(0.06, 0.3, 0.5, this.tm('furniture'), r.x + 40 + i * 96, beltY, 0.04);
+    const door = doorOf('workbench'), back = door.y === r.y;
+    this.beltRuns = back ? [[r.x + 35, door.x - 42], [door.x + 42, r.x + r.w - 35]].filter(([a, b]) => b - a > 80) : [[r.x + 35, r.x + r.w - 35]];
+    for (const [x0, x1] of this.beltRuns) {
+      const cx = (x0 + x1) / 2, len = (x1 - x0) * S;
+      this.B(len, 0.08, 0.5, mat('#2b2f40', { rough: 0.6 }), cx, beltY, 0.34, { r: 0.1 });
+      this.B(len + 0.1, 0.05, 0.56, this.tm('metal'), cx, beltY, 0.3, { r: 0.12 });
+      for (const lx of [x0 + 10, cx, x1 - 10]) this.B(0.06, 0.3, 0.5, this.tm('furniture'), lx, beltY, 0.04);
+    }
     this.beltBoxes = [];
     const boxM = [mat('#ff9f86'), mat('#ffc58a'), mat('#e9a7c9')];
     for (let i = 0; i < 6; i++) { const b = this.B(0.24, 0.2, 0.24, boxM[i % 3], r.x, beltY, 0.42, { r: 0.03, cast: false }); b.userData.dyn = true; this.beltBoxes.push(b); }
@@ -800,9 +842,10 @@ export class Scene3D extends FloorSim {
       this.robotArms.push({ turn, upper, elbow, tip, phase: ax * 0.01 });
     }
     // workbenches near the worker slots
-    for (const [x, y] of [[750, 905], [1050, 905], [900, 985]]) {
-      this.B(1.2, 0.05, 0.42, this.tm('wood'), x, y, 0.4, { r: 0.05 });
-      for (const dx of [-0.5, 0.5]) this.B(0.05, 0.36, 0.38, this.tm('furniture'), x + dx * 100, y, 0.04);
+    this.B(0.6, 0.3, 0.2, this.tm('wood'), r.x + r.w / 2, r.y + r.h - 16, 0.05, { r: 0.04 });
+    for (const [x, y] of [[r.x + 130, r.y + 188], [r.x + r.w - 130, r.y + 188]]) {
+      this.B(1.2, 0.05, 0.36, this.tm('wood'), x, y, 0.4, { r: 0.05 });
+      for (const dx of [-0.5, 0.5]) this.B(0.05, 0.36, 0.32, this.tm('furniture'), x + dx * 100, y, 0.04);
       this.C(0.05, 0.08, mat('#c7cbe0', { metal: 0.6 }), x - 30, y, 0.45);
       this.B(0.16, 0.06, 0.1, mat('#e46a6a'), x + 35, y, 0.45);
     }
@@ -811,15 +854,15 @@ export class Scene3D extends FloorSim {
   buildEngine() {
     const r = ROOMS.engine;
     // the big engine block with pistons
-    this.B(2.0, 0.55, 0.7, mat('#4a5d55', { rough: 0.5, metal: 0.3 }), r.x + 170, r.y + 60, 0.05, { r: 0.08 });
+    this.B(1.5, 0.55, 0.7, mat('#4a5d55', { rough: 0.5, metal: 0.3 }), r.x + 97, r.y + 60, 0.05, { r: 0.08 });
     this.pistons = [];
     for (let i = 0; i < 4; i++) {
-      this.C(0.09, 0.16, mat('#7d86a8', { metal: 0.6, rough: 0.35 }), r.x + 105 + i * 44, r.y + 60, 0.6);
-      const p = this.C(0.06, 0.24, mat('#c7cbe0', { metal: 0.8, rough: 0.25 }), r.x + 105 + i * 44, r.y + 60, 0.62);
+      this.C(0.09, 0.16, mat('#7d86a8', { metal: 0.6, rough: 0.35 }), r.x + 46 + i * 36, r.y + 60, 0.6);
+      const p = this.C(0.06, 0.24, mat('#c7cbe0', { metal: 0.8, rough: 0.25 }), r.x + 46 + i * 36, r.y + 60, 0.62);
       p.userData.dyn = true;
       this.pistons.push(p);
     }
-    this.flywheel = this.C(0.32, 0.08, mat('#2f3345', { metal: 0.5, rough: 0.4 }), r.x + 300, r.y + 60, 0.2);
+    this.flywheel = this.C(0.32, 0.08, mat('#2f3345', { metal: 0.5, rough: 0.4 }), r.x + 180, r.y + 60, 0.2);
     this.flywheel.rotation.z = Math.PI / 2;
     this.flywheel.position.y = 0.38;
     add(this.flywheel, G.box, mat('#e2bd6a'), 0, 0, 0.6, [0.4, 1.02, 0.1]);
@@ -828,7 +871,7 @@ export class Scene3D extends FloorSim {
     // server racks with blinking LEDs
     const leds = [];
     for (let i = 0; i < 3; i++) {
-      const rx = r.x + 300 + i * 46;
+      const rx = r.x + 274 + i * 46;
       this.B(0.4, 1.05, 0.4, mat('#232634', { rough: 0.5 }), rx + 40, r.y + 40, 0.05);
       for (let j = 0; j < 8; j++) for (let k = 0; k < 3; k++) leds.push([rx + 30 + k * 9, 0.2 + j * 0.1, r.y + 60]);
     }
@@ -839,7 +882,7 @@ export class Scene3D extends FloorSim {
     this.ledCount = leds.length;
     // terminals near the slots
     this.engineScreens = [];
-    for (const x of [1370, 1490, 1610]) {
+    for (const x of [r.x + 5, r.x + 376]) {
       this.B(0.5, 0.42, 0.28, this.tm('furnitureHi'), x + 30, 838, 0.05, { r: 0.05 });
       const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#7fe0b0', emissiveIntensity: 0.4, emissiveMap: this.termTex(x) });
       const s = this.B(0.4, 0.24, 0.02, sm, x + 30, 826, 0.48);
@@ -848,7 +891,7 @@ export class Scene3D extends FloorSim {
     }
     // gauges
     for (let i = 0; i < 3; i++) {
-      const g = this.C(0.07, 0.02, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.2 }), r.x + 70 + i * 60, r.y + 98, 0.36);
+      const g = this.C(0.07, 0.02, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.2 }), r.x + 50 + i * 50, r.y + 98, 0.36);
       g.rotation.x = Math.PI / 2;
     }
   }
@@ -878,11 +921,11 @@ export class Scene3D extends FloorSim {
       this.world.add(tube);
       for (let i = 1; i < pts.length - 1; i++) { const j = add(this.world, G.ball, brass, pts[i].x, pts[i].y, pts[i].z, 0.075); j.castShadow = false; }
       // support posts
-      for (const [x, y] of pts2.slice(1, -1)) this.C(0.02, PIPE_Y, this.tm('metal'), x, y, 0, { cast: false });
+      for (const [x, y] of pts2.slice(1, -1)) if (Math.abs(y - UA) > 60 && Math.abs(y - LA) > 60) this.C(0.02, PIPE_Y, this.tm('metal'), x, y, 0, { cast: false }); // none in the aisles, where the crew walk
       return { path, pts };
     };
     this.pipes = new Map([
-      [PIPE_TICKETS, mk(PIPE_TICKETS, 0.55, 0.65)],
+      [PIPE_TICKETS, mk(PIPE_TICKETS.map((p, i) => (i === PIPE_TICKETS.length - 1 ? [p[0], this.dispenserY] : p)), 0.55, 0.72)],
       [PIPE_SHIP, mk(PIPE_SHIP, 0.55, 0.55)],
       [PIPE_INTAKE, (() => {
         const a = new THREE.Vector3(X(900), 4.5, Z(62)), b = new THREE.Vector3(X(900), 0.97, Z(62));
@@ -910,9 +953,75 @@ export class Scene3D extends FloorSim {
   buildForeman() {
     const parts = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
     parts.root.scale.setScalar(1.55);
-    parts.root.position.set(X(FOREMAN_POS.x), 0.12, Z(FOREMAN_POS.y - 16));
+    parts.root.position.set(X(FOREMAN_POS.x), FOREMAN_Y, Z(FOREMAN_POS.y + FOREMAN_DY));
     this.scene.add(parts.root);
     this.foremanParts = parts;
+  }
+
+  // Hand-off arcs (sim.handoffs): a glowing arc with a parcel or ticket riding it and a soft landing ring.
+  // A fixed pool, so nothing is allocated while a shift runs.
+  buildArcs() {
+    const pts = [];
+    for (let i = 0; i <= 16; i++) { const u = i / 16; pts.push(new THREE.Vector3(u, 4 * u * (1 - u), 0)); }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    this.arcs = [];
+    for (let i = 0; i < 8; i++) {
+      const line = new THREE.Mesh(new THREE.TubeGeometry(curve, ARC_SEGS, 0.02, 5, false), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }));
+      const parcel = new THREE.Mesh(G.box, new THREE.MeshStandardMaterial({ roughness: 0.5 }));
+      const ring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      line.renderOrder = 4; ring.renderOrder = 2;
+      for (const m of [line, parcel, ring]) { m.visible = false; m.frustumCulled = false; this.scene.add(m); }
+      this.arcs.push({ line, parcel, ring, h: null, age: 0 });
+    }
+  }
+  renderArcs(dt) {
+    for (const h of this.handoffs || []) {
+      if (h.seen3d) continue;
+      h.seen3d = true;
+      const a = this.arcs.find((x) => !x.h) || this.arcs.reduce((p, c) => (c.age > p.age ? c : p));
+      const k = this.charScale || 1;
+      const fx0 = X(h.from.x), fz0 = Z(h.from.y), tx = X(h.to.x), tz = Z(h.to.y);
+      // a report leaves from the sender's hands, a step toward the inbox so it never passes through their head;
+      // a sub-hire ticket hops from above one head to above the other
+      const hire = h.kind === 'hire';
+      let fx = fx0, fz = fz0;
+      const d0 = Math.max(0.05, Math.hypot(tx - fx0, tz - fz0));
+      if (!hire) { const step = Math.min(0.3 * k, d0 * 0.6); fx += ((tx - fx0) / d0) * step; fz += ((tz - fz0) / d0) * step; }
+      const dist = Math.max(0.05, Math.hypot(tx - fx, tz - fz));
+      const y0 = hire ? 0.92 * k : 0.36 * k;
+      Object.assign(a, { h, age: 0, fx, fz, tx, tz, dist, y0, peak: hire ? y0 + 0.4 : Math.max(1.2, y0 + 0.55), life: Math.max(1.35, (h.dur || 0.9) * 1.5) });
+      a.line.position.set(fx, a.y0, fz);
+      a.line.rotation.y = Math.atan2(-(tz - fz), tx - fx);
+      a.line.scale.set(dist, a.peak - a.y0, 1);
+      a.line.material.color.set(mix(h.color || '#e2bd6a', '#ffd98a', 0.4));
+      a.ring.material.color.set(h.color || '#e2bd6a');
+      a.ring.position.set(tx, hire ? y0 : 0.3, tz);
+      const report = h.kind !== 'hire';
+      a.parcel.scale.set(report ? 0.15 : 0.14, report ? 0.11 : 0.09, report ? 0.12 : 0.014);
+      a.parcel.material.color.set(report ? '#e6c27a' : '#f6f2ea');
+      a.parcel.material.emissive.set(report ? '#b8862a' : h.color || '#e2bd6a');
+      a.parcel.material.emissiveIntensity = report ? 0.55 : 0.7;
+    }
+    for (const a of this.arcs) {
+      if (!a.h) continue;
+      a.age += dt;
+      const n = a.age / a.life;
+      if (n >= 1) { a.h = null; a.line.visible = a.parcel.visible = a.ring.visible = false; continue; }
+      // the arc draws on from the sender, then its tail follows the parcel in
+      const head = ease(Math.min(1, n / 0.36)), tail = ease(Math.max(0, Math.min(1, (n - 0.52) / 0.4)));
+      const i0 = Math.floor(tail * ARC_SEGS), i1 = Math.ceil(head * ARC_SEGS);
+      a.line.visible = i1 > i0;
+      a.line.geometry.setDrawRange(i0 * 30, (i1 - i0) * 30);
+      a.line.material.opacity = 0.92;
+      const u = ease(Math.max(0, Math.min(1, (n - 0.06) / 0.62)));
+      a.parcel.visible = n > 0.04 && u < 1;
+      a.parcel.position.set(lerp(a.fx, a.tx, u), a.y0 + (a.peak - a.y0) * 4 * u * (1 - u), lerp(a.fz, a.tz, u));
+      a.parcel.rotation.set(a.age * 5, a.age * 7, 0);
+      const rk = Math.max(0, (n - 0.62) / 0.38);
+      a.ring.visible = rk > 0;
+      a.ring.scale.setScalar(0.1 + ease(rk) * 0.42);
+      a.ring.material.opacity = (1 - rk) * 0.9;
+    }
   }
 
   // ---------- overlay ----------
@@ -956,6 +1065,7 @@ export class Scene3D extends FloorSim {
     this.capsuleMeshes.clear();
     if (this.overlay) for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
     if (this.sparks) { this.sparks.list.length = 0; this.bits.list.length = 0; }
+    if (this.arcs) for (const a of this.arcs) { a.h = null; a.line.visible = a.parcel.visible = a.ring.visible = false; }
   }
   removeVis(v) {
     this.scene.remove(v.parts.root);
@@ -1008,7 +1118,7 @@ export class Scene3D extends FloorSim {
     // steam from the engine when busy
     if (this.stationLight.engine > 0.1 && Math.random() < dt * 8 * this.stationLight.engine) {
       const r = ROOMS.engine;
-      this.bits.spawn({ x: X(r.x + 105 + ((Math.random() * 4) | 0) * 44), y: 0.9, z: Z(r.y + 60), vx: (Math.random() - 0.5) * 0.1, vy: 0.5, vz: 0.05, size: 0.12, grow: 2.5, alpha: 0.35, max: 1.6, color: '#c8d0dc' });
+      this.bits.spawn({ x: X(r.x + 46 + ((Math.random() * 4) | 0) * 36), y: 0.9, z: Z(r.y + 60), vx: (Math.random() - 0.5) * 0.1, vy: 0.5, vz: 0.05, size: 0.12, grow: 2.5, alpha: 0.35, max: 1.6, color: '#c8d0dc' });
     }
   }
 
@@ -1024,9 +1134,11 @@ export class Scene3D extends FloorSim {
     this.renderer.toneMappingExposure = T.exposure;
     const set = (k, c, o = {}) => { const m = this.tm(k); m.color.set(c); if (o.rough != null) m.roughness = o.rough; if (o.metal != null) m.metalness = o.metal; if (o.emissive) { m.emissive.set(o.emissive); m.emissiveIntensity = o.ei ?? 1; } };
     set('ground', T.ground); set('base', T.base); set('aisle', T.aisle);
+    // the asphalt speckle is fine in the dark but reads as noise in daylight: day gets smooth paving
+    for (const k of ['ground', 'road']) { const m = this.tm(k); if (m.userData.map === undefined) m.userData.map = m.map; const want = this.themeName === 'night' ? m.userData.map : null; if (m.map !== want) { m.map = want; m.needsUpdate = true; } m.bumpScale = this.themeName === 'night' ? TM_TEX[k][2] : 0.25; }
     set('line', T.line, { emissive: T.line, ei: this.themeName === 'night' ? 0.35 : 0.05 });
     set('wall', T.wall); set('wallTop', T.wallTop); set('furniture', T.furniture); set('furnitureHi', T.furnitureHi);
-    set('metal', T.metal, { metal: 0.5, rough: 0.4 }); set('wood', T.wood); set('road', this.themeName === 'night' ? '#1c1f2b' : '#9a978f');
+    set('metal', T.metal, { metal: 0.5, rough: 0.4 }); set('wood', T.wood); set('road', this.themeName === 'night' ? '#1c1f2b' : '#a59c8d');
     for (const [k, m] of Object.entries(this.roomMats)) m.color.set(mix(T.room, STATIONS[k].tint, T.roomTint)).multiplyScalar(1.22);
     for (const m of Object.values(this.themed)) if (m.userData.boost) m.color.multiplyScalar(m.userData.boost);
     this.scene.environmentIntensity = T.env;
@@ -1164,7 +1276,7 @@ export class Scene3D extends FloorSim {
       if (d < bd) { bd = d; best = w.id; }
     }
     if (!best) {
-      v.set(X(FOREMAN_POS.x), 0.8, Z(FOREMAN_POS.y)).project(this.camera);
+      v.set(X(FOREMAN_POS.x), 0.85, Z(FOREMAN_POS.y - 10)).project(this.camera);
       if (Math.hypot((v.x + 1) / 2 * this.cw - sx, (1 - v.y) / 2 * this.ch - sy) < 48) best = 'foreman';
     }
     return best;
@@ -1298,7 +1410,8 @@ export class Scene3D extends FloorSim {
     const wb = L.workbench;
     const r = ROOMS.workbench;
     this.beltT = (this.beltT || 0) + rawDt * this.speed * (0.15 + wb * 1.1);
-    this.beltBoxes.forEach((b, i) => { const u = (this.beltT + i / this.beltBoxes.length) % 1; b.position.x = X(r.x + 30 + u * (r.w - 60)); b.visible = u > 0.02 && u < 0.98; });
+    const runs = this.beltRuns, per = Math.ceil(this.beltBoxes.length / runs.length);
+    this.beltBoxes.forEach((b, i) => { const [x0, x1] = runs[i % runs.length]; const u = (this.beltT * runs.length + Math.floor(i / runs.length) / per) % 1; b.position.x = X(x0 + 14 + u * (x1 - x0 - 28)); b.visible = u > 0.03 && u < 0.97; });
     this.robotArms.forEach((a) => {
       const s = t * (0.8 + wb * 3.5) + a.phase;
       a.turn.rotation.y = Math.sin(s) * 0.9;
@@ -1311,7 +1424,7 @@ export class Scene3D extends FloorSim {
       }
     });
     // planning: stickies pile up as plans are written
-    this.stickyMesh.count = Math.min(24, 3 + this.stickies);
+    this.stickyMesh.count = Math.min(this.stickyMax, 3 + this.stickies);
     // lobby clock
     this.anim.clockHand.rotation.z = -t * 0.8;
     // pod screens light up in the occupant's color
@@ -1335,6 +1448,7 @@ export class Scene3D extends FloorSim {
     if (this.lampGroup.visible !== showLamps) this.lampGroup.visible = showLamps;
     this.city.update(rawDt);
     this.renderCapsules();
+    this.renderArcs(rawDt * this.speed);
     this.renderWorkers();
     this.renderForeman();
     if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; }
@@ -1379,6 +1493,7 @@ export class Scene3D extends FloorSim {
       if (!P.root.visible) continue;
       const walking = w.path.length > 0;
       const working = w.state === 'work' && !walking;
+      const onBreak = w.state === 'break' && !walking;
       const s = k * (w.cur && w.cur.kind === 'exit' ? w.alpha : 1) * (0.2 + 0.8 * ease(w.appear || 0));
       P.root.scale.setScalar(s);
       P.root.position.set(X(w.x), 0.05, Z(w.y));
@@ -1386,7 +1501,7 @@ export class Scene3D extends FloorSim {
       // body motion
       const ph = w.phase;
       P.bob.position.y = walking ? Math.abs(Math.sin(ph)) * 0.035 : Math.sin(t * 2 + ph) * 0.006;
-      P.bob.rotation.z = walking ? Math.sin(ph) * 0.06 : 0;
+      P.bob.rotation.z = walking ? Math.sin(ph) * 0.06 : onBreak ? Math.sin(t * 1.1 + w.lane) * 0.07 : 0;
       P.bob.rotation.x = working ? 0.08 + Math.sin(t * 10) * 0.03 : 0;
       P.legs.forEach((l, i) => { l.position.z = (i < 2 ? 0.06 : -0.06) + (walking ? Math.sin(ph + (i % 2 ? Math.PI : 0) + (i < 2 ? 0 : Math.PI)) * 0.04 : 0); });
       P.tail.rotation.y = Math.sin(t * 3 + ph) * (walking ? 0.5 : 0.25);
@@ -1397,6 +1512,11 @@ export class Scene3D extends FloorSim {
         const k2 = Math.sin(t * 14) * 0.5;
         la.piv.rotation.x = -1.2 + k2; ra.piv.rotation.x = -1.2 - k2;
         la.piv.rotation.z = 0.2; ra.piv.rotation.z = -0.2;
+      } else if (onBreak) {
+        // a slow sip: the cup comes up, pauses, goes back down
+        const sip = Math.max(0, Math.sin(t * 0.9 + w.lane));
+        la.piv.rotation.x = 0.1; la.piv.rotation.z = 0.12;
+        ra.piv.rotation.x = -0.95 - sip * 0.85; ra.piv.rotation.z = -0.1 - sip * 0.25;
       } else if (w.state === 'think') {
         la.piv.rotation.x = 0; ra.piv.rotation.x = -2.2; ra.piv.rotation.z = 0.5; la.piv.rotation.z = 0;
       } else if (walking) {
@@ -1406,13 +1526,11 @@ export class Scene3D extends FloorSim {
         la.piv.rotation.x = 0; ra.piv.rotation.x = w.carry ? -0.7 : 0; la.piv.rotation.z = 0; ra.piv.rotation.z = 0;
       }
       // head
-      P.head.rotation.z = w.state === 'think' ? Math.sin(t * 1.5 + ph) * 0.15 : 0;
+      P.head.rotation.z = w.state === 'think' ? Math.sin(t * 1.5 + ph) * 0.15 : onBreak ? Math.sin(t * 1.1 + w.lane + 0.6) * 0.09 : 0;
       P.head.rotation.x = working ? 0.15 : 0;
-      // glance toward the camera so you can see their faces
-      let rel = Math.atan2(this.camera.position.x - P.root.position.x, this.camera.position.z - P.root.position.z) - w.face;
-      while (rel > Math.PI) rel -= TAU;
-      while (rel < -Math.PI) rel += TAU;
-      const want = walking ? 0 : Math.max(-1.25, Math.min(1.25, rel)) * (working ? 0.75 : 1);
+      // The head follows the body: straight ahead when walking or working. At rest there is a slow glance from
+      // side to side on the worker's own clock. Nothing here depends on where the camera is.
+      const want = walking || working ? 0 : Math.sin(t * 0.45 + w.lane * 1.7 + w.desk) * (onBreak ? 0.4 : 0.28);
       P.head.rotation.y += (want - P.head.rotation.y) * 0.08;
       const blink = w.blink < 0;
       P.setEyes(!(blink || w.state === 'think'));
@@ -1461,7 +1579,7 @@ export class Scene3D extends FloorSim {
     for (const [key, L] of Object.entries(this.labelEls)) {
       const r = ROOMS[key];
       // a one-line chip centred on top of the back wall; the sub-line shows when the room is busy or hovered
-      const p = this.proj(X(r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));
+      const p = this.proj(X(key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));
       if (!p) { L.el.style.display = 'none'; continue; }
       L.el.style.display = '';
       L.el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-100%) scale(${tagScale.toFixed(3)})`;
@@ -1470,29 +1588,53 @@ export class Scene3D extends FloorSim {
       const open = this.hoverRoom === key;
       if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); }
     }
-    // workers
-    const many = this.workers.size > 10;
+    // foreman first: his bubble always shows, and crew bubbles keep clear of it
+    const placed = [];
+    const fk = Math.max(1, this.charScale * 0.85) * 1.55;
+    const fp = this.proj(X(FOREMAN_POS.x), 0.3, Z(FOREMAN_POS.y + 76));
+    if (fp) { this.foremanTag.style.display = ''; this.foremanTag.style.transform = `translate(${fp[0].toFixed(1)}px,${fp[1].toFixed(1)}px) translate(-50%,0) scale(${tagScale.toFixed(3)})`; }
+    const fh = this.proj(X(FOREMAN_POS.x), FOREMAN_Y + 0.75 * fk, Z(FOREMAN_POS.y + FOREMAN_DY));
+    if (fh) {
+      this.paintBubble(this.foremanBubble, this.foreman.bubble, fh, '#e2bd6a', true, false);
+      if (this.foreman.bubble) placed.push(bubbleRect(this.foreman.bubble, fh, true));
+    }
+    // workers: name tags always; speech bubbles are rationed so a busy room stays readable.
+    // Per room the newest two show (plus whoever is selected or hovered); any bubble that would land on another
+    // collapses to a small dot in the worker's color above their head.
     const k = this.charScale;
+    const cands = [];
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
       const show = !w.gone && w.state !== 'hidden';
       const feet = show && this.proj(X(w.x), 0, Z(w.y));
       const head = show && this.proj(X(w.x), 0.78 * k, Z(w.y));
-      if (!feet || !head) { v.tag.style.display = 'none'; v.bubble.el.classList.add('hidden'); continue; }
+      if (!feet || !head) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       const sel = w.id === this.selected || w.id === this.hover;
       v.tag.style.display = '';
       v.tag.style.opacity = w.cur && w.cur.kind === 'exit' ? w.alpha : 1;
       v.tag.style.transform = `translate(${feet[0].toFixed(1)}px,${(feet[1] + 6).toFixed(1)}px) translate(-50%,0) scale(${tagScale.toFixed(3)})`;
       v.tag.classList.toggle('sel', sel);
-      this.paintBubble(v.bubble, w.bubble, head, w.color, sel, many && !sel, t);
+      const b = w.bubble;
+      if (!b) { this.paintBubble(v.bubble, null); v.bShown = false; continue; }
+      if (!b.since) b.since = t;
+      cands.push({ w, v, b, sel, head: [head[0], head[1]], pri: sel ? 1e9 : b.since + (v.bShown ? 0.8 : 0) + (b.kind === 'err' ? 4 : 0) });
     }
-    // foreman
-    const fk = Math.max(1, this.charScale * 0.85) * 1.55;
-    const fp = this.proj(X(FOREMAN_POS.x), 0.12, Z(FOREMAN_POS.y + 26));
-    const fh = this.proj(X(FOREMAN_POS.x), 0.12 + 0.75 * fk, Z(FOREMAN_POS.y - 16));
-    if (fp) { this.foremanTag.style.display = ''; this.foremanTag.style.transform = `translate(${fp[0].toFixed(1)}px,${fp[1].toFixed(1)}px) translate(-50%,0) scale(${tagScale.toFixed(3)})`; }
-    if (fh) this.paintBubble(this.foremanBubble, this.foreman.bubble, fh, '#e2bd6a', true, false, t);
+    cands.sort((x, y) => y.pri - x.pri);
+    const perRoom = {};
+    for (const c of cands) {
+      const rect = bubbleRect(c.b, c.head, c.sel);
+      const room = roomOf(c.w.x, c.w.y);
+      let ok = c.sel;
+      if (!ok) {
+        const pad = c.v.bShown ? -3 : 5; // a bubble already on screen holds its place a little longer: no flicker
+        ok = (perRoom[room] || 0) < (room === 'aisle' ? 4 : 2) && !placed.some((p) => rect[0] < p[2] + pad && rect[2] > p[0] - pad && rect[1] < p[3] + pad && rect[3] > p[1] - pad);
+        if (ok) perRoom[room] = (perRoom[room] || 0) + 1;
+      }
+      if (ok) placed.push(rect);
+      c.v.bShown = ok;
+      this.paintBubble(c.v.bubble, c.b, c.head, c.w.color, c.sel, !ok);
+    }
     // floaters
     for (const f of this.floaters) {
       let el = this.floaterEls.get(f);
@@ -1514,20 +1656,32 @@ export class Scene3D extends FloorSim {
     for (const el of this.overlay.querySelectorAll('.f3-float')) if (!this.floaters.some((f) => f.el === el)) el.remove();
   }
 
-  paintBubble(B, b, at, color, emphasize, quiet, t) {
+  // quiet = collapsed to a dot in the worker's color.
+  paintBubble(B, b, at, color, emphasize, quiet) {
     const el = B.el;
-    if (!b || (quiet && b.kind !== 'err' && (b.kind === 'think' || (b.since && t - b.since > 3)))) { if (!el.classList.contains('hidden')) el.classList.add('hidden'); if (b && !b.since) b.since = t; return; }
-    if (!b.since) b.since = t;
-    const key = b.kind + '|' + (b.text || '') + '|' + emphasize;
+    if (!b) { if (B.key !== '') { B.key = ''; el.className = 'f3-bubble hidden'; } return; }
+    const key = quiet ? 'dot|' + b.kind : b.kind + '|' + (b.text || '') + '|' + emphasize;
     if (B.key !== key) {
       B.key = key;
-      el.className = 'f3-bubble ' + (b.kind === 'think' ? 'think' : b.kind === 'err' ? 'err' : 'say');
       el.style.setProperty('--c', color);
-      el.innerHTML = b.kind === 'think' ? `<span class="dots"><i></i><i></i><i></i></span>${b.text ? `<span class="tk">${escapeHtml(b.text)}</span>` : ''}` : escapeHtml(clipText(b.text || '', emphasize ? 64 : 38));
+      if (quiet) { el.className = 'f3-bubble dot' + (b.kind === 'err' ? ' err' : b.kind === 'think' ? ' think' : ''); el.innerHTML = ''; }
+      else {
+        el.className = 'f3-bubble ' + (b.kind === 'think' ? 'think' : b.kind === 'err' ? 'err' : 'say');
+        el.innerHTML = b.kind === 'think' ? `<span class="dots"><i></i><i></i><i></i></span>${b.text ? `<span class="tk">${escapeHtml(b.text)}</span>` : ''}` : escapeHtml(clipText(b.text || '', emphasize ? 64 : 38));
+      }
     }
-    el.classList.remove('hidden');
     el.style.transform = `translate(${at[0].toFixed(1)}px,${at[1].toFixed(1)}px) translate(-50%,-100%)`;
   }
+}
+
+// Screen rectangle a bubble will take, estimated from its text (close enough to keep bubbles off each other).
+function bubbleRect(b, at, emphasize) {
+  const w = b.kind === 'think' ? (b.text ? 52 + b.text.length * 6.2 : 46) : Math.min(260, 30 + clipText(b.text || '', emphasize ? 64 : 38).length * 6.3);
+  return [at[0] - w / 2, at[1] - 40, at[0] + w / 2, at[1] - 10];
+}
+function roomOf(x, y) {
+  for (const key in ROOMS) { const r = ROOMS[key]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return key; }
+  return 'aisle';
 }
 
 function escapeHtml(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }

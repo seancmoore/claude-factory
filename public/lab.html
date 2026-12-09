@@ -46,14 +46,15 @@ floor.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 12; });
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
 scene.add(floor);
 
-const hats = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none'];
+const hats = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party'];
 const morphs = Object.keys(MORPHS);
 const crew = [];
 const fore = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f', cast: true });
 fore.root.scale.setScalar(1.55); fore.setEyes(true); scene.add(fore.root);
 crew.push(fore);
 hats.forEach((h, i) => {
-  const p = buildAxo(morphs[i % morphs.length], h, { vest: i % 3 ? '#f2862e' : '#3d5a9e', accent: MORPHS[morphs[i % morphs.length]].ui, cast: true });
+  const morph = morphs[i % morphs.length];
+  const p = buildAxo(morph, h, { vest: i % 3 ? '#f2862e' : '#3d5a9e', accent: MORPHS[morph].ui, cast: true });
   p.root.position.set(-2.1 + (i % 5) * 1.05, 0, 0.9 + Math.floor(i / 5) * 0.9);
   p.setEyes(true);
   scene.add(p.root);

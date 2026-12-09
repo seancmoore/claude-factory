@@ -383,9 +383,11 @@ function endShift(id, reason = 'user') {
 
 function runDemo(body) {
   // The scenario decides the factory label: scripted workers do not come from whatever factory is selected.
-  const { prompt, timeline, scenario, profileId } = buildTimeline(body.prompt);
+  // body.seed (optional) makes the run repeatable: same prompt and seed, same shift.
+  const { prompt, timeline, scenario, profileId, seed } = buildTimeline(body.prompt, body.seed);
   const meta = newMeta({ ...body, prompt, profileId }, true);
   meta.scenario = scenario;
+  meta.seed = seed;
   const run = startRun(meta);
   const speed = Math.max(0.25, Math.min(4, Number(body.speed) || 1));
   // A scenario with background workers has more than one `result`; the shift ends after the last one.

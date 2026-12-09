@@ -26,7 +26,9 @@ const THEMES = {
 };
 
 // What the fitted view frames: the plan (with the entrance mat and the truck), plus a header and a footer strip.
-const SHEET = { x0: -75, x1: 1932, planTop: -50, planBot: H + 16, head: 150, foot: 190 };
+// The right edge follows the dock so the whole truck (cab, headlights, shadow) is always inside the frame.
+const TRUCK_X = () => ROOMS.dock.x + ROOMS.dock.w + 16;
+const SHEET = { x0: -75, x1: Math.max(W + 60, TRUCK_X() + 134 + 62), planTop: -50, planBot: H + 16, head: 150, foot: 190 };
 
 function rr(ctx, x, y, w, h, r) {
   r = Math.min(r, w / 2, h / 2);
@@ -210,12 +212,124 @@ export class Scene2D extends FloorSim {
     if (!foremanDrawn) this.drawForeman(ctx);
     this.drawParticles(ctx);
     this.drawPipes(ctx);
-    const kf = Math.max(1, this.k * 0.8);
-    for (const w of ents) this.scaled(ctx, w.x, w.y, this.k, () => this.drawBubble(ctx, w.x, w.y - 58, w.bubble, w.color, w.id === this.selected || w.id === this.hover));
-    this.scaled(ctx, FOREMAN_POS.x, FOREMAN_POS.y, kf, () => this.drawBubble(ctx, FOREMAN_POS.x, FOREMAN_POS.y - 74, this.foreman.bubble, '#e2bd6a', true));
+    this.drawHandoffs(ctx);
     for (const w of ents) this.scaled(ctx, w.x, w.y, this.k, () => this.drawNameTag(ctx, w));
-    this.drawFloaters(ctx);
     this.drawStationBadges(ctx);
+    this.drawBubbles(ctx, ents);
+    this.drawFloaters(ctx);
+  }
+
+  // Speech bubbles are rationed so a busy room stays readable: per room the newest two show (plus whoever is
+  // selected or hovered), a bubble that would land on another collapses to a dot in the worker's color, and a
+  // bubble that would cover a room title is lifted clear of it.
+  drawBubbles(ctx, ents) {
+    const k = this.k, t = this.time, kf = Math.max(1, k * 0.8);
+    const placed = [];
+    const hit = (a, b, pad = 0) => a[0] < b[2] + pad && a[2] > b[0] - pad && a[1] < b[3] + pad && a[3] > b[1] - pad;
+    const titles = Object.values(this.titleRects || {});
+    const fb = this.foreman.bubble;
+    if (fb) {
+      const fr = this.bubbleRect(ctx, fb, FOREMAN_POS.x, FOREMAN_POS.y, 74, kf, true);
+      placed.push(fr);
+      this.scaled(ctx, FOREMAN_POS.x, FOREMAN_POS.y, kf, () => this.drawBubble(ctx, FOREMAN_POS.x, FOREMAN_POS.y - 74, fb, '#e2bd6a', true));
+    }
+    const cands = [];
+    for (const w of ents) {
+      const b = w.bubble;
+      if (!b) { w.bShown = false; continue; }
+      if (!b.since2) b.since2 = t;
+      const sel = w.id === this.selected || w.id === this.hover;
+      cands.push({ w, b, sel, pri: sel ? 1e9 : b.since2 + (w.bShown ? 0.8 : 0) + (b.kind === 'err' ? 4 : 0) });
+    }
+    cands.sort((x, y) => y.pri - x.pri);
+    const perRoom = {};
+    const shown = [];
+    for (const c of cands) {
+      const { w, b, sel } = c;
+      let rect = this.bubbleRect(ctx, b, w.x, w.y, 58, k, sel);
+      let lift = 0;
+      for (const tr of titles) if (hit(rect, tr, 2)) { lift = Math.max(lift, rect[3] - tr[1] + 5); }
+      if (lift) rect = [rect[0], rect[1] - lift, rect[2], rect[3] - lift];
+      const room = roomOf(w.x, w.y);
+      let ok = sel;
+      if (!ok) {
+        const pad = w.bShown ? -4 : 6;
+        ok = lift < 70 * k && (perRoom[room] || 0) < (room === 'aisle' ? 4 : 2) && !placed.some((p) => hit(rect, p, pad)) && !(lift && titles.some((tr) => hit(rect, tr, 0)));
+        if (ok) perRoom[room] = (perRoom[room] || 0) + 1;
+      }
+      w.bShown = ok;
+      if (ok) { placed.push(rect); shown.push([c, lift]); }
+      else {
+        // collapsed: a small dot above the head
+        const dy = w.y - 60 * k;
+        ctx.globalAlpha = w.alpha;
+        ctx.fillStyle = 'rgba(20,23,36,0.5)'; ctx.beginPath(); ctx.arc(w.x, dy, 6.2 * k, 0, 7); ctx.fill();
+        ctx.fillStyle = b.kind === 'err' ? '#ff7a7a' : w.color; ctx.beginPath(); ctx.arc(w.x, dy, 4.4 * k, 0, 7); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+    }
+    // oldest first, so the newest bubble is on top where two touch
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const [c, lift] = shown[i];
+      this.scaled(ctx, c.w.x, c.w.y, k, () => this.drawBubble(ctx, c.w.x, c.w.y - 58 - lift / k, c.b, c.w.color, c.sel, lift > 0));
+    }
+  }
+  // World-space rectangle [x0, y0, x1, y1] a bubble takes when drawn `up` above (x, y) at scale k.
+  bubbleRect(ctx, b, x, y, up, k, emphasize) {
+    if (b.kind === 'think') { const wd = Math.max(46, b.text ? this.textW(ctx, b.text, '600 10px Inter, sans-serif') + 22 : 46); return [x + 2 * k, y - (up + 16) * k, x + (2 + wd) * k, y - (up - 8) * k]; }
+    const bw = this.textW(ctx, clipText(b.text || '', emphasize ? 60 : 34), '600 11.5px Inter, "Segoe UI", sans-serif') + 22;
+    return [x - (bw / 2) * k, y - (up + 24) * k, x + (bw / 2) * k, y - (up - 6) * k];
+  }
+  textW(ctx, text, font) {
+    const cache = this.tw || (this.tw = new Map());
+    const key = font + text;
+    let w = cache.get(key);
+    if (w === undefined) { if (cache.size > 600) cache.clear(); ctx.font = font; w = ctx.measureText(text).width; cache.set(key, w); }
+    return w;
+  }
+
+  // Hand-off arcs (sim.handoffs): a dashed gold curve that draws on and fades, with a dot riding along it.
+  drawHandoffs(ctx) {
+    const fx = this.arcFx || (this.arcFx = []);
+    for (const h of this.handoffs || []) { if (h.seen2d) continue; h.seen2d = true; if (fx.length >= 8) fx.shift(); fx.push({ h, t0: this.time, life: Math.max(1.35, (h.dur || 0.9) * 1.5) }); }
+    if (!fx.length) return;
+    const T = this.T, k = this.k;
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i], n = (this.time - f.t0) / f.life;
+      if (n >= 1 || n < 0) { fx.splice(i, 1); continue; }
+      const h = f.h, hire = h.kind === 'hire';
+      const ax = h.from.x, ay = h.from.y - 26 * k, bx = h.to.x, by = h.to.y - (hire ? 26 * k : 8);
+      const dist = Math.hypot(bx - ax, by - ay);
+      const cx = (ax + bx) / 2, cy = Math.min(ay, by) - (46 + dist * 0.28) * Math.min(k, 1.6);
+      const at = (u) => [(1 - u) * (1 - u) * ax + 2 * u * (1 - u) * cx + u * u * bx, (1 - u) * (1 - u) * ay + 2 * u * (1 - u) * cy + u * u * by];
+      const head = ease(Math.min(1, n / 0.36)), tail = ease(Math.max(0, Math.min(1, (n - 0.52) / 0.4)));
+      if (head > tail) {
+        ctx.setLineDash([6 * k, 8 * k]);
+        ctx.strokeStyle = T.gold; ctx.lineWidth = 2.6 * k; ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        const steps = 22;
+        for (let s = 0; s <= steps; s++) { const u = tail + (head - tail) * (s / steps); const [px, py] = at(u); s ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      const u = ease(Math.max(0, Math.min(1, (n - 0.06) / 0.62)));
+      if (n > 0.04 && u < 1) {
+        const [px, py] = at(u);
+        ctx.globalAlpha = 0.3; ctx.fillStyle = h.color || T.gold; ctx.beginPath(); ctx.arc(px, py, 10 * k, 0, 7); ctx.fill();
+        ctx.globalAlpha = 1;
+        if (hire) { ctx.fillStyle = '#f6f2ea'; rr(ctx, px - 7 * k, py - 4.5 * k, 14 * k, 9 * k, 2.5 * k); ctx.fill(); ctx.fillStyle = h.color || T.gold; ctx.fillRect(px - 4.5 * k, py - 1 * k, 9 * k, 2 * k); }
+        else { ctx.fillStyle = '#e6c27a'; rr(ctx, px - 6.5 * k, py - 6 * k, 13 * k, 12 * k, 3 * k); ctx.fill(); ctx.fillStyle = h.color || '#b8902f'; ctx.fillRect(px - 1.3 * k, py - 6 * k, 2.6 * k, 12 * k); }
+      }
+      const rk = Math.max(0, (n - 0.62) / 0.38);
+      if (rk > 0) {
+        ctx.globalAlpha = (1 - rk) * 0.9; ctx.strokeStyle = h.color || T.gold; ctx.lineWidth = 2.4 * k;
+        ctx.beginPath(); ctx.ellipse(bx, by, (5 + ease(rk) * 22) * k, (3 + ease(rk) * 11) * k, 0, 0, 7); ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
   }
 
   scaled(ctx, ax, ay, k, fn) {
@@ -267,6 +381,7 @@ export class Scene2D extends FloorSim {
     g.beginPath(); g.moveTo(-36, 525); g.lineTo(18, 525); g.moveTo(6, 514); g.lineTo(18, 525); g.lineTo(6, 536); g.stroke();
     this.note(g, 'ENTRY', -7, 476);
 
+    this.titleRects = {};
     for (const key of Object.keys(ROOMS)) this.drawRoom(g, key);
     this.drawTitleBlock(g);
     this.static = c;
@@ -315,7 +430,6 @@ export class Scene2D extends FloorSim {
     const fy = SHEET.planBot + 16, fh = sh.y + sh.h - fy;
     g.strokeStyle = T.slabLine; g.lineWidth = 1.5; g.beginPath(); g.moveTo(L, fy); g.lineTo(R, fy); g.stroke();
     const kx = L + (R - L) * 0.4;
-    this.note(g, 'LIVE FEED', L + 2, fy + 30, 'left');
     this.note(g, 'STATION KEY', kx, fy + 30, 'left');
     const keys = Object.keys(STATIONS), cols = 5, cw = (R - kx) / cols;
     const rh = Math.max(50, Math.min(96, (fh - 110) / 2));
@@ -382,7 +496,7 @@ export class Scene2D extends FloorSim {
     const d = doorOf(key);
     gapH(d.x, d.y, 28, key !== 'pods');
     if (key === 'pods') for (const dk of DESKS) gapH(dk.x, dk.row === 0 ? r.y : r.y + r.h, 17, false);
-    if (key === 'lobby') gapV(r.x, 488, 562, 'double');
+    if (key === 'lobby') gapV(r.x, 474, 576, 'double');
     if (key === 'dock') gapV(r.x + r.w, 464, 602, 'roll');
 
     // title sits outside the room (above, or below for the bottom row) so workers and bubbles never cover it
@@ -392,6 +506,8 @@ export class Scene2D extends FloorSim {
     g.font = '650 23px ' + FONT; g.fillStyle = T.text; g.fillText(st.label, r.x + 25, ty);
     const tw = g.measureText(st.label).width;
     g.font = '500 17.5px ' + FONT; g.fillStyle = T.soft; g.fillText(st.sub, r.x + 25 + tw + 12, ty + 4.5);
+    // remembered so live tags, badges and bubbles can keep off the title
+    this.titleRects[key] = [r.x + 2, ty - 2, r.x + 25 + tw + 12 + g.measureText(st.sub).width + 4, ty + 27];
 
     const rnd = mulberry(key.length * 977 + r.x);
     const P = (x, y, w, h, rad = 7, col = T.prop) => { g.fillStyle = col; rr(g, x, y, w, h, rad); g.fill(); g.strokeStyle = T.propLine; g.lineWidth = 1.4; g.stroke(); };
@@ -415,11 +531,15 @@ export class Scene2D extends FloorSim {
             bx += bw + 1.6;
           }
         }
-        // long reading table with a lamp
-        P(r.x + 60, r.y + 174, 320, 26, 13, T.propHi);
-        g.fillStyle = alpha('#ffd98a', night ? 0.22 : 0.3); g.beginPath(); g.ellipse(r.x + 220, r.y + 187, 46, 18, 0, 0, 7); g.fill();
-        O(r.x + 220, r.y + 187, 5, '#ffe3a0');
-        for (const bx of [r.x + 104, r.x + 318]) { g.fillStyle = T.paper; rr(g, bx, r.y + 180, 24, 14, 2); g.fill(); g.strokeStyle = T.propLine; g.lineWidth = 1; g.beginPath(); g.moveTo(bx + 12, r.y + 180); g.lineTo(bx + 12, r.y + 194); g.stroke(); }
+        // a reading rug in the middle (flat: the way in from the door stays open) and low stacks in the front corners
+        g.fillStyle = alpha('#8fb3ff', night ? 0.1 : 0.14); rr(g, r.x + 110, r.y + 150, 220, 84, 30); g.fill();
+        g.setLineDash([3, 6]); g.strokeStyle = alpha('#8fb3ff', 0.4); g.lineWidth = 1.2; rr(g, r.x + 110, r.y + 150, 220, 84, 30); g.stroke(); g.setLineDash([]);
+        for (const sx of [r.x + 14, r.x + r.w - 110]) {
+          P(sx, r.y + 228, 96, 30, 7, T.propHi);
+          for (let bx = sx + 6; bx < sx + 86; bx += 9) { g.fillStyle = shade(['#8fb3ff', '#ffb38a', '#7fe0b0', '#e2bd6a', '#c79bff'][(rnd() * 5) | 0], night ? -0.12 : 0.05); rr(g, bx, r.y + 233, 7, 20, 2); g.fill(); }
+        }
+        g.fillStyle = alpha('#ffd98a', night ? 0.22 : 0.3); g.beginPath(); g.ellipse(r.x + r.w - 62, r.y + 243, 30, 14, 0, 0, 7); g.fill();
+        O(r.x + r.w - 62, r.y + 243, 4.5, '#ffe3a0');
         break;
       }
       case 'office': {
@@ -477,7 +597,8 @@ export class Scene2D extends FloorSim {
           g.strokeStyle = '#f2c14e'; g.lineWidth = 5; g.lineCap = 'round'; g.beginPath(); g.moveTo(ax, r.y + 30); g.lineTo(ax + 20, r.y + 56); g.stroke();
           O(ax, r.y + 30, 11, '#ff9f86'); O(ax + 20, r.y + 58, 5, '#ffd27a');
         }
-        for (const bx of [700, 900, 1100]) {
+        P(r.x + r.w / 2 - 30, r.y + r.h - 28, 60, 18, 5, '#b48a5a');
+        for (const bx of [r.x + 130, r.x + r.w - 130]) {
           P(bx - 48, r.y + 186, 96, 24, 8, T.propHi);
           g.strokeStyle = alpha('#ff9f86', 0.9); g.lineWidth = 2.4; g.beginPath(); g.arc(bx - 26, r.y + 198, 6, 0, 7); g.stroke();
           g.fillStyle = '#e46a6a'; rr(g, bx + 14, r.y + 193, 20, 10, 3); g.fill();
@@ -506,13 +627,15 @@ export class Scene2D extends FloorSim {
           P(d.x - 36, y, 72, 26, 9, T.propHi);
           g.fillStyle = T.screen; rr(g, d.x - 15, y + (d.row === 0 ? 4 : 10), 30, 12, 4); g.fill();
         });
+        // water cooler by the east wall
+        O(r.x + r.w - 18, r.y + r.h / 2 - 34, 10, T.propHi); O(r.x + r.w - 18, r.y + r.h / 2 - 34, 6, night ? '#5c9fd0' : '#9fd0f2');
         break;
       }
       case 'lobby': {
-        P(95, 492, 60, 36, 9, T.propHi); this.note(g, 'TICKETS', 125, 478);
-        O(300, 470, 14, T.paper); g.strokeStyle = '#3a3f5c'; g.lineWidth = 1.8; g.lineCap = 'round'; g.beginPath(); g.moveTo(300, 470); g.lineTo(300, 461); g.moveTo(300, 470); g.lineTo(306, 473); g.stroke();
-        P(196, 574, 116, 22, 11);
-        plant(328, 586, 0.9); plant(74, 588, 0.8);
+        P(101, 470, 48, 26, 8, T.propHi); this.note(g, 'TICKETS', 125, 508);
+        O(322, 458, 13, T.paper); g.strokeStyle = '#3a3f5c'; g.lineWidth = 1.8; g.lineCap = 'round'; g.beginPath(); g.moveTo(322, 458); g.lineTo(322, 450); g.moveTo(322, 458); g.lineTo(328, 461); g.stroke();
+        P(198, 580, 114, 20, 10);
+        plant(328, 590, 0.8); plant(74, 590, 0.8);
         break;
       }
       case 'dock': {
@@ -655,8 +778,10 @@ export class Scene2D extends FloorSim {
     for (const c of this.capsules) {
       const [x, y] = polyAt(c.pts, ease(Math.min(1, c.t)));
       ctx.save();
-      ctx.shadowColor = c.color; ctx.shadowBlur = 16;
       ctx.fillStyle = c.color;
+      ctx.globalAlpha = 0.16; ctx.beginPath(); ctx.arc(x, y, 19, 0, 7); ctx.fill();
+      ctx.globalAlpha = 0.22; ctx.beginPath(); ctx.arc(x, y, 13, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
       if (c.kind === 'crate') { rr(ctx, x - 11, y - 9, 22, 18, 4); ctx.fill(); }
       else if (c.kind === 'letter') { rr(ctx, x - 12, y - 8, 24, 16, 4); ctx.fill(); ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x - 12, y - 8); ctx.lineTo(x, y + 1); ctx.lineTo(x + 12, y - 8); ctx.stroke(); }
       else { rr(ctx, x - 9, y - 6, 18, 12, 6); ctx.fill(); }
@@ -693,15 +818,25 @@ export class Scene2D extends FloorSim {
   }
 
   drawStationBadges(ctx) {
-    const occ = this.occupancy || {};
+    const occ = this.occupancy || {}, T = this.T;
     ctx.font = '700 15px ' + FONT;
     for (const key of Object.keys(occ)) {
       if (!ROOMS[key] || key === 'office') continue;
       const r = ROOMS[key];
       const n = occ[key];
       const txt = `${n} working`;
-      const w = ctx.measureText(txt).width + 22;
+      const w = this.textW(ctx, txt, '700 15px ' + FONT) + 22;
+      const tr = this.titleRects && this.titleRects[key];
       const x = r.x + r.w - w - 4, y = r.y > 700 ? r.y + r.h + 9 : r.y - 33;
+      if (tr && tr[2] > x - 8) {
+        // the title line runs into the badge: fade the end of the sub label out under it instead of colliding
+        const bg = r.y > UA && r.y < LA ? T.aisle : T.slab;
+        const gr = ctx.createLinearGradient(x - 34, 0, x - 6, 0);
+        gr.addColorStop(0, alpha(bg, 0)); gr.addColorStop(1, bg);
+        ctx.fillStyle = gr; ctx.fillRect(x - 34, y - 1, 28, 28);
+        ctx.fillStyle = bg; ctx.fillRect(x - 6, y - 1, tr[2] - x + 12, 28);
+      }
+      ctx.font = '700 15px ' + FONT;
       ctx.fillStyle = alpha(STATIONS[key].tint, 0.95); rr(ctx, x, y, w, 25, 12.5); ctx.fill();
       ctx.fillStyle = '#1a1d2b'; ctx.fillText(txt, x + 11, y + 17.5);
     }
@@ -721,8 +856,8 @@ export class Scene2D extends FloorSim {
       selected: this.selected === 'foreman' || this.hover === 'foreman', faceMode: f.state === 'thinking' ? 'think' : 'normal', noShadow: true,
     });
     // desk
-    ctx.save(); ctx.shadowColor = T.shadow; ctx.shadowBlur = 14; ctx.shadowOffsetY = 5;
-    ctx.fillStyle = T.propHi; rr(ctx, x - 128, y + 10, 256, 58, 20); ctx.fill(); ctx.restore();
+    ctx.fillStyle = T.shadow; ctx.globalAlpha = 0.45; rr(ctx, x - 127, y + 15, 254, 58, 20); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.fillStyle = T.propHi; rr(ctx, x - 128, y + 10, 256, 58, 20); ctx.fill();
     rr(ctx, x - 128, y + 10, 256, 58, 20); edge();
     // monitors on the desk
     const active = f.state !== 'idle';
@@ -757,7 +892,7 @@ export class Scene2D extends FloorSim {
     const working = w.state === 'work' && !w.path.length;
     drawAxo(ctx, {
       x: w.x, y: w.y, morph: morphOf(w.morph), scale: 1, dir: w.dir, phase: w.phase, walking: w.path.length > 0, blink: w.blink, T,
-      hat: w.hat, arms: working ? 'work' : w.state === 'think' ? 'chin' : 'rest', t: this.time,
+      hat: w.hat, arms: working ? 'work' : w.state === 'think' ? 'chin' : w.state === 'break' && !w.path.length ? 'sip' : 'rest', t: this.time, lane: w.lane || 0,
       carry: w.carry, faceMode: w.state === 'think' ? 'think' : w.cur && w.cur.result === 'error' ? 'oops' : 'normal', headlamp: w.type === 'Explore' && working,
     });
     ctx.restore();
@@ -766,9 +901,15 @@ export class Scene2D extends FloorSim {
   drawNameTag(ctx, w) {
     if (w.alpha < 0.3) return;
     const sel = w.id === this.selected || w.id === this.hover;
-    ctx.font = '700 11.5px Inter, "Segoe UI", sans-serif'; ctx.textAlign = 'center';
-    const tw = ctx.measureText(w.name).width + 14;
-    ctx.globalAlpha = w.alpha;
+    const font = '700 11.5px Inter, "Segoe UI", sans-serif';
+    const tw = this.textW(ctx, w.name, font) + 14;
+    ctx.font = font; ctx.textAlign = 'center';
+    // a tag that drifts across a room title goes faint so the title stays readable
+    const k = this.k || 1, x0 = w.x - (tw / 2) * k, x1 = w.x + (tw / 2) * k, y0 = w.y + 8 * k, y1 = w.y + 24 * k;
+    let over = false;
+    if (!sel && this.titleRects) for (const key in this.titleRects) { const tr = this.titleRects[key]; if (x0 < tr[2] && x1 > tr[0] && y0 < tr[3] && y1 > tr[1]) { over = true; break; } }
+    w.tagFade = lerp(w.tagFade ?? 1, over ? 0.16 : 1, 0.2);
+    ctx.globalAlpha = w.alpha * w.tagFade;
     ctx.fillStyle = sel ? w.color : alpha('#141724', 0.78);
     rr(ctx, w.x - tw / 2, w.y + 8, tw, 16, 8); ctx.fill();
     ctx.fillStyle = sel ? '#141724' : '#f3efe6';
@@ -776,7 +917,7 @@ export class Scene2D extends FloorSim {
     ctx.globalAlpha = 1; ctx.textAlign = 'left';
   }
 
-  drawBubble(ctx, x, y, b, color, emphasize) {
+  drawBubble(ctx, x, y, b, color, emphasize, lifted) {
     if (!b) return;
     const T = this.T;
     if (b.kind === 'think') {
@@ -786,8 +927,8 @@ export class Scene2D extends FloorSim {
       ctx.beginPath(); ctx.arc(x + 6, y + 22, 3, 0, 7); ctx.fill();
       ctx.beginPath(); ctx.arc(x + 12, y + 14, 4.5, 0, 7); ctx.fill();
       const label = b.text || '';
+      const wdt = Math.max(46, label ? this.textW(ctx, label, '600 10px Inter, sans-serif') + 22 : 46);
       ctx.font = '600 10px Inter, sans-serif';
-      const wdt = Math.max(46, label ? ctx.measureText(label).width + 22 : 46);
       rr(ctx, x + 2, y - 16, wdt, 24, 12); ctx.fill(); ctx.stroke();
       for (let i = 0; i < 3; i++) {
         ctx.fillStyle = alpha('#3a3630', 0.35 + 0.65 * Math.max(0, Math.sin(t * 6 - i * 0.8)));
@@ -797,17 +938,17 @@ export class Scene2D extends FloorSim {
       return;
     }
     const text = clipText(b.text || '', emphasize ? 60 : 34);
-    ctx.font = '600 11.5px Inter, "Segoe UI", sans-serif';
-    const tw = ctx.measureText(text).width;
+    const font = '600 11.5px Inter, "Segoe UI", sans-serif';
+    const tw = this.textW(ctx, text, font);
+    ctx.font = font;
     const bw = tw + 22, bh = 24;
     const bx = x - bw / 2, by = y - bh;
-    ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.25)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
+    // a soft offset shadow from two flat shapes: far cheaper than a blurred canvas shadow on every bubble
+    ctx.fillStyle = 'rgba(0,0,0,0.1)'; rr(ctx, bx - 1.5, by + 1, bw + 3, bh + 4.5, 14); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.13)'; rr(ctx, bx, by + 2, bw, bh + 1.5, 12.5); ctx.fill();
     ctx.fillStyle = b.kind === 'err' ? '#ffe3e0' : this.themeName === 'night' ? '#f6f2ea' : '#ffffff';
     rr(ctx, bx, by, bw, bh, 12); ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = b.kind === 'err' ? '#ffe3e0' : this.themeName === 'night' ? '#f6f2ea' : '#ffffff';
-    ctx.beginPath(); ctx.moveTo(x - 5, by + bh - 1); ctx.lineTo(x, by + bh + 6); ctx.lineTo(x + 5, by + bh - 1); ctx.fill();
+    if (!lifted) { ctx.beginPath(); ctx.moveTo(x - 5, by + bh - 1); ctx.lineTo(x, by + bh + 6); ctx.lineTo(x + 5, by + bh - 1); ctx.fill(); }
     ctx.fillStyle = color; rr(ctx, bx + 6, by + 8, 4, 8, 2); ctx.fill();
     ctx.fillStyle = b.kind === 'err' ? '#b3261e' : '#2e2a24';
     ctx.fillText(text, bx + 14, by + 16);
@@ -821,7 +962,8 @@ function drawAxo(ctx, o) {
   ctx.translate(x, y);
   ctx.scale(s * dir, s);
   // shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(0, 1, 15, 4.5, 0, 0, 7); ctx.fill();
+  if (!o.noShadow) { ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.beginPath(); ctx.ellipse(0, 1, 15, 4.5, 0, 0, 7); ctx.fill(); }
+  if (o.arms === 'sip') ctx.rotate(Math.sin(t * 1.1 + (o.lane || 0)) * 0.05); // easy sway on a break
   const bounce = walking ? Math.abs(Math.sin(phase)) * 2.5 : 0;
   // tail (behind, sways)
   const sway = Math.sin(t * 3 + phase) * (walking ? 5 : 2.5);
@@ -846,6 +988,7 @@ function drawAxo(ctx, o) {
   if (o.arms === 'type') { const k = Math.sin(t * 22) * 1.5; la = [-8, -17, -4, -10 + k]; ra = [8, -17, 8, -10 - k]; }
   if (o.arms === 'wave') { const k = Math.sin(t * 10) * 4; ra = [8, -17, 14 + k * 0.3, -32 + k]; }
   if (o.arms === 'chin') { ra = [8, -17, 5, -27]; }
+  if (o.arms === 'sip') { const sip = Math.max(0, Math.sin(t * 0.9 + (o.lane || 0))); ra = [8, -17, 12 - sip * 5, -15 - sip * 11]; }
   ctx.beginPath(); ctx.moveTo(la[0], la[1]); ctx.lineTo(la[2], la[3]); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(ra[0], ra[1]); ctx.lineTo(ra[2], ra[3]); ctx.stroke();
   if (o.carry) drawCarry(ctx, o.carry, ra[2], ra[3], t);
@@ -919,6 +1062,22 @@ function drawHat(ctx, hat, t) {
     case 'visor':
       ctx.fillStyle = '#7fd6a0'; ctx.fillRect(-11, y0 + 1, 22, 3);
       ctx.beginPath(); ctx.ellipse(10, y0 + 3, 9, 2.4, 0.1, 0, 7); ctx.fill(); break;
+    case 'bucket':
+      ctx.fillStyle = '#8fb8d8'; ctx.beginPath(); ctx.moveTo(-9, y0 + 1); ctx.lineTo(-7.5, y0 - 8); ctx.quadraticCurveTo(0, y0 - 11, 7.5, y0 - 8); ctx.lineTo(9, y0 + 1); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#7aa5c8'; ctx.beginPath(); ctx.moveTo(-15, y0 + 4); ctx.quadraticCurveTo(-12, y0 - 2, -8, y0 - 1); ctx.lineTo(8, y0 - 1); ctx.quadraticCurveTo(12, y0 - 2, 15, y0 + 4); ctx.quadraticCurveTo(0, y0 + 1, -15, y0 + 4); ctx.fill();
+      ctx.fillStyle = '#f4f1ea'; ctx.fillRect(-8.3, y0 - 4.5, 16.6, 2); break;
+    case 'flower':
+      ctx.strokeStyle = '#6cae78'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(0, -35, 16, Math.PI * 1.18, Math.PI * 1.82); ctx.stroke();
+      for (const [fx, fy, c] of [[-9, y0 - 1, '#ff9fb8'], [0, y0 - 4.5, '#ffd27a'], [9, y0 - 1, '#b59cff']]) {
+        ctx.fillStyle = c; for (let i = 0; i < 5; i++) { ctx.beginPath(); ctx.arc(fx + Math.cos(i * 1.257) * 2.7, fy + Math.sin(i * 1.257) * 2.7, 2.3, 0, 7); ctx.fill(); }
+        ctx.fillStyle = '#fff6d8'; ctx.beginPath(); ctx.arc(fx, fy, 1.7, 0, 7); ctx.fill();
+      }
+      break;
+    case 'party':
+      ctx.fillStyle = '#ff8fb8'; ctx.beginPath(); ctx.moveTo(-7.5, y0 + 1); ctx.lineTo(0, y0 - 17); ctx.lineTo(7.5, y0 + 1); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#fff1b0'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-5.2, y0 - 4); ctx.lineTo(4.4, y0 - 7); ctx.moveTo(-2.6, y0 - 10.5); ctx.lineTo(2.2, y0 - 12); ctx.stroke();
+      ctx.fillStyle = '#7ad3e8'; ctx.fillRect(-8.5, y0 - 0.5, 17, 2.6);
+      ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.arc(0, y0 - 18, 3.2, 0, 7); ctx.fill(); break;
     case 'crown':
       ctx.fillStyle = '#ffe08a';
       ctx.beginPath(); ctx.moveTo(-10, y0 + 1); ctx.lineTo(-10, y0 - 8); ctx.lineTo(-5, y0 - 4); ctx.lineTo(0, y0 - 10); ctx.lineTo(5, y0 - 4); ctx.lineTo(10, y0 - 8); ctx.lineTo(10, y0 + 1); ctx.closePath(); ctx.fill();
@@ -939,6 +1098,7 @@ function drawCarry(ctx, kind, hx, hy, t) {
     case 'clipboard': ctx.fillStyle = '#ffd27a'; rr(ctx, -2, -9, 11, 14, 2); ctx.fill(); ctx.fillStyle = '#8a6a2a'; ctx.fillRect(1, -10, 5, 3); break;
     case 'plug': ctx.fillStyle = '#7ad3e8'; rr(ctx, -2, -6, 8, 8, 2); ctx.fill(); ctx.fillStyle = '#c7cbe0'; ctx.fillRect(0, -10, 1.5, 4); ctx.fillRect(3, -10, 1.5, 4); break;
     case 'package': ctx.fillStyle = '#e6c27a'; rr(ctx, -5, -12, 16, 14, 3); ctx.fill(); ctx.fillStyle = '#b8902f'; ctx.fillRect(2, -12, 2, 14); break;
+    case 'cup': ctx.fillStyle = '#f6f2ea'; ctx.beginPath(); ctx.moveTo(-1, -9); ctx.lineTo(8, -9); ctx.lineTo(7, 1); ctx.lineTo(0, 1); ctx.closePath(); ctx.fill(); ctx.fillStyle = '#d9b25f'; ctx.fillRect(-0.4, -6, 7.8, 3.6); ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(2, -11); ctx.quadraticCurveTo(0.5, -13.5, 2.5, -16 - Math.sin(t * 2) * 1.2); ctx.moveTo(5.5, -11); ctx.quadraticCurveTo(4, -14, 6, -17 - Math.sin(t * 2 + 1) * 1.2); ctx.stroke(); break;
     case 'ticket': ctx.fillStyle = '#f6f2ea'; rr(ctx, -1, -8, 12, 8, 2); ctx.fill(); ctx.fillStyle = '#d9b25f'; ctx.fillRect(1, -6, 8, 1.5); break;
     default: break;
   }
@@ -955,4 +1115,9 @@ export function drawAxoPreview(canvas, morphKey, hat, opts = {}) {
   ctx.clearRect(0, 0, w, h);
   const s = (h / 62) * (opts.zoom || 1);
   drawAxo(ctx, { x: w / 2, y: h - 6 * s, morph: morphOf(morphKey), scale: s, dir: 1, phase: 0, walking: false, blink: 1, t: opts.t || 0.4, hat, arms: opts.wave ? 'wave' : 'rest', faceMode: 'normal' });
+}
+
+function roomOf(x, y) {
+  for (const key in ROOMS) { const r = ROOMS[key]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return key; }
+  return 'aisle';
 }

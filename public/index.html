@@ -29,7 +29,7 @@
     <div class="top-actions">
       <button class="ghost" id="btnHall" title="Saved workers and factory setups (R)">Hiring hall</button>
       <button class="ghost" id="btnShifts" title="Past shifts (H)">Shift log</button>
-      <button class="icon" id="btnSound" title="Sound effects">🔇</button>
+      <button class="icon" id="btnSound" title="Sound is off">🔇</button>
       <button class="icon" id="btnTheme" title="Day / night shift">☾</button>
     </div>
   </header>
@@ -148,6 +148,12 @@
   <div class="sheet hidden" id="shifts">
     <div class="sheet-card">
       <div class="panel-head"><div><h2>Shift log</h2><span class="muted">Every shift is saved. Open one to replay it.</span></div><button class="icon" id="shiftsClose">✕</button></div>
+      <div class="controls" style="padding:0 14px 10px;gap:12px">
+        <label class="field grow"><span>Search</span><input id="shiftSearch" type="search" placeholder="Title, factory or status" spellcheck="false" autocomplete="off"></label>
+        <div class="chips" id="shiftChips" style="flex:none;padding-bottom:3px">
+          <button class="chipb on" data-f="all">All</button><button class="chipb" data-f="live">Live</button><button class="chipb" data-f="done">Done</button><button class="chipb" data-f="failed" title="Failed, stopped or interrupted">Failed</button>
+        </div>
+      </div>
       <div class="sched hidden" id="schedList"></div>
       <div class="shift-list" id="shiftList"></div>
     </div>

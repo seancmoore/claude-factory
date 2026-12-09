@@ -18,15 +18,19 @@ function facadeTextures() {
   const night = document.createElement('canvas');
   day.width = night.width = w; day.height = night.height = h;
   const d = day.getContext('2d'), n = night.getContext('2d');
-  d.fillStyle = '#b9b3a8'; d.fillRect(0, 0, w, h);
+  d.fillStyle = '#d3c4aa'; d.fillRect(0, 0, w, h);
   n.fillStyle = '#000'; n.fillRect(0, 0, w, h);
   const rnd = mulberry(1337);
   const cw = w / cols, rh = h / rows;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const x = c * cw + cw * 0.18, y = r * rh + rh * 0.2, ww = cw * 0.64, hh = rh * 0.58;
-      d.fillStyle = rnd() < 0.5 ? '#6f8197' : '#7d8ea3';
+      // day: dusk-blue glass in warm limestone, the odd pane catching the low sun
+      const pane = rnd();
+      d.fillStyle = '#b3a288'; d.fillRect(x - 2, y - 2, ww + 4, hh + 4);
+      d.fillStyle = pane < 0.12 ? '#f6d99a' : pane < 0.55 ? '#5d7694' : '#6f88a6';
       d.fillRect(x, y, ww, hh);
+      d.fillStyle = 'rgba(255,255,255,0.22)'; d.fillRect(x, y, ww, hh * 0.28);
       const lit = rnd();
       if (lit < 0.42) {
         const warm = rnd();
@@ -35,7 +39,7 @@ function facadeTextures() {
       }
     }
     // a floor line between rows
-    d.fillStyle = 'rgba(0,0,0,0.08)'; d.fillRect(0, r * rh, w, 2);
+    d.fillStyle = 'rgba(90,60,30,0.14)'; d.fillRect(0, r * rh, w, 2);
   }
   const mk = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; return t; };
   return { map: mk(day), glow: mk(night) };
@@ -78,6 +82,55 @@ function mergeBoxes(boxes, unitW = 2, unitH = 4) {
   return g;
 }
 
+// Merge small static parts into one vertex-coloured geometry (one draw call). Each part: [geometry, Matrix4, color].
+function mergeTinted(parts) {
+  let n = 0;
+  const gs = parts.map(([geo, m, col]) => { const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.applyMatrix4(m); n += g.attributes.position.count; return [g, new THREE.Color(col)]; });
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  let o = 0;
+  for (const [g, c] of gs) {
+    pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3);
+    for (let i = 0; i < g.attributes.position.count; i++) { col[(o + i) * 3] = c.r; col[(o + i) * 3 + 1] = c.g; col[(o + i) * 3 + 2] = c.b; }
+    o += g.attributes.position.count;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return out;
+}
+const TM = (x, y, z, sx = 1, sy = 1, sz = 1, ry = 0, rx = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0)), new THREE.Vector3(sx, sy, sz));
+
+// Long soft reflections of the lit far bank, drawn once: v = 1 is the far bank, streaks fade toward the viewer.
+function reflectionTexture(seed, warm) {
+  const w = 1024, h = 256;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const rnd = mulberry(seed);
+  // a soft band of city glow hugging the far bank
+  const band = g.createLinearGradient(0, 0, 0, h);
+  band.addColorStop(0, 'rgba(255,196,128,0.34)'); band.addColorStop(0.3, 'rgba(255,170,120,0.1)'); band.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = band; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 46; i++) {
+    const x = rnd() * w, sw = 3 + rnd() * 9, len = h * (0.45 + rnd() * 0.55), a = 0.25 + rnd() * 0.5;
+    const col = rnd() < warm ? [255, 205 + (rnd() * 30 | 0), 130 + (rnd() * 50 | 0)] : [190, 215, 255];
+    const gr = g.createLinearGradient(0, 0, 0, len);
+    gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(0.5, `rgba(${col},${a * 0.45})`); gr.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gr;
+        // a column of light broken into short horizontal dashes that scatter as they come toward the viewer
+    for (let y = 0; y < len; y += 4) { const k = y / len; if (rnd() < k * 0.45) continue; const ww = sw * (0.7 + rnd() * 0.6 + k * 0.8); g.fillRect(x + (rnd() - 0.5) * (1.5 + k * 7) - ww / 2, y, ww, 2 + rnd() * 1.4); }
+    if (x < 30) i--; // keep the seam clean
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
 export class City {
   // bounds: the factory footprint in meters {x0, x1, z0, z1}; road: z of the truck road heading east.
   constructor(scene, bounds, opts = {}) {
@@ -91,6 +144,7 @@ export class City {
     this.facade = new THREE.MeshStandardMaterial({ map: tex.map, emissiveMap: tex.glow, emissive: '#ffffff', emissiveIntensity: 1, roughness: 0.85 });
     this.metal = new THREE.MeshStandardMaterial({ color: '#c9ced9', metalness: 0.75, roughness: 0.28 });
     this.roofMat = new THREE.MeshStandardMaterial({ color: '#3a3f4f', roughness: 0.95 });
+    this.bridgeX = bounds.x0 - 1.55; // the west side of the ring road carries on over the river
     this.buildSky();
     this.buildStreets();
     this.buildSkyline();
@@ -166,7 +220,7 @@ export class City {
     const rnd = mulberry(2026);
     const clearX0 = x0 - 2.8, clearX1 = x1 + 2.8, clearZ0 = z0 - 2.8;
     const front = z1 + 4.2; // a short row of brownstones in front, nothing taller
-    const riverNear = z0 - 2.8, riverFar = z0 - 10.5; // the river behind the factory
+    const riverNear = z0 - 2.8, riverFar = z0 - 7.9; // the river behind the factory: narrow enough that the lit far bank stays in frame
     this.river = { near: riverNear, far: riverFar };
     this.backZ = riverFar - 7;
     const boxes = [];
@@ -184,6 +238,7 @@ export class City {
         if (z + d / 2 > riverFar && z - d / 2 < riverNear) continue; // the river
         if (z > z1 + 1.8 && Math.abs(x) > 30) continue;
         if (x > x1 && Math.abs(z - this.roadZ) < 1.6) continue; // keep the truck road open
+        if (z < riverFar && Math.abs(x - this.bridgeX) < 1.5) continue; // the avenue that runs off the bridge
         const across = Math.max(0, riverFar - z); // distance past the far bank
         let h;
         if (z > z1 + 1.8) h = 0.55 + rnd() * 0.5; // brownstones in front
@@ -277,21 +332,71 @@ export class City {
   buildRiver() {
     const { near, far } = this.river;
     const mid = (near + far) / 2, width = near - far;
-    this.waterMat = new THREE.MeshStandardMaterial({ color: '#16233b', roughness: 0.25, metalness: 0.35, transparent: true, opacity: 0.96 });
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(200, 60), this.waterMat);
+    // water: darker under the promenade, lifting toward the far bank
+    const gc = document.createElement('canvas');
+    gc.width = 4; gc.height = 128;
+    const gg = gc.getContext('2d');
+    const gr = gg.createLinearGradient(0, 0, 0, 128);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.45, '#c9cfe0'); gr.addColorStop(1, '#8f97b4');
+    gg.fillStyle = gr; gg.fillRect(0, 0, 4, 128);
+    const gt = new THREE.CanvasTexture(gc);
+    gt.colorSpace = THREE.SRGBColorSpace;
+    this.waterMat = new THREE.MeshStandardMaterial({ color: '#16233b', map: gt, roughness: 0.22, metalness: 0.4 });
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(104, width), this.waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, -0.006, mid); // just above the ground plane
-    water.scale.set(1, width / 60, 1);
     this.group.add(water);
-    // promenade edge with a railing
+    // two drifting layers of long reflections from the lit skyline
+    this.reflections = [];
+    for (let i = 0; i < 2; i++) {
+      const tex = reflectionTexture(31 + i * 17, i ? 0.6 : 0.85);
+      tex.repeat.set(i ? 3 : 4, 1);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(104, width - 0.3), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(0, -0.004 + i * 0.001, mid);
+      m.renderOrder = 1;
+      this.group.add(m);
+      this.reflections.push(m);
+    }
+    // promenade edges
+    this.bankMat = new THREE.MeshStandardMaterial({ color: '#5b5f6e', roughness: 0.9 });
     for (const ez of [near + 0.15, far - 0.15]) {
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(200, 0.12, 0.35), new THREE.MeshStandardMaterial({ color: '#5b5f6e', roughness: 0.9 }));
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(104, 0.12, 0.35), this.bankMat);
       edge.position.set(0, -0.02, ez);
       this.group.add(edge);
     }
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(200, 0.03, 0.03), this.metal);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(104, 0.03, 0.03), this.metal);
     rail.position.set(0, 0.32, near + 0.05);
     this.group.add(rail);
+
+    // a low tied-arch bridge on the west side and a little pier on the east: one vertex-coloured mesh
+    const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(1, 1, 1, 8);
+    const stone = '#8d8fa6', dark = '#4a4d62', wood = '#9a7450', gold = '#d9b25f';
+    const bx = this.bridgeX, span = width + 1.2, parts = [];
+    parts.push([box, TM(bx, 0.3, mid, 1.15, 0.1, span), stone]);
+    for (const s of [-1, 1]) {
+      parts.push([box, TM(bx + s * 0.55, 0.42, mid, 0.05, 0.14, span), dark]);
+      const arch = new THREE.TorusGeometry(width * 0.5, 0.045, 6, 28, Math.PI);
+      parts.push([arch, TM(bx + s * 0.55, 0.34, mid, 1, 0.34, 1, Math.PI / 2), gold]);
+      for (let k = -3; k <= 3; k++) { const u = k / 4, hz = Math.sqrt(1 - u * u) * width * 0.5 * 0.34; parts.push([box, TM(bx + s * 0.55, 0.34 + hz / 2, mid + u * width * 0.5, 0.02, hz, 0.02), dark]); }
+    }
+    for (const k of [-0.3, 0.3]) parts.push([box, TM(bx, 0.1, mid + k * width, 0.9, 0.4, 0.3), dark]);
+    for (const ez of [near + 0.45, far - 0.45]) parts.push([box, TM(bx, 0.15, ez, 1.25, 0.32, 0.5), stone]);
+    // pier
+    const px = this.b.x1 - 3.4, plen = 1.7;
+    parts.push([box, TM(px, 0.12, near - plen / 2, 0.7, 0.05, plen + 0.3), wood]);
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) parts.push([cyl, TM(px + s * 0.3, 0.02, near - 0.25 - k * 0.68, 0.04, 0.42, 0.04), dark]);
+    parts.push([cyl, TM(px, 0.45, near - plen, 0.018, 0.62, 0.018), dark]);
+    this.propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+    this.group.add(new THREE.Mesh(mergeTinted(parts), this.propMat));
+    // lamps on the bridge and the pier head
+    const lampAt = [[px, 0.78, near - plen]];
+    for (const s of [-1, 1]) for (const k of [-0.36, -0.12, 0.12, 0.36]) lampAt.push([bx + s * 0.55, 0.56, mid + k * width]);
+    this.riverLamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff3c4', emissive: '#ffd98a', emissiveIntensity: 1.8 }), lampAt.length);
+    const o = new THREE.Object3D();
+    lampAt.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); this.riverLamps.setMatrixAt(i, o.matrix); });
+    this.group.add(this.riverLamps);
+
     // a little ferry crossing the river
     const ferry = new THREE.Group();
     const hull = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.22, 0.5), new THREE.MeshStandardMaterial({ color: '#e9e4d8', roughness: 0.6 }));
@@ -301,20 +406,31 @@ export class City {
     const lights = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.05, 0.42), new THREE.MeshBasicMaterial({ color: '#fff1c0' }));
     lights.position.set(-0.1, 0.3, 0);
     ferry.add(hull, deck, lights);
-    ferry.position.set(-20, -0.05, mid + 1.2);
+    ferry.position.set(-20, -0.05, mid + width * 0.2);
     this.group.add(ferry);
     this.ferry = ferry;
+    // and a slow barge working the other way, stacked with crates
+    const barge = new THREE.Group();
+    const bparts = [[box, TM(0, 0.05, 0, 2.1, 0.2, 0.56), '#3d4258'], [box, TM(0, 0.17, 0, 2.0, 0.03, 0.5), '#6a6f88'], [box, TM(0.78, 0.33, 0, 0.36, 0.34, 0.4), '#e9e4d8'], [box, TM(0.78, 0.52, 0, 0.42, 0.04, 0.46), '#b8323f']];
+    ['#c49a68', '#7fa0d8', '#d9b25f', '#c49a68', '#e08d6a'].forEach((c, i) => bparts.push([box, TM(-0.8 + i * 0.3, 0.3 + (i % 2) * 0.02, (i % 2 ? 0.08 : -0.06), 0.26, 0.24, 0.3), c]));
+    barge.add(new THREE.Mesh(mergeTinted(bparts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 })));
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.3), new THREE.MeshBasicMaterial({ color: '#ffe2a0' }));
+    cabin.position.set(0.6, 0.36, 0);
+    barge.add(cabin);
+    barge.position.set(14, -0.05, mid - width * 0.22);
+    this.group.add(barge);
+    this.barge = barge;
     // shimmering light streaks on the water
-    const n = 160;
+    const n = 110;
     this.streaks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd98a', transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }), n);
     const rnd = mulberry(77);
     this.streakData = [];
-    const o = new THREE.Object3D();
     for (let i = 0; i < n; i++) {
-      const s = { x: -40 + rnd() * 80, z: far + 0.5 + rnd() * (width - 1), w: 0.3 + rnd() * 1.2, ph: rnd() * TAU };
+      const s = { x: -30 + rnd() * 60, z: far + 0.4 + rnd() * (width - 0.8), w: 0.3 + rnd() * 1.1, ph: rnd() * TAU };
       this.streakData.push(s);
-      o.position.set(s.x, -0.002, s.z); o.scale.set(s.w, 1, 0.05); o.updateMatrix(); this.streaks.setMatrixAt(i, o.matrix);
+      o.position.set(s.x, -0.002, s.z); o.scale.set(s.w, 1, 0.04); o.updateMatrix(); this.streaks.setMatrixAt(i, o.matrix);
     }
+    this.streaks.renderOrder = 2;
     this.group.add(this.streaks);
   }
 
@@ -364,15 +480,20 @@ export class City {
     const night = name === 'night';
     this.scene.background = night ? this.skyNight : this.skyDay;
     this.facade.emissiveIntensity = night ? 1.15 : 0;
-    this.facade.color.set(night ? '#5a6075' : '#ffffff');
-    this.roofMat.color.set(night ? '#272b38' : '#8a8578');
-    this.sidewalk.color.set(night ? '#3a3f50' : '#bdb6a6');
+    this.facade.color.set(night ? '#5a6075' : '#fff3e0');
+    this.roofMat.color.set(night ? '#272b38' : '#b9a98c');
+    this.sidewalk.color.set(night ? '#3a3f50' : '#cfc5b2');
     this.heads.material.emissiveIntensity = night ? 1.8 : 0.2;
     this.glows.visible = night;
     this.beacons.visible = night;
     this.skyline.setTheme(name);
-    this.waterMat.color.set(night ? '#1f2e52' : '#4f7fa8');
-    this.streaks.visible = night;
+    this.waterMat.color.set(night ? '#27365f' : '#8fb0cf');
+    this.waterMat.roughness = night ? 0.22 : 0.35;
+    this.streaks.material.color.set(night ? '#ffd98a' : '#fff4d6');
+    this.reflections.forEach((m, i) => { m.material.color.set(night ? '#ffffff' : '#ffe9bd'); m.userData.base = night ? (i ? 0.55 : 0.85) : (i ? 0.2 : 0.3); });
+    this.bankMat.color.set(night ? '#5b5f6e' : '#c9bfad');
+    this.propMat.color.set(night ? '#8f93b0' : '#ffffff');
+    this.riverLamps.material.emissiveIntensity = night ? 1.8 : 0.2;
     if (this.glass) this.glass.emissiveIntensity = night ? 0.6 : 0.05;
     this.lineMat.emissiveIntensity = night ? 0.25 : 0;
     this.night = night;
@@ -391,8 +512,11 @@ export class City {
       if (this.mastLight) this.mastLight.visible = Math.sin(t * 2.2) > 0;
       this.beacons.visible = Math.sin(t * 1.6) > -0.2;
       if (this.spireGlow) this.spireGlow.material.opacity = 0.25 + Math.sin(t * 0.8) * 0.1;
-      this.streaks.material.opacity = 0.26 + Math.sin(t * 1.7) * 0.08;
     }
+    this.streaks.material.opacity = (this.night ? 0.26 : 0.16) + Math.sin(t * 1.7) * 0.08;
+    // the reflections drift slowly against each other and breathe
+    this.reflections.forEach((m, i) => { m.material.map.offset.x = (t * (i ? -0.004 : 0.0028)) % 1; m.material.opacity = m.userData.base * (0.86 + Math.sin(t * (0.9 + i * 0.5) + i * 2) * 0.14); });
     if (this.ferry) { this.ferry.position.x = -24 + ((t * 0.6) % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.015; }
+    if (this.barge) { this.barge.position.x = 22 - ((t * 0.22 + 8) % 44); this.barge.position.y = -0.05 + Math.sin(t * 1.1 + 2) * 0.01; }
   }
 }

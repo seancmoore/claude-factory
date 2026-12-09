@@ -178,6 +178,16 @@ function blushTex() {
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
+function partyTex() {
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ff8fb8'; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#fff1b0'; g.lineWidth = 11;
+  for (let i = -2; i < 6; i++) { g.beginPath(); g.moveTo(i * 32, 128); g.lineTo(i * 32 + 64, 0); g.stroke(); }
+  g.fillStyle = '#7ad3e8';
+  for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(8 + i * 32 % 128, 30 + (i % 3) * 36, 4.5, 0, 7); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1); return t;
+}
 function fabricMat(color, kind = 'fabric', o = {}) {
   return cached(`fab:${color}:${kind}:${JSON.stringify(o)}`, () => {
     const s = surface(kind);
@@ -255,11 +265,52 @@ const HATS = {
     add(g, G.sphere, cotton, 0, 0.14, 0, [0.08, 0.065, 0.08]);
   },
   visor(g) {
+    // a sun visor: a slim band in the peak's own green and a solid crescent peak well out in front, so the open
+    // top of the head shows and it cannot be mistaken for a bowl
+    const cloth = fabricMat('#4fae7a', 'fabric', { bump: 0.4 });
+    const band = add(g, cached('visorBand', () => new THREE.TorusGeometry(1, 0.05, 8, 48)), cloth, 0, -0.05, 0, null, [Math.PI / 2 + 0.07, 0, 0]);
+    band.scale.set(0.188, 0.158, 0.2);
+    const peak = add(g, cached('visorPeak', () => new THREE.CylinderGeometry(1, 1, 1, 32, 1, false, -Math.PI / 2, Math.PI)), glossy('#6fd39a', { rough: 0.35, cc: 0.6 }), 0, -0.052, 0.105, [0.168, 0.009, 0.175], [0.2, 0, 0]);
+    peak.material.side = THREE.DoubleSide;
+    add(g, cached('visorTrim', () => new THREE.TorusGeometry(1, 0.035, 6, 32, Math.PI)), cloth, 0, -0.052, 0.105, null, [Math.PI / 2 + 0.2, 0, 0]).scale.set(0.168, 0.175, 0.2);
+  },
+  bucket(g) {
+    // soft denim bucket hat: a tapered crown, a drooping brim, a cream band
+    const G = geo(), cloth = fabricMat('#8fb8d8', 'fabric', { bump: 0.5 });
+    add(g, cached('bucketCrown', () => new THREE.CylinderGeometry(0.116, 0.152, 0.1, 40)), cloth, 0, 0.045, 0);
+    add(g, G.sphere, cloth, 0, 0.093, 0, [0.116, 0.022, 0.116]);
+    add(g, cached('bucketBrim', () => new THREE.CylinderGeometry(0.15, 0.238, 0.06, 40, 1, true)), fabricMat('#7ea9cc', 'fabric', { bump: 0.5, extra: { side: THREE.DoubleSide } }), 0, -0.03, 0);
+    add(g, G.cyl, fabricMat('#f4f1ea', 'fabric', { bump: 0.3 }), 0, 0.012, 0, [0.151, 0.022, 0.151]);
+  },
+  flower(g) {
+    // a flower crown: a green vine around the head with five blooms across the front
     const G = geo();
-    // a slim cream headband with a tinted peak out front (reads as a visor, not a bowl on the head)
-    const band = add(g, new THREE.TorusGeometry(1, 0.08, 10, 48), fabricMat('#f4f1ea', 'fabric', { bump: 0.4 }), 0, -0.046, 0, null, [Math.PI / 2 + 0.07, 0, 0]);
-    band.scale.set(0.187, 0.157, 0.2);
-    add(g, G.sphere, phys({ color: '#5fbf86', transparent: true, opacity: 0.82, roughness: 0.15, clearcoat: 1, depthWrite: false }), 0, -0.05, 0.172, [0.125, 0.008, 0.085], [0.24, 0, 0]);
+    const vine = add(g, cached('vine', () => new THREE.TorusGeometry(1, 0.045, 8, 48)), fabricMat('#6cae78', 'fabric', { bump: 0.3 }), 0, -0.04, 0, null, [Math.PI / 2 + 0.07, 0, 0]);
+    vine.scale.set(0.19, 0.162, 0.2);
+    const blooms = cached('blooms', () => {
+      const petals = [[], [], []], hearts = [];
+      [-1.5, -0.75, 0, 0.75, 1.5].forEach((a, i) => {
+        const cx = Math.sin(a) * 0.196, cz = Math.cos(a) * 0.168 + 0.012, cy = -0.03 + Math.cos(a) * 0.016;
+        hearts.push({ geo: G.tip, m: M4(cx + Math.sin(a) * 0.014, cy, cz + Math.cos(a) * 0.014, 0, 0, 0, 0.013) });
+        for (let p = 0; p < 5; p++) {
+          const b = (p / 5) * TAU + i, u = Math.cos(b) * 0.024, v = Math.sin(b) * 0.024; // u along the tangent, v up
+          petals[i % 3].push({ geo: G.ball, m: M4(cx + Math.cos(a) * u, cy + v, cz - Math.sin(a) * u, 0, a, 0, 0.017, 0.017, 0.009) });
+        }
+      });
+      return { petals: petals.map(merge), hearts: merge(hearts) };
+    });
+    ['#ff9fb8', '#ffd27a', '#b59cff'].forEach((c, i) => add(g, blooms.petals[i], glossy(c, { rough: 0.55, cc: 0.2 }), 0, 0, 0));
+    add(g, blooms.hearts, glossy('#fff3c4', { rough: 0.5, cc: 0.2, emissive: '#ffd98a', ei: 0.25 }), 0, 0, 0);
+  },
+  party(g) {
+    // a paper party cone with a pompom, worn at a jaunty tilt
+    const G = geo(), tilt = new THREE.Group();
+    tilt.rotation.set(-0.08, 0, 0.16);
+    tilt.position.set(-0.012, 0, 0);
+    g.add(tilt);
+    add(tilt, cached('partyCone', () => new THREE.ConeGeometry(0.088, 0.21, 36)), cached('partyPaper', () => phys({ map: partyTex(), roughness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.3 })), 0, 0.118, 0);
+    add(tilt, cached('partyBand', () => new THREE.TorusGeometry(0.088, 0.012, 8, 36)), fabricMat('#7ad3e8', 'knit', { bump: 0.8 }), 0, 0.016, 0, null, [Math.PI / 2, 0, 0]);
+    add(tilt, G.sphere, fabricMat('#ffd27a', 'knit', { bump: 1.6, sheen: 0.8 }), 0, 0.232, 0, 0.026);
   },
   crown(g) {
     const G = geo(), gold = metal('#ffcf5c', 0.22);
@@ -454,6 +505,7 @@ export const CARRY_BUILDERS = {
   clipboard: (g) => { add(g, new THREE.BoxGeometry(1, 1, 1), surfaceMat('planks', '#c49a68'), 0, 0, 0, [0.09, 0.12, 0.01]); add(g, new THREE.BoxGeometry(1, 1, 1), std({ color: '#fffdf5', roughness: 0.9 }), 0, -0.005, 0.006, [0.075, 0.095, 0.004]); add(g, new THREE.BoxGeometry(1, 1, 1), metal('#8a8f9e'), 0, 0.055, 0.008, [0.04, 0.015, 0.008]); },
   plug: (g) => { add(g, new THREE.BoxGeometry(1, 1, 1), glossy('#7ad3e8'), 0, 0, 0, [0.05, 0.06, 0.05]); add(g, new THREE.BoxGeometry(1, 1, 1), metal('#d8dbe5'), -0.012, 0.045, 0, [0.008, 0.03, 0.008]); add(g, new THREE.BoxGeometry(1, 1, 1), metal('#d8dbe5'), 0.012, 0.045, 0, [0.008, 0.03, 0.008]); },
   package: (g) => { add(g, new THREE.BoxGeometry(1, 1, 1), surfaceMat('fabric', '#d9b46a', 0.9), 0, 0.02, 0.03, [0.15, 0.12, 0.12]); add(g, new THREE.BoxGeometry(1, 1, 1), std({ color: '#b8902f', roughness: 0.6 }), 0, 0.02, 0.03, [0.03, 0.122, 0.122]); },
+  cup: (g) => { const G = geo(); add(g, G.cyl, glossy('#f6f2ea', { rough: 0.5, cc: 0.3 }), 0, 0.02, 0.02, [0.03, 0.075, 0.03]); add(g, G.cyl, fabricMat('#d9b25f', 'fabric', { bump: 0.3 }), 0, 0.018, 0.02, [0.0315, 0.034, 0.0315]); add(g, G.cyl, std({ color: '#5a3a26', roughness: 0.3 }), 0, 0.056, 0.02, [0.026, 0.004, 0.026]); },
   ticket: (g) => { add(g, new THREE.BoxGeometry(1, 1, 1), std({ color: '#f6f2ea', roughness: 0.8 }), 0, 0, 0, [0.1, 0.06, 0.006]); add(g, new THREE.BoxGeometry(1, 1, 1), std({ color: '#d9b25f' }), 0, 0.01, 0.004, [0.07, 0.008, 0.002]); },
 };
 function surfaceMat(kind, color, rough = 0.7) { return cached(`sm:${kind}:${color}`, () => { const s = surface(kind); return std({ color, map: s.map, bumpMap: s.bumpMap, bumpScale: 0.5, roughness: rough }); }); }

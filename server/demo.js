@@ -116,7 +116,7 @@ const SCENARIOS = [
       },
       {
         type: 'general-purpose', description: 'Run the end-to-end suite',
-        background: true, delay: 5000,
+        background: true, wait: 30000, // hired up front, idle until the patch lands: long enough to take a break
         steps: [
           ['Read', { file_path: 'e2e/checkout.spec.js' }, 'test("guest checkout", async ({ page }) => { ... })'],
           ['Bash', { command: 'npm run build' }, 'built in 21.3s'],
@@ -250,7 +250,7 @@ const SCENARIOS = [
       },
       {
         type: 'general-purpose', description: 'Draft the buying guide',
-        delay: 9000,
+        wait: 28000, // hired with the others but waits for their numbers: long enough to take a break
         steps: [
           ['TodoWrite', { todos: [{ content: 'Outline', status: 'in_progress' }, { content: 'Write', status: 'pending' }] }, 'Todos updated'],
           ['Write', { file_path: 'keyboards.md', content: '# Budget keyboard guide ...' }, 'File created successfully'],
@@ -271,27 +271,50 @@ for (const w of SCENARIOS.find((s) => s.id === 'rush').workers) {
   if (w.sub) w.sub.after++;
 }
 
-const rid = () => 'toolu_demo' + Math.random().toString(36).slice(2, 12);
-const tid = () => 'a' + Math.random().toString(16).slice(2, 15);
-const mid = () => 'msg_demo' + Math.random().toString(36).slice(2, 12);
+// Small seeded generator (mulberry32). Every random choice in a demo comes from one of these, so the same
+// prompt and seed always build the same timeline: ids, timings and which Bash calls fail.
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// Accepts a number or a numeric string; anything else (or nothing) picks a fresh seed.
+function cleanSeed(seed) {
+  const n = seed === '' || seed == null ? NaN : Number(seed);
+  return Number.isFinite(n) ? Math.floor(Math.abs(n)) >>> 0 : Math.floor(Math.random() * 4294967296) >>> 0;
+}
 
 // Build a timeline [{at, raw}] for a prompt. Also returns which scenario was picked (`scenario`) and the factory
-// it belongs to (`profileId`), so the server labels the shift from the scenario and not from the prompt text.
+// it belongs to (`profileId`), so the server labels the shift from the scenario and not from the prompt text,
+// and the `seed` it used (pass the same one back in to get the identical shift again).
 //
 // Worker options beyond type/description/steps/report:
 //   delay       ms added before the hire
+//   wait        ms the worker idles at their desk after walking in, before the first step (about 20 s or more
+//               of this and they wander off for a break, which the first step then cuts short)
 //   fail        the hand-back comes back with is_error (the worker shows as failed)
 //   background  hired with run_in_background; the foreman answers once without it, then again when it lands
 //   sub         { after, ...worker }: a helper this worker hires itself after step index `after`
 // A step is [toolName, input, resultText, forceError, holdMs]. forceError true or false fixes the outcome
 // (left out, Bash fails at random); holdMs replaces the usual 2.6 to 5.2 s the tool takes.
-function buildTimeline(prompt) {
+function buildTimeline(prompt, seed) {
   const sc = SCENARIOS.find((s) => s.match.test(prompt || '')) || SCENARIOS[SCENARIOS.length - 1];
-  const session = 'demo-' + Math.random().toString(36).slice(2, 10);
+  seed = cleanSeed(seed);
+  const rand = seeded(seed);
+  const token = (n) => { let out = ''; while (out.length < n) out += Math.floor(rand() * 36).toString(36); return out; };
+  const rid = () => 'toolu_demo' + token(10);
+  const tid = () => 'a' + token(12);
+  const mid = () => 'msg_demo' + token(10);
+  const session = 'demo-' + token(8);
   const out = [];
   let t = 300;
   const at = (ms, raw) => out.push({ at: ms, raw: { ...raw, session_id: session } });
-  const jitter = (a, b) => a + Math.random() * (b - a);
+  const jitter = (a, b) => a + rand() * (b - a);
 
   at(t, { type: 'system', subtype: 'init', session_id: session, model: 'demo-foreman', cwd: 'demo', permissionMode: 'demo', tools: new Array(42).fill(0), agents: ['general-purpose', 'Explore', 'Plan', 'web-fetch'], claude_code_version: 'demo' });
   for (let k = 1; k <= 4; k++) { t += 350; at(t, { type: 'system', subtype: 'thinking_tokens', estimated_tokens: k * 90 }); }
@@ -314,10 +337,11 @@ function buildTimeline(prompt) {
       at(wt + 120, { type: 'user', parent_tool_use_id: parentId, message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: `Async agent launched successfully. agentId: ${task}. The agent is working in the background. You will be notified when it completes.` }] }] } });
     }
     wt += parentId ? jitter(1200, 1800) : jitter(2600, 3800); // walk in from the door (a sub-hire is already inside)
+    wt += w.wait || 0;
     let tokens = 12000;
     w.steps.forEach(([name, input, result, forceError, holdMs], s) => {
       const tu = rid();
-      if (s === 0 || Math.random() < 0.4) {
+      if (s === 0 || rand() < 0.4) {
         at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), content: [{ type: 'thinking', thinking: '' }] } });
         wt += jitter(900, 1800);
       }
@@ -325,7 +349,7 @@ function buildTimeline(prompt) {
       at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), model: 'demo-worker', content: [{ type: 'tool_use', id: tu, name, input }], usage } });
       wt += holdMs || jitter(2600, 5200); // walk + work
       if (s === w.steps.length - 1) wt = Math.max(wt, notBefore);
-      const isError = !!forceError || (name === 'Bash' && forceError === undefined && Math.random() < 0.12);
+      const isError = !!forceError || (name === 'Bash' && forceError === undefined && rand() < 0.12);
       at(wt, { type: 'user', parent_tool_use_id: id, message: { content: [{ type: 'tool_result', tool_use_id: tu, content: isError ? (forceError ? result : 'Error: command exited with code 1') : result, is_error: isError }] } });
       tokens += Math.round(jitter(1500, 4000));
       totalTools++;
@@ -372,7 +396,7 @@ function buildTimeline(prompt) {
   answer(end, sc.final);
 
   out.sort((a, b) => a.at - b.at);
-  return { prompt: prompt || sc.prompt, timeline: out, scenario: sc.id, profileId: sc.profileId || 'auto' };
+  return { prompt: prompt || sc.prompt, timeline: out, scenario: sc.id, profileId: sc.profileId || 'auto', seed };
 }
 
 module.exports = { buildTimeline, SCENARIOS };
