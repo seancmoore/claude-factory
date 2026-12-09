@@ -1,8 +1,10 @@
-// 3D factory floor (Three.js). Renders the shared FloorSim: rooms with working machines, pneumatic tubes, a truck,
-// and the axolotl crew. Labels, name tags and speech bubbles are an HTML overlay projected from 3D positions.
+// 3D factory block (Three.js). Three factory buildings stand on one city block, each with its own FloorSim.
+// The focused building is drawn in full: rooms with working machines, pneumatic tubes, a truck and the axolotl
+// crew, with labels, name tags and speech bubbles as an HTML overlay projected from 3D positions. The other two
+// are closed shells (city.js) whose windows, crew count and status light say what is going on inside.
 
 import * as THREE from './vendor/three.module.js';
-import { City } from './city.js';
+import { City, Shell, STATUS_COLORS } from './city.js';
 import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
 import { surface, surfaceRepeat } from './textures.js';
 import {
@@ -21,6 +23,19 @@ const FOREMAN_Y = 0.2; // seat height: high enough that his face clears the desk
 const ARC_SEGS = 40;
 const LOBBY_GAP = [474, 576]; // street door: wide and tall enough for gills and a top hat
 const CLEAR = FOOT.front + 1; // floor pixels kept between where a worker stands and the desk they face: just past their footprint
+
+// The block: where each building's floor centre sits, in meters. Building 0 is on the west side with a park north
+// and south of it; 1 and 2 are stacked on the east side. Every truck leaves east from its dock: building 0's runs
+// down the cross street between 1 and 2, theirs run on to the ring road. TRUCK_REACH is how far past the lot edge
+// a truck's nose ever gets (sim: truck.x peaks at 2.4^2 * 160 px), and the ring road lies east of that.
+export const LOTS = [{ x: -11.5, z: 0 }, { x: 11.5, z: -7.8 }, { x: 11.5, z: 7.8 }];
+const LOT_HALF = { x: (W / 2 + 35) * S, z: (H / 2 + 35) * S }; // the floor plus its base slab
+const TRUCK_REACH = (8 + 2.4 * 2.4 * 160) * S + 1.9 - 0.35;
+const BLOCK = { x0: LOTS[0].x - LOT_HALF.x - 0.7, x1: LOTS[1].x + LOT_HALF.x + 2.2, z0: LOTS[1].z - LOT_HALF.z - 0.7, z1: LOTS[2].z + LOT_HALF.z + 0.7 };
+const PARKS = [-1, 1].map((s) => ({ x0: LOTS[0].x - LOT_HALF.x, x1: LOTS[0].x + LOT_HALF.x, z0: s < 0 ? BLOCK.z0 : LOTS[0].z + LOT_HALF.z + 1.1, z1: s < 0 ? LOTS[0].z - LOT_HALF.z - 1.1 : BLOCK.z1 }));
+const SHELL = { w: W * S + 0.16, d: H * S + 0.16, dock: [Z(460), Z(606)], door: [Z(LOBBY_GAP[0]), Z(LOBBY_GAP[1])], truckX: X(W + 8), truckZ: Z(533) };
+const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
+const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
 // Night is dusk and gold: cool lavender sky fill, a warm low key light, plum-slate floors, pale plaster walls.
 const THEMES = {
@@ -204,26 +219,57 @@ class Particles {
   }
 }
 
-// ---------- scene ----------
-export class Scene3D extends FloorSim {
-  constructor(canvas, overlay, opts = {}) {
+// ---------- one building's simulation ----------
+// sim.js stays as it is: this only forwards the hooks a renderer cares about to the scene, tagged with the
+// building's index. The scene draws effects for the building it is showing and ignores the rest.
+class BuildingSim extends FloorSim {
+  constructor(view, index, opts) {
     super(opts);
+    this.view = view;
+    this.index = index;
+  }
+  reset() { super.reset(); if (this.view) this.view.simReset(this.index); }
+  spawn(w) { super.spawn(w); this.view.simSpawn(this.index, w); }
+  onWorkerGone(w) { this.view.simGone(this.index, w); }
+  burst(x, y, kind, n, h = 30) { if (!this.instant) this.view.simBurst(this.index, x, y, kind, n, h); }
+  emitAmbient(dt) { this.view.simAmbient(this, dt); }
+}
+
+// ---------- scene ----------
+export class Scene3D {
+  constructor(canvas, overlay, opts = {}) {
+    this.opts = opts;
     this.canvas = canvas;
     this.overlay = overlay;
     this.themeName = 'night';
     this.T = THEMES.night;
     this.active = true;
     this.quality = opts.quality || 'high';
+    // view state the app reads and writes as plain properties
+    this.selected = null;
+    this.hover = null;
+    this.followMode = false;
+    this.focus = 0; // the building the app asked for
+    this.shown = 0; // the building whose floor is laid out right now (trails focus by the moment the old lid closes)
+    this.blockView = false;
+    this.hoverBuilding = -1;
+    this.info = LOTS.map(() => ({ status: 'free', title: '' }));
+    this.lift = LOTS.map((_, i) => (i === 0 ? 1 : 0)); // per building: 0 = closed shell, 1 = opened up
+    this.vises = LOTS.map(() => new Map()); // per building: worker id -> { parts, tag, bubble }
+    this.sims = LOTS.map((_, i) => new BuildingSim(this, i, opts));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = this.quality === 'high';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 200);
-    this.cam = { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9, t: { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9 }, fitted: true };
+    // everything of the open floor hangs off this group, which sits on the shown building's lot. It is only ever
+    // translated, so headings inside it (crew facing, head turns) are the simulation's own, whatever the camera does
+    this.floor = new THREE.Group();
+    this.scene.add(this.floor);
+    this.camera = new THREE.PerspectiveCamera(34, 1, 0.1, 260);
+    this.cam = { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9, t: { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9 }, fitted: true, flight: null };
     this.tmpV = new THREE.Vector3();
     this.tmpV2 = new THREE.Vector3();
-    this.vis = new Map(); // worker id -> { parts, tag, bubble }
     this.anim = {}; // animated props
     this.floaterEls = new WeakMap();
     this.capsuleMeshes = new Map();
@@ -233,11 +279,12 @@ export class Scene3D extends FloorSim {
     this.buildWorld();
     this.sparks = new Particles(900, true);
     this.bits = new Particles(700, false);
-    this.scene.add(this.sparks.points, this.bits.points);
+    this.floor.add(this.sparks.points, this.bits.points);
     this.buildForeman();
     this.buildArcs();
     this.buildOverlay();
     this.applyTheme();
+    this.placeFloor();
     this.resize();
     this.fit(true);
     this.bindInput();
@@ -248,7 +295,9 @@ export class Scene3D extends FloorSim {
       const rawDt = Math.min(0.05, (now - this.last) / 1000);
       this.last = now;
       if (!document.hidden) {
-        this.update(rawDt * this.speed, rawDt);
+        // all three floors keep running, looked at or not
+        for (const sim of this.sims) sim.update(rawDt * sim.speed);
+        this.updateCamera(rawDt);
         if (this.active) { this.render(rawDt); this.watchPerf(rawDt); }
       }
       requestAnimationFrame(loop);
@@ -257,12 +306,30 @@ export class Scene3D extends FloorSim {
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
   }
 
+  // The simulation behind the floor that is laid out, and its crew visuals.
+  get sim() { return this.sims[this.shown]; }
+  get vis() { return this.vises[this.shown]; }
+  // Where that floor's centre is in the world.
+  get ox() { return LOTS[this.shown].x; }
+  get oz() { return LOTS[this.shown].z; }
+  // What the floor renderer reads, straight from that simulation.
+  get workers() { return this.sim.workers; }
+  get time() { return this.sim.time; }
+  get speed() { return this.sim.speed; }
+  get foreman() { return this.sim.foreman; }
+  get truck() { return this.sim.truck; }
+  get stationLight() { return this.sim.stationLight; }
+  get occupancy() { return this.sim.occupancy; }
+  get capsules() { return this.sim.capsules; }
+  get handoffs() { return this.sim.handoffs; }
+  get floaters() { return this.sim.floaters; }
+  get inboxCount() { return this.sim.inboxCount; }
+  get stickies() { return this.sim.stickies; }
+
   // ---------- setup ----------
   buildLights() {
     this.hemi = new THREE.HemisphereLight('#ffffff', '#222222', 1);
     this.sun = new THREE.DirectionalLight('#ffffff', 1);
-    this.sun.position.set(-7, 14, 9);
-    this.sun.target.position.set(0, 0, 0);
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -12; sc.right = 12; sc.top = 9; sc.bottom = -9; sc.near = 1; sc.far = 40;
@@ -311,15 +378,13 @@ export class Scene3D extends FloorSim {
 
   buildWorld() {
     const world = (this.world = new THREE.Group());
-    this.scene.add(world);
-    const T = this;
-    // ground + base slab
+    this.floor.add(world);
+    // the ground belongs to the block, the base slab to the floor
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), this.tm('ground'));
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.02;
     ground.receiveShadow = true;
-    world.add(ground);
-    ground.userData.dyn = true;
+    this.scene.add(ground);
     this.ground = ground;
     this.B((W + 70) * S, 0.06, (H + 70) * S, this.tm('base'), W / 2, H / 2, -0.02, { r: 0.45, cast: false });
 
@@ -938,22 +1003,48 @@ export class Scene3D extends FloorSim {
   }
 
   buildOutside() {
-    // New York around the block: skyline, streets, cabs and the river (see city.js)
-    this.city = new City(this.scene, { x0: X(-35), x1: X(W + 35), z0: Z(-35), z1: Z(H + 35) }, { roadZ: Z(533) });
+    // New York around the block: skyline, streets, truck roads, parks, cabs and the river (see city.js)
+    const lots = LOTS.map((l) => ({ x0: l.x - LOT_HALF.x, x1: l.x + LOT_HALF.x, z0: l.z - LOT_HALF.z, z1: l.z + LOT_HALF.z, roadZ: l.z + Z(533) }));
+    this.city = new City(this.scene, { lots, truckReach: TRUCK_REACH, streets: [{ x: (LOTS[0].x + LOTS[1].x) / 2 }], parks: PARKS }, { roadMat: this.tm('road') });
     // the ground runs out to the painted skyline
     this.ground.geometry.dispose();
     this.ground.geometry = new THREE.CircleGeometry(this.city.skyline.radius + 1, 64);
-    // road the truck drives along
-    const road = this.B(14, 0.01, 1.5, this.tm('road'), W + 700, 533, -0.015, { cast: false });
-    road.receiveShadow = true;
-    for (let i = 0; i < 18; i++) this.B(0.4, 0.005, 0.05, this.tm('line'), W + 80 + i * 75, 533, -0.004, { cast: false });
+    // a closed shell on every lot; the shown building's lifts off
+    this.shells = LOTS.map((l) => new Shell(this.scene, l.x, l.z, SHELL));
+  }
+
+  // Lay the open floor (and the light that shadows it) on the shown building's lot.
+  placeFloor() {
+    const l = LOTS[this.shown];
+    this.floor.position.set(l.x, 0, l.z);
+    this.sun.position.set(l.x - 7, 14, l.z + 9);
+    this.sun.target.position.set(l.x, 0, l.z);
+    this.shadowDirty = 3;
+  }
+
+  // Move the open floor to building i: park the old crew's visuals, bring out (or build) the new crew's, and drop
+  // every effect in flight. Crew positions and headings keep coming straight from that building's simulation.
+  showFloor(i) {
+    for (const v of this.vis.values()) { this.floor.remove(v.parts.root); v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
+    this.shown = i;
+    this.clearEffects();
+    for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(this.ensureVis(i, w).parts.root);
+    for (const h of this.sim.handoffs) h.seen3d = true; // arcs already under way are not replayed
+    this.placeFloor();
+  }
+  clearEffects() {
+    for (const m of this.capsuleMeshes.values()) this.floor.remove(m);
+    this.capsuleMeshes.clear();
+    if (this.overlay) for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
+    if (this.sparks) { this.sparks.list.length = 0; this.bits.list.length = 0; }
+    if (this.arcs) for (const a of this.arcs) { a.h = null; a.line.visible = a.parcel.visible = a.ring.visible = false; }
   }
 
   buildForeman() {
     const parts = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
     parts.root.scale.setScalar(1.55);
     parts.root.position.set(X(FOREMAN_POS.x), FOREMAN_Y, Z(FOREMAN_POS.y + FOREMAN_DY));
-    this.scene.add(parts.root);
+    this.floor.add(parts.root);
     this.foremanParts = parts;
   }
 
@@ -969,7 +1060,7 @@ export class Scene3D extends FloorSim {
       const parcel = new THREE.Mesh(G.box, new THREE.MeshStandardMaterial({ roughness: 0.5 }));
       const ring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
       line.renderOrder = 4; ring.renderOrder = 2;
-      for (const m of [line, parcel, ring]) { m.visible = false; m.frustumCulled = false; this.scene.add(m); }
+      for (const m of [line, parcel, ring]) { m.visible = false; m.frustumCulled = false; this.floor.add(m); }
       this.arcs.push({ line, parcel, ring, h: null, age: 0 });
     }
   }
@@ -1038,6 +1129,15 @@ export class Scene3D extends FloorSim {
     }
     this.foremanTag = this.mkTag('Foreman', '#e2bd6a', true);
     this.foremanBubble = this.mkBubble();
+    // one chip per closed building: status dot, name, what it is doing, and how many are on its floor
+    this.shellEls = LOTS.map((_, i) => {
+      const el = document.createElement('div');
+      el.className = 'f3-label';
+      el.style.display = 'none';
+      el.innerHTML = `<i></i><b>Factory ${i + 1}</b><span></span><em class="f3-badge hidden"></em>`;
+      ov.appendChild(el);
+      return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), key: '', on: false, open: false };
+    });
   }
   mkTag(name, color, gold) {
     const el = document.createElement('div');
@@ -1054,57 +1154,60 @@ export class Scene3D extends FloorSim {
     return { el, key: '' };
   }
 
-  // ---------- sim hooks ----------
-  reset() {
-    super.reset();
-    if (!this.vis) return;
-    for (const v of this.vis.values()) this.removeVis(v);
-    this.vis.clear();
-    for (const m of this.capsuleMeshes.values()) this.scene.remove(m);
-    this.capsuleMeshes.clear();
-    if (this.overlay) for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
-    if (this.sparks) { this.sparks.list.length = 0; this.bits.list.length = 0; }
-    if (this.arcs) for (const a of this.arcs) { a.h = null; a.line.visible = a.parcel.visible = a.ring.visible = false; }
+  // ---------- sim hooks (called by each BuildingSim, i = building) ----------
+  simReset(i) {
+    for (const v of this.vises[i].values()) this.removeVis(v);
+    this.vises[i].clear();
+    if (i === this.shown) this.clearEffects();
   }
   removeVis(v) {
-    this.scene.remove(v.parts.root);
+    this.floor.remove(v.parts.root);
     v.tag.remove();
     v.bubble.el.remove();
   }
-  onWorkerGone(w) {
-    const v = this.vis.get(w.id);
-    if (v) { this.removeVis(v); this.vis.delete(w.id); }
+  simGone(i, w) {
+    const v = this.vises[i].get(w.id);
+    if (v) { this.removeVis(v); this.vises[i].delete(w.id); }
   }
-  spawn(w) {
-    super.spawn(w);
-    const ent = this.workers.get(w.id);
-    if (!ent || this.vis.has(w.id)) return;
+  // A worker's meshes are built when their building is (or becomes) the one shown, and kept until they leave.
+  ensureVis(i, ent) {
+    let v = this.vises[i].get(ent.id);
+    if (v) return v;
     const parts = buildAxo(ent.morph, ent.hat, { accent: ent.color }); // vest in the morph's color, same as the portraits
     parts.root.visible = false;
-    this.scene.add(parts.root);
     const tag = this.mkTag(ent.name, ent.color, false);
+    tag.style.display = 'none';
     if (ent.hire) tag.classList.add('hire');
-    this.vis.set(w.id, { parts, tag, bubble: this.mkBubble() });
+    v = { parts, tag, bubble: this.mkBubble() };
+    this.vises[i].set(ent.id, v);
+    return v;
   }
-  onDeliver() { this.inboxDirty = true; }
-  onIntake() {}
+  simSpawn(i, w) {
+    const ent = this.sims[i].workers.get(w.id);
+    if (!ent || i !== this.shown || this.vises[i].has(w.id)) return;
+    this.floor.add(this.ensureVis(i, ent).parts.root);
+  }
 
-  burst(x, y, kind, n, h = 30) {
-    if (this.instant || !this.sparks) return;
+  simBurst(i, x, y, kind, n, h) {
+    if (i !== this.shown || !this.floor.visible || !this.sparks) return;
     const px = X(x), pz = Z(y), py = h * S;
-    for (let i = 0; i < n; i++) {
+    for (let k = 0; k < n; k++) {
       const a = Math.random() * TAU, sp = 0.6 + Math.random() * 1.6;
       if (kind === 'smoke') this.bits.spawn({ x: px, y: py, z: pz, vx: (Math.random() - 0.5) * 0.3, vy: 0.3 + Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.3, size: 0.14, grow: 2, alpha: 0.45, max: 1.3, color: '#9a9cab' });
       else this.bits.spawn({ x: px, y: py, z: pz, vx: Math.cos(a) * sp, vy: 1.5 + Math.random() * 2, vz: Math.sin(a) * sp, grav: 6, drag: 0.8, size: 0.05, max: 1.4 + Math.random() * 0.6, color: Object.values(MORPHS)[(Math.random() * 12) | 0].ui });
     }
   }
 
-  emitAmbient(dt) {
-    if (!this.sparks) return;
-    for (const w of this.workers.values()) {
+  // Sparks, pages and steam for the floor that is shown. Plans pinned to the board are sim state, so they
+  // pile up in every building.
+  simAmbient(sim, dt) {
+    const fx3d = sim === this.sim && this.floor.visible && this.sparks;
+    for (const w of sim.workers.values()) {
       if (w.state !== 'work' || !w.cur || w.path.length || w.gone) continue;
       const st = w.cur.station;
       const r = Math.random();
+      if (st === 'planning' && r < dt * 1.2) sim.stickies = Math.min(24, sim.stickies + 1);
+      if (!fx3d) continue;
       const fx = Math.sin(w.face), fz = Math.cos(w.face);
       const hx = X(w.x) + fx * 0.22, hz = Z(w.y) + fz * 0.22;
       if (st === 'workbench' && r < dt * 22) this.sparks.spawn({ x: hx, y: 0.48, z: hz, vx: (Math.random() - 0.5) * 1.6, vy: 0.8 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 1.6, grav: 7, size: 0.035, max: 0.5, color: Math.random() < 0.5 ? '#ffd27a' : '#ff9a3c' });
@@ -1112,10 +1215,9 @@ export class Scene3D extends FloorSim {
       if (st === 'engine' && r < dt * 6) this.sparks.spawn({ x: X(w.x) + (Math.random() - 0.5) * 0.2, y: 0.6, z: Z(w.y) + (Math.random() - 0.5) * 0.2, vx: 0, vy: 0.45, vz: 0, size: 0.04, max: 1.1, color: '#7fe0b0' });
       if (st === 'switchboard' && r < dt * 5) this.sparks.spawn({ x: hx + (Math.random() - 0.5) * 0.3, y: 0.55, z: hz, vx: (Math.random() - 0.5) * 0.3, vy: 0.3, vz: 0, size: 0.035, max: 0.6, color: '#7ad3e8' });
       if (st === 'antenna' && r < dt * 3) this.sparks.spawn({ x: X(w.x), y: 0.7, z: Z(w.y), vx: 0, vy: 0.35, vz: 0, size: 0.06, grow: 2.5, alpha: 0.6, max: 1.0, color: '#b59cff' });
-      if (st === 'planning' && r < dt * 1.2) this.stickies = Math.min(24, this.stickies + 1);
     }
     // steam from the engine when busy
-    if (this.stationLight.engine > 0.1 && Math.random() < dt * 8 * this.stationLight.engine) {
+    if (fx3d && sim.stationLight.engine > 0.1 && Math.random() < dt * 8 * sim.stationLight.engine) {
       const r = ROOMS.engine;
       this.bits.spawn({ x: X(r.x + 46 + ((Math.random() * 4) | 0) * 36), y: 0.9, z: Z(r.y + 60), vx: (Math.random() - 0.5) * 0.1, vy: 0.5, vz: 0.05, size: 0.12, grow: 2.5, alpha: 0.35, max: 1.6, color: '#c8d0dc' });
     }
@@ -1148,6 +1250,7 @@ export class Scene3D extends FloorSim {
     this.shadowDirty = 3;
     if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = T.windowI; }
     if (this.city) this.city.setTheme(this.themeName);
+    if (this.shells) for (const sh of this.shells) sh.setTheme(this.themeName === 'night');
   }
   setQuality(q) {
     this.quality = q;
@@ -1190,18 +1293,12 @@ export class Scene3D extends FloorSim {
     for (const p of [this.sparks, this.bits]) if (p) p.material.uniforms.scale.value = this.ch * dpr * 0.9;
     if (this.cam.fitted) this.fit(true);
   }
-  // Frame the whole factory as large as the panel allows, leaving a band on top for the river and skyline.
-  fit(snap) {
-    const c = this.cam;
+  // Camera pose that frames a set of points inside screen margins m (NDC), looking north from tilt phi.
+  frame(pts, m, target, phi) {
     const aspect = (this.cw || 1) / (this.ch || 1);
-    // wide panels can afford a lower, more cinematic angle; squarer ones look down more so the floor fills the height
-    const phi = Math.max(0.7, Math.min(1.0, 0.5 + aspect * 0.2));
     const cam = this.fitCam || (this.fitCam = new THREE.PerspectiveCamera());
     cam.fov = this.camera.fov; cam.aspect = aspect; cam.near = 0.1; cam.far = 300; cam.updateProjectionMatrix();
-    const xa = X(-40), xb = X(W) + 1.3, za = Z(-36), zb = Z(H + 36);
-    const pts = [[xa, 0, za], [xb, 0, za], [xa, 0, zb], [xb, 0, zb], [xa, 1.6, za + 0.4], [xb, 1.6, za + 0.4]];
-    const m = { l: -0.985, r: 0.985, b: -0.93, t: 0.72 };
-    const target = new THREE.Vector3(0.4, 0, 0.3), v = this.tmpV;
+    const v = this.tmpV;
     const half = Math.tan((cam.fov * Math.PI) / 360);
     let r = 30;
     for (let it = 0; it < 14; it++) {
@@ -1218,28 +1315,139 @@ export class Scene3D extends FloorSim {
       target.z -= (offY * half * r * 0.9) / Math.cos(phi);
       r *= 1 + (k - 1) * 0.9;
     }
-    Object.assign(c.t, { r, theta: 0, phi });
-    c.t.target.copy(target);
-    c.fitted = true;
-    this.followMode = false;
-    if (snap) { c.r = c.t.r; c.theta = 0; c.phi = c.t.phi; c.target.copy(c.t.target); }
+    return { target, r, theta: 0, phi };
   }
+  // Frame the focused factory as large as the panel allows, leaving a band on top for the river and skyline.
+  // In block view: frame all three buildings.
+  fit(snap) {
+    const aspect = (this.cw || 1) / (this.ch || 1);
+    let pose;
+    if (this.blockView) {
+      const B = BLOCK, top = this.shells[0].height;
+      const pts = [[B.x0, 0, B.z0], [B.x1, 0, B.z0], [B.x0, 0, B.z1], [B.x1, 0, B.z1], [B.x0, top, B.z0], [B.x1, top, B.z0]];
+      pose = this.frame(pts, { l: -0.95, r: 0.95, b: -0.9, t: 0.72 }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), Math.max(0.68, Math.min(0.95, 0.48 + aspect * 0.2)));
+      this.blockR = pose.r;
+    } else {
+      // wide panels can afford a lower, more cinematic angle; squarer ones look down more so the floor fills the height
+      const phi = Math.max(0.7, Math.min(1.0, 0.5 + aspect * 0.2));
+      const l = LOTS[this.focus];
+      const xa = l.x + X(-40), xb = l.x + X(W) + 1.3, za = l.z + Z(-36), zb = l.z + Z(H + 36);
+      const pts = [[xa, 0, za], [xb, 0, za], [xa, 0, zb], [xb, 0, zb], [xa, 1.6, za + 0.4], [xb, 1.6, za + 0.4]];
+      pose = this.frame(pts, { l: -0.985, r: 0.985, b: -0.93, t: 0.72 }, new THREE.Vector3(l.x + 0.4, 0, l.z + 0.3), phi);
+      this.fitR = pose.r;
+    }
+    this.flyTo(pose, snap);
+    this.cam.fitted = true;
+    this.followMode = false;
+  }
+  // Glide the camera to a pose: eased in and out along the whole way, however far it is. snap: be there now.
+  flyTo(pose, snap) {
+    const c = this.cam;
+    Object.assign(c.t, { r: pose.r, theta: pose.theta, phi: pose.phi });
+    c.t.target.copy(pose.target);
+    if (snap) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
+    c.theta = pose.theta + Math.atan2(Math.sin(c.theta - pose.theta), Math.cos(c.theta - pose.theta)); // turn the short way round
+    const far = c.target.distanceTo(pose.target) * 0.02 + Math.abs(Math.log(c.r / pose.r)) * 0.3;
+    c.flight = { u: 0, dur: Math.max(0.7, Math.min(1.5, 0.7 + far)), target: c.target.clone(), r: c.r, theta: c.theta, phi: c.phi };
+  }
+
+  // ---------- buildings ----------
+  // Draw building i in full and fly into it. Leaves block view.
+  setFocus(i, { snap } = {}) {
+    i = Math.max(0, Math.min(LOTS.length - 1, i | 0));
+    const moved = i !== this.focus || this.blockView;
+    if (i !== this.focus) {
+      this.focus = i;
+      if (!this.sims[i].workers.has(this.selected) && this.selected !== 'foreman') this.selected = null;
+      this.hover = null; this.hoverRoom = null;
+    }
+    this.blockView = false;
+    this.zoomAsked = false;
+    if (snap) { this.lift.fill(0); if (this.shown !== i) this.showFloor(i); this.lift[i] = 1; }
+    if (moved || snap) this.fit(snap);
+  }
+  // Zoom out to the whole block: every building closed, with its lights, crew count and status.
+  showBlock({ snap } = {}) {
+    if (this.blockView && !snap) { this.fit(); return; }
+    this.blockView = true;
+    this.zoomAsked = false;
+    this.hover = null; this.hoverRoom = null;
+    if (snap) this.lift.fill(0);
+    this.fit(snap);
+  }
+  setBuildingInfo(i, { status, title } = {}) {
+    const info = this.info[i];
+    if (!info) return;
+    if (status !== undefined) info.status = STATUS_COLORS[status] ? status : 'free';
+    if (title !== undefined) info.title = String(title || '');
+    this.shells[i].setStatus(info.status);
+  }
+  // The user chose a building in the scene. The app decides what that means; without an app hook, just go there.
+  askBuilding(i) {
+    this.hoverBuilding = -1;
+    if (this.opts.onBuilding) this.opts.onBuilding(i); else this.setFocus(i);
+  }
+  // Which closed building is under a screen point (-1: none).
+  buildingAt(sx, sy) {
+    const ray = this.ray || (this.ray = new THREE.Raycaster());
+    ray.setFromCamera(new THREE.Vector2((sx / this.cw) * 2 - 1, -(sy / this.ch) * 2 + 1), this.camera);
+    const box = this.tmpBox || (this.tmpBox = new THREE.Box3());
+    let best = -1, bd = Infinity;
+    LOTS.forEach((l, i) => {
+      if (this.lift[i] > 0.5) return;
+      box.min.set(l.x - SHELL.w / 2, 0, l.z - SHELL.d / 2); box.max.set(l.x + SHELL.w / 2, this.shells[i].height - 0.4, l.z + SHELL.d / 2);
+      const hit = ray.ray.intersectBox(box, this.tmpV);
+      if (hit) { const d = hit.distanceTo(ray.ray.origin); if (d < bd) { bd = d; best = i; } }
+    });
+    return best;
+  }
+  // Lids, lights and trucks of the three shells, and the hand-over of the open floor when the focus has changed.
+  updateShells(rawDt) {
+    // the old building closes first; then the floor moves and the new one opens
+    if (this.shown !== this.focus && this.lift[this.shown] <= 0) this.showFloor(this.focus);
+    const t = performance.now() / 1000;
+    LOTS.forEach((_, i) => {
+      const want = i === this.shown && i === this.focus && !this.blockView ? 1 : 0;
+      this.lift[i] = want > this.lift[i] ? Math.min(1, this.lift[i] + rawDt / 0.7) : Math.max(0, this.lift[i] - rawDt / 0.4);
+      const sim = this.sims[i], sh = this.shells[i];
+      let crew = 0;
+      for (const w of sim.workers.values()) if (!w.gone) crew++;
+      sh.setActivity(crew, this.info[i].status === 'running' || sim.shift.state === 'running');
+      sh.setHover(i === this.hoverBuilding);
+      const open = this.lift[i];
+      sh.update(t, open < 1 ? smoother(open) : 1, sim.truck.x * S, !(i === this.shown && open > 0.01));
+    });
+    const on = this.lift[this.shown] > 0.01;
+    if (on !== this.floor.visible) { this.floor.visible = on; this.shadowDirty = 3; }
+  }
+
   zoomBy(f, sx, sy) {
     const c = this.cam;
-    const nr = Math.max(2.2, Math.min(40, c.t.r / f));
+    const fitR = this.fitR || 20;
+    const nr = Math.max(2.2, Math.min(this.blockView ? (this.blockR || 60) * 1.3 : Math.max(40, fitR * 1.6), c.t.r / f));
     if (sx !== undefined) {
       const p = this.floorAt(sx, sy);
       if (p) c.t.target.lerp(p, Math.max(-0.5, Math.min(0.5, 1 - nr / c.t.r)));
     }
     c.t.r = nr;
     c.fitted = false;
+    // zooming far out of a building leads to the block; zooming far into the block asks for the building there
+    if (!this.blockView && f < 1 && nr > fitR * 1.45) {
+      this.showBlock();
+      this.opts.onBlock && this.opts.onBlock();
+    } else if (this.blockView && f > 1 && !this.zoomAsked && nr < (this.blockR || 50) * 0.5) {
+      let best = 0, bd = Infinity;
+      LOTS.forEach((l, i) => { const d = Math.hypot(l.x - c.t.target.x, l.z - c.t.target.z); if (d < bd) { bd = d; best = i; } });
+      this.zoomAsked = true; // once per visit to the block, in case the app says no
+      this.askBuilding(best);
+    }
   }
   rotateBy(a) { this.cam.t.theta += a; this.cam.fitted = false; }
   tiltBy(a) { this.cam.t.phi = Math.max(0.25, Math.min(1.35, this.cam.t.phi + a)); this.cam.fitted = false; }
   focusOn(id) {
-    const w = this.workers.get(id);
+    const w = this.sims[this.focus].workers.get(id);
     this.selected = id;
-    if (w && !w.gone) { this.followMode = true; this.cam.t.r = Math.min(this.cam.t.r, 6.5); this.cam.fitted = false; }
+    if (w && !w.gone && !this.blockView) { this.followMode = true; this.cam.t.r = Math.min(this.cam.t.r, 6.5); this.cam.fitted = false; }
   }
   floorAt(sx, sy) {
     const ndc = new THREE.Vector2((sx / this.cw) * 2 - 1, -(sy / this.ch) * 2 + 1);
@@ -1251,17 +1459,28 @@ export class Scene3D extends FloorSim {
   roomAt(sx, sy) {
     const p = this.floorAt(sx, sy);
     if (!p) return null;
-    const px = p.x / S + W / 2, py = p.z / S + H / 2;
+    if (!this.floor.visible) return null;
+    const px = (p.x - this.ox) / S + W / 2, py = (p.z - this.oz) / S + H / 2;
     for (const [k, r] of Object.entries(ROOMS)) if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return k;
     return null;
   }
   updateCamera(rawDt) {
     const c = this.cam;
-    const follow = this.selected && this.workers.get(this.selected);
-    if (follow && !follow.gone && this.followMode && follow.state !== 'hidden') c.t.target.set(X(follow.x), 0, Z(follow.y));
-    const k = 1 - Math.pow(0.002, rawDt);
-    c.r = lerp(c.r, c.t.r, k); c.theta = lerp(c.theta, c.t.theta, k); c.phi = lerp(c.phi, c.t.phi, k);
-    c.target.lerp(c.t.target, k);
+    const follow = this.selected && !this.blockView && this.sims[this.focus].workers.get(this.selected);
+    if (follow && !follow.gone && this.followMode && follow.state !== 'hidden') c.t.target.set(LOTS[this.focus].x + X(follow.x), 0, LOTS[this.focus].z + Z(follow.y));
+    const fl = c.flight;
+    if (fl) {
+      // a flight: one eased glide from where the camera was to wherever the destination is by now
+      fl.u = Math.min(1, fl.u + rawDt / fl.dur);
+      const u = smoother(fl.u);
+      c.target.lerpVectors(fl.target, c.t.target, u);
+      c.r = Math.exp(lerp(Math.log(fl.r), Math.log(c.t.r), u)); c.theta = lerp(fl.theta, c.t.theta, u); c.phi = lerp(fl.phi, c.t.phi, u);
+      if (fl.u >= 1) c.flight = null;
+    } else {
+      const k = 1 - Math.pow(0.002, rawDt);
+      c.r = lerp(c.r, c.t.r, k); c.theta = lerp(c.theta, c.t.theta, k); c.phi = lerp(c.phi, c.t.phi, k);
+      c.target.lerp(c.t.target, k);
+    }
     const sp = Math.sin(c.phi), cp = Math.cos(c.phi);
     this.camera.position.set(c.target.x + c.r * sp * Math.sin(c.theta), c.target.y + c.r * cp, c.target.z + c.r * sp * Math.cos(c.theta));
     this.camera.lookAt(c.target);
@@ -1270,15 +1489,16 @@ export class Scene3D extends FloorSim {
   }
   pick(sx, sy) {
     let best = null, bd = 34;
-    const v = this.tmpV;
+    const v = this.tmpV, ox = this.ox, oz = this.oz;
+    if (this.shown !== this.focus || this.lift[this.shown] < 0.5) return null; // no floor to pick from
     for (const w of this.workers.values()) {
       if (w.gone || w.state === 'hidden') continue;
-      v.set(X(w.x), 0.3 * this.charScale, Z(w.y)).project(this.camera);
+      v.set(ox + X(w.x), 0.3 * this.charScale, oz + Z(w.y)).project(this.camera);
       const d = Math.hypot((v.x + 1) / 2 * this.cw - sx, (1 - v.y) / 2 * this.ch - sy);
       if (d < bd) { bd = d; best = w.id; }
     }
     if (!best) {
-      v.set(X(FOREMAN_POS.x), 0.85, Z(FOREMAN_POS.y - 10)).project(this.camera);
+      v.set(ox + X(FOREMAN_POS.x), 0.85, oz + Z(FOREMAN_POS.y - 10)).project(this.camera);
       if (Math.hypot((v.x + 1) / 2 * this.cw - sx, (1 - v.y) / 2 * this.ch - sy) < 48) best = 'foreman';
     }
     return best;
@@ -1320,6 +1540,7 @@ export class Scene3D extends FloorSim {
           const fwd = this.tmpV2.set(-Math.sin(c.theta), 0, -Math.cos(c.theta));
           c.t.target.addScaledVector(right, -dx * scale).addScaledVector(fwd, dy * scale / Math.max(0.35, Math.cos(c.phi)));
           c.target.copy(c.t.target);
+          c.flight = null;
           this.followMode = false;
         }
         c.fitted = false;
@@ -1328,7 +1549,8 @@ export class Scene3D extends FloorSim {
         const h = this.pick(e.clientX - r.left, e.clientY - r.top);
         this.hover = h;
         this.hoverRoom = this.roomAt(e.clientX - r.left, e.clientY - r.top);
-        cv.style.cursor = h ? 'pointer' : 'grab';
+        this.hoverBuilding = h ? -1 : this.buildingAt(e.clientX - r.left, e.clientY - r.top);
+        cv.style.cursor = h || this.hoverBuilding >= 0 ? 'pointer' : 'grab';
         this.opts.onHover && this.opts.onHover(h, e.clientX - r.left, e.clientY - r.top);
       }
     });
@@ -1336,22 +1558,35 @@ export class Scene3D extends FloorSim {
       const r = cv.getBoundingClientRect();
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinch = null;
-      if (drag && !drag.moved && e.type === 'pointerup' && e.button === 0) { const id = this.pick(e.clientX - r.left, e.clientY - r.top); this.opts.onPick && this.opts.onPick(id); }
+      if (drag && !drag.moved && e.type === 'pointerup' && e.button === 0) {
+        const id = this.pick(e.clientX - r.left, e.clientY - r.top);
+        const b = id ? -1 : this.buildingAt(e.clientX - r.left, e.clientY - r.top);
+        if (b >= 0) this.askBuilding(b); // a closed building: the app decides whether to go in
+        else this.opts.onPick && this.opts.onPick(id);
+      }
       drag = null;
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverRoom = null; this.opts.onHover && this.opts.onHover(null); });
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverRoom = null; this.hoverBuilding = -1; this.opts.onHover && this.opts.onHover(null); });
     cv.addEventListener('dblclick', () => this.fit());
   }
 
   // ---------- per-frame ----------
-  update(dt, rawDt = dt) {
-    super.update(dt);
-    this.updateCamera(rawDt);
+  render(rawDt) {
+    this.updateShells(rawDt);
+    this.city.update(rawDt);
+    if (this.floor.visible) this.renderFloor(rawDt);
+    // the haze starts further off as the camera pulls back, so the block view stays clear
+    const back = Math.max(0, this.cam.r - 20);
+    this.scene.fog.near = this.T.fogNear + back * 0.9; this.scene.fog.far = this.T.fogFar + back * 1.4;
+    if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; }
+    this.renderer.render(this.scene, this.camera);
+    this.renderOverlay();
   }
 
-  render(rawDt) {
+  // The open floor of the shown building: machines, lights, truck, crew and effects.
+  renderFloor(rawDt) {
     const t = this.time;
     const L = this.stationLight;
     this.sparks.update(rawDt * this.speed);
@@ -1422,7 +1657,7 @@ export class Scene3D extends FloorSim {
       a.tip.material.emissiveIntensity = wb > 0.1 ? 0.5 + Math.abs(Math.sin(s * 9)) * 2.5 : 0.2;
       if (wb > 0.2 && Math.random() < rawDt * 30 * wb) {
         a.tip.getWorldPosition(this.tmpV);
-        this.sparks.spawn({ x: this.tmpV.x, y: this.tmpV.y, z: this.tmpV.z, vx: (Math.random() - 0.5) * 1.5, vy: Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.5, grav: 7, size: 0.03, max: 0.45, color: '#ffd27a' });
+        this.sparks.spawn({ x: this.tmpV.x - this.ox, y: this.tmpV.y, z: this.tmpV.z - this.oz, vx: (Math.random() - 0.5) * 1.5, vy: Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.5, grav: 7, size: 0.03, max: 0.45, color: '#ffd27a' });
       }
     });
     // planning: stickies pile up as plans are written
@@ -1448,14 +1683,10 @@ export class Scene3D extends FloorSim {
     // hanging lamps get in the way of close-ups
     const showLamps = this.cam.r > 8;
     if (this.lampGroup.visible !== showLamps) this.lampGroup.visible = showLamps;
-    this.city.update(rawDt);
     this.renderCapsules();
     this.renderArcs(rawDt * this.speed);
     this.renderWorkers();
     this.renderForeman();
-    if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; }
-    this.renderer.render(this.scene, this.camera);
-    this.renderOverlay();
   }
 
   renderCapsules() {
@@ -1470,7 +1701,7 @@ export class Scene3D extends FloorSim {
         if (cap.kind === 'crate') add(g, G.box, mat('#c49a68'), 0, 0, 0, 0.16);
         else if (cap.kind === 'letter') { add(g, G.box, mat('#fffaf0', { emissive: '#ffe7a8', ei: 0.4 }), 0, 0, 0, [0.16, 0.1, 0.02]); add(g, G.box, glow, 0, 0, 0.012, [0.05, 0.05, 0.01]); }
         else add(g, G.sphere, glow, 0, 0, 0, [0.07, 0.05, 0.05]);
-        this.scene.add(g);
+        this.floor.add(g);
         this.capsuleMeshes.set(cap, g);
         m = g;
       }
@@ -1480,7 +1711,7 @@ export class Scene3D extends FloorSim {
         m.rotation.y += 0.1;
       }
     }
-    for (const [cap, m] of this.capsuleMeshes) if (!alive.has(cap)) { this.scene.remove(m); this.capsuleMeshes.delete(cap); }
+    for (const [cap, m] of this.capsuleMeshes) if (!alive.has(cap)) { this.floor.remove(m); this.capsuleMeshes.delete(cap); }
   }
 
   renderWorkers() {
@@ -1565,17 +1796,56 @@ export class Scene3D extends FloorSim {
     P.ring.visible = sel;
   }
 
-  // Project a world point to overlay pixels. Returns null when off-screen/behind.
-  proj(x, y, z) {
+  // Project a point of the open floor (floor-local meters) to overlay pixels. Null when off-screen/behind.
+  proj(x, y, z) { return this.projWorld(x + this.ox, y, z + this.oz); }
+  projWorld(x, y, z) {
     const v = this.tmpV.set(x, y, z).project(this.camera);
     if (v.z > 1) return null;
     return [(v.x + 1) / 2 * this.cw, (1 - v.y) / 2 * this.ch];
   }
 
+  // Chips over the closed buildings: status, what the shift is, and the crew count from that building's sim.
+  renderShellLabels(scale) {
+    LOTS.forEach((l, i) => {
+      const E = this.shellEls[i], info = this.info[i];
+      const p = this.lift[i] < 0.5 && this.projWorld(l.x, this.shells[i].height + 0.25, l.z);
+      if (!p) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
+      if (!E.on) { E.on = true; E.el.style.display = ''; }
+      E.el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-100%) scale(${scale.toFixed(3)})`;
+      const crew = this.shells[i].crew;
+      const key = info.status + '|' + info.title + '|' + crew;
+      if (key !== E.key) {
+        E.key = key;
+        const col = STATUS_COLORS[info.status];
+        E.dot.style.background = col;
+        E.sub.textContent = clipText(info.title || STATUS_TEXT[info.status], 30);
+        E.badge.textContent = `${crew} on the floor`;
+        E.badge.style.background = info.status === 'free' ? '#e2bd6a' : col;
+        E.badge.classList.toggle('hidden', !crew);
+        E.el.classList.toggle('busy', info.status !== 'free' || !!crew);
+      }
+      const open = i === this.hoverBuilding;
+      if (open !== E.open) { E.open = open; E.el.classList.toggle('open', open); }
+    });
+  }
+  // Take the open floor's labels, tags and bubbles off the screen while it is not drawn.
+  hideFloorOverlay() {
+    for (const L of Object.values(this.labelEls)) L.el.style.display = 'none';
+    this.foremanTag.style.display = 'none';
+    this.paintBubble(this.foremanBubble, null);
+    for (const v of this.vis.values()) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
+    for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
+  }
+
   renderOverlay() {
-    const t = this.time;
     const dist = this.cam.r;
-    const tagScale = Math.max(0.78, Math.min(1.1, 11 / dist)) * Math.max(1, Math.min(1.5, this.ch / 760));
+    const up = Math.max(1, Math.min(1.5, this.ch / 760));
+    this.renderShellLabels(Math.max(0.85, Math.min(1.15, 30 / dist)) * up);
+    // the floor's own labels wait until its lid is most of the way off (and go first when it closes)
+    if (!this.floor.visible || this.lift[this.shown] < 0.6) { if (!this.overlayOff) { this.overlayOff = true; this.hideFloorOverlay(); } return; }
+    this.overlayOff = false;
+    const t = this.time;
+    const tagScale = Math.max(0.78, Math.min(1.1, 11 / dist)) * up;
     // station labels
     for (const [key, L] of Object.entries(this.labelEls)) {
       const r = ROOMS[key];

@@ -124,7 +124,7 @@ export class Skyline {
     const geo = new THREE.CylinderGeometry(this.radius, this.radius, this.height, 96, 1, true);
     this.material = new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
     this.mesh = new THREE.Mesh(geo, this.material);
-    this.mesh.position.y = this.height / 2 - 6; // horizon line sits just below street level
+    this.mesh.position.y = this.height * 0.36 - 1.24; // horizon line (86% down the painting) sits just below street level
     this.mesh.renderOrder = -1;
     scene.add(this.mesh);
   }
