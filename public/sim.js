@@ -34,73 +34,96 @@ export const ROOMS = {
   engine: { x: 1310, y: 720, w: 440, h: 290, aisle: 'L', doorX: 1530 },
 };
 
-// Minimum distance between the centres of two standing characters: about one axolotl body width.
-export const BODY = 26;
+// How much floor one character takes up, in floor pixels at character scale 1: half the width across the gills,
+// the reach ahead of the centre (hat brim, hands) and the reach behind it (tail). Both renderers draw workers to
+// fit inside this at every zoom. A standing spot's footprint is this rectangle turned to face what the worker
+// looks at; footprint() builds it.
+export const FOOT = { half: 30, front: 30, back: 26 };
+// The closest two characters' centres may ever come, standing or walking. Walks are planned so this holds.
+export const CLEAR = 40;
 
-// Where workers stand while using a station. Every spot here, in OVERFLOW, POOLS, BREAK_SPOTS and deskSpot() is
-// on open floor in BOTH views (see PROPS) and at least BODY from every other spot. test/sim.test.js checks that.
+// Where workers stand while using a station: [x, y] or [x, y, faceX, faceY] (FACE gives the default facing).
+// Every spot here and in OVERFLOW, POOLS, BREAK_SPOTS and deskSpot() has a footprint that touches no furniture in
+// either view (see PROPS), no wall (4 px margin) and no other footprint, and can be reached from the room's door
+// without passing within CLEAR of any other spot, so a full room never traps anyone. test/sim.test.js checks it.
 export const SLOTS = {
-  archive: [[110, 160], [190, 160], [270, 160], [350, 160], [430, 160], [150, 215], [270, 215], [390, 215]],
-  antenna: [[1390, 260], [1670, 260], [1400, 160], [1660, 160], [1470, 290], [1590, 290]],
-  planning: [[130, 835], [210, 835], [290, 835], [370, 835], [130, 960], [410, 960]],
-  workbench: [[700, 860], [800, 860], [1000, 860], [1100, 860], [700, 960], [900, 955], [1100, 960]],
-  engine: [[1370, 880], [1450, 880], [1530, 880], [1610, 880], [1690, 880], [1420, 970], [1640, 970]],
-  switchboard: [[1160, 540], [1220, 540], [1280, 540], [1340, 540], [1190, 590], [1320, 590]],
-  office: [[710, 295], [760, 285], [810, 295], [850, 280]],
+  archive: [[270, 136], [208, 136], [332, 136], [146, 136], [394, 136], [84, 136], [210, 234], [330, 234]],
+  antenna: [[1400, 150], [1660, 150], [1400, 258], [1660, 258]],
+  planning: [[112, 824], [428, 824], [112, 900, 270, 900]],
+  workbench: [[850, 860], [950, 860], [838, 962], [962, 962]],
+  engine: [[1482, 866], [1578, 866], [1420, 974], [1640, 974]],
+  switchboard: [[1184, 516], [1336, 516], [1198, 578], [1322, 578]],
+  office: [[722, 200, 900, 200]],
 };
 
-// Second row for a full room. Each spot is handed to one extra worker at a time, so a pile-up spreads out
-// instead of stacking on a random slot. Only when these run out too do workers double up (nudged apart).
+// More places for a full room, handed out one worker each after the slots. When these are taken too, the next
+// worker waits at their desk until a spot frees up: nobody ever doubles up.
 export const OVERFLOW = {
-  archive: [[210, 215], [330, 215], [90, 215], [450, 215], [230, 262], [310, 262], [190, 118], [310, 118]],
-  antenna: [[1450, 232], [1610, 232], [1530, 240], [1440, 190], [1620, 190]],
-  planning: [[85, 890], [170, 890], [370, 895], [440, 935], [85, 960]],
-  workbench: [[800, 960], [1000, 960], [650, 960], [1150, 960], [650, 860], [1150, 860]],
-  engine: [[1530, 970], [1475, 925], [1585, 925], [1365, 930], [1695, 930], [1530, 925]],
-  switchboard: [[1255, 590], [1135, 575], [1385, 575]],
-  office: [[735, 245], [700, 250]],
+  archive: [[148, 234], [392, 234], [86, 234], [454, 234]],
+  antenna: [[1464, 258], [1596, 258]],
+  planning: [[112, 962, 270, 962], [428, 960, 428, 890]],
+  workbench: [[900, 954]],
+  engine: [[1530, 968]],
+  switchboard: [[1260, 578]],
+  office: [],
 };
 
-// What a worker faces while working at a station (the machine).
+// What a worker faces while working at a station (the machine), unless the spot names its own facing.
 export const FACE = {
-  archive: (x) => [x, 90], antenna: () => [1530, 140], planning: (x) => [x, 760],
+  archive: (x) => [x, 90], antenna: (x, y) => [x, y < 200 ? 90 : 140], planning: (x) => [x, 760],
   workbench: (x) => [x, 800], engine: (x) => [x, 790], switchboard: (x) => [x, 445], office: () => [900, 150],
 };
+const faceOf = (station, s) => (s.length > 2 ? [s[2], s[3]] : FACE[station](s[0], s[1]));
 
-// Two rows of six desks with a walkway between the third and fourth column, in line with the room's door.
-// Both renderers draw desks, chairs and screens from this list.
-export const DESK_COLS = [467, 569, 671, 789, 891, 993];
-export const DESK_AISLE_Y = 521; // the strip between the two rows; everyone reaches their chair along it
-export const DESKS = [];
-for (let r = 0; r < 2; r++) for (const x of DESK_COLS) DESKS.push({ x, y: r === 0 ? 460 : 598, row: r });
-// Workers past the last desk wait on the strip, between columns (never in front of the door walkway).
-export const DESK_SPARE = [[518, DESK_AISLE_Y], [620, DESK_AISLE_Y], [840, DESK_AISLE_Y], [942, DESK_AISLE_Y]];
+// One row of six standing desks along the north wall, with a gap in line with the room's door. Both renderers
+// draw desks and screens from this list. (Two facing rows do not fit: the room is 180 px deep, and a walkway
+// between two rows of people needs CLEAR on each side of it.)
+export const DESK_COLS = [467, 569, 671, 789, 891, 978];
+export const DESK_AISLE_Y = 536; // the walkway through the room; everyone reaches their place along it
+export const DESKS = DESK_COLS.map((x) => ({ x, y: 460, row: 0 }));
+// Workers past the last desk get a place along the south wall, back to the wall, nearest the door first.
+export const DESK_SPARE = [726, 662, 790, 598, 854, 534, 918, 470, 982].map((x) => [x, 580]);
+// How many workers have somewhere to stand in Crew Desks. Past this, new hires wait outside for a place.
+export const DESK_PLACES = DESKS.length + DESK_SPARE.length;
 
 export const LOBBY_DISPENSER = { x: 125, y: 548 };
 export const INBOX = { x: 1015, y: 262 };
-export const INBOX_STAND = { x: 1015, y: 304 };
+export const INBOX_STAND = { x: 951, y: 292 };
 export const FOREMAN_POS = { x: 900, y: 150 };
 export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually draw him: on his pouf behind the desk
 
 // Short-stay standing spots that are not stations: the ticket machine queue and the inbox drop-off.
+// Spots are [x, y, faceX, faceY]. A full pool means waiting (outside for tickets, at the desk for the inbox).
 export const POOLS = {
-  pickup: { room: 'lobby', face: [125, 490], spots: [[125, 527], [158, 531], [141, 560], [175, 562], [191, 533], [108, 560]] },
-  inbox: { room: 'office', face: [INBOX.x, INBOX.y - 40], spots: [[1015, 304], [1047, 308], [983, 308], [1079, 304], [951, 304], [955, 262], [1075, 262], [923, 275], [1107, 275]] },
+  pickup: { room: 'lobby', spots: [[187, 534, 187, 490], [125, 534, 125, 490]] },
+  inbox: { room: 'office', spots: [[951, 292, 951, 230], [847, 292, 847, 230], [785, 292, 785, 230], [723, 292, 723, 230]] },
 };
 
-// Where an idle worker takes a break. One worker per spot.
+// Where an idle worker takes a break. One worker per spot. (There is no spot at the water cooler: nobody fits
+// between it, the wall and the desks without touching one of them.)
 export const BREAK_SPOTS = [
-  { key: 'cooler', x: 1016, y: 516, room: 'pods', face: [1022, 486], say: 'Water break' },
-  { key: 'bench-a', x: 228, y: 566, room: 'lobby', face: [228, 500], say: 'Quick breather' },
-  { key: 'bench-b', x: 284, y: 566, room: 'lobby', face: [284, 500], say: 'Stretching my gills' },
+  { key: 'lobby-a', x: 254, y: 548, room: 'lobby', face: [254, 440], say: 'Quick breather' },
+  { key: 'lobby-b', x: 316, y: 548, room: 'lobby', face: [316, 440], say: 'Stretching my gills' },
 ];
 export const BREAK_AFTER = 12; // seconds idle at the desk before a break
 export const BREAK_LENGTH = 16; // seconds spent at the spot before heading back
 
 // Solid furniture footprints in floor pixels, as each renderer draws them: [room, view, name, x0, y0, x1, y1].
-// view '3d' is scene3d.js (the Designer's round 2 list), '2d' is scene2d.js, 'both' is the same in both.
-// The two views lay some rooms out differently, so standing spots and walking routes are checked against both.
-// Thin poles and things mounted on walls are left out. Keep this in step with the renderers when furniture moves.
+// view '3d' is scene3d.js, '2d' is scene2d.js, 'both' is the same in both. The two views lay some rooms out
+// differently, so standing spots and walking routes are checked against both. Thin poles and things mounted on
+// walls are left out. There is no shared source yet: when furniture moves in a renderer, change its row here
+// (npm test then says which standing spots or routes it now touches). Each room's rows mirror:
+//   room         scene3d.js           scene2d.js (drawRoom)
+//   archive      buildArchive()       case 'archive'
+//   office       buildOffice()        case 'office'
+//   antenna      buildRadio()         case 'antenna'
+//   lobby        buildLobby()         case 'lobby'
+//   pods         buildPods()          case 'pods'        (desks are generated below from DESKS and deskSpot())
+//   switchboard  buildSwitchboard()   case 'switchboard'
+//   planning     buildPlanning()      case 'planning'
+//   workbench    buildAssembly()      case 'workbench'
+//   engine       buildEngine()        case 'engine'
+//   dock         buildDock()          (nobody stands in the dock, so the 2D rows are not listed)
 const PROP_ROWS = [
   ['archive', 'both', 'shelf', 75, 64, 200, 105], ['archive', 'both', 'shelf', 209, 64, 331, 105], ['archive', 'both', 'shelf', 340, 64, 465, 105],
   ['archive', '3d', 'book stack', 60, 275, 150, 305], ['archive', '3d', 'book stack', 390, 275, 480, 305], ['archive', '3d', 'ladder', 443, 95, 473, 125],
@@ -141,9 +164,9 @@ const PROP_ROWS = [
   ['dock', '3d', 'chute', 1597, 452, 1631, 488], ['dock', '3d', 'roller conveyor', 1615, 522, 1750, 558],
   ['dock', '3d', 'crates', 1507, 567, 1539, 593], ['dock', '3d', 'crates', 1567, 577, 1599, 603],
 ];
-// Standing desks, as each view draws them. scene3d places each desk DESK_CLEAR px beyond where its worker
-// stands (deskSpot), clamped inside the room; scene2d draws from DESKS.
-const DESK_CLEAR = 27, DESK_DEPTH = 24;
+// Standing desks, as each view draws them. scene3d (buildPods) places each desk DESK_CLEAR px beyond where its
+// worker stands (deskSpot), clamped inside the room; scene2d draws from DESKS. DESK_CLEAR mirrors CLEAR in scene3d.js.
+const DESK_CLEAR = FOOT.front + 1, DESK_DEPTH = 24;
 DESKS.forEach((d, i) => {
   const sp = deskSpot(i), dir = Math.sign(sp.face[1] - sp.y) || -1, r = ROOMS.pods;
   const top = Math.max(r.y + 8 + DESK_DEPTH / 2, Math.min(r.y + r.h - 8 - DESK_DEPTH / 2, sp.y + dir * (DESK_CLEAR + DESK_DEPTH / 2)));
@@ -151,15 +174,24 @@ DESKS.forEach((d, i) => {
   PROP_ROWS.push(['pods', '3d', 'desk', d.x - 37, top - DESK_DEPTH / 2, d.x + 37, top + DESK_DEPTH / 2], ['pods', '2d', 'desk', d.x - 36, top2, d.x + 36, Math.min(top2 + 26, r.y + r.h)]);
 });
 export const PROPS = PROP_ROWS.map(([room, view, name, x0, y0, x1, y1]) => ({ room, view, name, x0, y0, x1, y1 }));
-// Every place a character can be told to stand: [{ x, y, room, kind }]. Desk spots cover the real desks and
-// the spare places on the strip.
+// The four corners of the floor a character standing at s = { x, y, face: [x, y] } takes up (see FOOT).
+export function footprint(s) {
+  const f = s.face || [s.x, s.y - 1];
+  let dx = f[0] - s.x, dy = f[1] - s.y;
+  const d = Math.hypot(dx, dy) || 1;
+  dx /= d; dy /= d;
+  const c = (a, b) => ({ x: s.x + dx * a - dy * b, y: s.y + dy * a + dx * b });
+  return [c(FOOT.front, -FOOT.half), c(FOOT.front, FOOT.half), c(-FOOT.back, FOOT.half), c(-FOOT.back, -FOOT.half)];
+}
+// Every place a character can be told to stand: [{ x, y, room, kind, face }]. Desk spots cover the desks and
+// the places along the south wall.
 export function standSpots() {
-  const out = [{ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, room: 'office', kind: 'foreman' }];
-  for (const [room, list] of Object.entries(SLOTS)) for (const [x, y] of list) out.push({ x, y, room, kind: 'slot' });
-  for (const [room, list] of Object.entries(OVERFLOW)) for (const [x, y] of list) out.push({ x, y, room, kind: 'overflow' });
-  for (const [name, P] of Object.entries(POOLS)) for (const [x, y] of P.spots) out.push({ x, y, room: P.room, kind: name });
-  for (const b of BREAK_SPOTS) out.push({ x: b.x, y: b.y, room: b.room, kind: 'break' });
-  for (let i = 0; i < DESKS.length + DESK_SPARE.length; i++) { const d = deskSpot(i); out.push({ x: d.x, y: d.y, room: 'pods', kind: 'desk' }); }
+  const out = [{ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, room: 'office', kind: 'foreman', face: [FOREMAN_SEAT.x, 200] }];
+  for (const [room, list] of Object.entries(SLOTS)) for (const s of list) out.push({ x: s[0], y: s[1], room, kind: 'slot', face: faceOf(room, s) });
+  for (const [room, list] of Object.entries(OVERFLOW)) for (const s of list) out.push({ x: s[0], y: s[1], room, kind: 'overflow', face: faceOf(room, s) });
+  for (const [name, P] of Object.entries(POOLS)) for (const s of P.spots) out.push({ x: s[0], y: s[1], room: P.room, kind: name, face: [s[2], s[3]] });
+  for (const b of BREAK_SPOTS) out.push({ x: b.x, y: b.y, room: b.room, kind: 'break', face: b.face });
+  for (let i = 0; i < DESK_PLACES; i++) { const d = deskSpot(i); out.push({ x: d.x, y: d.y, room: 'pods', kind: 'desk', face: d.face, desk: i }); }
   return out;
 }
 
@@ -243,61 +275,50 @@ function spot(room, x, y) {
   const r = ROOMS[room];
   return { x, y, room, door: doorOf(room), aisle: r.aisle };
 }
-// Desk spots sit on the chair side of the desk. Everyone enters the room by its one real door and walks the
-// strip between the rows, so nobody passes through a desk to reach their chair.
+// A worker's own place in Crew Desks: desks first, then the places along the south wall. null past the last one.
+// Everyone comes in by the room's one door and walks the middle of the room, CLEAR away from both rows.
 export function deskSpot(i) {
   const base = { room: 'pods', door: doorOf('pods'), aisle: ROOMS.pods.aisle, desk: i };
   if (i < DESKS.length) {
     const d = DESKS[i];
-    return { ...base, x: d.x, y: d.row === 0 ? d.y + 30 : d.y - 46, face: [d.x, d.y] };
+    return { ...base, x: d.x, y: d.y + 32, face: [d.x, d.y] };
   }
-  // No desk left: wait on the strip. Past the spare spots too, double up beside one (this can overlap).
-  const k = i - DESKS.length;
-  const [x, y] = DESK_SPARE[k % DESK_SPARE.length];
-  const lap = Math.floor(k / DESK_SPARE.length);
-  return { ...base, x: x + lap * 14, y, face: [x, y - 60] };
+  const s = DESK_SPARE[i - DESKS.length];
+  return s ? { ...base, x: s[0], y: s[1], face: [s[0], 460] } : null;
 }
 
-// The skeleton of a walk: out of one room by its door, along the aisles, in by the other room's door.
-// Legs inside a room are straight here; FloorSim.walkTo() bends them around furniture with roomLeg().
-export function routeBetween(from, fromSpot, to, lane) {
+// ---------- walking between rooms: keep right ----------
+// Each aisle and corridor has two lanes KEEP px either side of its centre line, one per direction, so walkers
+// going opposite ways pass side by side instead of through each other.
+export const KEEP = 22;
+const laneY = (aisle, dir) => aisleY(aisle) + (dir >= 0 ? KEEP : -KEEP); // eastbound walks the south lane
+// The points to walk from door a to door b (a itself is left out; the last point is b).
+export function aisleRoute(a, aAisle, b, bAisle) {
   const pts = [];
-  let curAisle;
-  let curX;
-  if (fromSpot) {
-    if (fromSpot.room === to.room) { pts.push({ x: to.x, y: to.y }); return pts; }
-    pts.push({ x: fromSpot.door.x, y: fromSpot.door.y });
-    curAisle = fromSpot.aisle;
-    curX = fromSpot.door.x;
+  if (aAisle === bAisle) {
+    if (Math.abs(b.x - a.x) >= 1) { const y = laneY(aAisle, b.x - a.x); pts.push({ x: a.x, y }, { x: b.x, y }); }
   } else {
-    curAisle = Math.abs(from.y - UA) < Math.abs(from.y - LA) ? 'U' : 'L';
-    curX = from.x;
+    const mid = (a.x + b.x) / 2;
+    const cx = CORRIDORS.reduce((p, q) => (Math.abs(q - mid) < Math.abs(p - mid) ? q : p)) + (aAisle === 'U' ? -KEEP : KEEP); // southbound walks the west lane
+    const y1 = laneY(aAisle, cx - a.x), y2 = laneY(bAisle, b.x - cx);
+    pts.push({ x: a.x, y: y1 }, { x: cx, y: y1 }, { x: cx, y: y2 }, { x: b.x, y: y2 });
   }
-  pts.push({ x: curX, y: aisleY(curAisle) + lane });
-  if (to.aisle !== curAisle) {
-    const mid = (curX + to.door.x) / 2;
-    const cx = CORRIDORS.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a));
-    pts.push({ x: cx + lane, y: aisleY(curAisle) + lane });
-    pts.push({ x: cx + lane, y: aisleY(to.aisle) + lane });
-  }
-  pts.push({ x: to.door.x, y: aisleY(to.aisle) + lane });
-  pts.push({ x: to.door.x, y: to.door.y });
-  pts.push({ x: to.x, y: to.y });
+  pts.push({ x: b.x, y: b.y });
   return pts;
 }
 
-// ---------- walking inside a room: around the furniture ----------
+// ---------- walking inside a room: around the furniture and around whoever is standing there ----------
 // Each room is a small grid. Floor costs 1 per pixel; a cell inside a prop costs a lot more, and a cell within
-// ROUTE_PAD of one a little more. A* then finds the cheapest way: around furniture where there is a way, hugging
-// it where the gap is narrow, and straight through only where a renderer has furniture across a doorway (the
-// route still arrives; propCrossings() in the tests lists exactly where that happens).
-const ROUTE_CELL = 6;
+// ROUTE_PAD of one a little more. Cells within BLOCK_R of a standing character cost the most of all. A* then
+// finds the cheapest way: around furniture and people where there is a way, and straight through only where a
+// renderer has furniture across a doorway (propCrossings() in the tests lists exactly where that happens).
+const ROUTE_CELL = 4;
 const ROUTE_PAD = 11;
 const PROP_COST = 60;
 const PAD_COST = 5;
 const WALL_PAD = 10;
-const SPOT_PAD = 16;
-const SPOT_COST = 4;
+const BLOCK_R = CLEAR + 4;
+const BLOCK_COST = 400;
 const grids = new Map();
 function roomGrid(room) {
   let g = grids.get(room);
@@ -314,16 +335,14 @@ function roomGrid(room) {
     }
   }
   // Walls count as furniture (hugging one looks like walking inside it), except in the doorway and the two
-  // street openings. Other characters' standing spots get a small cost so routes pass between them, not over them.
+  // street openings.
   const door = doorOf(room);
-  const spots = standSpots().filter((p) => p.room === room);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = r.x + (i + 0.5) * ROUTE_CELL, y = r.y + (j + 0.5) * ROUTE_CELL;
     const edge = Math.min(x - r.x, r.x + r.w - x, y - r.y, r.y + r.h - y);
     const inDoor = Math.abs(x - door.x) < 30 && Math.abs(y - door.y) < WALL_PAD + 2;
     const inGate = (room === 'lobby' && x < r.x + WALL_PAD && y > 494 && y < 556) || (room === 'dock' && x > r.x + r.w - WALL_PAD && y > 470 && y < 596);
     if (edge < WALL_PAD && !inDoor && !inGate) cost[j * nx + i] += PROP_COST * 2;
-    for (const p of spots) if (Math.abs(p.x - x) < SPOT_PAD && Math.abs(p.y - y) < SPOT_PAD) { cost[j * nx + i] += SPOT_COST; break; }
   }
   g = { r, nx, ny, cost };
   grids.set(room, g);
@@ -334,28 +353,44 @@ const cellOf = (g, x, y) => {
   const j = Math.max(0, Math.min(g.ny - 1, Math.floor((y - g.r.y) / ROUTE_CELL)));
   return j * g.nx + i;
 };
-function lineCost(g, a, b) {
+function lineCost(g, cost, a, b) {
   const d = Math.hypot(b.x - a.x, b.y - a.y);
-  const n = Math.max(1, Math.ceil(d / 3));
+  const n = Math.max(1, Math.ceil(d / 2));
   let sum = 0;
-  for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; sum += g.cost[cellOf(g, lerp(a.x, b.x, t), lerp(a.y, b.y, t))]; }
+  for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; sum += cost[cellOf(g, lerp(a.x, b.x, t), lerp(a.y, b.y, t))]; }
   return (sum / n) * d;
 }
 const legCache = new Map();
 // Points to walk from a to b inside one room (a itself is left out; the last point is exactly b).
-export function roomLeg(room, a, b) {
+// blockers: [{ x, y }] of characters standing in the room (or about to), to be given BLOCK_R of room.
+export function roomLeg(room, a, b, blockers = []) {
   if (!ROOMS[room]) return [{ x: b.x, y: b.y }];
-  const key = `${room}|${Math.round(a.x)}|${Math.round(a.y)}|${Math.round(b.x)}|${Math.round(b.y)}`;
+  const g = roomGrid(room);
+  const near = blockers.filter((p) => p.x > g.r.x - BLOCK_R && p.x < g.r.x + g.r.w + BLOCK_R && p.y > g.r.y - BLOCK_R && p.y < g.r.y + g.r.h + BLOCK_R)
+    .map((p) => [Math.round(p.x), Math.round(p.y)]).sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const key = `${room}|${Math.round(a.x)}|${Math.round(a.y)}|${Math.round(b.x)}|${Math.round(b.y)}|${near.join(';')}`;
   let pts = legCache.get(key);
   if (!pts) {
-    pts = findLeg(roomGrid(room), a, b);
-    if (legCache.size > 4000) legCache.clear();
+    let cost = g.cost;
+    if (near.length) {
+      cost = g.cost.slice();
+      for (const [bx, by] of near) {
+        const i0 = Math.max(0, Math.floor((bx - BLOCK_R - g.r.x) / ROUTE_CELL)), i1 = Math.min(g.nx - 1, Math.ceil((bx + BLOCK_R - g.r.x) / ROUTE_CELL));
+        const j0 = Math.max(0, Math.floor((by - BLOCK_R - g.r.y) / ROUTE_CELL)), j1 = Math.min(g.ny - 1, Math.ceil((by + BLOCK_R - g.r.y) / ROUTE_CELL));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const x = g.r.x + (i + 0.5) * ROUTE_CELL - bx, y = g.r.y + (j + 0.5) * ROUTE_CELL - by;
+          if (x * x + y * y < BLOCK_R * BLOCK_R) cost[j * g.nx + i] += BLOCK_COST;
+        }
+      }
+    }
+    pts = findLeg(g, cost, near, a, b);
+    if (legCache.size > 3000) legCache.clear();
     legCache.set(key, pts);
   }
-  return pts.map((p) => ({ x: p.x, y: p.y, room }));
+  return pts.map((p) => ({ x: p.x, y: p.y }));
 }
-function findLeg(g, a, b) {
-  const { nx, ny, cost } = g;
+function findLeg(g, cost, near, a, b) {
+  const { nx, ny } = g;
   const start = cellOf(g, a.x, a.y), goal = cellOf(g, b.x, b.y);
   const centre = (c) => ({ x: g.r.x + ((c % nx) + 0.5) * ROUTE_CELL, y: g.r.y + (Math.floor(c / nx) + 0.5) * ROUTE_CELL });
   let cells = [start];
@@ -399,12 +434,28 @@ function findLeg(g, a, b) {
   // Exact ends, cell centres in between, then pull the string tight wherever a straight line costs no more.
   const raw = [{ x: a.x, y: a.y }, ...cells.slice(1, -1).map(centre), { x: b.x, y: b.y }];
   const cum = [0];
-  for (let i = 1; i < raw.length; i++) cum.push(cum[i - 1] + lineCost(g, raw[i - 1], raw[i]));
+  for (let i = 1; i < raw.length; i++) cum.push(cum[i - 1] + lineCost(g, cost, raw[i - 1], raw[i]));
+  // A shortcut may not pass anyone closer than the grid path it replaces did (inside BLOCK_R of them).
+  const segDist = (p, a0, b0) => {
+    const vx = b0.x - a0.x, vy = b0.y - a0.y;
+    const t = Math.max(0, Math.min(1, ((p[0] - a0.x) * vx + (p[1] - a0.y) * vy) / (vx * vx + vy * vy || 1)));
+    return Math.hypot(p[0] - a0.x - vx * t, p[1] - a0.y - vy * t);
+  };
+  const closer = (i0, j0) => {
+    for (const p of near) {
+      const d = segDist(p, raw[i0], raw[j0]);
+      if (d >= BLOCK_R - 0.5) continue;
+      let was = Infinity;
+      for (let k = i0; k <= j0; k++) was = Math.min(was, Math.hypot(raw[k].x - p[0], raw[k].y - p[1]));
+      if (d < was - 0.01) return true;
+    }
+    return false;
+  };
   const out = [];
   let i = 0;
   while (i < raw.length - 1) {
     let j = raw.length - 1;
-    while (j > i + 1 && lineCost(g, raw[i], raw[j]) > (cum[j] - cum[i]) * 1.06 + 0.5) j--;
+    while (j > i + 1 && (lineCost(g, cost, raw[i], raw[j]) > (cum[j] - cum[i]) * 1.04 + 0.5 || closer(i, j))) j--;
     out.push(raw[j]);
     i = j;
   }
@@ -422,9 +473,21 @@ export function propCrossings(pts) {
 }
 
 // ---------- simulation ----------
-const AVOID_RANGE = 46; // px: how far a walker looks for others
-const SIDESTEP = 12; // px: the most a walker moves off its path to pass someone
-const YIELD_BUDGET = 0.7; // seconds per walk a worker may spend slowed behind someone
+// Nobody walks through anybody. A walk is planned in full before it starts: the route (keep-right lanes between
+// rooms, roomLeg() inside them) and the moment of setting off. The planner plays the walk forward against what
+// everyone else is already committed to (standing, waiting to set off, walking, leaving) and picks the earliest
+// start that keeps every pair of centres at least CLEAR apart the whole way. So a queue at a door is workers
+// waiting where they stand, one setting off after another, and a late worker walks faster but still takes turns.
+// A walk that is under way is never stopped or re-routed, which is what makes the promise hold.
+const WALK_SPEED = 235; // px per second at normal pace
+const TICK = 0.01; // seconds between the samples a planned walk is checked at
+const PLAN_CLEAR = CLEAR + 2; // planned spacing: CLEAR plus what can hide between two samples
+const DELAY_STEP = 0.1; // seconds between the start times tried
+const DELAY_MAX = 6; // the longest a worker will commit to waiting before setting off
+const RETRY = 0.25; // seconds between attempts when no start time works yet or there is no free spot
+const STUCK_MAX = 4; // seconds of failed attempts before a worker sets off regardless (counted in sim.squeezes)
+const DUE = 3.5; // seconds a walk should take at most, before lateness shortens it further
+const FADE = 0.5; // seconds a leaver takes to fade out on the street
 
 export class FloorSim {
   constructor(opts = {}) {
@@ -454,10 +517,10 @@ export class FloorSim {
     this.stickies = 0;
     this.slotUse = {};
     this.overUse = {};
-    this.crowd = {};
     this.poolUse = {};
     this.breakUse = [];
     this.deskUse = [];
+    this.squeezes = 0; // walks that had to start without a clear way (should stay 0)
     this.stationLight = {};
     this.occupancy = {};
     for (const k of Object.keys(STATIONS)) this.stationLight[k] = 0;
@@ -502,20 +565,23 @@ export class FloorSim {
     if (this.workers.has(w.id)) return;
     const idx = this.order.length;
     const deskIdx = this.claimDesk(w.id);
-    const lane = ((idx % 5) - 2) * 7;
     const parent = w.parentWorker && this.workers.get(w.parentWorker);
     const ent = {
       id: w.id, name: w.name, color: w.color, morph: w.morph || 'pink', hat: w.hat || HAT_OF_TYPE[w.type] || 'hardhat',
       type: w.type || 'general-purpose', description: w.description, hire: !!w.hire,
-      x: LOBBY_IN.x, y: LOBBY_IN.y + lane * 0.5, path: [], spot: null, desk: deskIdx, lane, side: 0, yieldLeft: 0,
-      state: 'waiting', queue: [], cur: null, bubble: null, carry: 'ticket', alpha: 1, phase: Math.random() * 6,
+      // desk is always a real index (renderers read it); hasDesk says whether the place is really theirs yet.
+      x: LOBBY_IN.x, y: LOBBY_IN.y, path: [], walk: null, spot: null, desk: Math.max(0, deskIdx), hasDesk: deskIdx >= 0,
+      lane: ((idx % 5) - 2) * 7, // only a per-worker animation offset now; routes no longer use it
+      held: null, slot: null, breakSpot: null, ready: false,
+      state: 'hidden', queue: [], cur: null, bubble: null, carry: 'ticket', alpha: 1, phase: Math.random() * 6,
       dir: 1, face: 0, blink: Math.random() * 4, idleT: 0, gone: false, workT: 0, delivered: false, status: 'working', toolCount: 0,
-      parent: w.parentWorker || null, spawnAt: this.time, appear: 0, breakSpot: null,
+      parent: w.parentWorker || null, spawnAt: this.time, appear: 0, hurry: 1,
     };
     this.workers.set(w.id, ent);
     this.order.push(w.id);
+    // The worker stays out of sight (state 'hidden') until the moment their first walk starts.
     const go = () => {
-      ent.state = 'walk';
+      ent.ready = true;
       ent.carry = null;
       const walkIn = [];
       if (!parent) {
@@ -524,30 +590,32 @@ export class FloorSim {
         walkIn.push({ kind: 'goto', pool: 'pickup', label: 'Clocking in' });
         walkIn.push({ kind: 'pickup' });
       }
-      walkIn.push({ kind: 'goto', spot: deskSpot(deskIdx), label: 'Heading to desk' });
-      walkIn.push({ kind: 'settle' });
+      walkIn.push({ kind: 'goto', desk: true, label: 'Heading to desk', walkIn: true });
+      walkIn.push({ kind: 'settle', walkIn: true });
       // Clocking in comes first even if work was already queued while the hiring ticket was still in the pipe.
       ent.queue.unshift(...walkIn);
     };
     if (parent && !parent.gone) {
-      // A sub-hire: the parent worker calls them over. They step in at the door of the parent's room (never on
-      // top of the parent or inside the furniture around them) and head for a desk.
-      const at = parent.spot && !parent.path.length ? parent.spot.door : { x: parent.x, y: parent.y };
-      ent.x = at.x; ent.y = at.y; ent.spot = null;
-      parent.bubble = { text: `Calling in ${w.name}`, kind: 'say', until: this.time + 2.5 };
-      this.floatText(parent.x, parent.y, 'sub-hire!', w.color, 70);
-      this.burst(ent.x, ent.y, 'confetti', 12, 30);
-      this.handoff({ x: parent.x, y: parent.y }, { x: ent.x, y: ent.y }, w.color, 'hire');
+      // A sub-hire: the parent worker calls them over. They step in at the door of the room the parent is in (or
+      // is walking to), at a moment when nobody is within CLEAR of that door, and head for a desk.
+      const room = parent.walk ? parent.walk.target.room : parent.spot && parent.spot.room;
+      const key = ROOMS[room] ? room : 'pods';
+      const door = doorOf(key);
+      ent.x = door.x; ent.y = door.y;
+      ent.spot = { x: door.x, y: door.y, room: null, door, aisle: ROOMS[key].aisle };
+      ent.onReveal = () => {
+        parent.bubble = { text: `Calling in ${w.name}`, kind: 'say', until: this.time + 2.5 };
+        this.floatText(parent.x, parent.y, 'sub-hire!', w.color, 70);
+        if (!this.quiet) this.burst(ent.x, ent.y, 'confetti', 12, 30);
+        this.handoff({ x: parent.x, y: parent.y }, { x: ent.x, y: ent.y }, w.color, 'hire');
+      };
       go();
       return;
     }
     this.foreman.state = 'dispatching';
     this.foreman.bubble = { text: `Hiring ${w.name}: ${clipText(w.description, 30)}`, kind: 'say', until: this.time + 3 };
-    if (this.instant) { go(); } else {
-      ent.x = LOBBY_IN.x; ent.y = LOBBY_IN.y;
-      ent.state = 'hidden';
-      this.launchCapsule(PIPE_TICKETS, w.color, 1.2, () => { go(); this.floatText(LOBBY_DISPENSER.x, LOBBY_DISPENSER.y, 'ticket!', w.color, 40); }, 'ticket');
-    }
+    if (this.instant) go();
+    else this.launchCapsule(PIPE_TICKETS, w.color, 1.2, () => { go(); this.floatText(LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 58, 'ticket!', w.color, 40); }, 'ticket');
   }
 
   tool(id, t) {
@@ -599,26 +667,34 @@ export class FloorSim {
 
   // After an instant fast-forward (replay scrub), put everyone where their latest action would leave them.
   settle() {
-    for (const w of this.workers.values()) {
-      const lastTool = [...w.queue].reverse().find((a) => a.kind === 'tool');
-      if (w.doneQueued) { w.gone = true; w.state = 'gone'; w.queue = []; w.cur = null; this.releaseSlot(w); this.releaseBreak(w); this.releasePool(w); this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); continue; }
-      this.releaseBreak(w);
-      this.releasePool(w);
-      let target;
-      if (lastTool) {
-        this.releaseSlot(w);
-        target = this.claimSlot(w, lastTool.station);
-        w.cur = { ...lastTool, arrived: true, t: 0 };
+    const all = [...this.workers.values()];
+    // First hand back every spot, so the floor is dealt out afresh.
+    for (const w of all) {
+      if (w.cur && w.cur.target) this.release(w.cur.target.claim, w.id);
+      this.hold(w, null);
+      w.walk = null; w.path = [];
+    }
+    for (const w of all) {
+      if (w.gone) continue;
+      if (w.doneQueued) { w.gone = true; w.state = 'gone'; w.queue = []; w.cur = null; this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); continue; }
+      if (!w.ready) continue; // ticket still in the pipe
+      if (!w.hasDesk) { const i = this.claimDesk(w.id); if (i < 0) continue; w.desk = i; w.hasDesk = true; }
+      const lastTool = [...w.queue].reverse().find((a) => a.kind === 'tool') || (w.cur && w.cur.kind === 'tool' ? w.cur : null);
+      let target = lastTool ? this.claimSlot(w, lastTool.station) : null;
+      if (target) {
+        this.hold(w, target.claim);
+        w.cur = { ...lastTool, arrived: true, t: 0, target, walks: true };
         w.state = 'work';
         w.bubble = { text: lastTool.summary, kind: 'say', until: this.time + 999 };
       } else {
-        this.releaseSlot(w);
+        // No tool yet, or the station is full: at their own place in Crew Desks.
         target = deskSpot(w.desk);
         w.cur = null;
         w.state = 'idle';
+        w.bubble = null;
       }
       w.queue = [];
-      w.x = target.x; w.y = target.y; w.spot = target; w.path = []; w.carry = null; w.appear = 1;
+      w.x = target.x; w.y = target.y; w.spot = target; w.carry = null; w.appear = 1; w.idleT = 0;
       this.faceToward(w, target, true);
     }
     this.particles = [];
@@ -629,99 +705,70 @@ export class FloorSim {
     this.foreman.state = 'idle';
   }
 
-  // ---------- internals ----------
-  // deskUse[i] holds the id of the worker who owns desk i (null when free).
+  // ---------- internals: who holds which spot ----------
+  // deskUse[i] holds the id of the worker who owns place i in Crew Desks (null when free). -1: no place left.
   claimDesk(id) {
-    let i = this.deskUse.findIndex((u) => u == null);
-    if (i === -1) i = this.deskUse.length;
-    this.deskUse[i] = id;
-    return i;
+    for (let i = 0; i < DESK_PLACES; i++) if (this.deskUse[i] == null) { this.deskUse[i] = id; return i; }
+    return -1;
   }
   // Only the owner can free a desk, so a second release (exit starts, then the fade-out ends) cannot pull the
   // desk out from under whoever claimed it in between.
-  releaseDesk(w) { if (this.deskUse[w.desk] === w.id) this.deskUse[w.desk] = null; }
+  releaseDesk(w) { if (w.hasDesk && this.deskUse[w.desk] === w.id) this.deskUse[w.desk] = null; }
+  // The claim functions mark a free spot as the worker's and return where to stand, with the claim attached,
+  // or null when every spot is taken. A worker keeps the spot they stand on until the walk away from it is
+  // planned (hold()), so nobody is ever sent to a spot that somebody is still standing on with nowhere to go.
   claimSlot(w, station) {
     const take = (list, use, owned) => {
       for (let k = 0; k < list.length; k++) {
         if (use[k]) continue;
         use[k] = w.id;
-        w.slot = { station, i: k, owned, over: !owned };
-        return { ...spot(station, list[k][0], list[k][1]), station };
+        return { ...spot(station, list[k][0], list[k][1]), station, face: faceOf(station, list[k]), claim: { kind: 'slot', station, i: k, owned, over: !owned } };
       }
       return null;
     };
-    const slots = SLOTS[station];
-    const over = OVERFLOW[station] || [];
-    const got = take(slots, (this.slotUse[station] = this.slotUse[station] || []), true)
-      || take(over, (this.overUse[station] = this.overUse[station] || []), false);
-    if (got) return got;
-    // Every spot is taken: double up beside an overflow spot, nudged by a fixed pattern so nobody stacks exactly.
-    // (This is the one place two workers at a station can still overlap: more workers than spots in one room.)
-    const n = (this.crowd[station] = (this.crowd[station] || 0) + 1);
-    const pool = over.length ? over : slots;
-    const [x, y] = pool[n % pool.length];
-    const r = ROOMS[station];
-    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-    w.slot = { station, i: -1, owned: false, over: false };
-    return { ...spot(station, clamp(x + (((n * 37) % 29) - 14), r.x + 16, r.x + r.w - 16), clamp(y + 12 + (n % 3) * 5, r.y + 16, r.y + r.h - 16)), station };
-  }
-  releaseSlot(w) {
-    if (w.slot && w.slot.i >= 0) {
-      const use = (w.slot.owned ? this.slotUse : this.overUse)[w.slot.station];
-      if (use && use[w.slot.i] === w.id) use[w.slot.i] = null;
-    }
-    w.slot = null;
+    return take(SLOTS[station], (this.slotUse[station] = this.slotUse[station] || []), true)
+      || take(OVERFLOW[station] || [], (this.overUse[station] = this.overUse[station] || []), false);
   }
   // Pools (POOLS): the ticket machine queue and the inbox drop-off. One worker per spot, like slots.
   claimPool(w, name) {
     const P = POOLS[name];
     const use = (this.poolUse[name] = this.poolUse[name] || []);
-    let k = 0;
-    while (k < P.spots.length && use[k]) k++;
-    let [x, y] = P.spots[k % P.spots.length];
-    if (k < P.spots.length) { use[k] = w.id; w.pool = { name, i: k }; }
-    else { const n = (this.crowd[name] = (this.crowd[name] || 0) + 1); [x, y] = P.spots[n % P.spots.length]; x += ((n * 37) % 21) - 10; y += 8; } // all taken: double up (can overlap)
-    return { ...spot(P.room, x, y), face: P.face };
+    for (let k = 0; k < P.spots.length; k++) {
+      if (use[k]) continue;
+      use[k] = w.id;
+      const s = P.spots[k];
+      return { ...spot(P.room, s[0], s[1]), face: [s[2], s[3]], claim: { kind: 'pool', name, i: k } };
+    }
+    return null;
   }
-  releasePool(w) {
-    if (w.pool && this.poolUse[w.pool.name][w.pool.i] === w.id) this.poolUse[w.pool.name][w.pool.i] = null;
-    w.pool = null;
-  }
-  // Break spots: breakUse[k] holds the id of the worker standing at BREAK_SPOTS[k].
+  // Break spots: breakUse[k] holds the id of the worker standing at (or heading for) BREAK_SPOTS[k].
   claimBreak(w) {
     for (let k = 0; k < BREAK_SPOTS.length; k++) {
       if (this.breakUse[k]) continue;
       this.breakUse[k] = w.id;
-      w.breakSpot = k;
       const b = BREAK_SPOTS[k];
-      return { ...spot(b.room, b.x, b.y), face: b.face, breakSpot: k };
+      return { ...spot(b.room, b.x, b.y), face: b.face, breakSpot: k, claim: { kind: 'break', i: k } };
     }
     return null;
   }
-  releaseBreak(w) {
-    if (w.breakSpot != null && this.breakUse[w.breakSpot] === w.id) this.breakUse[w.breakSpot] = null;
-    w.breakSpot = null;
+  release(c, id) {
+    if (!c) return;
+    const use = c.kind === 'slot' ? (c.owned ? this.slotUse : this.overUse)[c.station] : c.kind === 'pool' ? this.poolUse[c.name] : this.breakUse;
+    if (use && use[c.i] === id) use[c.i] = null;
   }
-  // The worker is about to walk away from wherever they stand: hand back every spot they hold there.
-  // (A station slot is kept while they stand on it, even between tools, so nobody else is sent onto it.)
-  leave(w, keepSlot) {
-    if (!keepSlot) this.releaseSlot(w);
-    this.releaseBreak(w);
-    this.releasePool(w);
+  // The worker now holds claim c (or nothing) and gives up what they held before.
+  hold(w, c) {
+    if (w.held && w.held !== c) this.release(w.held, w.id);
+    w.held = c || null;
+    w.slot = c && c.kind === 'slot' ? c : null;
+    w.breakSpot = c && c.kind === 'break' ? c.i : null;
   }
-  // Stop a walk part-way and work out where the worker is, so the next route starts from a sensible place.
-  haltWalk(w) {
-    if (!w.path.length) return;
-    const next = w.path[0];
-    // Tagged points belong to a leg inside a room; untagged ones are doors and aisles.
-    w.spot = next.room && ROOMS[next.room] ? spot(next.room, w.x, w.y) : null;
-    w.path = [];
-    w.side = 0;
-  }
-  // New work arrived while the worker was on (or walking to or from) a break: drop the cup and let the queue run.
+  // New work arrived while the worker was on (or setting off for) a break. A walk that is already planned is
+  // finished first (others have planned around it); otherwise the break ends on the spot.
   endBreak(w) {
-    this.haltWalk(w);
-    this.releaseBreak(w);
+    const a = w.cur;
+    if (w.walk) { a.cut = true; return; }
+    if (a.target && a.target.claim !== w.held) this.release(a.target.claim, w.id);
     if (w.carry === 'cup') w.carry = null;
     if (w.bubble && w.bubble.breakTalk) w.bubble = null;
     w.state = 'idle';
@@ -769,57 +816,128 @@ export class FloorSim {
     }
   }
 
-  // Build the path to a spot: the aisle skeleton from routeBetween(), with each leg inside a room bent around
-  // the furniture by roomLeg(). Points inside a room carry `room` (see haltWalk).
-  pathTo(w, target) {
-    const here = { x: w.x, y: w.y };
-    const skel = routeBetween(here, w.spot, target, w.lane);
-    if (w.spot && w.spot.room === target.room) return roomLeg(target.room, here, target);
-    const out = [];
-    let rest = skel;
-    if (w.spot) { out.push(...roomLeg(w.spot.room, here, skel[0])); delete out[out.length - 1].room; rest = skel.slice(1); }
-    out.push(...rest.slice(0, -1));
-    out.push(...roomLeg(target.room, rest.length > 1 ? rest[rest.length - 2] : here, target));
+  // ---------- internals: planning a walk ----------
+  // Where other characters stand, or will come to rest, in one room: the route gives each of them a wide berth.
+  blockers(w) {
+    const out = [FOREMAN_SEAT];
+    for (const o of this.workers.values()) {
+      if (o === w || o.gone) continue;
+      if (o.walk) {
+        if (!o.walk.exit) out.push(o.walk.target);
+        if (this.time < o.walk.t0 && o.state !== 'hidden') out.push({ x: o.x, y: o.y });
+      } else if (o.state !== 'hidden') out.push({ x: o.x, y: o.y });
+    }
     return out;
   }
-  walkTo(w, target) {
-    w.path = this.pathTo(w, target);
-    w.target = target;
-    w.state = 'walk';
-    w.rx = w.x; w.ry = w.y; w.side = 0;
-    w.yieldLeft = YIELD_BUDGET;
+  // The way to a spot: out of this room by its door, along the keep-right lanes, in by the other room's door.
+  // Returns the points after the worker's own position.
+  pathTo(w, target) {
+    const here = { x: w.x, y: w.y };
+    const from = w.spot || { room: null, door: here, aisle: Math.abs(w.y - UA) < Math.abs(w.y - LA) ? 'U' : 'L' };
+    const stand = this.blockers(w);
+    let pts;
+    if (from.room && from.room === target.room) pts = roomLeg(target.room, here, target, stand);
+    else {
+      pts = from.room ? roomLeg(from.room, here, from.door, stand) : [];
+      pts.push(...aisleRoute(from.door, from.aisle, target.door, target.aisle));
+      pts.push(...roomLeg(target.room, target.door, target, stand));
+    }
+    if (target.then) pts.push({ x: target.then.x, y: target.then.y });
+    return pts;
   }
-  // Everyone solid on the floor: workers who are visible and inside the building, plus the foreman.
+  // Plan the walk to target and commit to it. Returns false when no start time in the next DELAY_MAX seconds
+  // keeps clear of everyone (the caller tries again shortly). force: commit to starting now whatever is in the way.
+  plan(w, target, pace = 1, force = false) {
+    const pts = [{ x: w.x, y: w.y }, ...this.pathTo(w, target)];
+    // Pace: the worker's hurry, or faster when the way is long, so the walk itself takes no more than about
+    // DUE seconds less however late they already are.
+    let len = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    const speed = Math.min(WALK_SPEED * 4, Math.max(WALK_SPEED * (w.hurry || 1), len / Math.max(0.6, DUE - (w.lag || 0)))) * pace;
+    const stride = speed * TICK;
+    // The walk, sampled every TICK seconds from the moment of setting off.
+    const xs = [pts[0].x], ys = [pts[0].y];
+    let seg = 1, px = pts[0].x, py = pts[0].y;
+    while (seg < pts.length) {
+      let left = stride;
+      while (seg < pts.length) {
+        const d = Math.hypot(pts[seg].x - px, pts[seg].y - py);
+        if (d <= left) { px = pts[seg].x; py = pts[seg].y; left -= d; seg++; } else { px += ((pts[seg].x - px) / d) * left; py += ((pts[seg].y - py) / d) * left; break; }
+      }
+      xs.push(px); ys.push(py);
+    }
+    const N = xs.length - 1;
+    const exit = !!target.then;
+    const gone = exit ? N + Math.ceil(FADE / TICK) + 6 : Infinity; // ticks after setting off until the worker is no longer there
+    let dk = 0;
+    if (!force) {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const p of pts) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+      const others = this.timelines(w).filter((o) => o.x1 > x0 - PLAN_CLEAR && o.x0 < x1 + PLAN_CLEAR && o.y1 > y0 - PLAN_CLEAR && o.y0 < y1 + PLAN_CLEAR);
+      const last = Math.round(DELAY_MAX / TICK), each = Math.round(DELAY_STEP / TICK);
+      const C2 = PLAN_CLEAR * PLAN_CLEAR;
+      const clearAt = (d) => {
+        for (const o of others) {
+          const end = Math.min(d + gone, Math.max(d + N, o.arr), o.to);
+          for (let k = Math.max(d, o.from); k <= end; k++) {
+            const m = Math.min(k - d, N);
+            let ox = o.x, oy = o.y;
+            if (o.xs) {
+              const j = k + o.off;
+              if (j <= 0) { ox = o.xs[0]; oy = o.ys[0]; } else if (j >= o.n) { ox = o.xs[o.n]; oy = o.ys[o.n]; } else { const j0 = Math.floor(j), f = j - j0; ox = o.xs[j0] + (o.xs[j0 + 1] - o.xs[j0]) * f; oy = o.ys[j0] + (o.ys[j0 + 1] - o.ys[j0]) * f; }
+            }
+            const dx = xs[m] - ox, dy = ys[m] - oy;
+            if (dx * dx + dy * dy < C2) return false;
+          }
+        }
+        return true;
+      };
+      while (dk <= last && !clearAt(dk)) dk += each;
+      if (dk > last) return false;
+    }
+    const t0 = this.time + dk * TICK;
+    w.walk = { xs, ys, n: N, t0, t1: t0 + N * TICK, pts: pts.slice(1), target, exit, started: false };
+    this.hold(w, target.claim);
+    return true;
+  }
+  // What every other character is committed to, in ticks from now: { x, y } for someone standing, or
+  // { xs, ys, n, off } for a planned walk (sample index = tick + off). Present from tick `from` to tick `to`,
+  // at rest from tick `arr`. x0..y1 is the box they stay inside.
+  timelines(w) {
+    const out = [{ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, from: 0, to: Infinity, arr: 0, x0: FOREMAN_SEAT.x, x1: FOREMAN_SEAT.x, y0: FOREMAN_SEAT.y, y1: FOREMAN_SEAT.y }];
+    for (const o of this.workers.values()) {
+      if (o === w || o.gone) continue;
+      const wk = o.walk;
+      if (!wk) {
+        if (o.state !== 'hidden') out.push({ x: o.x, y: o.y, from: 0, to: o.goneAt != null ? Math.ceil((o.goneAt - this.time) / TICK) : Infinity, arr: 0, x0: o.x, x1: o.x, y0: o.y, y1: o.y });
+        continue;
+      }
+      if (!wk.box) {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (let i = 0; i <= wk.n; i++) { x0 = Math.min(x0, wk.xs[i]); x1 = Math.max(x1, wk.xs[i]); y0 = Math.min(y0, wk.ys[i]); y1 = Math.max(y1, wk.ys[i]); }
+        wk.box = { x0, x1, y0, y1 };
+      }
+      const off = (this.time - wk.t0) / TICK;
+      out.push({
+        xs: wk.xs, ys: wk.ys, n: wk.n, off, ...wk.box,
+        from: o.state === 'hidden' ? Math.max(0, Math.floor(-off)) : 0, // out of sight until they set off
+        to: wk.exit ? Math.ceil(wk.n - off + FADE / TICK) + 6 : Infinity,
+        arr: Math.max(0, Math.ceil(wk.n - off)),
+      });
+    }
+    return out;
+  }
+  // Everyone on the floor right now: workers who can be seen, plus the foreman. standing: not mid-walk.
   solids() {
     const out = [{ id: 'foreman', x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, standing: true }];
     for (const w of this.workers.values()) {
-      if (w.gone || w.state === 'hidden' || w.x < ROOMS.lobby.x) continue;
+      if (w.gone || w.state === 'hidden') continue;
       out.push({ id: w.id, x: w.x, y: w.y, standing: !w.path.length, w });
     }
     return out;
   }
-  // The ones standing still (not walking, fully arrived, not fading out). No two of these may overlap.
-  standing() { return this.solids().filter((c) => c.standing && (!c.w || (c.w.appear >= 1 && c.w.alpha >= 1))); }
-  // Cheap local avoidance for one walker. Returns { slow, side }: a speed factor and a sideways offset (px, to
-  // the walker's left when positive). Oncoming walkers and anyone standing in the way are passed on the side;
-  // someone walking the same way just ahead is followed instead of walked through. Yielding draws on a small
-  // per-walk time budget and is skipped when the worker is behind schedule, so it cannot deadlock or hold up a tool.
-  avoid(w, hx, hy) {
-    let slow = 1, side = 0;
-    for (const o of this.solidsNow) {
-      if (o.w === w) continue;
-      const dx = o.x - w.rx, dy = o.y - w.ry;
-      if (dx * dx + dy * dy > AVOID_RANGE * AVOID_RANGE) continue;
-      const ahead = dx * hx + dy * hy, lat = dx * -hy + dy * hx;
-      if (ahead < -4 || Math.abs(lat) > BODY) continue;
-      const ow = o.w;
-      const sameWay = ow && ow.path.length && ow.hx != null && ow.hx * hx + ow.hy * hy > 0.4;
-      if (sameWay) { if (ahead > 0) slow = Math.min(slow, Math.max(0.3, (ahead - BODY * 0.6) / BODY)); continue; }
-      // Pass with them on our left when they are dead ahead (both sides of a head-on pick the same rule, so they part).
-      side += (lat >= -1 ? -1 : 1) * (BODY - Math.abs(lat)) * 0.6;
-    }
-    return { slow, side: Math.max(-SIDESTEP, Math.min(SIDESTEP, side)) };
-  }
+  // The ones standing still (not walking, not fading out).
+  standing() { return this.solids().filter((c) => c.standing && (!c.w || c.w.alpha >= 1)); }
   faceToward(w, target, snap) {
     let fx, fy;
     if (target && target.face) [fx, fy] = target.face;
@@ -869,7 +987,6 @@ export class FloorSim {
     }
     this.occupancy = occ;
 
-    this.solidsNow = this.solids();
     for (const w of this.workers.values()) this.updateWorker(w, dt);
 
     for (const c of this.capsules) {
@@ -902,11 +1019,17 @@ export class FloorSim {
 
   updateWorker(w, dt) {
     if (w.gone) return;
-    w.phase += dt * (w.state === 'walk' ? 11 : 2);
+    w.phase += dt * (w.path.length ? 11 : 2);
     w.blink -= dt; if (w.blink < -0.15) w.blink = 2 + Math.random() * 4;
     if (w.bubble && this.time > w.bubble.until) w.bubble = null;
-    if (w.state === 'hidden') return;
-    w.appear = Math.min(1, w.appear + dt * 3);
+    if (!w.ready) return; // hiring ticket still in the pipe
+    if (!w.hasDesk) {
+      // Crew Desks is full: wait outside until someone clocks out.
+      const i = this.claimDesk(w.id);
+      if (i < 0) return;
+      w.desk = i; w.hasDesk = true;
+    }
+    if (w.state !== 'hidden') w.appear = Math.min(1, w.appear + dt * 3);
     if (w.faceTarget != null && !w.path.length) {
       let d = w.faceTarget - w.face;
       while (d > Math.PI) d -= Math.PI * 2;
@@ -914,83 +1037,58 @@ export class FloorSim {
       w.face += d * Math.min(1, dt * 8);
     }
 
-    // Catch up when the animation lags behind the real event stream.
+    // Catch up when the animation lags behind the real event stream: a late worker walks and works faster.
     const backlog = w.queue.filter((a) => a.kind === 'tool').length;
-    const oldest = w.cur ? w.cur.at : w.queue.length ? w.queue[0].at : this.time;
+    let oldest = w.cur ? w.cur.at : null;
+    for (let k = 0; oldest == null && k < w.queue.length; k++) oldest = w.queue[k].at;
     const lag = this.time - (oldest ?? this.time);
+    w.lag = lag;
     let hurry = lag > 10 ? 4 : lag > 5 ? 2.8 : lag > 2.5 ? 1.8 : backlog > 0 ? 1.3 : 1;
     if (w.doneQueued && w.queue.some((a) => a.kind === 'tool')) hurry = Math.max(hurry, 2.6);
     w.hurry = hurry;
 
-    // Work always wins over a break, on the same frame it arrives.
-    if (w.cur && w.cur.kind === 'break' && w.queue.length) this.endBreak(w);
+    // Work always wins over a break.
+    if (w.cur && w.cur.kind === 'break' && w.queue.length && !w.cur.cut) this.endBreak(w);
 
     if (!w.cur) {
       w.cur = w.queue.shift() || null;
+      // Work is already waiting for a new arrival: straight to the station, the desk can wait.
+      while (w.cur && (w.cur.walkIn) && w.queue.some((q) => q.kind === 'tool' || q.kind === 'deliver')) w.cur = w.queue.shift() || null;
       if (w.cur) this.beginAction(w, w.cur);
       else {
         w.idleT += dt;
-        if (w.idleT > 9 && (!w.spot || w.spot.desk == null) && !w.doneQueued) {
-          w.cur = { kind: 'goto', spot: deskSpot(w.desk) };
+        const atDesk = w.spot && w.spot.desk != null;
+        if (w.idleT > 9 && !atDesk && !w.doneQueued) {
+          w.cur = { kind: 'goto', desk: true };
           this.beginAction(w, w.cur);
-        } else if (w.idleT > BREAK_AFTER && w.spot && w.spot.desk != null && !w.doneQueued) {
+        } else if (w.idleT > BREAK_AFTER && atDesk && !w.doneQueued) {
           const target = this.claimBreak(w);
-          if (target) { w.cur = { kind: 'break', spot: target }; this.beginAction(w, w.cur); }
+          if (target) { w.cur = { kind: 'break', target }; this.beginAction(w, w.cur); }
           else w.idleT = 0; // every spot is taken; look again later
         }
-        return;
+        if (!w.cur) return;
       }
     }
 
     const a = w.cur;
-    if (w.path.length) {
-      let sp = 235 * hurry * (a && a.kind === 'exit' ? 1.1 : 1);
-      // Heading along the rail (the planned path); the body may be a little to one side of it.
-      const p0 = w.path[0];
-      const hd = Math.hypot(p0.x - w.rx, p0.y - w.ry) || 1;
-      w.hx = (p0.x - w.rx) / hd; w.hy = (p0.y - w.ry) / hd;
-      const av = this.avoid(w, w.hx, w.hy);
-      if (av.slow < 1 && w.yieldLeft > 0 && hurry < 1.5) { sp *= av.slow; w.yieldLeft -= dt; }
-      w.side += (av.side - w.side) * Math.min(1, dt * 9);
-      let step = sp * dt;
-      while (step > 0 && w.path.length) {
-        const p = w.path[0];
-        const dx = p.x - w.rx, dy = p.y - w.ry;
-        const d = Math.hypot(dx, dy);
-        if (Math.abs(dx) > 0.5) w.dir = dx > 0 ? 1 : -1;
-        if (d > 0.5) {
-          const want = Math.atan2(dx, dy);
-          let df = want - w.face;
-          while (df > Math.PI) df -= Math.PI * 2;
-          while (df < -Math.PI) df += Math.PI * 2;
-          w.face += df * Math.min(1, dt * 14);
-        }
-        if (d <= step) { w.rx = p.x; w.ry = p.y; w.path.shift(); step -= d; } else { w.rx += (dx / d) * step; w.ry += (dy / d) * step; step = 0; }
-      }
-      if (!w.path.length) { w.x = w.rx; w.y = w.ry; w.side = 0; w.spot = w.target; a.arrived = true; a.t = 0; this.faceToward(w, w.target); this.arrive(w, a); return; }
-      // The sidestep fades out over the last stretch so the walk ends exactly on the spot.
-      const last = w.path[w.path.length - 1];
-      const k = w.path.length > 1 ? 1 : Math.min(1, Math.hypot(last.x - w.rx, last.y - w.ry) / 36);
-      w.x = w.rx - w.hy * w.side * k; w.y = w.ry + w.hx * w.side * k;
-      return;
-    }
+    if (w.walk) { this.advanceWalk(w, a, dt); return; }
+    if (a.walks && !a.arrived) { this.tryStart(w, a); return; }
 
     a.t = (a.t || 0) + dt;
     switch (a.kind) {
       case 'goto':
+      case 'settle':
         w.state = 'idle';
         w.cur = null;
         break;
-      case 'settle':
-        w.state = 'idle'; w.cur = null; break;
       case 'break':
-        if (a.back) { w.state = 'idle'; w.cur = null; w.idleT = -2 * BREAK_AFTER; break; } // back at the desk; no new break for a while
+        if (a.back || a.cut) { w.state = 'idle'; w.cur = null; if (w.carry === 'cup') w.carry = null; if (a.back) w.idleT = -2 * BREAK_AFTER; break; } // back at the desk: no new break for a while
         w.state = 'break';
         if (a.t > BREAK_LENGTH) {
-          this.releaseBreak(w);
+          // Time to head back. They keep the spot (and stay put) until the walk to the desk is planned.
           w.carry = null;
-          a.back = true;
-          this.walkTo(w, deskSpot(w.desk));
+          w.state = 'idle';
+          a.back = true; a.arrived = false; a.target = deskSpot(w.desk); a.retryAt = 0; a.stuck = 0;
         }
         break;
       case 'pickup':
@@ -1036,8 +1134,8 @@ export class FloorSim {
         if (a.t > 0.9) w.cur = null;
         break;
       case 'exit':
-        w.alpha = Math.max(0, w.alpha - dt * 2);
-        if (w.alpha <= 0) { w.gone = true; w.state = 'gone'; this.leave(w); this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); this.opts.onGone && this.opts.onGone(w.id); }
+        w.alpha = Math.max(0, w.alpha - dt / FADE);
+        if (w.alpha <= 0) { w.gone = true; w.state = 'gone'; this.hold(w, null); this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); this.opts.onGone && this.opts.onGone(w.id); }
         break;
       default:
         w.cur = null;
@@ -1047,62 +1145,115 @@ export class FloorSim {
   beginAction(w, a) {
     w.idleT = 0;
     a.t = 0;
+    a.retryAt = 0;
+    a.stuck = 0;
     switch (a.kind) {
       case 'goto':
-        if (a.pool) { this.leave(w); a.spot = this.claimPool(w, a.pool); }
-        if (w.spot && Math.hypot(w.x - a.spot.x, w.y - a.spot.y) < 4) { a.arrived = true; this.faceToward(w, a.spot); return; }
-        if (!a.pool) this.leave(w);
-        this.walkTo(w, a.spot);
-        break;
       case 'break':
-        this.releaseSlot(w);
-        this.releasePool(w);
-        this.walkTo(w, a.spot);
+        a.walks = true;
         break;
-      case 'tool': {
-        if (w.slot && w.slot.station === a.station && w.spot && !w.path.length) {
-          w.carry = CARRY[a.station] || null;
-          w.bubble = { text: a.summary, kind: 'say', until: this.time + 999 };
-          a.arrived = true;
-          return;
-        }
-        this.leave(w);
-        const target = this.claimSlot(w, a.station);
+      case 'tool':
+        a.walks = true;
         w.carry = CARRY[a.station] || null;
         w.bubble = { text: a.summary, kind: 'say', until: this.time + 999 };
-        if (this.instant) { w.x = target.x; w.y = target.y; w.spot = target; a.arrived = true; this.faceToward(w, target, true); return; }
-        this.walkTo(w, target);
-        break;
-      }
-      case 'think':
         break;
       case 'deliver':
+        a.walks = true;
         w.carry = 'package';
         w.bubble = { text: 'Bringing the report back', kind: 'say', until: this.time + 999 };
-        this.leave(w);
-        this.walkTo(w, this.claimPool(w, 'inbox'));
         break;
-      case 'exit': {
+      case 'exit':
+        a.walks = true;
         w.bubble = { text: 'Clocking out 👋', kind: 'say', until: this.time + 999 };
-        this.leave(w);
         this.releaseDesk(w);
-        // Out through the lobby and its street door.
-        const gate = spot('lobby', LOBBY_GATE.x, LOBBY_GATE.y);
-        this.walkTo(w, gate);
-        w.path.push({ x: LOBBY_IN.x, y: LOBBY_GATE.y });
-        w.target = { x: LOBBY_IN.x, y: LOBBY_GATE.y, room: 'out', door: { x: 0, y: LOBBY_GATE.y }, aisle: 'U' };
         break;
-      }
       default:
         break;
     }
   }
+  // Where an action happens. Claims the spot; null when there is no free spot yet.
+  targetFor(w, a) {
+    switch (a.kind) {
+      case 'goto': return a.pool ? this.claimPool(w, a.pool) : a.desk ? deskSpot(w.desk) : a.spot;
+      case 'tool': return w.held && w.held.kind === 'slot' && w.held.station === a.station && w.spot ? w.spot : this.claimSlot(w, a.station);
+      case 'deliver': return this.claimPool(w, 'inbox');
+      // Out through the lobby and its street door, then off down the street.
+      case 'exit': return { ...spot('lobby', LOBBY_GATE.x, LOBBY_GATE.y), then: { x: LOBBY_IN.x, y: LOBBY_GATE.y } };
+      default: return null;
+    }
+  }
+  // An action that needs a walk and has not set off: find the spot, then a clear moment to go.
+  tryStart(w, a) {
+    if (this.time < a.retryAt) return;
+    a.retryAt = this.time + RETRY;
+    if (w.state !== 'hidden' && w.state !== 'break') w.state = 'idle';
+    if (!a.target) {
+      a.target = this.targetFor(w, a);
+      if (!a.target) {
+        // The room is full. Wait at the desk (walking there first if need be) and take the next spot that frees up.
+        const atDesk = w.spot && w.spot.desk != null;
+        if ((a.kind === 'tool' || a.kind === 'deliver') && !atDesk) {
+          w.queue.unshift(a);
+          w.cur = { kind: 'goto', desk: true, at: a.at };
+          this.beginAction(w, w.cur);
+        }
+        return;
+      }
+    }
+    const t = a.target;
+    if (w.spot && w.state !== 'hidden' && Math.hypot(w.x - t.x, w.y - t.y) < 4) {
+      // Already standing there.
+      this.hold(w, t.claim || (t === w.spot ? w.held : null));
+      w.spot = t;
+      a.arrived = true; a.t = 0;
+      this.faceToward(w, t);
+      this.arrive(w, a);
+      return;
+    }
+    const pace = a.kind === 'exit' ? 1.1 : 1;
+    if (this.plan(w, t, pace)) return;
+    a.stuck += RETRY;
+    if (a.stuck >= STUCK_MAX) { this.squeezes++; this.plan(w, t, pace, true); }
+  }
+  // A planned walk: stand until it is time to set off, then follow it exactly.
+  advanceWalk(w, a, dt) {
+    const wk = w.walk;
+    if (this.time < wk.t0) return;
+    if (!wk.started) {
+      wk.started = true;
+      if (w.state === 'hidden') { w.appear = 0; if (w.onReveal) { w.onReveal(); w.onReveal = null; } }
+      w.state = 'walk';
+      w.path = wk.pts;
+    }
+    const j = (this.time - wk.t0) / TICK;
+    if (j >= wk.n) {
+      w.x = wk.xs[wk.n]; w.y = wk.ys[wk.n];
+      w.path = [];
+      w.walk = null;
+      w.spot = wk.exit ? { x: w.x, y: w.y, room: 'out', door: { x: 0, y: w.y }, aisle: 'U' } : wk.target;
+      if (wk.exit) w.goneAt = this.time + FADE;
+      a.arrived = true; a.t = 0;
+      this.faceToward(w, wk.target);
+      this.arrive(w, a);
+      return;
+    }
+    const j0 = Math.floor(j), f = j - j0;
+    const dx = wk.xs[j0 + 1] - wk.xs[j0], dy = wk.ys[j0 + 1] - wk.ys[j0];
+    if (Math.abs(dx) > 0.05) w.dir = dx > 0 ? 1 : -1;
+    if (Math.hypot(dx, dy) > 0.05) {
+      let df = Math.atan2(dx, dy) - w.face;
+      while (df > Math.PI) df -= Math.PI * 2;
+      while (df < -Math.PI) df += Math.PI * 2;
+      w.face += df * Math.min(1, dt * 14);
+    }
+    w.x = wk.xs[j0] + dx * f; w.y = wk.ys[j0] + dy * f;
+  }
   arrive(w, a) {
     if (a.kind === 'tool') { w.state = 'work'; w.bubble = { text: a.summary, kind: 'say', until: this.time + 999 }; }
-    if (a.kind === 'break' && !a.back) {
+    if (a.kind === 'break' && !a.back && !a.cut) {
       w.state = 'break';
       w.carry = 'cup';
-      w.bubble = { text: BREAK_SPOTS[a.spot.breakSpot].say, kind: 'say', until: this.time + 2.2, breakTalk: true };
+      w.bubble = { text: BREAK_SPOTS[a.target.breakSpot].say, kind: 'say', until: this.time + 2.2, breakTalk: true };
     }
     if (a.kind === 'goto') w.bubble = w.bubble && w.bubble.kind === 'say' && w.bubble.until > this.time + 500 ? null : w.bubble;
   }

@@ -40,7 +40,7 @@ const leaving = (w) => w.gone || (w.cur && w.cur.kind === 'exit');
 function assertDesksUnique(sim) {
   const seen = new Map();
   for (const w of sim.workers.values()) {
-    if (leaving(w)) continue;
+    if (leaving(w) || !w.hasDesk) continue; // (no place yet: still waiting outside)
     assert.equal(sim.deskUse[w.desk], w.id, `${w.id} still owns desk ${w.desk}`);
     assert.ok(!seen.has(w.desk), `desk ${w.desk} is shared by ${seen.get(w.desk)} and ${w.id}`);
     seen.set(w.desk, w.id);
@@ -85,56 +85,95 @@ simTest('desks stay unique through heavy hire and exit churn', ({ FloorSim }) =>
     step(sim, 1.5, () => assertDesksUnique(sim));
   }
   for (const id of open.splice(0)) sim.done(id, 'completed');
-  step(sim, 60, () => assertDesksUnique(sim));
+  step(sim, 200, () => assertDesksUnique(sim)); // dozens of reports through one inbox: they take turns
   assert.ok([...sim.workers.values()].every((w) => w.gone), 'everyone clocked out');
+  assert.equal(sim.squeezes, 0);
   assert.ok(sim.deskUse.every((u) => u == null), 'every desk is free again');
 });
 
-simTest('station slots are claimed once, overflow gets its own row, and release frees only your own', ({ FloorSim, SLOTS, OVERFLOW }) => {
-  const sim = new FloorSim(FROZEN);
-  const size = SLOTS.switchboard.length;
-  const ws = [];
-  for (let i = 0; i < size + 2; i++) { sim.spawn(worker('s' + i)); ws.push(sim.workers.get('s' + i)); }
-  const spots = ws.slice(0, size).map((w) => sim.claimSlot(w, 'switchboard'));
-  assert.equal(new Set(ws.slice(0, size).map((w) => w.slot.i)).size, size, 'each worker gets their own slot');
-  assert.ok(ws.slice(0, size).every((w) => w.slot.owned));
-  assert.equal(new Set(spots.map((s) => `${s.x},${s.y}`)).size, size);
-  assert.ok(spots.every((s) => s.room === 'switchboard' && s.station === 'switchboard'));
+simTest('station slots are claimed once, overflow comes next, and a full room hands out nothing', ({ FloorSim, SLOTS, OVERFLOW }) => {
+  for (const station of Object.keys(SLOTS)) {
+    const sim = new FloorSim(FROZEN);
+    const size = SLOTS[station].length, total = size + OVERFLOW[station].length;
+    const ws = [];
+    for (let i = 0; i < total + 3; i++) { sim.spawn(worker(station + i)); ws.push(sim.workers.get(station + i)); }
+    const spots = ws.slice(0, total).map((w) => sim.claimSlot(w, station));
+    assert.ok(spots.every((s) => s && s.room === station && s.station === station && s.face.length === 2));
+    assert.equal(new Set(spots.map((s) => `${s.x},${s.y}`)).size, total, `${station}: everyone gets a different spot`);
+    spots.forEach((s, i) => {
+      assert.equal(s.claim.owned, i < size, 'own slots first, then the overflow spots');
+      assert.deepEqual([s.x, s.y], (s.claim.owned ? SLOTS : OVERFLOW)[station][s.claim.i].slice(0, 2));
+    });
+    // Over capacity: no spot, and nobody is doubled up.
+    for (const w of ws.slice(total)) assert.equal(sim.claimSlot(w, station), null, `${station}: a full room hands out nothing`);
 
-  const extra = ws[size];
-  const extraSpot = sim.claimSlot(extra, 'switchboard');
-  assert.equal(extra.slot.owned, false, 'a full room hands out an overflow spot');
-  assert.deepEqual([extraSpot.x, extraSpot.y], OVERFLOW.switchboard[extra.slot.i], 'the overflow spot is a fixed place in the second row');
-  const owners = [...sim.slotUse.switchboard];
-  sim.releaseSlot(extra);
-  assert.equal(extra.slot, null);
-  assert.deepEqual(sim.slotUse.switchboard, owners, 'releasing an overflow spot leaves the real owners in place');
-  assert.ok(sim.overUse.switchboard.every((u) => u == null), 'and frees the overflow spot');
-
-  const freed = ws[2].slot.i;
-  sim.releaseSlot(ws[2]);
-  assert.equal(sim.slotUse.switchboard[freed], null);
-  sim.claimSlot(ws[size + 1], 'switchboard');
-  assert.deepEqual({ i: ws[size + 1].slot.i, owned: ws[size + 1].slot.owned }, { i: freed, owned: true }, 'a freed slot is reused');
+    // Releasing frees only your own spot, and a freed spot is reused.
+    const owners = [...sim.slotUse[station]];
+    sim.release(spots[0].claim, 'somebody else');
+    assert.deepEqual(sim.slotUse[station], owners, 'only the owner can release a spot');
+    sim.release(spots[0].claim, ws[0].id);
+    assert.equal(sim.slotUse[station][spots[0].claim.i], null);
+    const again = sim.claimSlot(ws[total], station);
+    assert.deepEqual([again.x, again.y, again.claim.owned], [spots[0].x, spots[0].y, true], 'a freed slot is reused');
+    // hold() is how a worker takes a spot and gives up the one before.
+    sim.hold(ws[total], again.claim);
+    assert.equal(ws[total].slot, again.claim);
+    sim.hold(ws[total], null);
+    assert.equal(ws[total].slot, null);
+    assert.equal(sim.slotUse[station][again.claim.i], null, 'letting go frees the spot');
+  }
 });
 
-simTest('routes always end exactly on the target', ({ FloorSim, routeBetween, deskSpot, doorOf, SLOTS, ROOMS, DESKS, LOBBY_IN }) => {
-  const targets = [];
-  for (const [room, slots] of Object.entries(SLOTS)) for (const [x, y] of slots) targets.push({ x, y, room, door: doorOf(room), aisle: ROOMS[room].aisle });
-  for (let i = 0; i < DESKS.length + 3; i++) targets.push(deskSpot(i));
+simTest('a full station: the extra worker waits at their desk and takes the next free spot', ({ FloorSim, SLOTS, OVERFLOW, CLEAR, deskSpot }) => {
+  const sim = new FloorSim(FROZEN);
+  const total = SLOTS.engine.length + OVERFLOW.engine.length;
+  const ids = [];
+  for (let i = 0; i < total + 1; i++) { ids.push('w' + i); sim.spawn(worker('w' + i)); }
+  step(sim, 14);
+  ids.forEach((id, i) => sim.tool(id, { toolId: 't' + i, station: 'engine', summary: '$ make', name: 'Bash' }));
+  const closest = () => { let m = Infinity; const s = sim.solids(); for (let a = 0; a < s.length; a++) for (let b = a + 1; b < s.length; b++) m = Math.min(m, Math.hypot(s[a].x - s[b].x, s[a].y - s[b].y)); return m; };
+  let min = Infinity;
+  step(sim, 12, () => { min = Math.min(min, closest()); });
+  const at = ids.map((id) => sim.workers.get(id));
+  const working = at.filter((w) => w.state === 'work' && !w.path.length);
+  assert.equal(working.length, total, 'every spot in the room is in use');
+  assert.equal(new Set(working.map((w) => `${w.x},${w.y}`)).size, total, 'one worker per spot');
+  const waiting = at.find((w) => w.state !== 'work');
+  assert.deepEqual([waiting.x, waiting.y], [deskSpot(waiting.desk).x, deskSpot(waiting.desk).y], 'the extra worker waits at their own desk');
+  assert.equal(waiting.cur.kind, 'tool', 'with the tool still theirs to do');
+  // One of the others finishes and leaves: the waiting worker takes the freed spot.
+  const first = working[0];
+  sim.toolResult(first.id, first.cur.toolId, false);
+  sim.done(first.id, 'completed');
+  step(sim, 14, () => { min = Math.min(min, closest()); });
+  assert.equal(waiting.state, 'work');
+  assert.ok(waiting.slot && waiting.slot.station === 'engine');
+  assert.ok(min >= CLEAR, `nobody came closer than ${CLEAR} px (closest ${min.toFixed(1)})`);
+  assert.equal(sim.squeezes, 0);
+});
+
+simTest('routes always end exactly on the target', ({ FloorSim, aisleRoute, roomLeg, standSpots, doorOf, SLOTS, ROOMS, UA, LA, KEEP }) => {
+  const spots = standSpots().filter((s) => s.kind !== 'foreman');
   let checked = 0;
-  for (const to of targets) {
-    for (const from of [null, ...targets]) {
-      for (const lane of [-14, 0, 14]) {
-        const pts = from ? routeBetween({ x: from.x, y: from.y }, from, to, lane) : routeBetween(LOBBY_IN, null, to, lane);
-        const end = pts[pts.length - 1];
-        assert.deepEqual([end.x, end.y], [to.x, to.y]);
-        assert.ok(pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
-        checked++;
-      }
+  for (const to of spots) {
+    for (const from of spots) {
+      if (from.room === to.room) continue;
+      const a = doorOf(from.room), b = doorOf(to.room);
+      const pts = [...aisleRoute(a, ROOMS[from.room].aisle, b, ROOMS[to.room].aisle), ...roomLeg(to.room, b, to)];
+      const end = pts[pts.length - 1];
+      assert.deepEqual([end.x, end.y], [to.x, to.y]);
+      assert.ok(pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)));
+      checked++;
     }
   }
   assert.ok(checked > 1000);
+
+  // Keep right: the two directions along an aisle use lanes 2 * KEEP apart, and so do the two along a corridor.
+  const east = aisleRoute(doorOf('archive'), 'U', doorOf('antenna'), 'U'), west = aisleRoute(doorOf('antenna'), 'U', doorOf('archive'), 'U');
+  assert.deepEqual([east[0].y, west[0].y], [UA + KEEP, UA - KEEP]);
+  const down = aisleRoute(doorOf('office'), 'U', doorOf('workbench'), 'L'), up = aisleRoute(doorOf('workbench'), 'L', doorOf('office'), 'U');
+  assert.equal(Math.abs(down[1].x - up[1].x), 2 * KEEP, 'the corridor has a lane each way');
+  assert.ok(down.every((p) => p.y >= ROOMS.office.y + ROOMS.office.h && p.y <= ROOMS.workbench.y) && Math.abs(up[0].y - LA) === KEEP);
 
   // And for real: a worker sent to a station ends up standing on the slot they claimed.
   const sim = new FloorSim(FROZEN);
@@ -143,7 +182,7 @@ simTest('routes always end exactly on the target', ({ FloorSim, routeBetween, de
   const a = sim.workers.get('a');
   const seen = [];
   step(sim, 25, () => { const k = a.cur && a.cur.kind; if (k && seen[seen.length - 1] !== k) seen.push(k); });
-  assert.deepEqual(seen, ['goto', 'pickup', 'goto', 'tool'], 'clocking in comes before the first tool');
+  assert.deepEqual(seen, ['goto', 'pickup', 'tool'], 'clocking in comes before the first tool, and waiting work skips the desk');
   const [sx, sy] = SLOTS.engine[a.slot.i];
   assert.deepEqual([a.x, a.y, a.state], [sx, sy, 'work']);
 });
@@ -212,25 +251,46 @@ simTest('settle() after an instant replay leaves everyone where their last actio
   assert.ok(tooling.gone);
 });
 
-simTest('hand-offs are recorded for reports and sub-hires, then aged out', ({ FloorSim, INBOX }) => {
+simTest('hand-offs are recorded for reports and sub-hires, then aged out', ({ FloorSim, INBOX, CLEAR, doorOf }) => {
   const sim = new FloorSim(FROZEN);
   assert.deepEqual(sim.handoffs, []);
   sim.spawn(worker('boss', { color: '#6cb4ff' }));
   step(sim, 10);
   assert.equal(sim.handoffs.length, 0, 'a normal hire is not a hand-off');
 
+  // A sub-hire steps in at the door of the room their parent is in, never on top of the parent.
   const boss = sim.workers.get('boss');
   sim.spawn(worker('kid', { parentWorker: 'boss', color: '#5fd4a6' }));
+  const kid = sim.workers.get('kid');
+  assert.equal(kid.state, 'hidden', 'out of sight until the way in is clear');
+  for (let i = 0; i < 300 && !sim.handoffs.length; i++) sim.update(DT);
   assert.equal(sim.handoffs.length, 1);
   const hire = sim.handoffs[0];
-  assert.deepEqual({ kind: hire.kind, color: hire.color, t: hire.t, dur: hire.dur }, { kind: 'hire', color: '#5fd4a6', t: 0, dur: 0.9 });
+  assert.deepEqual({ kind: hire.kind, color: hire.color, dur: hire.dur }, { kind: 'hire', color: '#5fd4a6', dur: 0.9 });
   assert.deepEqual(hire.from, { x: boss.x, y: boss.y });
-  const kid = sim.workers.get('kid');
-  assert.deepEqual(hire.to, { x: kid.x, y: kid.y });
+  assert.deepEqual(hire.to, doorOf('pods'), 'the arc runs from the parent to the door the new worker comes in by');
+  assert.ok(Math.hypot(hire.from.x - hire.to.x, hire.from.y - hire.to.y) >= CLEAR, 'so it has real length');
+  assert.notEqual(kid.state, 'hidden');
+  const t0 = hire.t;
   step(sim, 0.45);
-  assert.ok(hire.t > 0.4 && hire.t < 0.6, 't runs from 0 to 1 over dur seconds');
+  assert.ok(hire.t - t0 > 0.4 && hire.t - t0 < 0.6, 't runs from 0 to 1 over dur seconds');
   step(sim, 0.6);
   assert.equal(sim.handoffs.length, 0, 'finished hand-offs are pruned');
+
+  // The parent is walking: the new worker comes in at the door of the room the parent is heading for.
+  step(sim, 6);
+  sim.tool('boss', { toolId: 't1', station: 'engine', summary: '$ ls', name: 'Bash' });
+  for (let i = 0; i < 300 && !boss.path.length; i++) sim.update(DT);
+  assert.ok(boss.path.length, 'the parent is on the way to the Engine Room');
+  sim.spawn(worker('kid2', { parentWorker: 'boss', color: '#f2b84b' }));
+  let arc = null, gap = Infinity;
+  for (let i = 0; i < 600 && !arc; i++) { sim.update(DT); arc = sim.handoffs.find((h) => h.color === '#f2b84b') || null; }
+  assert.deepEqual(arc.to, doorOf('engine'));
+  assert.ok(Math.hypot(arc.from.x - arc.to.x, arc.from.y - arc.to.y) >= CLEAR, 'never a zero-length arc');
+  const kid2 = sim.workers.get('kid2');
+  step(sim, 8, () => { if (kid2.state !== 'hidden' && !kid2.gone) gap = Math.min(gap, Math.hypot(kid2.x - boss.x, kid2.y - boss.y)); });
+  assert.ok(gap >= CLEAR, `the sub-hire never touches the parent (closest ${gap.toFixed(1)} px)`);
+  sim.toolResult('boss', 't1', false);
 
   sim.done('boss', 'completed');
   let report = null;
@@ -238,60 +298,59 @@ simTest('hand-offs are recorded for reports and sub-hires, then aged out', ({ Fl
   assert.ok(report, 'dropping a report records a hand-off');
   assert.deepEqual(report.to, { x: INBOX.x, y: INBOX.y });
   assert.equal(report.color, '#6cb4ff');
-  assert.ok(Math.hypot(report.from.x - INBOX.x, report.from.y - INBOX.y) < 80, 'it starts where the worker stands at the inbox');
+  assert.ok(Math.hypot(report.from.x - INBOX.x, report.from.y - INBOX.y) < 300, 'it starts where the worker stands in the office');
   step(sim, 1);
   assert.equal(sim.handoffs.length, 0);
 
   // Fast-forwarding (replay scrub) records none, and reset() clears the list.
   sim.instant = true;
   sim.spawn(worker('quiet', { parentWorker: 'kid' }));
+  step(sim, 3);
   assert.equal(sim.handoffs.length, 0);
   sim.instant = false;
-  sim.spawn(worker('loud', { parentWorker: 'kid' }));
-  assert.equal(sim.handoffs.length, 1);
   sim.reset();
   assert.deepEqual(sim.handoffs, []);
 });
 
-simTest('a packed room spreads out: no two workers stand on the same spot', ({ FloorSim, SLOTS, OVERFLOW, ROOMS, BODY }) => {
-  for (const station of Object.keys(SLOTS)) {
-    const sim = new FloorSim(FROZEN);
-    const room = ROOMS[station];
-    const total = SLOTS[station].length + OVERFLOW[station].length;
-    const seen = new Map();
-    for (let i = 0; i < total + 6; i++) {
-      sim.spawn(worker(station + i));
-      const w = sim.workers.get(station + i);
-      const s = sim.claimSlot(w, station);
-      assert.ok(s.x > room.x + 10 && s.x < room.x + room.w - 10 && s.y > room.y + 10 && s.y < room.y + room.h - 10, `${station} spot ${i} is inside the room`);
-      const key = `${s.x},${s.y}`;
-      assert.ok(!seen.has(key), `${station}: worker ${i} stacks exactly on worker ${seen.get(key)}`);
-      // Inside the two rows everyone keeps a full body width; only the doubled-up extras may be closer.
-      if (i < total) for (const k of seen.keys()) { const [x, y] = k.split(',').map(Number); assert.ok(Math.hypot(x - s.x, y - s.y) >= BODY, `${station}: workers at ${k} and ${key} overlap`); }
-      seen.set(key, i);
-      if (i < total) assert.ok(w.slot.i >= 0 && w.slot.owned === (i < SLOTS[station].length), 'own slots first, then the overflow row');
-      else assert.equal(w.slot.i, -1, 'past both rows workers double up, nudged apart');
-    }
-    // Everyone leaving frees every spot.
-    for (const w of sim.workers.values()) sim.releaseSlot(w);
-    assert.ok(sim.slotUse[station].every((u) => u == null) && sim.overUse[station].every((u) => u == null));
+// Do two convex shapes overlap? (Touching edges do not count.)
+function overlap(A, B) {
+  for (const P of [A, B]) for (let i = 0; i < P.length; i++) {
+    const nx = P[(i + 1) % P.length].y - P[i].y, ny = P[i].x - P[(i + 1) % P.length].x;
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (const p of A) { const d = p.x * nx + p.y * ny; a0 = Math.min(a0, d); a1 = Math.max(a1, d); }
+    for (const p of B) { const d = p.x * nx + p.y * ny; b0 = Math.min(b0, d); b1 = Math.max(b1, d); }
+    if (a1 <= b0 + 1e-6 || b1 <= a0 + 1e-6) return false;
   }
-});
+  return true;
+}
+const rectOf = (p) => [{ x: p.x0, y: p.y0 }, { x: p.x1, y: p.y0 }, { x: p.x1, y: p.y1 }, { x: p.x0, y: p.y1 }];
 
-simTest('floor data: every standing spot is on open floor in both views and a body width from the next', ({ standSpots, propsAt, PROPS, ROOMS, BODY, DESKS, deskSpot }) => {
+simTest('floor data: every standing footprint is clear of furniture in both views, of walls and of every other footprint', ({ standSpots, footprint, FOOT, CLEAR, PROPS, ROOMS, DESKS, DESK_PLACES, deskSpot, SLOTS, OVERFLOW, POOLS, BREAK_SPOTS }) => {
+  assert.deepEqual(FOOT, { half: 30, front: 30, back: 26 });
   const spots = standSpots();
-  assert.ok(spots.length > 100);
-  const CLEAR = 10; // px of air between a standing spot and any furniture edge
+  assert.equal(spots.length, 1 + Object.values(SLOTS).flat().length + Object.values(OVERFLOW).flat().length + POOLS.pickup.spots.length + POOLS.inbox.spots.length + BREAK_SPOTS.length + DESK_PLACES);
+  // footprint(): a FOOT-sized rectangle turned to face where the worker looks.
+  const f = footprint({ x: 100, y: 100, face: [200, 100] }); // facing east
+  assert.deepEqual([Math.min(...f.map((p) => p.x)), Math.max(...f.map((p) => p.x)), Math.min(...f.map((p) => p.y)), Math.max(...f.map((p) => p.y))].map(Math.round), [100 - FOOT.back, 100 + FOOT.front, 100 - FOOT.half, 100 + FOOT.half]);
+
+  const WALL = 4; // px of air between a footprint and a wall
   for (const s of spots) {
+    if (s.kind === 'foreman') continue; // he sits on his pouf, behind his desk
+    const fp = footprint(s);
     const r = ROOMS[s.room];
-    assert.ok(s.x > r.x + 14 && s.x < r.x + r.w - 14 && s.y > r.y + 14 && s.y < r.y + r.h - 14, `${s.kind} spot ${s.x},${s.y} is inside ${s.room}, off the walls`);
-    if (s.kind === 'foreman') continue; // he sits in his chair, behind his desk
-    const hit = propsAt(s.x, s.y, CLEAR);
-    assert.deepEqual(hit.map((p) => `${p.name} (${p.view})`), [], `${s.kind} spot ${s.x},${s.y} in ${s.room} is clear of furniture`);
+    for (const c of fp) assert.ok(c.x >= r.x + WALL && c.x <= r.x + r.w - WALL && c.y >= r.y + WALL && c.y <= r.y + r.h - WALL, `${s.kind} spot ${s.x},${s.y} in ${s.room}: the footprint keeps ${WALL} px off the walls (corner ${c.x.toFixed(0)},${c.y.toFixed(0)})`);
+    for (const p of PROPS) {
+      if (p.room !== s.room || !overlap(fp, rectOf(p))) continue;
+      // The one allowance: a worker at a standing desk has their hands on it. scene3d.js puts the near edge of the
+      // desk 27 px from the worker's centre, 3 px inside FOOT.front.
+      const ownDesk = s.kind === 'desk' && s.desk < DESKS.length && p.name === 'desk' && Math.abs((p.x0 + p.x1) / 2 - s.x) < 1 && s.y - FOOT.front >= p.y1 - 6;
+      assert.ok(ownDesk, `${s.kind} spot ${s.x},${s.y} in ${s.room}: the footprint touches ${p.name} (${p.view})`);
+    }
   }
   for (let a = 0; a < spots.length; a++) for (let b = a + 1; b < spots.length; b++) {
-    const d = Math.hypot(spots[a].x - spots[b].x, spots[a].y - spots[b].y);
-    assert.ok(d >= BODY, `${spots[a].kind} ${spots[a].x},${spots[a].y} and ${spots[b].kind} ${spots[b].x},${spots[b].y} are ${d.toFixed(0)} px apart`);
+    if (spots[a].room !== spots[b].room) continue;
+    assert.ok(!overlap(footprint(spots[a]), footprint(spots[b])), `${spots[a].kind} ${spots[a].x},${spots[a].y} and ${spots[b].kind} ${spots[b].x},${spots[b].y} in ${spots[a].room}: footprints overlap`);
+    assert.ok(Math.hypot(spots[a].x - spots[b].x, spots[a].y - spots[b].y) >= CLEAR + 4);
   }
   // The props table is well formed and every prop is inside its room.
   for (const p of PROPS) {
@@ -299,38 +358,65 @@ simTest('floor data: every standing spot is on open floor in both views and a bo
     assert.ok(['3d', '2d', 'both'].includes(p.view) && p.x1 > p.x0 && p.y1 > p.y0, p.name);
     assert.ok(p.x0 >= r.x && p.x1 <= r.x + r.w && p.y0 >= r.y && p.y1 <= r.y + r.h, `${p.name} (${p.view}) lies inside ${p.room}`);
   }
-  // Desks: both rows drawn by both views, chairs side by side with room to sit.
+  // Desks: one row drawn by both views; past the last desk and the places by the south wall there is nowhere.
   assert.equal(PROPS.filter((p) => p.name === 'desk').length, DESKS.length * 2);
-  assert.ok(deskSpot(6).y - deskSpot(0).y >= 2 * BODY, 'facing rows leave a walkway between the chairs');
+  assert.equal(deskSpot(DESK_PLACES), null);
+  assert.ok(deskSpot(DESKS.length).y - deskSpot(0).y >= 2 * (CLEAR + 4), 'there is a walkway between the desks and the places by the wall');
 });
 
 const crossed = (pts) => [...new Set(pts.map((p) => `${p.room}: ${p.name} (${p.view})`))].sort();
-simTest('routes inside a room go around the furniture and never through a wall', ({ roomLeg, propCrossings, standSpots, doorOf, ROOMS, LOBBY_GATE, LOBBY_IN }) => {
+// The closest a polyline comes to a point.
+function reach(pts, q) {
+  let m = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], vx = b.x - a.x, vy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((q.x - a.x) * vx + (q.y - a.y) * vy) / (vx * vx + vy * vy || 1)));
+    m = Math.min(m, Math.hypot(q.x - a.x - vx * t, q.y - a.y - vy * t));
+  }
+  return m;
+}
+simTest('routes inside a room go around the furniture, never through a wall, and clear of everyone standing there', ({ roomLeg, propCrossings, standSpots, doorOf, ROOMS, CLEAR, LOBBY_GATE, LOBBY_IN, FOREMAN_SEAT }) => {
   const bad = new Map();
   let legs = 0;
-  for (const s of standSpots()) {
+  const all = standSpots();
+  for (const s of all) {
     if (s.kind === 'foreman') continue;
     const door = doorOf(s.room);
+    // The worst case: every other spot in the room is taken. The way in and the way out still keep CLEAR + 2 from
+    // each of them, so a full room never traps anyone or forces a squeeze.
+    const others = all.filter((o) => o.room === s.room && o !== s);
     for (const [from, to] of [[door, s], [s, door]]) {
-      const pts = [from, ...roomLeg(s.room, from, to)];
-      legs++;
-      assert.deepEqual([pts[pts.length - 1].x, pts[pts.length - 1].y], [to.x, to.y], 'the leg ends exactly on its target');
-      const r = ROOMS[s.room];
-      for (const p of pts) assert.ok(p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h, `${s.room}: the leg stays inside the room (${p.x},${p.y})`);
-      for (const c of crossed(propCrossings(pts))) bad.set(c, (bad.get(c) || 0) + 1);
+      for (const standers of [[], others]) {
+        const pts = [from, ...roomLeg(s.room, from, to, standers)];
+        legs++;
+        assert.deepEqual([pts[pts.length - 1].x, pts[pts.length - 1].y], [to.x, to.y], 'the leg ends exactly on its target');
+        const r = ROOMS[s.room];
+        for (const p of pts) assert.ok(p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h, `${s.room}: the leg stays inside the room (${p.x},${p.y})`);
+        for (const c of crossed(propCrossings(pts))) bad.set(c, (bad.get(c) || 0) + 1);
+        for (const o of standers) assert.ok(reach(pts, o) >= CLEAR + 2, `${s.room}: the way ${from === door ? 'to' : 'from'} ${s.kind} ${s.x},${s.y} passes ${reach(pts, o).toFixed(1)} px from ${o.kind} ${o.x},${o.y}`);
+      }
     }
   }
   assert.ok(legs > 200);
   assert.deepEqual([...bad.keys()], [], 'no route cuts through furniture in either view');
-  // In and out by the street door.
-  const exit = [doorOf('lobby'), ...roomLeg('lobby', doorOf('lobby'), LOBBY_GATE)];
-  assert.deepEqual(propCrossings(exit), []);
-  const enter = roomLeg('lobby', LOBBY_IN, { x: 125, y: 527 });
-  assert.deepEqual(propCrossings(enter), []);
-  assert.ok(enter[0].y > 494 && enter[0].y < 556, 'arrivals come in through the street doorway, not the wall');
+  // In and out by the street door, whoever is at the ticket machine.
+  const queue = all.filter((o) => o.kind === 'pickup');
+  for (const standers of [[], queue]) {
+    const exit = [doorOf('lobby'), ...roomLeg('lobby', doorOf('lobby'), LOBBY_GATE, standers)];
+    assert.deepEqual(propCrossings(exit), []);
+    for (const o of standers) assert.ok(reach(exit, o) >= CLEAR + 2, 'the way out passes clear of the ticket queue');
+  }
+  for (const s of queue) {
+    const enter = [LOBBY_IN, ...roomLeg('lobby', LOBBY_IN, s, queue.filter((o) => o !== s))];
+    assert.deepEqual(propCrossings(enter), []);
+    const wallY = LOBBY_IN.y + ((ROOMS.lobby.x - LOBBY_IN.x) / (enter[1].x - LOBBY_IN.x)) * (enter[1].y - LOBBY_IN.y); // where the first stretch crosses the west wall
+    assert.ok(wallY > 494 && wallY < 556, `arrivals come in through the street doorway, not the wall (y ${wallY.toFixed(0)})`);
+    for (const o of queue) if (o !== s) assert.ok(reach(enter, o) >= CLEAR + 2, 'the way in passes clear of the other place at the machine');
+  }
+  assert.ok(FOREMAN_SEAT.y < 160);
 });
 
-simTest('a full walk: aisles between rooms, tagged legs inside them, ending on the spot', ({ FloorSim, SLOTS, propCrossings, ROOMS, UA, LA }) => {
+simTest('a full walk: out by the door, along the keep-right lanes, in by the door, ending on the spot', ({ FloorSim, SLOTS, propCrossings, ROOMS, doorOf, LA, KEEP }) => {
   const sim = new FloorSim(FROZEN);
   sim.spawn(worker('a'));
   const a = sim.workers.get('a');
@@ -338,13 +424,13 @@ simTest('a full walk: aisles between rooms, tagged legs inside them, ending on t
   assert.equal(a.spot.desk, 0);
   const target = sim.claimSlot(a, 'planning');
   const path = sim.pathTo(a, target);
-  assert.deepEqual([path[path.length - 1].x, path[path.length - 1].y], SLOTS.planning[0]);
+  assert.deepEqual([path[path.length - 1].x, path[path.length - 1].y], SLOTS.planning[0].slice(0, 2));
   assert.deepEqual(propCrossings([{ x: a.x, y: a.y }, ...path]), []);
-  const inRoom = (p, key) => { const r = ROOMS[key]; return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; };
-  for (const p of path) {
-    if (p.room) assert.ok(inRoom(p, p.room), 'tagged points are inside their room');
-    else assert.ok(Object.keys(ROOMS).every((k) => !inRoom(p, k) || p.y === ROOMS[k].y || p.y === ROOMS[k].y + ROOMS[k].h) && p.y > UA - 60 && p.y < LA + 60, `untagged points are doors and aisles (${p.x},${p.y})`);
-  }
+  const has = (p) => path.some((q) => q.x === p.x && q.y === p.y);
+  assert.ok(has(doorOf('pods')) && has(doorOf('planning')), 'the walk goes through both doors');
+  assert.ok(path.some((q) => q.y === LA - KEEP), 'westbound along the lower aisle means its north lane');
+  const inRoom = (p, key) => { const r = ROOMS[key]; return p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h; };
+  for (const p of path) assert.ok(Object.keys(ROOMS).every((k) => k === 'pods' || k === 'planning' || !inRoom(p, k)), `the walk enters no other room (${p.x},${p.y})`);
 });
 
 // A clock the test moves by hand.
@@ -477,29 +563,37 @@ simTest('an idle worker takes a break at a free spot, one worker per spot', ({ F
   assert.ok([...sim.workers.values()].every((w) => w.gone));
 });
 
-simTest('a break never blocks or delays a queued tool', ({ FloorSim, BREAK_AFTER, SLOTS }) => {
+simTest('a break never holds up a queued tool for long', ({ FloorSim, BREAK_AFTER, SLOTS }) => {
   // Reference: a worker who is called from their desk.
-  const timeToWork = (prepare) => {
+  const timeToWork = (prepare, standing) => {
     const sim = new FloorSim(FROZEN);
     sim.spawn(worker('a'));
     const a = sim.workers.get('a');
     prepare(sim, a);
     sim.tool('a', { toolId: 't1', station: 'engine', summary: '$ ls', name: 'Bash' });
     sim.update(DT);
-    assert.equal(a.cur.kind, 'tool', 'the tool starts on the very next frame');
-    assert.notEqual(a.carry, 'cup');
-    assert.equal(a.breakSpot, null);
-    assert.ok(sim.breakUse.every((u) => !u), 'the break spot is free again');
+    if (standing) {
+      assert.equal(a.cur.kind, 'tool', 'the tool starts on the very next frame');
+      assert.notEqual(a.carry, 'cup');
+      assert.equal(a.breakSpot, null);
+      assert.ok(sim.breakUse.every((u) => !u), 'the break spot is free again');
+    } else {
+      // A walk that is under way is finished first: everyone else has planned around it.
+      assert.equal(a.cur.kind, 'break');
+      assert.ok(a.cur.cut, 'but the break itself is called off');
+    }
     let t = DT;
-    while (!(a.state === 'work' && !a.path.length) && t < 60) { sim.update(DT); t += DT; }
-    assert.deepEqual([a.x, a.y], SLOTS.engine[a.slot.i]);
+    while (!(a.state === 'work' && !a.path.length) && t < 60) { sim.update(DT); t += DT; assert.notEqual(a.state, 'break', 'no standing around with a cup once work has arrived'); }
+    assert.deepEqual([a.x, a.y], SLOTS.engine[a.slot.i].slice(0, 2));
+    assert.ok(sim.breakUse.every((u) => !u), 'the break spot is free again');
+    assert.equal(sim.squeezes, 0);
     return t;
   };
-  const fromDesk = timeToWork((sim) => step(sim, 9));
+  const fromDesk = timeToWork((sim) => step(sim, 9), true);
   const until = (sim, a, cond) => { for (let i = 0; i < 3000 && !cond(); i++) sim.update(DT); assert.ok(cond()); };
-  const onBreak = timeToWork((sim, a) => until(sim, a, () => a.state === 'break'));
-  const walkingThere = timeToWork((sim, a) => { until(sim, a, () => a.cur && a.cur.kind === 'break'); step(sim, 0.8); assert.ok(a.path.length); });
-  const walkingBack = timeToWork((sim, a) => { until(sim, a, () => a.cur && a.cur.kind === 'break' && a.cur.back); step(sim, 0.8); assert.ok(a.path.length); });
+  const onBreak = timeToWork((sim, a) => until(sim, a, () => a.state === 'break'), true);
+  const walkingThere = timeToWork((sim, a) => { until(sim, a, () => a.cur && a.cur.kind === 'break' && a.path.length); step(sim, 0.4); assert.ok(a.path.length); }, false);
+  const walkingBack = timeToWork((sim, a) => { until(sim, a, () => a.cur && a.cur.kind === 'break' && a.cur.back && a.path.length); step(sim, 0.4); assert.ok(a.path.length); }, false);
   for (const [name, t] of [['on a break', onBreak], ['walking to a break', walkingThere], ['walking back', walkingBack]]) {
     assert.ok(t < fromDesk + 4, `${name}: reaches the station in ${t.toFixed(1)} s (from the desk: ${fromDesk.toFixed(1)} s)`);
   }
@@ -517,10 +611,10 @@ simTest('settle() and done() clear a break', ({ FloorSim, deskSpot }) => {
   assert.ok(sim.breakUse.every((u) => !u));
 });
 
-// ---------- nobody phases through anybody: a whole seeded rush hour on the floor ----------
+// ---------- nobody phases through anybody: whole seeded demos on the floor ----------
 const { Normalizer } = require('../server/normalize');
 const { buildTimeline } = require('../server/demo');
-// The same event-to-floor mapping public/app.js uses.
+
 function feedFloor(sim, ev, names) {
   switch (ev.kind) {
     case 'foreman.thinking': sim.foremanThinking(ev.tokens); break;
@@ -542,66 +636,93 @@ function rushEvents(seed, prompt = 'rush hour') {
   for (const { at, raw } of buildTimeline(prompt, seed).timeline) for (const ev of n.feed(raw)) out.push({ at: at / 1000, ev });
   return out;
 }
-// Checks the floor as it stands right now; returns the closest standing pair for the report.
+// Checks the floor as it stands right now: every pair of visible characters (the Foreman included), standing or
+// walking, is at least CLEAR apart, and nobody stands in furniture. Returns the closest pair for the report.
 function checkFloor(mod, sim, names, when) {
-  const { BODY, propsAt } = mod;
-  const st = sim.standing();
+  const { CLEAR, propsAt } = mod;
+  const all = sim.solids();
   let closest = Infinity;
-  for (let a = 0; a < st.length; a++) {
-    const A = st[a];
-    if (A.w) {
+  for (let a = 0; a < all.length; a++) {
+    const A = all[a];
+    if (A.w && A.standing) {
       const hit = propsAt(A.x, A.y, 4);
       assert.deepEqual(hit.map((p) => `${p.name} (${p.view})`), [], `${when}: ${names.get(A.id)} stands in furniture at ${A.x.toFixed(0)},${A.y.toFixed(0)}`);
     }
-    for (let b = a + 1; b < st.length; b++) {
-      const d = Math.hypot(A.x - st[b].x, A.y - st[b].y);
+    for (let b = a + 1; b < all.length; b++) {
+      const d = Math.hypot(A.x - all[b].x, A.y - all[b].y);
       closest = Math.min(closest, d);
-      assert.ok(d >= BODY - 0.01, `${when}: ${names.get(A.id) || A.id} and ${names.get(st[b].id) || st[b].id} stand ${d.toFixed(1)} px apart at ${A.x.toFixed(0)},${A.y.toFixed(0)}`);
+      assert.ok(d >= CLEAR, `${when}: ${names.get(A.id) || A.id} (${A.standing ? 'standing' : 'walking'}) and ${names.get(all[b].id) || all[b].id} (${all[b].standing ? 'standing' : 'walking'}) are ${d.toFixed(1)} px apart at ${A.x.toFixed(0)},${A.y.toFixed(0)}`);
     }
   }
   return closest;
 }
-// How deep walkers get into furniture and how close they pass each other (measured, for the report).
+// How deep walkers get into furniture (measured, for the report).
 function walkStats(mod, sim, stats) {
-  const solids = sim.solids();
-  for (const c of solids) {
-    if (c.standing || !c.w || c.w.alpha < 1) continue;
+  for (const c of sim.solids()) {
+    if (c.standing || !c.w) continue;
     for (const p of mod.propsAt(c.x, c.y, 0)) {
       const depth = Math.min(c.x - p.x0, p.x1 - c.x, c.y - p.y0, p.y1 - c.y);
       if (depth > stats.deepest) { stats.deepest = depth; stats.where = `${p.name} (${p.view})`; }
     }
-    for (const o of solids) if (o !== c) { const d = Math.hypot(o.x - c.x, o.y - c.y); stats.frames++; if (d < mod.BODY * 0.5) stats.through++; }
   }
 }
-
-simTest('rush hour, seeded: standing characters never overlap and never stand in furniture', (mod, t) => {
-  const { FloorSim } = mod;
-  const events = rushEvents(20261208);
+// Plays a whole demo on the floor, checking every step. Returns what was measured.
+function playDemo(mod, seed, prompt, dt = DT) {
+  const events = rushEvents(seed, prompt);
   const end = events[events.length - 1].at + 45;
-  const sim = new FloorSim(FROZEN);
+  const sim = new mod.FloorSim(FROZEN);
   const names = new Map();
-  const stats = { deepest: 0, where: '', frames: 0, through: 0 };
-  let i = 0, closest = Infinity, mostStanding = 0, tm = 0;
-  sim.prompt('rush hour');
-  while (tm < end) {
+  const out = { sim, names, closest: Infinity, mostVisible: 0, deepest: 0, where: '', lateStart: 0, lateArrive: 0, tools: 0 };
+  const begun = new Set(), arrived = new Set();
+  let i = 0;
+  sim.prompt(prompt);
+  for (let tm = 0; tm < end; tm += dt) {
     while (i < events.length && events[i].at <= tm) feedFloor(sim, events[i++].ev, names);
-    sim.update(DT); tm += DT;
-    closest = Math.min(closest, checkFloor(mod, sim, names, `t=${tm.toFixed(1)}s`));
-    mostStanding = Math.max(mostStanding, sim.standing().length);
-    walkStats(mod, sim, stats);
+    sim.update(dt);
+    out.closest = Math.min(out.closest, checkFloor(mod, sim, names, `${prompt || 'default'} demo seed ${seed} t=${tm.toFixed(2)}s`));
+    out.mostVisible = Math.max(out.mostVisible, sim.solids().length - 1);
+    walkStats(mod, sim, out);
+    // When each tool starts: the worker turns to it (sets off, or begins on the spot), and when they are at the station.
+    for (const w of sim.workers.values()) {
+      const a = w.cur;
+      if (!a || a.kind !== 'tool') continue;
+      if (!begun.has(a) && (w.walk || a.arrived)) { begun.add(a); out.lateStart = Math.max(out.lateStart, sim.time - a.at); }
+      if (a.arrived && !arrived.has(a)) { arrived.add(a); out.lateArrive = Math.max(out.lateArrive, sim.time - a.at); }
+    }
   }
-  assert.equal(names.size, 12);
-  assert.ok([...sim.workers.values()].every((w) => w.gone), 'everyone clocked out by the end');
-  assert.ok(mostStanding >= 9, 'the floor really was busy');
-  assert.ok(sim.slotUse.archive.every((u) => !u) && sim.deskUse.every((u) => u == null) && (sim.poolUse.inbox || []).every((u) => !u) && (sim.poolUse.pickup || []).every((u) => !u), 'every spot was handed back');
-  // Walkers: routes keep out of furniture (a sidestep may graze an edge), and passing straight through
-  // another character (centres closer than half a body) is rare.
-  assert.ok(stats.deepest <= 8, `a walker went ${stats.deepest.toFixed(1)} px into ${stats.where}`);
-  t.diagnostic(`closest standing pair ${closest.toFixed(1)} px; most standing at once ${mostStanding}; deepest walker graze ${stats.deepest.toFixed(1)} px ${stats.where}; walker pass-throughs ${stats.through} of ${stats.frames} walker-pair frames (${((100 * stats.through) / Math.max(1, stats.frames)).toFixed(2)}%)`);
-  assert.ok(stats.through / stats.frames < 0.004, 'walkers do not pass straight through others as a matter of course');
+  out.tools = arrived.size;
+  return out;
+}
+
+for (const seed of [1, 2, 3, 42]) {
+  simTest(`rush hour, seed ${seed}: no two characters within 40 px all shift long, and every tool starts within 6 s`, (mod, t) => {
+    const r = playDemo(mod, seed, 'rush hour', 0.05);
+    const { sim } = r;
+    assert.equal(mod.CLEAR, 40);
+    assert.equal(r.names.size, 12);
+    assert.ok([...sim.workers.values()].every((w) => w.gone), 'everyone clocked out by the end');
+    assert.ok(r.mostVisible >= 9, 'the floor really was busy');
+    assert.ok(r.tools >= 40, `and the tools really were used (${r.tools})`);
+    assert.ok(sim.slotUse.archive.every((u) => !u) && sim.deskUse.every((u) => u == null) && (sim.poolUse.inbox || []).every((u) => !u) && (sim.poolUse.pickup || []).every((u) => !u), 'every spot was handed back');
+    assert.equal(sim.squeezes, 0, 'no walk had to start without a clear way');
+    assert.ok(r.closest >= mod.CLEAR, `closest pair ${r.closest.toFixed(1)} px`);
+    assert.ok(r.lateArrive <= 6, `a tool started ${r.lateArrive.toFixed(1)} s after its event`);
+    assert.ok(r.deepest <= 4, `a walker went ${r.deepest.toFixed(1)} px into ${r.where}`);
+    t.diagnostic(`seed ${seed}: closest pair ${r.closest.toFixed(1)} px; most on the floor at once ${r.mostVisible}; ${r.tools} tools, latest set off ${r.lateStart.toFixed(1)} s and latest at the station ${r.lateArrive.toFixed(1)} s after its event; deepest walker graze ${r.deepest.toFixed(1)} px ${r.where}`);
+  });
+}
+
+simTest('the default demo, seeds 1, 2, 3 and 42: the same guarantee', (mod, t) => {
+  for (const seed of [1, 2, 3, 42]) {
+    const r = playDemo(mod, seed, '');
+    assert.ok([...r.sim.workers.values()].every((w) => w.gone));
+    assert.equal(r.sim.squeezes, 0);
+    assert.ok(r.lateArrive <= 6, `seed ${seed}: a tool started ${r.lateArrive.toFixed(1)} s after its event`);
+    t.diagnostic(`seed ${seed}: closest pair ${r.closest.toFixed(1)} px; latest tool at the station ${r.lateArrive.toFixed(1)} s after its event`);
+  }
 });
 
-simTest('rush hour through a throttled tab (catch-up stepping): the same no-overlap guarantee', (mod) => {
+simTest('rush hour through a throttled tab (catch-up stepping): the same guarantee', (mod) => {
   const { FloorSim } = mod;
   const events = rushEvents(7);
   const end = events[events.length - 1].at + 45;
@@ -609,6 +730,9 @@ simTest('rush hour through a throttled tab (catch-up stepping): the same no-over
   const sim = new FloorSim({ now: clock.now });
   const names = new Map();
   let i = 0;
+  // The planned walks do not depend on the frame rate: check inside the catch-up too, not only on real frames.
+  const realStep = sim.step.bind(sim);
+  sim.step = (dt) => { realStep(dt); checkFloor(mod, sim, names, `throttled, floor time ${sim.time.toFixed(2)}s`); };
   sim.update(0.05);
   // One frame a second; every 20 s the tab is hidden for 9 s.
   for (let tm = 0; tm < end;) {
@@ -616,12 +740,12 @@ simTest('rush hour through a throttled tab (catch-up stepping): the same no-over
     tm += gap; clock.t += gap * 1000;
     while (i < events.length && events[i].at <= tm) feedFloor(sim, events[i++].ev, names);
     sim.update(0.05);
-    checkFloor(mod, sim, names, `throttled t=${tm}s`);
   }
   assert.ok([...sim.workers.values()].every((w) => w.gone));
+  assert.equal(sim.squeezes, 0);
 });
 
-simTest('rush hour fast-forwarded to any point (settle): the same no-overlap guarantee, and the shift plays on', (mod) => {
+simTest('rush hour fast-forwarded to any point (settle): the same guarantee, and the shift plays on', (mod) => {
   const { FloorSim } = mod;
   const events = rushEvents(99);
   const last = events[events.length - 1].at;
@@ -642,7 +766,28 @@ simTest('rush hour fast-forwarded to any point (settle): the same no-overlap gua
       checkFloor(mod, sim, names, `settled at ${cut}s, now t=${tm.toFixed(1)}s`);
     }
     assert.ok([...sim.workers.values()].every((w) => w.gone));
+    assert.equal(sim.squeezes, 0);
   }
+});
+
+simTest('more hires than Crew Desks has places: the extra ones wait outside, out of sight, for a place', (mod) => {
+  const { FloorSim, DESK_PLACES } = mod;
+  const sim = new FloorSim(FROZEN);
+  const names = new Map();
+  const n = DESK_PLACES + 4;
+  for (let i = 0; i < n; i++) { names.set('w' + i, 'w' + i); sim.spawn(worker('w' + i)); }
+  step(sim, 40, () => { checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`); assertDesksUnique(sim); });
+  const all = [...sim.workers.values()];
+  assert.equal(all.filter((w) => w.state !== 'hidden').length, DESK_PLACES, 'everyone with a place is in');
+  assert.equal(all.filter((w) => w.state === 'hidden' && !w.hasDesk).length, 4, 'the rest are still outside');
+  // Places free up as people clock out, and the waiting ones come in.
+  for (let i = 0; i < 4; i++) sim.done('w' + i, 'completed');
+  step(sim, 40, () => { checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`); assertDesksUnique(sim); });
+  assert.equal(all.filter((w) => !w.gone && w.state !== 'hidden' && w.hasDesk).length, DESK_PLACES);
+  for (let i = 4; i < n; i++) sim.done('w' + i, 'completed');
+  step(sim, 90, () => checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`));
+  assert.ok(all.every((w) => w.gone));
+  assert.equal(sim.squeezes, 0);
 });
 
 simTest('the default demo and the rush hour demo each show a worker on a break, cut short by their first tool', (mod) => {
@@ -661,5 +806,6 @@ simTest('the default demo and the rush hour demo each show a worker on a break, 
     assert.ok(atSpot >= 3, `${prompt || 'default'} demo, seed ${seed}: someone stands on a break with a cup for a few seconds (got ${atSpot.toFixed(1)} s)`);
     assert.ok(who.toolCount > 0 && who.gone, `the worker who took the break (${spotKey}) went on to do their job and clocked out`);
     assert.ok([...sim.workers.values()].every((w) => w.gone));
+    assert.equal(sim.squeezes, 0);
   }
 });

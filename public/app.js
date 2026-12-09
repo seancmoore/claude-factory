@@ -1134,7 +1134,8 @@ function openHall(tab, o = {}) {
   $('hall').classList.remove('hidden');
   renderHall();
 }
-// Every way out of the Hiring hall (✕, Esc, backdrop, switching tabs) comes through here.
+// Every way out of the Hiring hall (✕, Esc, backdrop) comes through here. Switching tabs and picking another row
+// in a list ask confirmDiscard() the same way.
 function closeHall() {
   if (hall.dirty && !confirmDiscard('close')) return;
   hall.dirty = false; hall.draft = null; hall.draftProfile = null; hall.warned = false;
@@ -1148,7 +1149,7 @@ function confirmDiscard(how) {
   hall.warned = true;
   m.classList.remove('ok');
   m.classList.add('warn');
-  m.textContent = how === 'tab' ? 'Unsaved changes. Click the tab again to discard them.' : 'Unsaved changes. Close again to discard them.';
+  m.textContent = how === 'tab' ? 'Unsaved changes. Click the tab again to discard them.' : how === 'row' ? 'Unsaved changes. Click again to discard them.' : 'Unsaved changes. Close again to discard them.';
   m.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 200 });
   return false;
 }
@@ -1229,7 +1230,10 @@ function renderFactories(body) {
         </div>
       </div>
     </div>`;
-  body.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { hall.profileId = b.dataset.p; hall.draftProfile = null; hall.dirty = false; renderHall(); }));
+  body.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => {
+    if (hall.dirty && b.dataset.p !== hall.profileId && !confirmDiscard('row')) return;
+    hall.profileId = b.dataset.p; hall.draftProfile = null; hall.dirty = false; hall.warned = false; renderHall();
+  }));
   const read = () => {
     markHallDirty();
     d.icon = $('pfIcon').value.trim() || '🏭'; d.name = $('pfName').value.trim(); d.brief = $('pfBrief').value; d.mode = $('pfMode').value; d.model = $('pfModel').value;
@@ -1287,12 +1291,14 @@ function renderCrewTab(body) {
       <div class="hall-edit">${editing ? hireEditor(editing, inFactories(editing.id)) : crewIntro()}</div>
     </div>`;
   body.querySelectorAll('.hl-item[data-h]').forEach((b) => (b.onclick = () => {
+    if (hall.dirty && !confirmDiscard('row')) return;
+    hall.warned = false;
     hall.hireId = b.dataset.h;
     hall.draft = b.dataset.h === '__new' ? blankHire() : null;
     hall.dirty = false;
     renderHall();
   }));
-  body.querySelectorAll('[data-tpl]').forEach((b) => (b.onclick = () => { hall.hireId = '__new'; hall.draft = blankHire(TEMPLATES[+b.dataset.tpl]); hall.dirty = false; renderHall(); }));
+  body.querySelectorAll('[data-tpl]').forEach((b) => (b.onclick = () => { if (hall.dirty && !confirmDiscard('row')) return; hall.warned = false; hall.hireId = '__new'; hall.draft = blankHire(TEMPLATES[+b.dataset.tpl]); hall.dirty = false; renderHall(); }));
   if (editing) bindHireEditor(editing);
 }
 function crewIntro() {

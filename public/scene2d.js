@@ -60,7 +60,7 @@ export class Scene2D extends FloorSim {
   constructor(canvas, opts = {}) {
     super(opts);
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d');
+    this.ctx = canvas.getContext('2d', { alpha: false }); // every frame paints the whole canvas
     this.themeName = 'night';
     this.T = THEMES.night;
     this.cam = { x: W / 2, y: H / 2, z: 1, tx: W / 2, ty: H / 2, tz: 1, fitted: true };
@@ -75,7 +75,7 @@ export class Scene2D extends FloorSim {
       this.last = now;
       if (!document.hidden) {
         this.update(dt * this.speed, dt);
-        if (this.active) this.draw();
+        if (this.active) { this.draw(); this.watchPerf(now); }
       }
       requestAnimationFrame(loop);
     };
@@ -95,10 +95,29 @@ export class Scene2D extends FloorSim {
     super.update(dt);
   }
 
+  // The blueprint's cost is filling pixels, not script. While a shift is on the floor and the frame rate is under
+  // 45, the canvas drops to one backing pixel per CSS pixel; it goes back to full sharpness once the floor is empty.
+  watchPerf(now) {
+    const p = this.perf2 || (this.perf2 = { frames: 0, since: now, idleSince: 0 });
+    let busy = false;
+    for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden') { busy = true; break; }
+    if (!busy) {
+      p.frames = 0; p.since = now;
+      if (this.dprCap) { if (!p.idleSince) p.idleSince = now; else if (now - p.idleSince > 4000) { this.dprCap = 0; this.static = null; this.resize(); } }
+      return;
+    }
+    p.idleSince = 0;
+    p.frames++;
+    if (now - p.since < 2000) return;
+    const fps = (p.frames * 1000) / (now - p.since);
+    p.frames = 0; p.since = now;
+    if (!this.dprCap && fps < 45 && (window.devicePixelRatio || 1) > 1) { this.dprCap = 1; this.static = null; this.resize(); }
+  }
+
   // ---------- camera / input ----------
   resize() {
     const el = this.canvas.parentElement;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = Math.min(this.dprCap || 2, window.devicePixelRatio || 1);
     this.dpr = dpr;
     this.cw = el.clientWidth; this.ch = el.clientHeight;
     this.canvas.width = Math.round(this.cw * dpr);
@@ -142,10 +161,10 @@ export class Scene2D extends FloorSim {
   toWorld(sx, sy) { const c = this.cam; return { x: (sx - this.cw / 2) / c.z + c.x, y: (sy - this.ch / 2) / c.z + c.y }; }
   pick(sx, sy) {
     const p = this.toWorld(sx, sy);
-    let best = null, bd = 26 * (this.k || 1);
+    let best = null, bd = 26 * (this.sk || 1);
     for (const w of this.workers.values()) {
       if (w.gone || w.state === 'hidden') continue;
-      const d = Math.hypot(w.x - p.x, w.y - 18 * (this.k || 1) - p.y);
+      const d = Math.hypot(w.x - p.x, w.y - 18 * (this.sk || 1) - p.y);
       if (d < bd) { bd = d; best = w.id; }
     }
     if (!best && Math.hypot(FOREMAN_POS.x - p.x, FOREMAN_POS.y - 20 - p.y) < 34) best = 'foreman';
@@ -194,6 +213,10 @@ export class Scene2D extends FloorSim {
 
     // Keep sprites, bubbles and tags readable when zoomed out.
     this.k = Math.max(1, Math.min(2.1, 0.95 / cam.z));
+    // Sprites grow far less than text: a worker is 54 floor px wide at scale 1 and must stay inside the 60 px floor
+    // footprint (FOOT in sim.js) at every zoom.
+    this.sk = Math.min(this.k, 1.1);
+    this.frame = (this.frame || 0) + 1;
     const sh = this.sheet;
     const want = Math.min(2.2, s, Math.sqrt(11e6 / (sh.w * sh.h)));
     if (!this.static || Math.abs(want - this.staticScale) / this.staticScale > 0.2) this.buildStatic(want);
@@ -207,15 +230,15 @@ export class Scene2D extends FloorSim {
     let foremanDrawn = false;
     for (const w of ents) {
       if (!foremanDrawn && w.y > FOREMAN_POS.y + 72) { this.drawForeman(ctx); foremanDrawn = true; }
-      this.scaled(ctx, w.x, w.y, this.k, () => this.drawWorker(ctx, w));
+      this.drawWorker(ctx, w);
     }
     if (!foremanDrawn) this.drawForeman(ctx);
     this.drawParticles(ctx);
     this.drawPipes(ctx);
-    this.drawHandoffs(ctx);
-    for (const w of ents) this.scaled(ctx, w.x, w.y, this.k, () => this.drawNameTag(ctx, w));
+    for (const w of ents) this.drawNameTag(ctx, w);
     this.drawStationBadges(ctx);
     this.drawBubbles(ctx, ents);
+    this.drawHandoffs(ctx); // over sprites, tags and bubbles: a hand-off is short-lived and must be seen
     this.drawFloaters(ctx);
   }
 
@@ -224,6 +247,7 @@ export class Scene2D extends FloorSim {
   // bubble that would cover a room title is lifted clear of it.
   drawBubbles(ctx, ents) {
     const k = this.k, t = this.time, kf = Math.max(1, k * 0.8);
+    const up = (50 * this.sk + 8 * k) / k; // bubble height above the feet, in bubble units: just over the sprite's head
     const placed = [];
     const hit = (a, b, pad = 0) => a[0] < b[2] + pad && a[2] > b[0] - pad && a[1] < b[3] + pad && a[3] > b[1] - pad;
     const titles = Object.values(this.titleRects || {});
@@ -231,7 +255,7 @@ export class Scene2D extends FloorSim {
     if (fb) {
       const fr = this.bubbleRect(ctx, fb, FOREMAN_POS.x, FOREMAN_POS.y, 74, kf, true);
       placed.push(fr);
-      this.scaled(ctx, FOREMAN_POS.x, FOREMAN_POS.y, kf, () => this.drawBubble(ctx, FOREMAN_POS.x, FOREMAN_POS.y - 74, fb, '#e2bd6a', true));
+      this.stampBubble(ctx, FOREMAN_POS.x, FOREMAN_POS.y, -74, kf, fb, '#e2bd6a', true, false);
     }
     const cands = [];
     for (const w of ents) {
@@ -246,7 +270,7 @@ export class Scene2D extends FloorSim {
     const shown = [];
     for (const c of cands) {
       const { w, b, sel } = c;
-      let rect = this.bubbleRect(ctx, b, w.x, w.y, 58, k, sel);
+      let rect = this.bubbleRect(ctx, b, w.x, w.y, up, k, sel);
       let lift = 0;
       for (const tr of titles) if (hit(rect, tr, 2)) { lift = Math.max(lift, rect[3] - tr[1] + 5); }
       if (lift) rect = [rect[0], rect[1] - lift, rect[2], rect[3] - lift];
@@ -261,17 +285,20 @@ export class Scene2D extends FloorSim {
       if (ok) { placed.push(rect); shown.push([c, lift]); }
       else {
         // collapsed: a small dot above the head
-        const dy = w.y - 60 * k;
+        const dy = w.y - 52 * this.sk - 9 * k;
         ctx.globalAlpha = w.alpha;
-        ctx.fillStyle = 'rgba(20,23,36,0.5)'; ctx.beginPath(); ctx.arc(w.x, dy, 6.2 * k, 0, 7); ctx.fill();
-        ctx.fillStyle = b.kind === 'err' ? '#ff7a7a' : w.color; ctx.beginPath(); ctx.arc(w.x, dy, 4.4 * k, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(20,23,36,0.6)'; ctx.beginPath(); ctx.arc(w.x, dy, 8.6 * k, 0, 7); ctx.fill();
+        ctx.fillStyle = b.kind === 'err' ? '#ff7a7a' : w.color; ctx.beginPath(); ctx.arc(w.x, dy, 6.4 * k, 0, 7); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.beginPath(); ctx.arc(w.x - 2 * k, dy - 2 * k, 1.8 * k, 0, 7); ctx.fill();
         ctx.globalAlpha = 1;
       }
     }
     // oldest first, so the newest bubble is on top where two touch
     for (let i = shown.length - 1; i >= 0; i--) {
       const [c, lift] = shown[i];
-      this.scaled(ctx, c.w.x, c.w.y, k, () => this.drawBubble(ctx, c.w.x, c.w.y - 58 - lift / k, c.b, c.w.color, c.sel, lift > 0));
+      ctx.globalAlpha = c.w.alpha < 1 ? c.w.alpha : 1;
+      this.stampBubble(ctx, c.w.x, c.w.y, -up - lift / k, k, c.b, c.w.color, c.sel, lift > 0);
+      ctx.globalAlpha = 1;
     }
   }
   // World-space rectangle [x0, y0, x1, y1] a bubble takes when drawn `up` above (x, y) at scale k.
@@ -293,24 +320,29 @@ export class Scene2D extends FloorSim {
     const fx = this.arcFx || (this.arcFx = []);
     for (const h of this.handoffs || []) { if (h.seen2d) continue; h.seen2d = true; if (fx.length >= 8) fx.shift(); fx.push({ h, t0: this.time, life: Math.max(1.35, (h.dur || 0.9) * 1.5) }); }
     if (!fx.length) return;
-    const T = this.T, k = this.k;
+    const T = this.T, k = this.k, sk = this.sk;
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (let i = fx.length - 1; i >= 0; i--) {
       const f = fx[i], n = (this.time - f.t0) / f.life;
       if (n >= 1 || n < 0) { fx.splice(i, 1); continue; }
       const h = f.h, hire = h.kind === 'hire';
-      const ax = h.from.x, ay = h.from.y - 26 * k, bx = h.to.x, by = h.to.y - (hire ? 26 * k : 8);
+      const ax = h.from.x, ay = h.from.y - 26 * sk, bx = h.to.x, by = h.to.y - (hire ? 26 * sk : 8);
       const dist = Math.hypot(bx - ax, by - ay);
-      const cx = (ax + bx) / 2, cy = Math.min(ay, by) - (46 + dist * 0.28) * Math.min(k, 1.6);
+      // the curve's control point sits twice as high as the arc's top, so even a 40 px hop rises 45 floor px or more
+      // (a hop that is nearly straight up or down bows out to one side, or it would fold into a single line)
+      const bow = Math.max(0, 60 - Math.abs(bx - ax)) * Math.min(k, 1.5) * (bx < ax ? -1 : 1);
+      const cx = (ax + bx) / 2 + bow, cy = Math.min(ay, by) - Math.max(90, 56 + dist * 0.3) * Math.min(k, 1.5);
       const at = (u) => [(1 - u) * (1 - u) * ax + 2 * u * (1 - u) * cx + u * u * bx, (1 - u) * (1 - u) * ay + 2 * u * (1 - u) * cy + u * u * by];
       const head = ease(Math.min(1, n / 0.36)), tail = ease(Math.max(0, Math.min(1, (n - 0.52) / 0.4)));
       if (head > tail) {
-        ctx.setLineDash([6 * k, 8 * k]);
-        ctx.strokeStyle = T.gold; ctx.lineWidth = 2.6 * k; ctx.globalAlpha = 0.95;
         ctx.beginPath();
         const steps = 22;
         for (let s = 0; s <= steps; s++) { const u = tail + (head - tail) * (s / steps); const [px, py] = at(u); s ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+        // a dark casing under the gold dashes keeps the arc readable over sprites, bubbles and pale floors
+        ctx.strokeStyle = 'rgba(20,23,36,0.6)'; ctx.lineWidth = 6.4 * k; ctx.globalAlpha = 0.9; ctx.stroke();
+        ctx.setLineDash([7 * k, 9 * k]);
+        ctx.strokeStyle = T.gold; ctx.lineWidth = 3.6 * k; ctx.globalAlpha = 1;
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -330,6 +362,44 @@ export class Scene2D extends FloorSim {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
+  }
+
+  // Text and small rounded shapes are slow to draw straight onto a GPU canvas, and a name tag or a speech bubble
+  // looks the same for seconds at a time. stamp() paints such a piece once into a small CPU bitmap (keyed by its
+  // content and the current zoom) and from then on the floor pays for one image. paint(g) draws in local units
+  // inside a bw x bh box; the box lands at world (x, y), scaled by k.
+  stamp(ctx, key, x, y, bw, bh, k, paint, q = 1.25) {
+    const res = Math.min(4, Math.ceil(k * this.cam.z * this.dpr * q * 4) / 4);
+    const cache = this.stamps || (this.stamps = new Map());
+    const id = key + '@' + res;
+    let c = cache.get(id);
+    if (!c) {
+      if (cache.size > 220) cache.clear();
+      c = document.createElement('canvas');
+      c.width = Math.max(1, Math.ceil(bw * res)); c.height = Math.max(1, Math.ceil(bh * res));
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.setTransform(res, 0, 0, res, 0, 0);
+      paint(g);
+      cache.set(id, c);
+    }
+    ctx.drawImage(c, x, y, bw * k, bh * k);
+  }
+  // An axolotl drawn through its own bitmap (see drawWorker). holder keeps the bitmap; o is drawAxo's options.
+  axoBitmap(holder, scale, o) {
+    const res = Math.min(4, Math.ceil(scale * this.cam.z * this.dpr * 1.25 * 8) / 8);
+    let sp = holder.sprite;
+    if (!sp) { const c = document.createElement('canvas'); sp = holder.sprite = { c, g: c.getContext('2d', { willReadFrequently: true }), n: (this.spriteSeq = (this.spriteSeq || 0) + 1), res: 0 }; }
+    if (sp.res !== res || (this.frame + sp.n) % 2 === 0) {
+      const bw = Math.ceil(SPRITE.w * res), bh = Math.ceil(SPRITE.h * res);
+      if (sp.c.width !== bw || sp.c.height !== bh) { sp.c.width = bw; sp.c.height = bh; }
+      const g = sp.g;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, bw, bh);
+      g.setTransform(res, 0, 0, res, SPRITE.ox * res, SPRITE.oy * res);
+      drawAxo(g, { ...o, x: 0, y: 0, scale: 1 });
+      sp.res = res;
+    }
+    return sp.c;
   }
 
   scaled(ctx, ax, ay, k, fn) {
@@ -495,7 +565,6 @@ export class Scene2D extends FloorSim {
     };
     const d = doorOf(key);
     gapH(d.x, d.y, 28, key !== 'pods');
-    if (key === 'pods') for (const dk of DESKS) gapH(dk.x, dk.row === 0 ? r.y : r.y + r.h, 17, false);
     if (key === 'lobby') gapV(r.x, 474, 576, 'double');
     if (key === 'dock') gapV(r.x + r.w, 464, 602, 'roll');
 
@@ -657,15 +726,21 @@ export class Scene2D extends FloorSim {
       if (v < 0.02) continue;
       const r = ROOMS[key];
       const st = STATIONS[key];
-      const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-      const gr = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(r.w, r.h) * 0.7);
-      gr.addColorStop(0, alpha(st.tint, this.T.lightAlpha * v * 1.4));
-      gr.addColorStop(1, alpha(st.tint, 0));
-      ctx.fillStyle = gr;
-      rr(ctx, r.x, r.y, r.w, r.h, 22); ctx.fill();
-      ctx.strokeStyle = alpha(st.tint, 0.8 * v); ctx.lineWidth = 3.5;
-      rr(ctx, r.x, r.y, r.w, r.h, 22); ctx.stroke();
+      // the glow is painted once at full strength into a soft low-resolution bitmap; each frame only fades it
+      const la = Math.min(1, this.T.lightAlpha * 1.4);
+      ctx.globalAlpha = Math.min(1, v);
+      this.stamp(ctx, `light|${key}|${this.themeName}`, r.x - 3, r.y - 3, r.w + 6, r.h + 6, 1, (g) => {
+        const cx = 3 + r.w / 2, cy = 3 + r.h / 2;
+        const gr = g.createRadialGradient(cx, cy, 10, cx, cy, Math.max(r.w, r.h) * 0.7);
+        gr.addColorStop(0, alpha(st.tint, la));
+        gr.addColorStop(1, alpha(st.tint, 0));
+        g.fillStyle = gr;
+        rr(g, 3, 3, r.w, r.h, 22); g.fill();
+        g.strokeStyle = alpha(st.tint, 0.8); g.lineWidth = 3.5;
+        rr(g, 3, 3, r.w, r.h, 22); g.stroke();
+      }, 0.75);
     }
+    ctx.globalAlpha = 1;
   }
 
   drawDynamicProps(ctx) {
@@ -699,7 +774,7 @@ export class Scene2D extends FloorSim {
       const n = i * 12 + c * 4 + j;
       const on = Math.sin(t * (3 + eb * 12) + n * 3.1 + j * 1.7) > (0.4 - eb * 0.6);
       ctx.fillStyle = on ? (n % 3 === 0 ? '#ffc65c' : '#7fe0b0') : alpha('#7fe0b0', 0.18);
-      ctx.beginPath(); ctx.arc(eng.x + 273 + i * 56 + c * 12, eng.y + 28 + j * 13, 2.6, 0, 7); ctx.fill();
+      ctx.fillRect(eng.x + 273 + i * 56 + c * 12 - 2.4, eng.y + 28 + j * 13 - 2.4, 4.8, 4.8); // a square this small reads as a dot and is far cheaper than a circle
     }
     [1420, 1640].forEach((tx, i) => {
       const x = tx - 31, y = eng.y + 196;
@@ -712,7 +787,7 @@ export class Scene2D extends FloorSim {
     const jack = (i, j) => [sw.x + (i < 4 ? 29 : 205) + (i % 4) * 22, sw.y + 21 + j * 11];
     for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
       const lit = Math.sin(t * (1 + sb * 9) + i * 1.3 + j * 2.2) > 0.6 - sb * 0.8;
-      if (lit) { const [jx, jy] = jack(i, j); ctx.fillStyle = alpha('#7ad3e8', 0.95); ctx.beginPath(); ctx.arc(jx, jy, 2.7, 0, 7); ctx.fill(); }
+      if (lit) { const [jx, jy] = jack(i, j); ctx.fillStyle = alpha('#7ad3e8', 0.95); ctx.fillRect(jx - 2.5, jy - 2.5, 5, 5); }
     }
     ctx.lineWidth = 2.4; ctx.lineCap = 'round';
     [['#ff8fb8', 0, 3], ['#ffc65c', 5, 7], ['#7ad3e8', 1, 2]].forEach(([col, a, b], i) => {
@@ -740,8 +815,8 @@ export class Scene2D extends FloorSim {
     ctx.globalAlpha = 1;
     // pod desk screens light up for occupied desks
     for (const w of this.workers.values()) {
-      if (w.gone) continue;
-      const d = DESKS[w.desk % DESKS.length];
+      if (w.gone || w.hasDesk === false || !(w.desk < DESKS.length)) continue; // spare places along the wall have no screen
+      const d = DESKS[w.desk];
       const y = (d.row === 0 ? d.y - 24 : d.y - 16) + (d.row === 0 ? 4 : 10);
       ctx.fillStyle = alpha(w.color, w.state === 'think' ? 0.95 : 0.55);
       rr(ctx, d.x - 13, y + 2, 26, 8, 3); ctx.fill();
@@ -836,9 +911,11 @@ export class Scene2D extends FloorSim {
         ctx.fillStyle = gr; ctx.fillRect(x - 34, y - 1, 28, 28);
         ctx.fillStyle = bg; ctx.fillRect(x - 6, y - 1, tr[2] - x + 12, 28);
       }
-      ctx.font = '700 15px ' + FONT;
-      ctx.fillStyle = alpha(STATIONS[key].tint, 0.95); rr(ctx, x, y, w, 25, 12.5); ctx.fill();
-      ctx.fillStyle = '#1a1d2b'; ctx.fillText(txt, x + 11, y + 17.5);
+      this.stamp(ctx, `badge|${key}|${n}`, x - 1, y - 1, w + 2, 27, 1, (g) => {
+        g.font = '700 15px ' + FONT;
+        g.fillStyle = alpha(STATIONS[key].tint, 0.95); rr(g, 1, 1, w, 25, 12.5); g.fill();
+        g.fillStyle = '#1a1d2b'; g.fillText(txt, 12, 18.5);
+      });
     }
   }
 
@@ -847,14 +924,14 @@ export class Scene2D extends FloorSim {
     const f = this.foreman, T = this.T, t = this.time;
     const x = FOREMAN_POS.x, y = FOREMAN_POS.y;
     const bob = f.state === 'typing' ? Math.sin(t * 18) * 1.2 : Math.sin(t * 2) * 1;
-    const kf = Math.max(1, (this.k || 1) * 0.8);
     const edge = () => { ctx.strokeStyle = T.propLine; ctx.lineWidth = 1.4; ctx.stroke(); };
     ctx.fillStyle = T.prop; rr(ctx, x - 31, y - 64, 62, 80, 18); ctx.fill(); edge();
-    drawAxo(ctx, {
-      x, y: y + 28 + bob, morph: morphOf('gold'), scale: 1.45 * kf, dir: 1, phase: 0, walking: false, blink: f.blink, T, hat: 'crown',
+    const bmp = this.axoBitmap(f, 1.45, {
+      morph: morphOf('gold'), dir: 1, phase: 0, walking: false, blink: f.blink, T, hat: 'crown',
       look: f.state === 'thinking' ? Math.sin(t * 1.5) * 0.6 : 0, arms: f.state === 'typing' ? 'type' : f.state === 'dispatching' ? 'wave' : 'rest', t,
       selected: this.selected === 'foreman' || this.hover === 'foreman', faceMode: f.state === 'thinking' ? 'think' : 'normal', noShadow: true,
     });
+    ctx.drawImage(bmp, x - SPRITE.ox * 1.45, y + 28 + bob - SPRITE.oy * 1.45, SPRITE.w * 1.45, SPRITE.h * 1.45);
     // desk
     ctx.fillStyle = T.shadow; ctx.globalAlpha = 0.45; rr(ctx, x - 127, y + 15, 254, 58, 20); ctx.fill(); ctx.globalAlpha = 1;
     ctx.fillStyle = T.propHi; rr(ctx, x - 128, y + 10, 256, 58, 20); ctx.fill();
@@ -880,22 +957,31 @@ export class Scene2D extends FloorSim {
     ctx.textAlign = 'left';
   }
 
+  // A worker sprite is about forty small paths, and small anti-aliased paths are the slow thing on a GPU canvas.
+  // So each worker is drawn into its own little bitmap (refreshed every other frame, staggered between workers) and
+  // the floor only pays for one image per worker. willReadFrequently keeps those bitmaps on the CPU, where a few
+  // dozen tiny paths cost next to nothing.
   drawWorker(ctx, w) {
-    const T = this.T;
-    ctx.save();
-    ctx.globalAlpha = w.alpha;
+    const T = this.T, sk = this.sk;
     const sel = w.id === this.selected, hov = w.id === this.hover;
+    ctx.globalAlpha = w.alpha;
     if (sel || hov) {
-      ctx.strokeStyle = alpha(w.color, sel ? 0.95 : 0.6); ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.ellipse(w.x, w.y + 2, 22, 8, 0, 0, 7); ctx.stroke();
+      ctx.strokeStyle = alpha(w.color, sel ? 0.95 : 0.6); ctx.lineWidth = 2.5 * sk;
+      ctx.beginPath(); ctx.ellipse(w.x, w.y + 2 * sk, 22 * sk, 8 * sk, 0, 0, 7); ctx.stroke();
     }
     const working = w.state === 'work' && !w.path.length;
-    drawAxo(ctx, {
-      x: w.x, y: w.y, morph: morphOf(w.morph), scale: 1, dir: w.dir, phase: w.phase, walking: w.path.length > 0, blink: w.blink, T,
+    const bmp = this.axoBitmap(w, sk, {
+      morph: morphOf(w.morph), dir: w.dir, phase: w.phase, walking: w.path.length > 0, blink: w.blink, T,
       hat: w.hat, arms: working ? 'work' : w.state === 'think' ? 'chin' : w.state === 'break' && !w.path.length ? 'sip' : 'rest', t: this.time, lane: w.lane || 0,
-      carry: w.carry, faceMode: w.state === 'think' ? 'think' : w.cur && w.cur.result === 'error' ? 'oops' : 'normal', headlamp: w.type === 'Explore' && working,
+      carry: w.carry, faceMode: w.state === 'think' ? 'think' : w.cur && w.cur.result === 'error' ? 'oops' : 'normal',
     });
-    ctx.restore();
+    ctx.drawImage(bmp, w.x - SPRITE.ox * sk, w.y - SPRITE.oy * sk, SPRITE.w * sk, SPRITE.h * sk);
+    if (w.type === 'Explore' && working) {
+      // the explorer's lamp beam reaches past the sprite's bitmap, so it is drawn straight onto the floor
+      ctx.fillStyle = 'rgba(255,240,180,0.18)';
+      ctx.beginPath(); ctx.moveTo(w.x + 4 * sk * w.dir, w.y - 47 * sk); ctx.lineTo(w.x + 44 * sk * w.dir, w.y - 70 * sk); ctx.lineTo(w.x + 50 * sk * w.dir, w.y - 30 * sk); ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   drawNameTag(ctx, w) {
@@ -903,21 +989,42 @@ export class Scene2D extends FloorSim {
     const sel = w.id === this.selected || w.id === this.hover;
     const font = '700 11.5px Inter, "Segoe UI", sans-serif';
     const tw = this.textW(ctx, w.name, font) + 14;
-    ctx.font = font; ctx.textAlign = 'center';
     // a tag that drifts across a room title goes faint so the title stays readable
     const k = this.k || 1, x0 = w.x - (tw / 2) * k, x1 = w.x + (tw / 2) * k, y0 = w.y + 8 * k, y1 = w.y + 24 * k;
     let over = false;
     if (!sel && this.titleRects) for (const key in this.titleRects) { const tr = this.titleRects[key]; if (x0 < tr[2] && x1 > tr[0] && y0 < tr[3] && y1 > tr[1]) { over = true; break; } }
     w.tagFade = lerp(w.tagFade ?? 1, over ? 0.16 : 1, 0.2);
     ctx.globalAlpha = w.alpha * w.tagFade;
-    ctx.fillStyle = sel ? w.color : alpha('#141724', 0.78);
-    rr(ctx, w.x - tw / 2, w.y + 8, tw, 16, 8); ctx.fill();
-    ctx.fillStyle = sel ? '#141724' : '#f3efe6';
-    ctx.fillText(w.name, w.x, w.y + 19.5);
-    ctx.globalAlpha = 1; ctx.textAlign = 'left';
+    this.stamp(ctx, `tag|${w.name}|${sel ? w.color : ''}`, w.x - (tw / 2 + 1) * k, w.y + 7 * k, tw + 2, 18, k, (g) => {
+      g.font = font; g.textAlign = 'center';
+      g.fillStyle = sel ? w.color : alpha('#141724', 0.78);
+      rr(g, 1, 1, tw, 16, 8); g.fill();
+      g.fillStyle = sel ? '#141724' : '#f3efe6';
+      g.fillText(w.name, 1 + tw / 2, 12.5);
+    });
+    ctx.globalAlpha = 1;
   }
 
-  drawBubble(ctx, x, y, b, color, emphasize, lifted) {
+  // A speech bubble through stamp(). (ax, ay) is the speaker's feet, dy the bubble's anchor above them in bubble
+  // units, k the bubble scale. A thinking bubble's three pulsing dots are the only part drawn live.
+  stampBubble(ctx, ax, ay, dy, k, b, color, emphasize, lifted) {
+    if (!b) return;
+    const key = `${b.kind}|${b.text || ''}|${color}|${emphasize ? 1 : 0}|${lifted ? 1 : 0}|${this.themeName}`;
+    if (b.kind === 'think') {
+      const wdt = Math.max(46, b.text ? this.textW(ctx, b.text, '600 10px Inter, sans-serif') + 22 : 46);
+      this.stamp(ctx, key, ax, ay + (dy - 18) * k, wdt + 5, 46, k, (g) => { g.translate(0, 18); this.drawBubble(g, 0, 0, b, color, emphasize, lifted, false); });
+      const t = this.time;
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = alpha('#3a3630', 0.35 + 0.65 * Math.max(0, Math.sin(t * 6 - i * 0.8)));
+        ctx.beginPath(); ctx.arc(ax + (14 + i * 8) * k, ay + (dy - 4) * k, 2.6 * k, 0, 7); ctx.fill();
+      }
+      return;
+    }
+    const bw = this.textW(ctx, clipText(b.text || '', emphasize ? 60 : 34), '600 11.5px Inter, "Segoe UI", sans-serif') + 22;
+    this.stamp(ctx, key, ax - (bw / 2 + 2) * k, ay + (dy - 25) * k, bw + 4, 34, k, (g) => { g.translate(bw / 2 + 2, 25); this.drawBubble(g, 0, 0, b, color, emphasize, lifted); });
+  }
+
+  drawBubble(ctx, x, y, b, color, emphasize, lifted, dots = true) {
     if (!b) return;
     const T = this.T;
     if (b.kind === 'think') {
@@ -930,7 +1037,7 @@ export class Scene2D extends FloorSim {
       const wdt = Math.max(46, label ? this.textW(ctx, label, '600 10px Inter, sans-serif') + 22 : 46);
       ctx.font = '600 10px Inter, sans-serif';
       rr(ctx, x + 2, y - 16, wdt, 24, 12); ctx.fill(); ctx.stroke();
-      for (let i = 0; i < 3; i++) {
+      for (let i = 0; dots && i < 3; i++) {
         ctx.fillStyle = alpha('#3a3630', 0.35 + 0.65 * Math.max(0, Math.sin(t * 6 - i * 0.8)));
         ctx.beginPath(); ctx.arc(x + 14 + i * 8, y - 4, 2.6, 0, 7); ctx.fill();
       }
@@ -954,6 +1061,9 @@ export class Scene2D extends FloorSim {
     ctx.fillText(text, bx + 14, by + 16);
   }
 }
+
+// The bitmap a worker sprite is cached in, in sprite units: big enough for every hat, pose and carried item.
+const SPRITE = { w: 76, h: 78, ox: 38, oy: 70 };
 
 // The 2D axolotl worker. (x, y) is the feet position; o.morph is a palette from MORPHS.
 function drawAxo(ctx, o) {

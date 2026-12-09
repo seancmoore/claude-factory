@@ -16,7 +16,12 @@ It runs on your machine on top of the real `claude` CLI, so you see what your ag
 ## Features
 
 - **3D factory floor** (Three.js, no build step). It has ten rooms with working machines: a satellite dish that spins faster during web searches, pistons and blinking server racks during shell commands, robot arms and a conveyor belt during edits, and a switchboard that lights up for MCP tools. Pneumatic tubes carry tickets, orders and answers between rooms. You can orbit, pan, zoom and follow any worker. There's also a flat **Blueprint** view, and day and night themes.
-- **Axolotl crew.** Twelve color morphs and ten hats, and the hat shows the worker type. Workers walk, carry tools, think with their chin in their hand, glance at the camera and wave when they clock in.
+- **Axolotl crew.** Twelve color morphs and twelve hats (bucket, flower and party hats among them), and the hat shows the worker type. Workers walk, carry tools, think with their chin in their hand, glance at the camera and wave when they clock in.
+- **Nobody walks through anybody.** Every worker has a floor footprint, every standing spot keeps clear of furniture, walls and the next worker, and every walk is planned so that no two characters ever come within 40 floor pixels of each other. Walkers keep right in the aisles, take turns at doors, and wait where they stand until the way is clear. A full room means waiting at your desk for the next free spot, never doubling up.
+- **Breaks.** A worker with nothing to do for a while wanders off to the lobby for a breather with a cup, and heads straight back when work arrives.
+- **Hand-offs you can see.** A finished report flies to the foreman's inbox in an arc, and so does the call when a worker hires a helper of their own.
+- **The Foreman panel.** Click the foreman to see what the main agent has been doing: turns, tools, tokens, who it hired, its recent activity and its latest answer.
+- **Sound (off by default).** A soft synthesized soundscape: a hum that follows how busy the floor is, and a small cue for each station, each hire and each report. Switch it on with the speaker button in the header or in Hiring hall, Settings, where the volume slider also lives. No audio files, and nothing plays until you turn it on.
 - **Workers for rehire.** In the Hiring hall you can save a worker with a name, a look, a working style and a toolset, for example *Penny, a stingy shopper who always checks coupon codes and the price after shipping and tax*. Saved workers become real Claude Code custom subagents (`--agents`).
 - **Factories.** A factory groups saved workers with a brief and some defaults, such as "Personal shopping", "Code shop" or "Research desk". The foreman reads the brief and rehires your saved crew when their specialty fits. You can also limit it to *only* your saved crew.
 - **✨ Auto (default).** You don't have to pick anything. Every saved worker is on call and the foreman decides which factory each order belongs to. A grocery question goes to your grocery crew, and a code review goes to your code shop.
@@ -26,7 +31,10 @@ It runs on your machine on top of the real `claude` CLI, so you see what your ag
 - **Per-worker cost.** See tokens and an estimated cost for each worker, calibrated against the cost Claude Code reports.
 - **Auto-resume after usage limits.** If a shift hits your plan's limit, the factory pauses and picks it back up when the limit resets.
 - **Replay.** Every shift is saved. Scrub through it at 1× to 8×, or download the raw Claude stream.
-- **Demo shifts.** Scripted shifts that use no tokens, so you can see it working before you spend anything.
+- **Shift log.** Search past shifts by their order text, filter them with the All, Live, Done and Failed chips, and press **Run again** to put an old order back in the terminal. A demo you run again stays a demo: it never turns into a real shift.
+- **Demo shifts.** Scripted shifts that use no tokens, so you can see it working before you spend anything. Type "rush hour" before pressing Demo for a packed floor with twelve workers, or "find me a winter jacket" for the shopping crew. Add `?seed=42` to the address to make every demo from that tab play out the same way each time.
+- **Keeps up in a background tab.** If the browser throttles the page, the floor replays the time it missed as soon as it gets a frame, so the workers are always where the event stream says they are.
+- **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
 ## Quick start
 
@@ -90,7 +98,11 @@ your order ─▶ server (Node, zero deps) ─▶ claude -p --input-format strea
 ```
 
 - `server/normalize.js` turns Claude Code's stream into factory events. Subagent traffic is tagged with `parent_tool_use_id`, which ties every tool call to the worker that made it.
-- `public/sim.js` is the shared simulation: routes, stations, the action queue, and catch-up logic so animation keeps pace with fast streams.
+- `public/sim.js` is the shared simulation: rooms, standing spots, the action queue, walk planning, and catch-up logic so animation keeps pace with fast streams and throttled tabs. Three tables in it are worth knowing:
+  - `FOOT` is the floor one character takes up (`{ half: 30, front: 30, back: 26 }` floor pixels: half the width, the reach ahead, the reach behind). Both renderers draw workers to fit it at every zoom.
+  - `PROPS` lists the footprint of every solid piece of furniture as each view draws it. Standing spots and walking routes are tested against it, so if you move furniture in a renderer, update its row.
+  - `SLOTS`, `OVERFLOW`, `POOLS` and `BREAK_SPOTS` are the places workers may stand. `npm test` checks every one of them against `FOOT`, `PROPS` and the walls, and plays whole seeded demos to check that nobody ever comes within `CLEAR` (40 px) of anybody else.
+- `public/sound.js` is the synthesized sound layer. All of its tuning lives in three tables at the top (`MIX`, `HUM`, `CUES`).
 - `public/scene3d.js` renders it in 3D. `public/scene2d.js` renders the flat blueprint view.
 - Shifts are saved as JSONL in `data/jobs/` and replayed through the same code path.
 
@@ -98,7 +110,7 @@ Run the tests with `npm test`.
 
 ## Contributing
 
-Issues and pull requests are welcome. Some ideas: new rooms or machines, more hats, sound design, a mobile layout, or agent-to-agent hand-off animations. Keep the zero-dependency, no-build setup.
+Issues and pull requests are welcome. Some ideas: new rooms or machines, more hats, more break spots, a mobile layout, or one shared furniture table that both renderers draw from. Keep the zero-dependency, no-build setup, and keep `npm test` green: it is what stops workers walking through each other.
 
 ## License
 

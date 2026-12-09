@@ -7,7 +7,7 @@ import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
 import { surface, surfaceRepeat } from './textures.js';
 import {
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, INBOX, LOBBY_DISPENSER,
-  PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, ease, clipText, lerp, mix,
+  PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix,
 } from './sim.js';
 
 const S = 0.01; // floor pixels -> meters
@@ -20,7 +20,7 @@ const FOREMAN_DY = -26; // floor pixels behind FOREMAN_POS: at full size his bel
 const FOREMAN_Y = 0.2; // seat height: high enough that his face clears the desk console
 const ARC_SEGS = 40;
 const LOBBY_GAP = [474, 576]; // street door: wide and tall enough for gills and a top hat
-const CLEAR = 27; // floor pixels kept between where a worker stands and the furniture they face (they are drawn up to 1.45x)
+const CLEAR = FOOT.front + 1; // floor pixels kept between where a worker stands and the desk they face: just past their footprint
 
 // Night is dusk and gold: cool lavender sky fill, a warm low key light, plum-slate floors, pale plaster walls.
 const THEMES = {
@@ -422,7 +422,6 @@ export class Scene3D extends FloorSim {
     const door = doorOf(key);
     const gaps = { n: [], s: [], w: [], e: [] };
     (door.y === r.y ? gaps.n : gaps.s).push([door.x - 36, door.x + 36]);
-    if (key === 'pods') for (const d of DESKS) (d.row === 0 ? gaps.n : gaps.s).push([d.x - 26, d.x + 26]);
     if (key === 'lobby') gaps.w.push([LOBBY_GAP[0], LOBBY_GAP[1]]);
     if (key === 'dock') gaps.e.push([462, 604]);
     const wallM = this.tm('wall'), topM = new THREE.MeshStandardMaterial({ color: st.tint, roughness: 0.45, emissive: st.tint, emissiveIntensity: 0.18 });
@@ -989,7 +988,7 @@ export class Scene3D extends FloorSim {
       if (!hire) { const step = Math.min(0.3 * k, d0 * 0.6); fx += ((tx - fx0) / d0) * step; fz += ((tz - fz0) / d0) * step; }
       const dist = Math.max(0.05, Math.hypot(tx - fx, tz - fz));
       const y0 = hire ? 0.92 * k : 0.36 * k;
-      Object.assign(a, { h, age: 0, fx, fz, tx, tz, dist, y0, peak: hire ? y0 + 0.4 : Math.max(1.2, y0 + 0.55), life: Math.max(1.35, (h.dur || 0.9) * 1.5) });
+      Object.assign(a, { h, age: 0, fx, fz, tx, tz, dist, y0, peak: hire ? y0 + 0.4 : dist < 1 ? y0 + 0.5 : Math.max(1.2, y0 + 0.55), life: Math.max(1.35, (h.dur || 0.9) * 1.5) });
       a.line.position.set(fx, a.y0, fz);
       a.line.rotation.y = Math.atan2(-(tz - fz), tx - fx);
       a.line.scale.set(dist, a.peak - a.y0, 1);
@@ -1157,12 +1156,15 @@ export class Scene3D extends FloorSim {
     this.shadowDirty = 3;
     this.resize();
   }
+  // Auto quality is a rolling check: whenever the last 180 frames average under 26 fps, drop to low (and stay there:
+  // flipping back and forth would be worse than either). perfChecked is set when the owner picked a quality by hand.
   watchPerf(dt) {
     if (this.quality !== 'high' || this.perfChecked) return;
+    if (dt > 0.25) return; // a hidden or stalled tab, not a slow frame
     this.frameTimes.push(dt);
     if (this.frameTimes.length < 180) return;
     const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
-    this.perfChecked = true;
+    this.frameTimes.length = 0;
     if (avg > 1 / 26) { this.setQuality('low'); this.opts.onQuality && this.opts.onQuality('low'); }
   }
   setActive(on) {
@@ -1264,7 +1266,7 @@ export class Scene3D extends FloorSim {
     this.camera.position.set(c.target.x + c.r * sp * Math.sin(c.theta), c.target.y + c.r * cp, c.target.z + c.r * sp * Math.cos(c.theta));
     this.camera.lookAt(c.target);
     // characters get a little bigger when the camera is far away so they stay readable
-    this.charScale = Math.max(1, Math.min(1.45, c.r / 11));
+    this.charScale = 1; // the crew is the same size at every zoom, so each worker fits the floor footprint (FOOT in sim.js)
   }
   pick(sx, sy) {
     let best = null, bd = 34;
@@ -1429,7 +1431,7 @@ export class Scene3D extends FloorSim {
     this.anim.clockHand.rotation.z = -t * 0.8;
     // pod screens light up in the occupant's color
     const occ = new Map();
-    for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden') occ.set(w.desk % DESKS.length, w);
+    for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && w.hasDesk !== false && w.desk < DESKS.length) occ.set(w.desk, w);
     this.deskScreens.forEach((d, i) => {
       const w = occ.get(i);
       if (w) { d.mat.emissive.set(w.color); d.mat.emissiveIntensity = w.state === 'think' ? 1.2 + Math.sin(t * 6) * 0.3 : 0.55; }
@@ -1501,9 +1503,9 @@ export class Scene3D extends FloorSim {
       // body motion
       const ph = w.phase;
       P.bob.position.y = walking ? Math.abs(Math.sin(ph)) * 0.035 : Math.sin(t * 2 + ph) * 0.006;
-      P.bob.rotation.z = walking ? Math.sin(ph) * 0.06 : onBreak ? Math.sin(t * 1.1 + w.lane) * 0.07 : 0;
+      P.bob.rotation.z = walking ? Math.sin(ph) * 0.035 : onBreak ? Math.sin(t * 1.1 + w.lane) * 0.04 : 0;
       P.bob.rotation.x = working ? 0.08 + Math.sin(t * 10) * 0.03 : 0;
-      P.legs.forEach((l, i) => { l.position.z = (i < 2 ? 0.06 : -0.06) + (walking ? Math.sin(ph + (i % 2 ? Math.PI : 0) + (i < 2 ? 0 : Math.PI)) * 0.04 : 0); });
+      P.legs[0].rotation.y = walking ? Math.sin(ph) * 0.32 : 0;
       P.tail.rotation.y = Math.sin(t * 3 + ph) * (walking ? 0.5 : 0.25);
       P.gills.forEach((g) => { g.rotation.z = g.userData.base + Math.sin(t * 4 + ph + g.userData.i) * 0.12 * g.userData.side; });
       // arms
@@ -1526,7 +1528,7 @@ export class Scene3D extends FloorSim {
         la.piv.rotation.x = 0; ra.piv.rotation.x = w.carry ? -0.7 : 0; la.piv.rotation.z = 0; ra.piv.rotation.z = 0;
       }
       // head
-      P.head.rotation.z = w.state === 'think' ? Math.sin(t * 1.5 + ph) * 0.15 : onBreak ? Math.sin(t * 1.1 + w.lane + 0.6) * 0.09 : 0;
+      P.head.rotation.z = w.state === 'think' ? Math.sin(t * 1.5 + ph) * 0.1 : onBreak ? Math.sin(t * 1.1 + w.lane + 0.6) * 0.09 : 0;
       P.head.rotation.x = working ? 0.15 : 0;
       // The head follows the body: straight ahead when walking or working. At rest there is a slow glance from
       // side to side on the worker's own clock. Nothing here depends on where the camera is.
@@ -1546,8 +1548,7 @@ export class Scene3D extends FloorSim {
 
   renderForeman() {
     const f = this.foreman, P = this.foremanParts, t = this.time;
-    const k = Math.max(1, this.charScale * 0.85) * 1.55;
-    P.root.scale.setScalar(k);
+    P.root.scale.setScalar(1.55);
     P.bob.position.y = f.state === 'typing' ? Math.abs(Math.sin(t * 16)) * 0.01 : Math.sin(t * 2) * 0.006;
     const [la, ra] = P.arms;
     if (f.state === 'typing') { la.piv.rotation.x = -1.1 + Math.sin(t * 22) * 0.2; ra.piv.rotation.x = -1.1 - Math.sin(t * 22) * 0.2; ra.piv.rotation.z = 0; }
@@ -1590,8 +1591,12 @@ export class Scene3D extends FloorSim {
     }
     // foreman first: his bubble always shows, and crew bubbles keep clear of it
     const placed = [];
-    const fk = Math.max(1, this.charScale * 0.85) * 1.55;
+    const fk = 1.55;
     const fp = this.proj(X(FOREMAN_POS.x), 0.3, Z(FOREMAN_POS.y + 76));
+    // the name plate fades while someone stands at the inbox in front of the desk, so it never covers their head
+    let crowd = false;
+    for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && (Math.hypot(w.x - INBOX.x, w.y - INBOX.y) < 60 || (Math.abs(w.x - FOREMAN_POS.x) < 80 && w.y > FOREMAN_POS.y + 50 && w.y < FOREMAN_POS.y + 150))) { crowd = true; break; }
+    this.foremanTag.style.opacity = crowd ? 0.12 : 1;
     if (fp) { this.foremanTag.style.display = ''; this.foremanTag.style.transform = `translate(${fp[0].toFixed(1)}px,${fp[1].toFixed(1)}px) translate(-50%,0) scale(${tagScale.toFixed(3)})`; }
     const fh = this.proj(X(FOREMAN_POS.x), FOREMAN_Y + 0.75 * fk, Z(FOREMAN_POS.y + FOREMAN_DY));
     if (fh) {

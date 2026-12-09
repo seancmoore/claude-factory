@@ -18,9 +18,10 @@
 <canvas id="c"></canvas>
 <div class="row" id="heads"></div>
 <div class="row" id="fulls"></div>
+<pre id="box" style="margin:0;padding:4px 16px 20px;color:#a9a6c4;font:11.5px/1.6 ui-monospace,Consolas,monospace"></pre>
 <script type="module">
 import * as THREE from './vendor/three.module.js';
-import { buildAxo, studioEnvironment, renderPortrait } from './axo3d.js';
+import { buildAxo, studioEnvironment, renderPortrait, measureAxo } from './axo3d.js';
 import { MORPHS } from './sim.js';
 import { surfaceRepeat } from './textures.js';
 
@@ -60,11 +61,16 @@ hats.forEach((h, i) => {
   scene.add(p.root);
   crew.push(p);
 });
+// Footprint and cost of each hat at scale 1, in floor pixels (100 px = 1 m). The floor allows half 30, front 30, back 26.
+const px = (v) => String(Math.round(Math.abs(v) * 1000) / 10).padStart(5);
+window.lab = { crew, measure: () => hats.map((h, i) => ({ hat: h, ...measureAxo(crew[i + 1]) })) };
+document.getElementById('box').textContent = 'hat        half  front   back  draws  triangles\n' + window.lab.measure().map((m) =>
+  `${m.hat.padEnd(9)} ${px(Math.max(-m.x[0], m.x[1]))} ${px(m.z[1])} ${px(m.z[0])} ${String(m.meshes).padStart(6)} ${String(m.tris).padStart(10)}`).join('\n');
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
 const focus = new URLSearchParams(location.search).get('focus');
 const cam = focus === 'foreman' ? { t: new THREE.Vector3(0, 0.6, 0), r: 1.6 } : { t: new THREE.Vector3(0, 0.35, 0.9), r: 4.2 };
 let theta = 0, phi = 1.2;
-window.lab = { set(o) { if (o.theta != null) theta = o.theta; if (o.phi != null) phi = o.phi; if (o.r) cam.r = o.r; if (o.t) cam.t.set(...o.t); }, crew };
+Object.assign(window.lab, { set(o) { if (o.theta != null) theta = o.theta; if (o.phi != null) phi = o.phi; if (o.r) cam.r = o.r; if (o.t) cam.t.set(...o.t); } });
 function size() {
   const w = innerWidth, h = innerHeight * 0.7; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
   // keep the whole line-up (5.2 m wide) in frame whatever the window shape
