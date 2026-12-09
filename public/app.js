@@ -3,6 +3,7 @@ import { Scene2D, drawAxoPreview } from './scene2d.js';
 import { renderPortrait } from './axo3d.js';
 import { md, esc } from './md.js';
 import { createSound } from './sound.js';
+import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -42,13 +43,18 @@ function liveCostEstimate() {
 }
 
 // ---------- scenes: 3D (default) + 2D blueprint, both fed the same events ----------
+// Each scene holds one floor simulation per building (scene.sims[b]) and draws building scene.focus in full.
 const sceneOpts = {
   onPick: (id) => {
-    if (!id) { selectWorker(null); return; }
-    selectWorker(id);
+    // A click inside a building whose shift is not the one in the panels views that shift first.
+    const tr = trackIn(S.focus);
+    if (id && tr && !viewed(tr)) viewShift(tr.job);
+    selectWorker(id && tr && viewed(tr) ? id : null);
   },
-  onHover: (id, x, y) => showTooltip(id, x, y),
+  onHover: (id, x, y) => showTooltip(viewedBuilding() === S.focus ? id : null, x, y),
   onGone: () => markDirty(),
+  onBuilding: (b) => openBuilding(b),
+  onBlock: () => showBlock(),
   onQuality: (q) => { if (store.get('quality', 'auto') === 'auto') logSys(`3D quality lowered to keep things smooth (${q}). Change it in Hiring hall → Settings.`); },
 };
 const scenes = [];
@@ -60,21 +66,30 @@ async function load3D() {
     const mod = await import('./scene3d.js');
     if (!mod.webglAvailable()) throw new Error('WebGL is not available');
     const q = store.get('quality', 'auto');
-    scene3d = new mod.Scene3D($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: q === 'low' ? 'low' : 'high' });
+    const s3 = new mod.Scene3D($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: q === 'low' ? 'low' : 'high' });
+    if (!Array.isArray(s3.sims) || s3.sims.length < BUILDINGS) { s3.setActive && s3.setActive(false); throw new Error('this 3D floor has no buildings to feed (scene.sims)'); }
+    scene3d = s3;
     if (q !== 'auto') scene3d.perfChecked = true;
     scenes.unshift(scene3d);
     return true;
   } catch (e) {
     console.warn('3D floor unavailable, using the blueprint view:', e);
+    $('canvas3d').style.display = 'none';
     $('viewSeg').querySelector('[data-v="3d"]').disabled = true;
     return false;
   }
 }
-// Proxy: calls and property writes go to every scene so switching views is instant.
-const scene = new Proxy({}, {
-  get(_, k) { const first = scenes[0]; const v = first[k]; return typeof v === 'function' ? (...a) => { let r; for (const s of scenes) r = typeof s[k] === 'function' ? s[k](...a) : undefined; return r; } : v; },
-  set(_, k, v) { for (const s of scenes) s[k] = v; return true; },
-});
+// Every call goes to every scene, so switching between 3D and blueprint is instant.
+// floor(b, ...): the event API of building b's simulation. b < 0 (a shift without a building) is a no-op.
+function floor(b, method, ...args) { if (b >= 0) for (const s of scenes) s.sims[b][method](...args); }
+function floorSet(b, key, value) { if (b >= 0) for (const s of scenes) s.sims[b][key] = value; }
+// views.*: scene-level calls and properties (theme, focus, selection); they act on the focused building.
+const views = {
+  call(method, ...args) { for (const s of scenes) if (typeof s[method] === 'function') s[method](...args); },
+  set(key, value) { for (const s of scenes) s[key] = value; },
+};
+// Who is on building b's floor right now (walked in, not yet left).
+function onFloor(b) { let n = 0; for (const w of scenes[0].sims[b].workers.values()) if (!w.gone && w.state !== 'hidden') n++; return n; }
 let view = store.get('view', '3d');
 function setView(v) {
   if (v === '3d' && !scene3d) v = '2d';
@@ -95,8 +110,8 @@ function cue(name) { if (!S.instant) sound.cue(name); }
 function stationCue(station) { if (!S.instant) sound.station(station); }
 function setSound(on) { sound.setOn(on); store.set('sound', sound.on); paintSound(); }
 
-// ---------- view reset ----------
-function resetView() {
+// ---------- panels reset (log, roster, stats, detail). The floors are not touched: see tracks below. ----------
+function resetPanels() {
   S.workers = new Map();
   S.order = [];
   S.selected = null;
@@ -115,23 +130,295 @@ function resetView() {
   $('ticker').innerHTML = '';
   $('detail').classList.add('hidden');
   $('btnCopyResult').disabled = true;
-  scene.reset();
+  $('sessionLabel').textContent = 'Foreman · no session yet';
+  showTooltip(null);
+  views.set('selected', null);
+  views.set('followMode', false);
   markDirty();
 }
 
-// ---------- event reducer ----------
-function apply(ev) {
+// ---------- tracks: one per shift that is on the block (or waiting for a building) ----------
+// A track is everything the floor needs to know about a shift, viewed or not: its events so far (in seq order,
+// each exactly once), who its workers are, and which building it has. Every event of a tracked shift goes through
+// deliver(): note() keeps the track's own bookkeeping, feed() moves the crew in its building, and panelApply()
+// runs only when the shift is the one in the panels. Switching the viewed shift re-reads the track's events into
+// the panels (attachPanels) and never touches a building's simulation.
+const block = createBlock();
+const tracks = new Map(); // job id -> track
+function newTrack(job, o = {}) {
+  return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
+}
+function freshTrackState() {
+  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0 };
+}
+const viewed = (tr) => !!tr && S.mode !== 'idle' && S.viewing === tr.job && tracks.get(tr.job) === tr;
+const viewedTrack = () => (S.mode !== 'idle' && S.viewing ? tracks.get(S.viewing) || null : null);
+const viewedBuilding = () => { const tr = viewedTrack(); return tr ? tr.b : -1; };
+const trackIn = (b) => { const id = jobIn(block, b); return id ? tracks.get(id) || null : null; };
+
+// Name, color, morph and hat of a worker: decided once per track, so a crew looks the same whether its shift
+// was in the panels or in the background when they were hired.
+function identify(tr, ev) {
+  let id = tr.idents.get(ev.workerId);
+  if (id) return id;
+  const hire = tr.crewSnap.find((c) => c.id === ev.type);
+  if (hire) {
+    const n = (tr.hireCount[hire.id] = (tr.hireCount[hire.id] || 0) + 1);
+    id = { name: hire.name + (n > 1 ? ' ' + n : ''), morph: hire.color, color: morphOf(hire.color).ui, hat: hire.hat, title: hire.title, hire: true, hireTitle: hire.title };
+  } else id = { ...crewIdentity(tr.idents.size), hire: false };
+  tr.idents.set(ev.workerId, id);
+  return id;
+}
+
+// Track bookkeeping. Runs once per event, with or without a building.
+function note(tr, ev) {
+  if (ev.t != null) tr.lastT = ev.t;
+  switch (ev.kind) {
+    case 'job.created':
+      tr.crewSnap = ev.crew || [];
+      tr.title = ev.prompt || '';
+      tr.demo = !!ev.demo;
+      tr.status = 'running';
+      if (tr.startAt == null) tr.startAt = Date.now() - (ev.t || 0);
+      break;
+    case 'job.message': if (!ev.auto) tr.status = 'running'; break;
+    case 'job.status': tr.status = ev.status; break;
+    case 'worker.spawn': identify(tr, ev); tr.working.add(ev.workerId); break;
+    case 'worker.done': tr.working.delete(ev.workerId); break;
+    case 'job.end': tr.status = ev.status; tr.ended = true; tr.endAt = Date.now(); break;
+    default: break;
+  }
+}
+
+// The floor part of an event: what the crew in the track's building does. Unknown worker ids and repeats are
+// ignored by the simulation itself.
+function feed(tr, ev) {
+  const b = tr.b;
+  if (b < 0) return;
+  switch (ev.kind) {
+    case 'job.created': floor(b, 'prompt', ev.prompt); break;
+    case 'job.message': if (!ev.auto) floor(b, 'prompt', ev.text, true); break;
+    case 'job.status': if (ev.status === 'waiting') floor(b, 'waiting'); break;
+    case 'foreman.thinking': floor(b, 'foremanThinking', ev.tokens); break;
+    case 'foreman.text': floor(b, 'foremanText', ev.text); break;
+    case 'foreman.tool': floor(b, 'foremanTool', ev.summary, ev.station); break;
+    case 'foreman.toolResult': floor(b, 'foremanToolResult', ev.isError); break;
+    case 'worker.spawn': {
+      const id = identify(tr, ev);
+      floor(b, 'spawn', { id: ev.workerId, name: id.name, color: id.color, morph: id.morph, hat: id.hat, hire: id.hire, type: ev.type, description: ev.description, parentWorker: ev.parentWorker });
+      break;
+    }
+    case 'worker.tool': floor(b, 'tool', ev.workerId, ev); break;
+    case 'worker.toolResult': floor(b, 'toolResult', ev.workerId, ev.toolId, ev.isError); break;
+    case 'worker.thinking': floor(b, 'thinking', ev.workerId); break;
+    case 'worker.text': floor(b, 'text', ev.workerId, ev.text); break;
+    case 'worker.done': floor(b, 'done', ev.workerId, ev.status || 'completed'); break;
+    case 'job.result': floor(b, 'result', !ev.isError, ev.limitHit); break;
+    case 'job.end': floor(b, 'end', ev.status); break;
+    default: break;
+  }
+}
+
+// One event of a tracked shift, live: bookkeeping, floor, and the panels if it is the viewed shift.
+function deliver(tr, ev) {
+  if (ev.seq) tr.lastSeq = ev.seq;
+  tr.events.push(ev);
+  note(tr, ev);
+  feed(tr, ev);
+  if (viewed(tr)) panelApply(tr, ev);
+  if (tr.ended && !tr.closed && !tr.replay) closeTrack(tr);
+  markDirty();
+}
+
+// Put the track's whole history on its building's floor at once: everybody ends up where their latest action
+// leaves them. Used when a building is first given to a shift that already has history, and after a reload.
+function rebuild(tr) {
+  const b = tr.b;
+  if (b < 0) return;
+  floor(b, 'reset');
+  floorSet(b, 'instant', true);
+  for (const ev of tr.events) feed(tr, ev);
+  floor(b, 'settle');
+  floorSet(b, 'instant', false);
+  floor(b, 'setSpeed', tr.replay ? S.replay?.speed || 1 : 1);
+  if (viewed(tr)) { views.set('selected', S.selected = null); $('detail').classList.add('hidden'); }
+}
+function clearFloor(b) { floor(b, 'reset'); floor(b, 'setSpeed', 1); }
+
+// Replace what a track knows with this history (from the server, or a replay scrub) and show it.
+function loadTrack(tr, events) {
+  Object.assign(tr, freshTrackState());
+  tr.events = [...events];
+  for (const ev of events) note(tr, ev);
+  const last = events[events.length - 1];
+  tr.lastSeq = (last && last.seq) || 0;
+  tr.startAt = Date.now() - (last ? last.t || 0 : 0);
+  rebuild(tr);
+  if (viewed(tr)) attachPanels(tr);
+  if (tr.ended && !tr.closed && !tr.replay) closeTrack(tr);
+}
+
+// Start tracking a shift and seat it. fresh: its first event is the one in hand, so there is nothing to fetch;
+// otherwise its history is loaded (tr.loading) while its live events wait in tr.pending.
+function openTrack(id, { fresh } = {}) {
+  let tr = tracks.get(id);
+  if (tr) return tr;
+  tr = newTrack(id);
+  tracks.set(id, tr);
+  seat(tr);
+  if (!fresh) tr.loading = attachTrack(tr).catch((e) => console.warn('could not load shift', id, e));
+  return tr;
+}
+// Give the track a building if one can be had. A finished shift whose floor is cleared for it stops being tracked.
+function seat(tr) {
+  const { building, evicted } = assign(block, tr.job);
+  if (evicted) dropTrack(evicted);
+  tr.b = building;
+  if (building >= 0) clearFloor(building);
+  syncBuildings();
+}
+function dropTrack(id) {
+  const old = tracks.get(id);
+  if (!old) return;
+  tracks.delete(id);
+  old.b = -1;
+  old.token = null; // a load still in flight for it is abandoned
+}
+// Shifts that were waiting in line and now have a building: bring their floors up to date.
+function moveIn(moves) {
+  for (const m of moves) {
+    if (m.evicted) dropTrack(m.evicted);
+    const tr = tracks.get(m.job);
+    if (!tr) { release(block, m.job); continue; }
+    tr.b = m.building;
+    if (tr.attaching) clearFloor(tr.b); else rebuild(tr); // a load in flight rebuilds when it lands
+    if (viewed(tr)) focusBuilding(tr.b);
+    else ticker(`Building ${tr.b + 1} is free: “${clip(titleOf(tr), 40)}” moved in`, '#e2bd6a');
+  }
+  syncBuildings();
+  markDirty();
+}
+// The shift ended. It keeps its building until one is needed; if it never had one it is simply forgotten.
+function closeTrack(tr) {
+  tr.closed = true;
+  const had = tr.b >= 0;
+  const moves = finish(block, tr.job);
+  if (!had) tracks.delete(tr.job);
+  moveIn(moves);
+  syncBuildings();
+}
+
+// While a track's history loads, its live events are parked in tr.pending. Only the newest holder may release
+// them, so a load and a resync that overlap cannot switch each other off.
+function holdTrack(tr) {
+  const token = (tr.token = {});
+  tr.attaching = true; tr.pending = [];
+  const mine = () => tr.token === token;
+  return {
+    mine,
+    release() {
+      if (!mine()) return;
+      tr.attaching = false;
+      for (const ev of tr.pending.splice(0)) if (tracks.get(tr.job) === tr && ev.seq > tr.lastSeq) deliver(tr, ev);
+    },
+  };
+}
+async function attachTrack(tr) {
+  const hold = holdTrack(tr);
+  try {
+    const { events } = await api(`/api/jobs/${tr.job}/events`);
+    if (!hold.mine() || tracks.get(tr.job) !== tr) return; // a newer load took over, or the track is gone
+    loadTrack(tr, events);
+  } finally {
+    hold.release();
+  }
+}
+
+// ---------- which shift the panels show, which building the floor shows ----------
+function titleOf(tr) { const j = S.jobs.find((x) => x.id === tr.job); return (j && j.title) || tr.title || 'shift'; }
+// Status of a building for its chip and for the scenes' status lights.
+function buildingInfo(b) {
+  const tr = trackIn(b);
+  if (!tr) return { status: 'free', title: '' };
+  const s = tr.replay ? 'running' : tr.status;
+  const status = s === 'running' || s === 'waiting' || s === 'done' ? s : 'failed';
+  return { status, title: clip(titleOf(tr).replace(/\s+/g, ' '), 28), replay: tr.replay };
+}
+const lastInfo = [];
+function syncBuildings() {
+  for (let b = 0; b < BUILDINGS; b++) {
+    const info = buildingInfo(b), key = info.status + '|' + info.title;
+    if (lastInfo[b] === key) continue;
+    lastInfo[b] = key;
+    views.call('setBuildingInfo', b, { status: info.status, title: info.title });
+  }
+}
+S.focus = 0; S.block = false;
+function focusBuilding(b, o = {}) {
+  if (b < 0) return;
+  const moved = b !== S.focus || S.block;
+  S.focus = b; S.block = false;
+  if (moved && viewedBuilding() !== b) { views.set('selected', S.selected = null); $('detail').classList.add('hidden'); }
+  views.call('setFocus', b, o);
+  if (moved) showTooltip(null);
+  markDirty();
+}
+function showBlock(o = {}) {
+  S.block = true;
+  for (const s of scenes) if (!s.blockView) s.showBlock(o);
+  showTooltip(null);
+  markDirty();
+}
+// A building was picked (its chip, or a click on it in a scene): view its shift and go there.
+function openBuilding(b) {
+  const tr = trackIn(b);
+  if (tr && !viewed(tr)) viewShift(tr.job);
+  focusBuilding(b);
+}
+// Point the panels at a tracked shift and fly to its building. No simulation is reset or re-settled.
+function viewShift(id, o = {}) {
+  const tr = tracks.get(id);
+  if (!tr) return false;
+  if (!viewed(tr)) {
+    if (!tr.replay) exitReplay(true); // leaving a replay closes it and frees its building
+    S.viewing = id;
+    S.mode = tr.replay ? 'replay' : 'live';
+    attachPanels(tr);
+  }
+  if (tr.b >= 0) focusBuilding(tr.b, o);
+  markDirty();
+  return true;
+}
+// Rebuild the panels from the track's events, silently (no ticker lines, no sound).
+function attachPanels(tr) {
+  S.initLogged = false;
+  S.meta = null;
+  resetPanels();
+  S.instant = true;
+  try { for (const ev of tr.events) panelApply(tr, ev); } finally { S.instant = false; }
+  if (tr.startAt != null) S.stats.startAt = tr.startAt;
+  markDirty();
+}
+// Nothing viewed any more: show the first live shift, else whatever finished floor is still on the block.
+function viewSomething(o = {}) {
+  const next = startOrder([...S.live].filter((id) => tracks.has(id)), S.jobs)[0] || [...Array(BUILDINGS).keys()].map((b) => jobIn(block, b)).find((id) => id && tracks.has(id));
+  if (next && viewShift(next, o)) return;
+  S.viewing = null; S.mode = 'idle'; S.meta = null;
+  resetPanels();
+}
+
+// ---------- event reducer: the panel part (log, roster, stats, Foreman panel, sound) for the viewed shift ----------
+function panelApply(tr, ev) {
   const st = S.stats;
   switch (ev.kind) {
     case 'job.created':
       S.meta = { ...(S.jobs.find((j) => j.id === ev.job) || {}), id: ev.job, prompt: ev.prompt, mode: ev.mode, demo: ev.demo, cwd: ev.cwd, status: 'running', profileName: ev.profileName, profileIcon: ev.profileIcon };
       S.crewSnap = ev.crew || [];
-      S.stats.startAt = Date.now() - (ev.t || 0);
+      S.stats.startAt = tr.startAt ?? Date.now() - (ev.t || 0);
       logEntry('user', `<div class="who">You${ev.resumed ? ' · continuing session' : ''}${ev.profileName ? ` · <span class="fac">${esc(ev.profileIcon || '')} ${esc(ev.profileName)}</span>` : ''}</div><div class="body">${esc(ev.prompt)}</div>`);
       if (ev.demo) logSys('Demo shift: scripted events, no tokens used.');
       if (ev.hires && ev.hires.length) logSys(`Saved crew on call: ${ev.hires.map((id) => (S.crewSnap.find((c) => c.id === id) || { name: id }).name).join(', ')}`);
       S.foreman.orders++;
-      scene.prompt(ev.prompt);
       cue('order'); cue('whoosh');
       break;
     case 'job.message':
@@ -143,12 +430,10 @@ function apply(ev) {
       if (S.meta) S.meta.status = 'running';
       S.paused = null;
       S.foreman.orders++;
-      scene.prompt(ev.text, true);
       cue('order'); cue('whoosh');
       break;
     case 'job.status':
       if (S.meta) S.meta.status = ev.status;
-      if (ev.status === 'waiting') scene.waiting();
       break;
     case 'job.init':
       if (S.meta) S.meta.sessionId = ev.sessionId;
@@ -160,7 +445,6 @@ function apply(ev) {
     case 'foreman.thinking':
       if (!S.thinkEntry) S.thinkEntry = logEntry('think', `<span class="dots"><i></i><i></i><i></i></span><span>Foreman is thinking</span><span class="muted tk"></span>`);
       if (ev.tokens) S.thinkEntry.querySelector('.tk').textContent = `${fmtNum(ev.tokens)} tokens`;
-      scene.foremanThinking(ev.tokens);
       break;
     case 'foreman.text': {
       endThinking();
@@ -170,7 +454,6 @@ function apply(ev) {
       S.lastForeman = text ? { text, el: logEntry('', `<div class="who">Foreman</div><div class="mdx">${md(text)}</div>`) } : null;
       S.finalText = text;
       if (text) S.foreman.items.push({ kind: 'note', text, t: ev.t });
-      scene.foremanText(ev.text);
       break;
     }
     case 'foreman.tool':
@@ -179,7 +462,6 @@ function apply(ev) {
       st.byStation[ev.station] = (st.byStation[ev.station] || 0) + 1;
       addChip(ev);
       S.foreman.items.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
-      scene.foremanTool(ev.summary, ev.station);
       stationCue(ev.station);
       ticker(`Foreman · ${ev.summary}`, '#e2bd6a');
       break;
@@ -188,7 +470,6 @@ function apply(ev) {
       if (c && ev.isError) c.classList.add('err');
       const ft = S.foreman.items.find((x) => x.id === ev.toolId);
       if (ft) { ft.status = ev.isError ? 'error' : 'ok'; ft.preview = ev.preview; ft.endT = ev.t; }
-      scene.foremanToolResult(ev.isError);
       if (ev.isError) cue('error');
       break;
     }
@@ -200,15 +481,10 @@ function apply(ev) {
     case 'worker.spawn': {
       endThinking();
       S.chipRow = null;
-      const idx = S.order.length;
-      const hire = S.crewSnap.find((c) => c.id === ev.type);
-      let id;
-      if (hire) {
-        const n = (S.hireCount[hire.id] = (S.hireCount[hire.id] || 0) + 1);
-        id = { name: hire.name + (n > 1 ? ' ' + n : ''), morph: hire.color, color: morphOf(hire.color).ui, hat: hire.hat, title: hire.title };
-      } else id = crewIdentity(idx);
+      if (S.workers.has(ev.workerId)) break;
+      const id = identify(tr, ev), hire = id.hire ? { title: id.hireTitle } : null;
       const w = {
-        id: ev.workerId, ...id, hire: !!hire, type: ev.type, description: ev.description, prompt: ev.prompt, background: ev.background,
+        id: ev.workerId, name: id.name, color: id.color, morph: id.morph, hat: id.hat, title: id.title, hire: !!hire, type: ev.type, description: ev.description, prompt: ev.prompt, background: ev.background,
         parent: ev.parentWorker, status: 'working', activity: 'Clocking in', tools: [], notes: [], report: '', summary: '',
         tokens: 0, toolUses: 0, startT: ev.t, endT: null, byStation: {}, model: ev.model, usage: [],
       };
@@ -217,7 +493,6 @@ function apply(ev) {
       const parent = w.parent && S.workers.get(w.parent);
       const role = hire ? `${esc(hire.title || 'saved worker')} <span class="star" title="Saved worker">★</span>` : esc(w.type);
       logEntry('hire', `${avatarHtml(w)}<div class="line"><b>${parent ? esc(parent.name) + ' hired' : hire ? 'Rehired' : 'Hired'} ${esc(w.name)}</b> <span class="muted">· ${role}</span><span class="sub">${esc(w.description)}</span></div>`, () => selectWorker(w.id));
-      scene.spawn({ id: w.id, name: w.name, color: w.color, morph: w.morph, hat: w.hat, hire: w.hire, type: w.type, description: w.description, parentWorker: w.parent });
       if (!w.parent) S.foreman.items.push({ kind: 'hire', workerId: w.id, t: ev.t });
       ticker(`${hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
       cue('hire');
@@ -254,7 +529,6 @@ function apply(ev) {
       w.byStation[ev.station] = (w.byStation[ev.station] || 0) + 1;
       w.tools.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
       w.activity = ev.summary;
-      scene.tool(w.id, ev);
       ticker(`${w.name} · ${ev.summary}`, w.color);
       stationCue(ev.station);
       break;
@@ -264,18 +538,13 @@ function apply(ev) {
       if (!w) break;
       const t = w.tools.find((x) => x.id === ev.toolId);
       if (t) { t.status = ev.isError ? 'error' : 'ok'; t.preview = ev.preview; t.endT = ev.t; }
-      scene.toolResult(w.id, ev.toolId, ev.isError);
       if (ev.isError) cue('error');
       break;
     }
-    case 'worker.thinking':
-      scene.thinking(ev.workerId);
-      break;
     case 'worker.text': {
       const w = S.workers.get(ev.workerId);
       if (!w) break;
       w.tools.push({ kind: 'note', text: ev.text, t: ev.t });
-      scene.text(w.id, ev.text);
       break;
     }
     case 'worker.done': {
@@ -289,7 +558,6 @@ function apply(ev) {
       w.activity = w.status === 'completed' ? 'Report delivered' : `Ended: ${w.status}`;
       for (const t of w.tools) if (t.status === 'running') t.status = 'ok';
       logEntry('ret', `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${w.status === 'completed' ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(firstLine(w.summary) || w.description)}</span></div>`, () => selectWorker(w.id));
-      scene.done(w.id, w.status);
       ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color);
       cue(w.status === 'completed' ? 'report' : 'error');
       break;
@@ -338,7 +606,6 @@ function apply(ev) {
         logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${title}</div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
       }
       $('btnCopyResult').disabled = !S.finalText;
-      scene.result(!ev.isError, ev.limitHit);
       if (ev.isError) cue('error'); else if (!ev.limitHit) { cue('whoosh'); cue('chord'); }
       break;
     }
@@ -373,13 +640,12 @@ function apply(ev) {
     case 'job.end':
       endThinking();
       S.ended = true;
-      st.endAt = Date.now();
+      st.endAt = tr.endAt ?? Date.now();
       if (S.meta) S.meta.status = ev.status;
       if (ev.status === 'failed' && ev.error) logEntry('err', esc(ev.error));
       if (ev.status === 'stopped') logSys('Shift stopped by you.');
       if (ev.status === 'interrupted') logSys('Shift was interrupted.');
       if (ev.status === 'done') logSys('Shift closed.');
-      scene.end(ev.status);
       break;
     default:
       break;
@@ -486,7 +752,38 @@ function renderPanels() {
   document.title = (n ? `● ${n} live · ` : '') + 'Claude Factory';
   $('empty').classList.toggle('hidden', !!S.meta);
   renderLiveTabs();
+  renderBuildings();
 }
+
+// The building switch: one chip per building (status light, shift, how many are on its floor) and the block
+// view. Shown over both the 3D floor and the blueprint.
+function renderBuildings() {
+  syncBuildings();
+  const vb = viewedBuilding();
+  let html = '';
+  for (let b = 0; b < BUILDINGS; b++) {
+    const info = buildingInfo(b), free = info.status === 'free';
+    const tip = free ? `Building ${b + 1} is free. The next shift takes it.` : `Building ${b + 1}: ${info.title}${info.replay ? ' (replay)' : ''}`;
+    html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}"></i><b>${b + 1}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : `<em title="On the floor">${onFloor(b)}</em>`}</button>`;
+  }
+  html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="Zoom out to the whole block (B)">Block</button>`;
+  setHTML($('bldgBar'), html);
+  // A viewed shift without a building: say why the floor is not showing it.
+  const tr = viewedTrack();
+  let note = '';
+  if (tr && tr.b < 0) note = tr.replay ? '<b>Waiting for a building.</b> All three are busy. This replay moves in when one finishes; its log plays meanwhile.' : '<b>Waiting for a building.</b> All three are busy. This shift is running and moves in as soon as one finishes.';
+  else if (!tr && S.mode === 'live' && S.viewing && S.meta) note = 'This shift is finished and is not on the block any more. Its log and answer are still here.';
+  const box = $('floorNote');
+  if (setHTML(box, note)) box.classList.toggle('hidden', !note);
+}
+$('bldgBar').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.block != null) { if (S.block) focusBuilding(S.focus); else showBlock(); }
+  else openBuilding(+b.dataset.b);
+});
+// Crews walk in and out between events, so the chip counts get their own slow tick.
+setInterval(() => { if (!document.hidden) renderBuildings(); }, 500);
 
 // Write innerHTML only when it changed. The panels re-render on every event and once a second, and most of
 // those passes change nothing; rebuilding the DOM anyway was the main cost on the frame rate.
@@ -606,14 +903,14 @@ function renderLiveTabs() {
   setHTML(box, '<span class="lt-h">Live shifts</span>' + ids.map((id) => {
     const j = S.jobs.find((x) => x.id === id) || { title: id };
     const on = id === S.viewing && S.mode === 'live';
-    return `<button class="lt ${on ? 'on' : ''}" data-id="${esc(id)}" title="${esc(j.title)}"><i class="${esc(j.status || 'running')}"></i>${esc(clip(j.title || 'shift', 28))}</button>`;
+    const b = tracks.get(id)?.b ?? -1;
+    return `<button class="lt ${on ? 'on' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · building ' + (b + 1) : ' · waiting for a building'}"><i class="${esc(j.status || 'running')}"></i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${b >= 0 ? b + 1 : 'waiting'}</em></button>`;
   }).join(''));
 }
 $('liveTabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-id]');
-  if (!b || (b.dataset.id === S.viewing && S.mode === 'live')) return;
-  exitReplay(true);
-  attachLive(b.dataset.id);
+  if (!b) return;
+  watch(b.dataset.id); // same as its building chip: the panels switch, the camera flies there
 });
 
 function sumWorkerTokens() { let n = 0; for (const w of S.workers.values()) n += w.tokens || 0; return n; }
@@ -626,8 +923,11 @@ function elapsed(w) {
 // ---------- worker detail ----------
 function selectWorker(id) {
   S.selected = id;
-  scene.selected = id;
-  if (id) scene.focusOn(id); else scene.followMode = false;
+  views.set('selected', id);
+  // Selection and follow belong to the viewed shift's building; go there if the floor is showing another one.
+  const b = viewedBuilding();
+  if (id && b >= 0) { if (b !== S.focus || S.block) focusBuilding(b); views.call('focusOn', id); }
+  else views.set('followMode', false);
   $('detail').classList.toggle('hidden', !id);
   markDirty();
 }
@@ -752,8 +1052,9 @@ function connect() {
   es.onmessage = (m) => {
     const msg = JSON.parse(m.data);
     if (msg.type === 'hello' || msg.type === 'jobs') onJobs(msg);
-    // A second hello means the stream dropped and came back, so events may have been missed.
-    if (msg.type === 'hello') { if (helloSeen) resync().catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
+    // The first hello seats the shifts that are already running (their history is fetched only now, with the
+    // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
+    if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
     if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); if (!$('hall').classList.contains('hidden') && !hall.dirty) renderHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
@@ -761,95 +1062,64 @@ function connect() {
 }
 
 function onLiveEvent(ev) {
+  let tr = tracks.get(ev.job);
   if (ev.kind === 'job.created') {
     S.live.add(ev.job);
+    if (!tr) tr = openTrack(ev.job, { fresh: ev.seq === 1 }); // first free building, or the line
     const busyElsewhere = S.mode === 'replay' || (S.mode === 'live' && S.meta && !S.ended && S.viewing !== ev.job && !S.mine.has(ev.job));
-    if (!busyElsewhere) {
-      S.viewing = ev.job;
-      S.mode = 'live';
-      S.lastSeq = 0;
-      S.initLogged = false;
-      resetView();
-    } else {
-      ticker(`New shift started: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
-    }
+    if (!busyElsewhere) viewShift(ev.job);
+    else ticker(`New shift started${tr.b >= 0 ? ' in building ' + (tr.b + 1) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
   if (ev.kind === 'job.end') S.live.delete(ev.job);
-  if (S.mode !== 'live' || ev.job !== S.viewing) { markDirty(); return; }
-  if (S.attaching) { S.pending.push(ev); return; }
-  if (ev.seq <= (S.lastSeq || 0)) return;
-  S.lastSeq = ev.seq;
-  apply(ev);
+  if (!tr && S.live.has(ev.job)) tr = openTrack(ev.job); // a running shift this page had not heard of: load it
+  if (!tr || tr.replay) { markDirty(); return; }
+  if (tr.attaching) { tr.pending.push(ev); return; }
+  if (ev.seq <= tr.lastSeq) return;
+  // A hole in the numbering means an event never reached this page: load the history again rather than guess.
+  if (ev.seq > tr.lastSeq + 1) { tr.loading = attachTrack(tr).catch((e) => console.warn('could not reload shift', ev.job, e)); tr.pending.push(ev); return; }
+  deliver(tr, ev);
 }
 
-// Open a running shift (e.g. after refresh): fast-forward its history, then follow live.
-async function attachLive(id) {
-  S.viewing = id; S.mode = 'live'; S.lastSeq = 0; S.initLogged = false;
-  const hold = holdLive();
-  resetView();
-  try {
-    const { events } = await api(`/api/jobs/${id}/events`);
-    if (!hold.mine()) return; // a newer attach took over while this one was loading
-    fastApply(events);
-    S.lastSeq = events.length ? events[events.length - 1].seq : 0;
-    S.stats.startAt = Date.now() - (events.length ? events[events.length - 1].t : 0);
-  } finally {
-    hold.release();
-  }
-}
-// While history loads, live events for the viewed shift are parked in S.pending. Only the newest holder may
-// release them, so an attach and a resync that overlap cannot switch each other off.
-function holdLive() {
-  const token = (S.attachToken = {});
-  S.attaching = true; S.pending = [];
-  const mine = () => S.attachToken === token;
-  return {
-    mine,
-    release() {
-      if (!mine()) return;
-      S.attaching = false;
-      for (const ev of S.pending.splice(0)) if (ev.job === S.viewing && ev.seq > (S.lastSeq || 0)) { S.lastSeq = ev.seq; apply(ev); }
-    },
-  };
+// Watch a running shift: track it if it is not on the block yet, and point the panels at it.
+async function watch(id) {
+  const tr = tracks.get(id) || openTrack(id);
+  viewShift(id);
+  await tr.loading;
 }
 
-// The event stream reconnected (the laptop slept, the network blinked, or the server restarted).
-// Catch up on what the viewed shift did in the meantime, or close it out if it is no longer running.
+// The event stream (re)connected. first: the page just loaded, so seat every running shift, in start order, and
+// fast-forward each building. Later: the laptop slept, the network blinked or the server restarted, so every
+// tracked shift catches up on what it missed, or is closed out if it is no longer running.
 const RESYNC_REPLAY_MAX = 80; // more missed events than this and the floor jumps to the current state
-async function resync() {
-  const id = S.viewing;
-  if (S.mode !== 'live' || !id || !S.meta || S.ended || S.attaching) return;
+async function resync({ first } = {}) {
+  const stale = [...tracks.values()].filter((tr) => !tr.replay && !tr.ended && !tr.attaching);
+  for (const id of startOrder(S.live, S.jobs)) if (!tracks.has(id)) openTrack(id);
+  if (S.mode === 'idle' && !S.meta && tracks.size) viewSomething({ snap: first });
+  const jobs = stale.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e)));
+  await Promise.all([...jobs, ...[...tracks.values()].map((tr) => tr.loading)]);
+}
+async function resyncTrack(tr) {
+  const id = tr.job;
+  const alive = () => tracks.get(id) === tr;
   if (S.live.has(id)) {
-    const hold = holdLive();
-    let missed = [];
+    const hold = holdTrack(tr);
     try {
       const { events } = await api(`/api/jobs/${id}/events`);
-      if (!hold.mine() || S.viewing !== id || S.mode !== 'live') return;
-      missed = events.filter((e) => e.seq > (S.lastSeq || 0));
-      if (missed.length && missed.length <= RESYNC_REPLAY_MAX) {
-        for (const ev of missed) { S.lastSeq = ev.seq; apply(ev); }
-        missed = [];
-      }
+      if (!hold.mine() || !alive()) return;
+      const missed = events.filter((e) => e.seq > tr.lastSeq);
+      if (missed.length > RESYNC_REPLAY_MAX) loadTrack(tr, events);
+      else for (const ev of missed) deliver(tr, ev);
     } finally {
       hold.release();
     }
-    if (missed.length) await attachLive(id);
     return;
   }
   // Not running any more. Its saved history has the real ending unless the server died mid-shift.
-  try { await attachLive(id); } catch { /* history is gone; close out what is on screen */ }
-  if (S.viewing !== id || S.mode !== 'live' || S.ended) return;
-  const last = Date.now() - S.stats.startAt;
-  for (const wid of S.order) if (S.workers.get(wid).status === 'working') apply({ kind: 'worker.done', workerId: wid, status: 'interrupted', summary: '', t: last });
+  try { await attachTrack(tr); } catch { /* history is gone; close out what is on the floor */ }
+  if (!alive() || tr.ended) return;
+  for (const wid of [...tr.working]) deliver(tr, { kind: 'worker.done', job: id, workerId: wid, status: 'interrupted', summary: '', t: tr.lastT });
   const job = S.jobs.find((j) => j.id === id);
-  apply({ kind: 'job.end', status: job && !['running', 'waiting'].includes(job.status) ? job.status : 'interrupted' });
-}
-
-function fastApply(events) {
-  S.instant = true; scene.instant = true;
-  for (const ev of events) apply(ev);
-  scene.settle();
-  S.instant = false; scene.instant = false;
+  deliver(tr, { kind: 'job.end', job: id, status: job && !['running', 'waiting'].includes(job.status) ? job.status : 'interrupted', t: tr.lastT });
 }
 
 // ---------- composer ----------
@@ -904,7 +1174,7 @@ async function startShift(prompt, { forceNew } = {}) {
   if (forceNew) { S.mode = 'idle'; S.meta = null; S.ended = true; }
   const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) });
   S.mine.add(job.id);
-  if (forceNew || S.viewing !== job.id) { exitReplay(true); await attachLive(job.id); }
+  if (forceNew || !viewed(tracks.get(job.id))) await watch(job.id);
 }
 $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -940,7 +1210,7 @@ async function startDemo(o = {}) {
     S.mine.add(job.id);
     S.armedDemo = null;
     $('prompt').value = '';
-    if (S.viewing !== job.id) await attachLive(job.id);
+    if (!viewed(tracks.get(job.id))) await watch(job.id);
   } catch (err) { logEntry('err', esc(err.message)); }
   renderStatus();
 }
@@ -1033,7 +1303,7 @@ $('shiftList').addEventListener('click', async (e) => {
   if (b.dataset.a === 'del') { await api(`/api/jobs/${id}`, { method: 'DELETE' }).catch((err) => alertInline(err)); return; }
   if (b.dataset.a === 'again') { const j = S.jobs.find((x) => x.id === id); if (j) runAgain(j); return; }
   closeShifts();
-  if (b.dataset.a === 'watch') { exitReplay(true); await attachLive(id); }
+  if (b.dataset.a === 'watch') await watch(id);
   if (b.dataset.a === 'replay') await startReplay(id, false);
   if (b.dataset.a === 'open') await startReplay(id, true);
 });
@@ -1044,40 +1314,48 @@ $('btnShifts').onclick = openShifts;
 $('shiftsClose').onclick = closeShifts;
 $('shifts').addEventListener('click', (e) => { if (e.target.id === 'shifts') closeShifts(); });
 
+// A replay is a track of its own (tr.replay) fed from the saved events by replayTick. It takes a free or finished
+// building like a live shift does and holds it until the replay is closed; then the building is cleared and free.
 async function startReplay(id, toEnd) {
+  if (S.live.has(id)) { await watch(id); return; }
   const { events } = await api(`/api/jobs/${id}/events`);
   if (!events.length) return;
-  S.mode = 'replay';
-  S.viewing = id;
-  S.initLogged = false;
-  S.replay = { events, i: 0, head: 0, dur: events[events.length - 1].t + 1500, playing: !toEnd, speed: S.replay?.speed || 1 };
-  resetView();
+  const speed = S.replay?.speed || 1;
+  exitReplay(true); // one replay at a time
+  dropTrack(id); // a finished shift still on the block is replayed in its own building
+  const tr = newTrack(id, { replay: true });
+  tracks.set(id, tr);
+  S.replay = { events, i: 0, head: 0, dur: events[events.length - 1].t + 1500, playing: !toEnd, speed, track: tr };
+  seat(tr);
+  S.mode = 'idle'; // so viewShift attaches the panels afresh
+  viewShift(id);
   $('replay').classList.remove('hidden');
   $('rpDur').textContent = fmtDur(S.replay.dur);
-  setReplaySpeed(S.replay.speed);
+  setReplaySpeed(speed);
   if (toEnd) seek(S.replay.dur);
   updateReplayUI();
 }
 function exitReplay(silent) {
   if (S.mode !== 'replay') return;
+  const tr = S.replay?.track;
   S.replay = { speed: S.replay?.speed || 1 };
   S.mode = 'idle';
-  scene.setSpeed(1);
   $('replay').classList.add('hidden');
-  if (!silent) {
-    resetView();
-    S.meta = null;
-    const liveId = [...S.live][0];
-    if (liveId) attachLive(liveId);
-    markDirty();
+  if (tr && tracks.get(tr.job) === tr) {
+    const b = tr.b;
+    tracks.delete(tr.job);
+    tr.b = -1;
+    if (b >= 0) clearFloor(b);
+    moveIn(release(block, tr.job));
+    syncBuildings();
   }
+  if (!silent) viewSomething();
+  markDirty();
 }
 function seek(ms) {
   const R = S.replay;
-  resetView();
-  S.initLogged = false;
   const upto = R.events.filter((e) => e.t <= ms);
-  fastApply(upto);
+  loadTrack(R.track, upto); // floor: reset, fast-forward, settle. Panels: rebuilt.
   R.i = upto.length;
   R.head = ms;
   S.stats.startAt = Date.now() - ms;
@@ -1085,7 +1363,7 @@ function seek(ms) {
 }
 function setReplaySpeed(s) {
   S.replay.speed = s;
-  scene.setSpeed(s);
+  if (S.replay.track) floor(S.replay.track.b, 'setSpeed', s);
   for (const b of $('rpSpeed').children) b.classList.toggle('on', +b.dataset.s === s);
 }
 function updateReplayUI() {
@@ -1102,7 +1380,7 @@ function replayTick(now) {
   const R = S.replay;
   if (S.mode === 'replay' && R && R.events && R.playing && !S.scrubbing) {
     R.head += dt * R.speed;
-    while (R.i < R.events.length && R.events[R.i].t <= R.head) apply(R.events[R.i++]);
+    while (R.i < R.events.length && R.events[R.i].t <= R.head) deliver(R.track, R.events[R.i++]);
     if (R.head >= R.dur) { R.head = R.dur; R.playing = false; }
     updateReplayUI();
   }
@@ -1421,7 +1699,7 @@ $('rotR').onclick = () => scene3d && scene3d.rotateBy(-Math.PI / 4);
 $('viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) setView(b.dataset.v); });
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
-  scene.setTheme(t);
+  views.call('setTheme', t);
   $('btnTheme').textContent = t === 'night' ? '☾' : '☀';
   store.set('theme', t);
 }
@@ -1448,7 +1726,7 @@ function perfTick(now) {
   if (now - perf.since >= 500) {
     const info = view === '3d' && scene3d && scene3d.renderer ? scene3d.renderer.info.render : null;
     let onFloor = 0;
-    for (const w of activeScene().workers.values()) if (!w.gone) onFloor++;
+    for (const w of activeScene().sims[S.focus].workers.values()) if (!w.gone) onFloor++;
     perf.sample = {
       fps: (perf.frames * 1000) / (now - perf.since), worstMs: perf.worst, workers: onFloor, view: view === '3d' ? '3D' : 'Blueprint',
       calls: info ? info.calls : null, triangles: info ? info.triangles : null,
@@ -1477,6 +1755,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'h' || e.key === 'H') openShifts();
   if (e.key === 'r' || e.key === 'R') openHall();
   if (e.key === 'v' || e.key === 'V') setView(view === '3d' ? '2d' : '3d');
+  if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && !e.altKey) { if (S.block) focusBuilding(S.focus); else showBlock(); }
   if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) togglePerf();
   if ((e.key === 'q' || e.key === 'Q') && scene3d) scene3d.rotateBy(Math.PI / 4);
   if ((e.key === 'e' || e.key === 'E') && scene3d) scene3d.rotateBy(-Math.PI / 4);
@@ -1493,11 +1772,12 @@ function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filt
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // Handy for poking at the floor from the browser console.
-window.factory = { S, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound };
+window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound };
 
 // ---------- boot ----------
 (async function boot() {
   await load3D();
+  views.call('setFocus', S.focus, { snap: true }); // both scenes start on building 1, not on the block
   setView(view);
   setTheme(store.get('theme', 'night'));
   try {
@@ -1507,14 +1787,13 @@ window.factory = { S, get scene3d() { return scene3d; }, scene2d, get perf() { r
     renderProfiles();
     opt.cwd.value = store.get('cwd', '') || s.defaultCwd;
     $('cwdList').innerHTML = [s.defaultCwd, ...s.recentCwds].filter((v, i, a) => a.indexOf(v) === i).map((c) => `<option value="${esc(c)}">`).join('');
-    resetView();
+    resetPanels();
     S.meta = null;
-    const liveId = s.live[0];
-    if (liveId) await attachLive(liveId);
+    syncBuildings();
   } catch (e) {
     logEntry('err', 'Could not reach the factory server: ' + esc(e.message));
   }
-  connect();
+  connect(); // its hello seats the running shifts (see resync)
   markDirty();
   if (store.get('perf', false)) togglePerf();
 })();

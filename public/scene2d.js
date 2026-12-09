@@ -1,4 +1,5 @@
 // 2D "blueprint" renderer for the factory floor: a flat canvas view of the same simulation the 3D view runs.
+import { BUILDINGS } from './block.js';
 import { FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
 
 const FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
@@ -56,9 +57,23 @@ function alpha(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
-export class Scene2D extends FloorSim {
+// What the drawing code reads from "the floor": each is a getter onto the focused building's sim (see the end of
+// the class), so the blueprint draws building `focus` exactly the way it drew the only floor before.
+const SIM_STATE = ['workers', 'foreman', 'time', 'stationLight', 'inboxCount', 'stickies', 'truck', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
+// Block overview: the part of the sheet shown for each building, and the status light colors.
+const PLAN = { x0: SHEET.x0, y0: SHEET.planTop, x1: SHEET.x1, y1: SHEET.planBot };
+const TOP_STRIP = 88; // CSS px at the top of the panel kept clear for the controls drawn over the canvas
+const STATUS_TINT = { free: null, running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
+
+// One sim per building on the block (sims[i]); all of them run every frame, the focused one is drawn in full.
+export class Scene2D {
   constructor(canvas, opts = {}) {
-    super(opts);
+    this.opts = opts;
+    this.sims = Array.from({ length: BUILDINGS }, () => new FloorSim({ onGone: (id) => opts.onGone && opts.onGone(id) }));
+    this.focus = 0;
+    this.blockView = false;
+    this.info = this.sims.map(() => ({ status: 'free', title: '' }));
+    this.selected = null; this.hover = null; this.followMode = false;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false }); // every frame paints the whole canvas
     this.themeName = 'night';
@@ -74,8 +89,8 @@ export class Scene2D extends FloorSim {
       const dt = Math.min(0.05, (now - this.last) / 1000);
       this.last = now;
       if (!document.hidden) {
-        this.update(dt * this.speed, dt);
-        if (this.active) { this.draw(); this.watchPerf(now); }
+        this.update(dt);
+        if (this.active) { if (this.blockView) this.drawBlock(); else this.draw(); this.watchPerf(now); }
       }
       requestAnimationFrame(loop);
     };
@@ -86,13 +101,29 @@ export class Scene2D extends FloorSim {
   setTheme(name) { this.themeName = name; this.T = THEMES[name]; this.static = null; }
   setActive(on) { this.active = on; this.canvas.style.display = on ? '' : 'none'; if (on) { this.resize(); this.fit(true); } }
 
-  update(dt, rawDt = dt) {
+  // ---------- buildings ----------
+  // Draw building i in full and move the camera onto it (a short push-in unless snap). Leaves the block view.
+  setFocus(i, { snap } = {}) {
+    if (!(i >= 0 && i < this.sims.length)) return;
+    const same = i === this.focus && !this.blockView;
+    if (i !== this.focus) { this.focus = i; this.static = null; this.arcFx = []; } // the title block names the building
+    this.blockView = false;
+    this.hover = null;
+    if (same) return;
+    this.fit(true);
+    if (!snap) this.cam.z = this.cam.tz * 0.86;
+  }
+  // All three plans side by side (or stacked, whichever is larger); click one to open it.
+  showBlock() { this.blockView = true; this.hover = null; this.followMode = false; }
+  setBuildingInfo(i, info) { if (this.info[i]) this.info[i] = { ...this.info[i], ...info }; }
+
+  update(dt) {
     const cam = this.cam;
     const follow = this.selected && this.workers.get(this.selected);
     if (follow && !follow.gone && this.followMode) { cam.tx = follow.x; cam.ty = follow.y; }
-    const k = 1 - Math.pow(0.001, rawDt);
+    const k = 1 - Math.pow(0.001, dt);
     cam.x = lerp(cam.x, cam.tx, k); cam.y = lerp(cam.y, cam.ty, k); cam.z = lerp(cam.z, cam.tz, k);
-    super.update(dt);
+    for (const sim of this.sims) sim.update(dt * sim.speed);
   }
 
   // The blueprint's cost is filling pixels, not script. While a shift is on the floor and the frame rate is under
@@ -129,11 +160,13 @@ export class Scene2D extends FloorSim {
   fit(snap) {
     const cw = this.cw || 1200, ch = this.ch || 800;
     const bw = SHEET.x1 - SHEET.x0, bh = SHEET.planBot - SHEET.planTop + SHEET.head + SHEET.foot;
-    const z = Math.min(cw / bw, ch / bh);
+    // the top strip of the panel belongs to the building chips and the live-shift tabs: the drawing starts below it
+    const top = Math.min(TOP_STRIP, ch * 0.2);
+    const z = Math.min(cw / bw, (ch - top) / bh);
     // the sheet is the whole panel; spare height goes to the header and (mostly) the footer
-    const vw = cw / z, vh = ch / z, extra = vh - bh;
-    const head = SHEET.head + extra * 0.4, foot = SHEET.foot + extra * 0.6;
-    const sheet = { x: Math.round((SHEET.x0 + SHEET.x1) / 2 - vw / 2), y: Math.round(SHEET.planTop - head), w: Math.round(vw), h: Math.round(vh) };
+    const vw = cw / z, vh = ch / z, extra = vh - top / z - bh;
+    const head = SHEET.head + extra * 0.4;
+    const sheet = { x: Math.round((SHEET.x0 + SHEET.x1) / 2 - vw / 2), y: Math.round(SHEET.planTop - head - top / z), w: Math.round(vw), h: Math.round(vh) };
     const old = this.sheet;
     if (!old || old.x !== sheet.x || old.y !== sheet.y || old.w !== sheet.w || old.h !== sheet.h) { this.sheet = sheet; this.static = null; }
     const tx = this.sheet.x + this.sheet.w / 2, ty = this.sheet.y + this.sheet.h / 2;
@@ -142,6 +175,7 @@ export class Scene2D extends FloorSim {
     this.followMode = false;
   }
   zoomBy(f, sx, sy) {
+    if (this.blockView) return;
     const c = this.cam;
     const nz = Math.max(0.25, Math.min(3, c.tz * f));
     if (sx !== undefined) {
@@ -159,7 +193,28 @@ export class Scene2D extends FloorSim {
     if (w && !w.gone) { this.followMode = true; this.cam.tz = Math.max(this.cam.tz, 1.15); this.cam.fitted = false; }
   }
   toWorld(sx, sy) { const c = this.cam; return { x: (sx - this.cw / 2) / c.z + c.x, y: (sy - this.ch / 2) / c.z + c.y }; }
+  // Block view: where each building's plan sits on the canvas, in CSS px. z is its scale.
+  blockCells() {
+    const n = this.sims.length, pad = 16, top = TOP_STRIP, label = 30;
+    const pw = PLAN.x1 - PLAN.x0, ph = PLAN.y1 - PLAN.y0;
+    const lay = (cols) => {
+      const rows = Math.ceil(n / cols);
+      const cw = (this.cw - pad * (cols + 1)) / cols, ch = (this.ch - top - pad * rows) / rows - label;
+      return { cols, cw, ch, z: Math.max(0.02, Math.min(cw / pw, ch / ph)) };
+    };
+    const a = lay(n), b = lay(1), L = a.z >= b.z ? a : b;
+    return this.sims.map((_, i) => {
+      const col = i % L.cols, row = Math.floor(i / L.cols);
+      const w = pw * L.z, h = ph * L.z;
+      return { i, z: L.z, w, h, x: pad + col * (L.cw + pad) + (L.cw - w) / 2, y: top + row * (L.ch + label + pad) + label + (L.ch - h) / 2 };
+    });
+  }
+  pickBuilding(sx, sy) {
+    for (const c of this.blockCells()) if (sx >= c.x && sx <= c.x + c.w && sy >= c.y - 30 && sy <= c.y + c.h) return c.i;
+    return -1;
+  }
   pick(sx, sy) {
+    if (this.blockView) return null;
     const p = this.toWorld(sx, sy);
     let best = null, bd = 26 * (this.sk || 1);
     for (const w of this.workers.values()) {
@@ -177,6 +232,12 @@ export class Scene2D extends FloorSim {
     cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); });
     cv.addEventListener('pointermove', (e) => {
       const r = cv.getBoundingClientRect();
+      if (this.blockView) {
+        this.hoverB = this.pickBuilding(e.clientX - r.left, e.clientY - r.top);
+        cv.style.cursor = this.hoverB >= 0 ? 'pointer' : 'default';
+        if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; }
+        return;
+      }
       if (drag) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
         if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
@@ -195,14 +256,75 @@ export class Scene2D extends FloorSim {
     });
     cv.addEventListener('pointerup', (e) => {
       const r = cv.getBoundingClientRect();
-      if (drag && !drag.moved) { const id = this.pick(e.clientX - r.left, e.clientY - r.top); this.opts.onPick && this.opts.onPick(id); }
+      if (drag && !drag.moved) {
+        if (this.blockView) { const b = this.pickBuilding(e.clientX - r.left, e.clientY - r.top); if (b >= 0 && this.opts.onBuilding) this.opts.onBuilding(b); }
+        else { const id = this.pick(e.clientX - r.left, e.clientY - r.top); this.opts.onPick && this.opts.onPick(id); }
+      }
       drag = null;
     });
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.opts.onHover && this.opts.onHover(null); });
-    cv.addEventListener('dblclick', () => this.fit());
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverB = -1; this.opts.onHover && this.opts.onHover(null); });
+    cv.addEventListener('dblclick', () => { if (!this.blockView) this.fit(); });
   }
 
   // ---------- drawing ----------
+  // The block: every building's plan from the shared static sheet, its crew as dots in their own colors, and a
+  // label with the status light, the shift and how many are on the floor. Cheap enough to draw all three live.
+  drawBlock() {
+    const { ctx, dpr, T } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = T.bg;
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    if (!this.sheet) this.fit(true);
+    if (!this.static) this.buildStatic(Math.min(2.2, dpr * this.cam.tz, Math.sqrt(11e6 / (this.sheet.w * this.sheet.h))));
+    const sh = this.staticSheet, sc = this.staticScale;
+    const pw = PLAN.x1 - PLAN.x0, ph = PLAN.y1 - PLAN.y0;
+    for (const c of this.blockCells()) {
+      const sim = this.sims[c.i], info = this.info[c.i];
+      const s = dpr * c.z;
+      ctx.setTransform(s, 0, 0, s, dpr * c.x - PLAN.x0 * s, dpr * c.y - PLAN.y0 * s);
+      ctx.drawImage(this.static, (PLAN.x0 - sh.x) * sc, (PLAN.y0 - sh.y) * sc, pw * sc, ph * sc, PLAN.x0, PLAN.y0, pw, ph);
+      for (const key of Object.keys(ROOMS)) {
+        const v = sim.stationLight[key];
+        if (!(v > 0.05)) continue;
+        const r = ROOMS[key];
+        ctx.fillStyle = alpha(STATIONS[key].tint, Math.min(0.34, v * 0.3)); rr(ctx, r.x, r.y, r.w, r.h, 22); ctx.fill();
+      }
+      let n = 0;
+      const dot = (x, y, col, a = 1) => {
+        ctx.globalAlpha = a;
+        ctx.fillStyle = 'rgba(20,23,36,0.7)'; ctx.beginPath(); ctx.arc(x, y - 14, 19, 0, 7); ctx.fill();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x, y - 14, 15, 0, 7); ctx.fill();
+        ctx.globalAlpha = 1;
+      };
+      dot(FOREMAN_POS.x, FOREMAN_POS.y, sim.foreman.state === 'idle' ? alpha('#e2bd6a', 0.6) : '#e2bd6a');
+      for (const w of sim.workers.values()) { if (w.gone || w.state === 'hidden') continue; n++; dot(w.x, w.y, w.color, w.alpha); }
+      // frame and label, in screen px
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const on = c.i === this.focus, hot = c.i === this.hoverB;
+      ctx.strokeStyle = on ? T.gold : hot ? alpha(T.gold, 0.6) : T.slabLine; ctx.lineWidth = on ? 2.5 : 1.5;
+      rr(ctx, c.x - 4, c.y - 4, c.w + 8, c.h + 8, 12); ctx.stroke();
+      const ly = c.y - 15;
+      const tint = STATUS_TINT[info.status];
+      ctx.beginPath(); ctx.arc(c.x + 8, ly, 5, 0, 7);
+      if (tint) { ctx.fillStyle = tint; ctx.fill(); } else { ctx.strokeStyle = T.faint; ctx.lineWidth = 1.5; ctx.stroke(); }
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+      ctx.font = '700 12px ' + FONT; ctx.fillStyle = T.gold;
+      const head = `BUILDING ${c.i + 1}`;
+      ctx.fillText(head, c.x + 20, ly + 0.5);
+      const hw = ctx.measureText(head).width;
+      const count = n ? `${n} on the floor` : '';
+      ctx.font = '600 12px ' + FONT;
+      const cwd = count ? ctx.measureText(count).width : 0;
+      if (count) { ctx.textAlign = 'right'; ctx.fillStyle = T.soft; ctx.fillText(count, c.x + c.w, ly + 0.5); ctx.textAlign = 'left'; }
+      ctx.fillStyle = info.status === 'free' ? T.faint : T.text;
+      const room = c.w - 20 - hw - 12 - cwd - 10;
+      let title = info.status === 'free' ? 'Free' : info.title || '';
+      while (title.length > 1 && ctx.measureText(title).width > room) title = title.slice(0, -2).trimEnd() + '…';
+      if (room > 30) ctx.fillText(title, c.x + 20 + hw + 12, ly + 0.5);
+      ctx.textBaseline = 'alphabetic';
+    }
+  }
+
   draw() {
     const { ctx, cam, dpr, T } = this;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -481,7 +603,7 @@ export class Scene2D extends FloorSim {
     const tw = g.measureText('Claude Factory').width;
     g.font = '400 46px ' + FONT; g.fillStyle = T.faint;
     g.fillText('Floor plan', L + tw + 18, hb - 40);
-    this.note(g, 'BLUEPRINT  ·  NORTH UP  ·  ONE GRID SQUARE = 1 M', L + 2, hb - 8, 'left');
+    this.note(g, `BLUEPRINT  ·  BUILDING ${this.focus + 1} OF ${this.sims.length}  ·  NORTH UP  ·  ONE GRID SQUARE = 1 M`, L + 2, hb - 8, 'left');
     // compass
     const cx = R - 40, cy = hb - 46, cr = 34;
     g.strokeStyle = T.wallInner; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, cr, 0, 7); g.stroke();
@@ -511,7 +633,7 @@ export class Scene2D extends FloorSim {
       g.font = '650 19px ' + FONT; g.fillStyle = T.text; g.fillText(st.label, x + 36, y - 3);
       g.font = '500 15.5px ' + FONT; g.fillStyle = T.soft; g.fillText(st.sub, x + 36, y + 20);
     });
-    this.note(g, 'CLAUDE CO.  ·  SHEET A-01', R, sh.y + sh.h - 30, 'right');
+    this.note(g, `CLAUDE CO.  ·  SHEET A-0${this.focus + 1}`, R, sh.y + sh.h - 30, 'right');
     g.textBaseline = 'alphabetic';
   }
 
@@ -1061,6 +1183,7 @@ export class Scene2D extends FloorSim {
     ctx.fillText(text, bx + 14, by + 16);
   }
 }
+for (const key of SIM_STATE) Object.defineProperty(Scene2D.prototype, key, { get() { return this.sims[this.focus][key]; } });
 
 // The bitmap a worker sprite is cached in, in sprite units: big enough for every hat, pose and carried item.
 const SPRITE = { w: 76, h: 78, ox: 38, oy: 70 };

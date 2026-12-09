@@ -284,13 +284,35 @@ button:disabled { opacity: 0.45; cursor: default; }
 [data-theme="day"] .f3-tag:not(.sel):not(.gold) { background: rgba(255,255,255,.9); color: #37332c; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 
 /* live shift tabs + view switch */
-.live-tabs { position: absolute; top: 14px; left: 14px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 55%; z-index: 2; }
+.live-tabs { position: absolute; top: 54px; left: 14px; display: flex; gap: 6px; align-items: center; max-width: calc(100% - 28px); z-index: 2; }
 .live-tabs:empty { display: none; }
 .lt-h { font-size: 10.5px; text-transform: uppercase; letter-spacing: .5px; color: var(--faint); padding: 0 4px; }
-.lt { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 90%, transparent); box-shadow: inset 0 0 0 1px var(--ring); font-size: 12px; color: var(--soft); backdrop-filter: blur(4px); }
+.lt { display: inline-flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; padding: 5px 11px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 90%, transparent); box-shadow: inset 0 0 0 1px var(--ring); font-size: 12px; color: var(--soft); backdrop-filter: blur(4px); }
 .lt.on { box-shadow: inset 0 0 0 1.5px var(--gold); color: var(--text); }
-.lt i { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); }
+.lt i { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); flex: none; }
+.lt span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lt-h { flex: none; }
 .lt i.waiting { background: var(--ok); }
+.lt em { flex: none; font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--faint); padding-left: 2px; }
+/* building switch: one chip per building + the block view */
+.bldg-bar { position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; align-items: center; max-width: calc(100% - 400px); z-index: 3; }
+.bc { display: inline-flex; align-items: center; gap: 7px; min-width: 0; flex: 0 1 auto; height: 32px; padding: 0 11px 0 9px; border-radius: 12px; background: color-mix(in srgb, var(--panel) 90%, transparent); box-shadow: inset 0 0 0 1px var(--ring); font-size: 12px; color: var(--soft); backdrop-filter: blur(4px); white-space: nowrap; }
+.bc:hover { color: var(--text); }
+.bc.on { box-shadow: inset 0 0 0 1.5px var(--gold); color: var(--text); }
+.bc > i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--gold); }
+.bc > i.running { animation: ping 1.4s infinite; box-shadow: 0 0 0 0 var(--gold-glow); }
+.bc > i.waiting { background: var(--ok); }
+.bc > i.done { background: #8fb3ff; }
+.bc > i.failed { background: var(--bad); }
+.bc > i.free { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.bc > b { font-weight: 700; color: var(--gold); flex: none; }
+.bc > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; max-width: 170px; }
+.bc.free > span { color: var(--faint); }
+.bc > em { font-style: normal; font-weight: 700; font-size: 11px; min-width: 18px; padding: 1px 6px; border-radius: 999px; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring); text-align: center; flex: none; font-variant-numeric: tabular-nums; }
+.bc.blk { flex: none; padding: 0 12px; font-weight: 600; }
+.floor-note { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); max-width: min(520px, 80%); z-index: 2; padding: 9px 15px; border-radius: 14px; background: color-mix(in srgb, var(--panel) 92%, transparent); box-shadow: var(--shadow), inset 0 0 0 1px var(--ring); font-size: 12.5px; color: var(--soft); text-align: center; backdrop-filter: blur(6px); pointer-events: none; }
+.floor-note b { color: var(--gold); font-weight: 650; }
+@media (max-width: 1500px) { .bc > span { max-width: 96px; } }
 .seg { display: flex; background: var(--card); border-radius: 12px; padding: 3px; box-shadow: inset 0 0 0 1px var(--ring); }
 .seg button { padding: 4px 11px; border-radius: 9px; font-size: 12px; color: var(--faint); font-weight: 600; }
 .seg button.on { background: var(--gold); color: #1a1508; }
