@@ -35,12 +35,13 @@ function moveIn(block, i, job) {
 
 // Give `job` a building. Returns { building, evicted }: building is -1 when it has to wait (it is then in the
 // queue); evicted is the finished shift whose floor was cleared to make room, or null. A job that already has a
-// building keeps it (and is busy again: a finished shift being replayed).
-export function assign(block, job) {
+// building keeps it (and is busy again: a finished shift being replayed). `prefer`: a building the owner picked
+// for this shift; it is used when it is free, otherwise the usual rules apply.
+export function assign(block, job, prefer = -1) {
   const have = buildingOf(block, job);
   if (have >= 0) { block.slots[have].busy = true; return { building: have, evicted: null }; }
   const ahead = block.queue.length > 0 && block.queue[0] !== job; // nobody jumps the line
-  const i = ahead ? -1 : pick(block);
+  const i = ahead ? -1 : prefer >= 0 && prefer < block.slots.length && block.slots[prefer] === null ? prefer : pick(block);
   if (i < 0) {
     if (!block.queue.includes(job)) block.queue.push(job);
     return { building: -1, evicted: null };

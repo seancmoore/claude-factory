@@ -134,3 +134,12 @@ blockTest('after a refresh live shifts are seated by start order', (m) => {
   assert.deepEqual(m.startOrder(['b', 'a'], [{ id: 'a', createdAt: 5 }, { id: 'b', createdAt: 5 }]), ['a', 'b']);
   assert.deepEqual(m.startOrder(['x2', 'x1', 'a'], [{ id: 'a', createdAt: 5 }]), ['a', 'x2', 'x1']);
 });
+
+blockTest('a building the owner picked is used when it is free, otherwise the usual rules apply', (m) => {
+  const b = m.createBlock();
+  assert.deepEqual(m.assign(b, 'a'), { building: 0, evicted: null });
+  assert.deepEqual(m.assign(b, 'b', 2), { building: 2, evicted: null }); // picked building 3 although 2 is free
+  assert.deepEqual(m.assign(b, 'c', 0), { building: 1, evicted: null }); // building 1 is taken: first free one
+  assert.deepEqual(m.assign(b, 'd', 1), { building: -1, evicted: null }); // all busy: the line
+  assert.deepEqual(m.assign(m.createBlock(), 'x', 7), { building: 0, evicted: null }); // no such building
+});

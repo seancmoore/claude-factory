@@ -106,7 +106,9 @@ building in each scene); the focused building is drawn in full, the other two ar
     shifts in `startOrder()`.
   - UI: building chips plus a Block chip (`#bldgBar`, `renderBuildings()`), `#floorNote` when the viewed shift has no
     building, live tabs show the building number or "waiting" (nothing until the shift has a track), `B` toggles the
-    block view. A building's status (`buildingInfo()`) is its track's status, for a replay the one reached at the
+    block view. Picking a free building (`openBuilding` with no track) sets `S.target`: the panels go idle, the composer
+  reads "Start shift in building n" and `seat()` passes it to `assign()` as `prefer`. Viewing any shift clears it.
+  A building's status (`buildingInfo()`) is its track's status, for a replay the one reached at the
     playhead. `S.focus`/`S.block` mirror the scenes. `window.factory` also exposes `tracks` and `block`.
   Also: the Foreman panel (click him in either view), shift log search + All/Live/Done/Failed chips + "Run again"
   (a demo re-arms as a demo, never a real shift), `?seed=` for repeatable demos, roster DOM diffing (`setHTML`), the

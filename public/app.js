@@ -271,7 +271,7 @@ function openTrack(id, { fresh } = {}) {
 }
 // Give the track a building if one can be had. A finished shift whose floor is cleared for it stops being tracked.
 function seat(tr) {
-  const { building, evicted } = assign(block, tr.job);
+  const { building, evicted } = assign(block, tr.job, S.target ?? -1); // a free building the owner is standing in
   if (evicted) dropTrack(evicted);
   tr.b = building;
   if (building >= 0) clearFloor(building);
@@ -355,6 +355,7 @@ function syncBuildings() {
   }
 }
 S.focus = 0; S.block = false;
+S.target = null; // a free building picked for the next shift: the composer starts a new shift there
 function focusBuilding(b, o = {}) {
   if (b < 0) return;
   const moved = b !== S.focus || S.block;
@@ -371,15 +372,25 @@ function showBlock(o = {}) {
   markDirty();
 }
 // A building was picked (its chip, or a click on it in a scene): view its shift and go there.
+// A free building has no shift to view: the panels go quiet and the composer starts a new shift in it, while
+// the shifts in the other buildings keep running.
 function openBuilding(b) {
   const tr = trackIn(b);
-  if (tr && !viewed(tr)) viewShift(tr.job);
+  if (tr) { if (!viewed(tr)) viewShift(tr.job); else S.target = null; }
+  else {
+    exitReplay(true);
+    S.viewing = null; S.mode = 'idle'; S.meta = null;
+    resetPanels();
+    S.target = b;
+  }
   focusBuilding(b);
+  renderStatus();
 }
 // Point the panels at a tracked shift and fly to its building. No simulation is reset or re-settled.
 function viewShift(id, o = {}) {
   const tr = tracks.get(id);
   if (!tr) return false;
+  S.target = null;
   if (!viewed(tr)) {
     if (!tr.replay) exitReplay(true); // leaving a replay closes it and frees its building
     S.viewing = id;
@@ -764,7 +775,7 @@ function renderBuildings() {
   let html = '';
   for (let b = 0; b < BUILDINGS; b++) {
     const info = buildingInfo(b), free = info.status === 'free';
-    const tip = free ? `Building ${b + 1} is free. The next shift takes it.` : `Building ${b + 1}: ${info.title}${info.replay ? ' (replay)' : ''}`;
+    const tip = free ? `Building ${b + 1} is free. Click to start a new shift here.` : `Building ${b + 1}: ${info.title}${info.replay ? ' (replay)' : ''}`;
     html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}"></i><b>${b + 1}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : `<em title="On the floor">${onFloor(b)}</em>`}</button>`;
   }
   html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="Zoom out to the whole block (B)">Block</button>`;
@@ -887,7 +898,16 @@ function renderStatus() {
   $('btnSend').disabled = false;
   $('setupBox').classList.toggle('collapsed', !!realOpen);
   $('liveHint').classList.toggle('hidden', !realOpen);
-  if (realOpen) $('liveHint').innerHTML = `Messages go straight to the running foreman${m.status === 'running' ? ' (it reads them when the current turn ends)' : ''}. <b>New shift</b> starts a separate one alongside it.`;
+  const target = S.target != null && S.mode === 'idle' && !trackIn(S.target) ? S.target : null;
+  if (target == null && S.mode === 'idle') S.target = null;
+  $('liveHint').classList.toggle('hidden', !realOpen && target == null);
+  if (realOpen) $('liveHint').innerHTML = `Messages go straight to the running foreman${m.status === 'running' ? ' (it reads them when the current turn ends)' : ''}. For a separate shift alongside it, click a <b>free building</b> or press <b>New shift</b>.`;
+  else if (target != null) {
+    const others = [...tracks.values()].filter((t) => !t.ended && !t.replay).length;
+    $('liveHint').innerHTML = `<b>Building ${target + 1} is free.</b> Your order starts a new shift here${others ? `, alongside the ${others === 1 ? 'one' : others} already running` : ''}.`;
+    if (cls === 'idle') pill.querySelector('b').textContent = `Building ${target + 1} is free`;
+    if (!S.armedDemo) $('btnSend').textContent = `Start shift in building ${target + 1}`;
+  }
   const canResume = S.mode !== 'replay' && m && S.ended && !m.demo && m.sessionId;
   $('resumeRow').classList.toggle('hidden', !canResume);
   if (canResume) $('resumeHint').textContent = `(${shortPath(m.cwd)})`;
@@ -1095,7 +1115,7 @@ const RESYNC_REPLAY_MAX = 80; // more missed events than this and the floor jump
 async function resync({ first } = {}) {
   const stale = [...tracks.values()].filter((tr) => !tr.replay && !tr.ended && !tr.attaching);
   for (const id of startOrder(S.live, S.jobs)) if (!tracks.has(id)) openTrack(id);
-  if (S.mode === 'idle' && !S.meta && tracks.size) viewSomething({ snap: first });
+  if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null) viewSomething({ snap: first });
   const jobs = stale.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e)));
   await Promise.all([...jobs, ...[...tracks.values()].map((tr) => tr.loading)]);
 }
