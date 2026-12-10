@@ -305,7 +305,8 @@ export class City {
       for (let gx = -rad; gx <= rad; gx += step) {
         if (Math.hypot(gx, gz) > rad) continue; // stay inside the painted backdrop
         if (rnd() < 0.12) continue; // the odd gap reads as a side street or plaza
-        const w = 1.3 + rnd() * 0.8, d = 1.3 + rnd() * 0.8;
+        // neighbours on the grid can be as close as step - 0.4 (the jitter below), so no box is wider than that
+        const w = Math.min(1.3 + rnd() * 0.8, step - 0.45), d = Math.min(1.3 + rnd() * 0.8, step - 0.45);
         const x = gx + (rnd() - 0.5) * 0.4, z = gz + (rnd() - 0.5) * 0.4;
         if (x + w / 2 > clear.x0 && x - w / 2 < clear.x1 && z + d / 2 > clear.z0 && z - d / 2 < clear.z1) continue;
         if (z + d / 2 > riverFar && z - d / 2 < riverNear) continue; // the river
@@ -595,7 +596,7 @@ export class City {
 // ---------- shells: the closed factory buildings on the lots that are not being looked into ----------
 // A shell costs four draw calls (walls and roof, windows, status beacon, truck) and has no per-worker meshes.
 // What goes on inside shows in its windows: more of them light up, and warmer, as the crew on that floor grows.
-export const STATUS_COLORS = { free: '#5d6684', running: '#7fe0b0', waiting: '#ffc65c', done: '#8fb3ff', failed: '#ff6b6b' };
+export const STATUS_COLORS = { free: '#5d6684', running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
 const SHELL_H = 1.5; // wall height above the plinth
 let shellGeo = null;
 

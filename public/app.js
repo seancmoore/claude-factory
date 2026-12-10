@@ -289,7 +289,7 @@ function moveIn(moves) {
   for (const m of moves) {
     if (m.evicted) dropTrack(m.evicted);
     const tr = tracks.get(m.job);
-    if (!tr) { release(block, m.job); continue; }
+    if (!tr) { moveIn(release(block, m.job)); continue; }
     tr.b = m.building;
     if (tr.attaching) clearFloor(tr.b); else rebuild(tr); // a load in flight rebuilds when it lands
     if (viewed(tr)) focusBuilding(tr.b);
@@ -340,8 +340,9 @@ function titleOf(tr) { const j = S.jobs.find((x) => x.id === tr.job); return (j 
 function buildingInfo(b) {
   const tr = trackIn(b);
   if (!tr) return { status: 'free', title: '' };
-  const s = tr.replay ? 'running' : tr.status;
-  const status = s === 'running' || s === 'waiting' || s === 'done' ? s : 'failed';
+  const s = tr.status; // a replay shows the status it has reached at the playhead
+  // a shift the owner stopped is finished, not failed
+  const status = s === 'running' || s === 'waiting' || s === 'done' ? s : s === 'stopped' ? 'done' : 'failed';
   return { status, title: clip(titleOf(tr).replace(/\s+/g, ' '), 28), replay: tr.replay };
 }
 const lastInfo = [];
@@ -903,8 +904,8 @@ function renderLiveTabs() {
   setHTML(box, '<span class="lt-h">Live shifts</span>' + ids.map((id) => {
     const j = S.jobs.find((x) => x.id === id) || { title: id };
     const on = id === S.viewing && S.mode === 'live';
-    const b = tracks.get(id)?.b ?? -1;
-    return `<button class="lt ${on ? 'on' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · building ' + (b + 1) : ' · waiting for a building'}"><i class="${esc(j.status || 'running')}"></i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${b >= 0 ? b + 1 : 'waiting'}</em></button>`;
+    const tr = tracks.get(id), b = tr ? tr.b : -1; // no track yet: the page just loaded and has not seated it
+    return `<button class="lt ${on ? 'on' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · building ' + (b + 1) : tr ? ' · waiting for a building' : ''}"><i class="${esc(j.status || 'running')}"></i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${b >= 0 ? b + 1 : tr ? 'waiting' : ''}</em></button>`;
   }).join(''));
 }
 $('liveTabs').addEventListener('click', (e) => {
@@ -1102,12 +1103,13 @@ async function resyncTrack(tr) {
   const id = tr.job;
   const alive = () => tracks.get(id) === tr;
   if (S.live.has(id)) {
-    const hold = holdTrack(tr);
+    const hold = holdTrack(tr), b0 = tr.b;
     try {
       const { events } = await api(`/api/jobs/${id}/events`);
       if (!hold.mine() || !alive()) return;
       const missed = events.filter((e) => e.seq > tr.lastSeq);
-      if (missed.length > RESYNC_REPLAY_MAX) loadTrack(tr, events);
+      // moved into a building while this was loading (moveIn only cleared the floor): it needs the whole history
+      if (missed.length > RESYNC_REPLAY_MAX || tr.b !== b0) loadTrack(tr, events);
       else for (const ev of missed) deliver(tr, ev);
     } finally {
       hold.release();

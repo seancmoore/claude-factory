@@ -34,6 +34,9 @@ const TRUCK_REACH = (8 + 2.4 * 2.4 * 160) * S + 1.9 - 0.35;
 const BLOCK = { x0: LOTS[0].x - LOT_HALF.x - 0.7, x1: LOTS[1].x + LOT_HALF.x + 2.2, z0: LOTS[1].z - LOT_HALF.z - 0.7, z1: LOTS[2].z + LOT_HALF.z + 0.7 };
 const PARKS = [-1, 1].map((s) => ({ x0: LOTS[0].x - LOT_HALF.x, x1: LOTS[0].x + LOT_HALF.x, z0: s < 0 ? BLOCK.z0 : LOTS[0].z + LOT_HALF.z + 1.1, z1: s < 0 ? LOTS[0].z - LOT_HALF.z - 1.1 : BLOCK.z1 }));
 const SHELL = { w: W * S + 0.16, d: H * S + 0.16, dock: [Z(460), Z(606)], door: [Z(LOBBY_GAP[0]), Z(LOBBY_GAP[1])], truckX: X(W + 8), truckZ: Z(533) };
+// CSS px at the top of the panel that belong to the controls drawn over the canvas, plus a label's height. A narrow
+// panel stacks them in three rows (see `@container floor` in style.css).
+const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
@@ -292,7 +295,8 @@ export class Scene3D {
 
     this.last = performance.now();
     const loop = (now) => {
-      const rawDt = Math.min(0.05, (now - this.last) / 1000);
+      // never negative: after a long task the first frame's timestamp can lie before the moment `last` was taken
+      const rawDt = Math.max(0, Math.min(0.05, (now - this.last) / 1000));
       this.last = now;
       if (!document.hidden) {
         // all three floors keep running, looked at or not
@@ -1036,6 +1040,7 @@ export class Scene3D {
     for (const m of this.capsuleMeshes.values()) this.floor.remove(m);
     this.capsuleMeshes.clear();
     if (this.overlay) for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
+    this.floaterEls = new WeakMap(); // a floater still alive when this floor is shown again gets a new element
     if (this.sparks) { this.sparks.list.length = 0; this.bits.list.length = 0; }
     if (this.arcs) for (const a of this.arcs) { a.h = null; a.line.visible = a.parcel.visible = a.ring.visible = false; }
   }
@@ -1134,7 +1139,7 @@ export class Scene3D {
       const el = document.createElement('div');
       el.className = 'f3-label';
       el.style.display = 'none';
-      el.innerHTML = `<i></i><b>Factory ${i + 1}</b><span></span><em class="f3-badge hidden"></em>`;
+      el.innerHTML = `<i></i><b>Building ${i + 1}</b><span></span><em class="f3-badge hidden"></em>`;
       ov.appendChild(el);
       return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), key: '', on: false, open: false };
     });
@@ -1274,7 +1279,11 @@ export class Scene3D {
     this.active = on;
     this.canvas.style.display = on ? '' : 'none';
     this.overlay.style.display = on ? '' : 'none';
-    if (on) this.resize();
+    if (!on) return;
+    // lids only move while this view is drawn: a focus change made in the blueprint is already in place here
+    if (this.shown !== this.focus) this.showFloor(this.focus);
+    for (let i = 0; i < this.lift.length; i++) this.lift[i] = i === this.focus && !this.blockView ? 1 : 0;
+    this.resize();
   }
 
   // ---------- camera ----------
@@ -1408,10 +1417,11 @@ export class Scene3D {
     const t = performance.now() / 1000;
     LOTS.forEach((_, i) => {
       const want = i === this.shown && i === this.focus && !this.blockView ? 1 : 0;
-      this.lift[i] = want > this.lift[i] ? Math.min(1, this.lift[i] + rawDt / 0.7) : Math.max(0, this.lift[i] - rawDt / 0.4);
+      const cur = this.lift[i]; // an open lid stays at exactly 1: stepping it down and up again made it flicker
+      if (want !== cur) this.lift[i] = want > cur ? Math.min(1, cur + rawDt / 0.7) : Math.max(0, cur - rawDt / 0.4);
       const sim = this.sims[i], sh = this.shells[i];
       let crew = 0;
-      for (const w of sim.workers.values()) if (!w.gone) crew++;
+      for (const w of sim.workers.values()) if (!w.gone && w.state !== 'hidden') crew++; // on the floor: the same count as the building chips and the blueprint
       sh.setActivity(crew, this.info[i].status === 'running' || sim.shift.state === 'running');
       sh.setHover(i === this.hoverBuilding);
       const open = this.lift[i];
@@ -1809,7 +1819,8 @@ export class Scene3D {
     LOTS.forEach((l, i) => {
       const E = this.shellEls[i], info = this.info[i];
       const p = this.lift[i] < 0.5 && this.projWorld(l.x, this.shells[i].height + 0.25, l.z);
-      if (!p) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
+      // nothing under the building chips and live tabs at the top of the panel: they say the same thing
+      if (!p || p[1] < (this.cw <= NARROW_PANEL ? TOP_STRIP_NARROW : TOP_STRIP)) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
       if (!E.on) { E.on = true; E.el.style.display = ''; }
       E.el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-100%) scale(${scale.toFixed(3)})`;
       const crew = this.shells[i].crew;

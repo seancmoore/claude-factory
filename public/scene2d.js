@@ -86,7 +86,7 @@ export class Scene2D {
     this.bindInput();
     this.last = performance.now();
     const loop = (now) => {
-      const dt = Math.min(0.05, (now - this.last) / 1000);
+      const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); // never negative (see scene3d.js)
       this.last = now;
       if (!document.hidden) {
         this.update(dt);

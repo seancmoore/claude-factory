@@ -7,6 +7,8 @@ factory floor for each tool call. v1 2026-12-05 (2D canvas), v2 same day (3D, sa
 shifts, per-worker cost, auto-resume). Zero npm dependencies, no build step. Open source (MIT); see README.md.
 Rounds 1 to 3 (2026-12-08/09): dusk-and-gold 3D pass, rush hour demo, sound, Foreman panel, breaks, hand-off arcs,
 seeded demos, catch-up stepping, and the planned-walk floor where nobody phases through anybody.
+Round 4 (2026-12-09): three buildings on one block. Up to three shifts each get their own floor (one `FloorSim` per
+building in each scene); the focused building is drawn in full, the other two are closed shells.
 
 ## Run
 - `npm start` (bin/claude-factory.js) starts the server and opens the browser. `npm test` runs node:test suites.
@@ -25,7 +27,15 @@ seeded demos, catch-up stepping, and the planned-walk floor where nobody phases 
 - `server/demo.js`: scripted shifts as raw stream-json (shopping one uses the saved shopping crew ids). The prompt
   picks the scenario; "rush hour" is the 12-worker stress floor (sub-hire, failed worker, background worker, two answers).
   `body.seed` (or `?seed=` in the page URL) makes a demo repeatable.
+- `public/block.js`: which shift is in which building. Pure, DOM-free (`BUILDINGS` = 3, `createBlock()`; slots are
+  `null` or `{ job, busy, at }`, plus a `queue`). `assign(block, job)` -> `{ building, evicted }`: first free building,
+  else the one that finished longest ago (its job is `evicted`), else -1 and the job joins the queue (first come first
+  served, nobody jumps it); a job that already has a building keeps it. `finish()` keeps the building but marks it
+  reusable, `release()` frees it (a closed replay); both return the moves `[{ job, building, evicted }]` of queued
+  shifts that got in. `startOrder(ids, jobs)` is the seating order after a refresh (by `createdAt`, ties by id).
+  Helpers: `buildingOf`, `jobIn`, `isBusy`, `waiting`.
 - `public/sim.js`: shared simulation (rooms, standing spots, worker action queue with lag-aware hurry, morph palettes).
+  One floor only: it knows nothing about buildings and each scene runs one instance per building (unchanged in round 4).
   `update(dt)` catches up lost wall-clock time by calling `step()` quietly. `handoffs` lists report/sub-hire arcs.
   - No phasing, by construction: `FOOT` is one character's floor footprint (renderers draw to fit it), `CLEAR` (40) the
     closest two centres may come. Standing spots (`SLOTS`, `OVERFLOW`, `POOLS`, `BREAK_SPOTS`, `deskSpot()`; all listed by
@@ -44,12 +54,60 @@ seeded demos, catch-up stepping, and the planned-walk floor where nobody phases 
   tuning lives in its MIX, HUM and CUES tables.
 - `test/server.test.js` (normalizer, demos, limits, crew), `test/sim.test.js` (loads `public/sim.js` in node; footprint
   checks for every spot, routes with rooms full, whole seeded demos checking nobody comes within `CLEAR` and every tool
-  starts within 6 s) and `test/sound.test.js` (fake AudioContext).
+  starts within 6 s), `test/sound.test.js` (fake AudioContext) and `test/block.test.js` (every `block.js` rule: first
+  free, oldest finished reused, the line, replays, seating after a refresh). `test/three.test.js` runs three
+  `FloorSim`s at once (three rush hours, mixed demos, one building starved or the whole tab hidden): the same `CLEAR`,
+  0 squeezes and 6 s guarantees per building, each building's trajectory identical to its run alone (per-building
+  seeded `Math.random`; random draws only drive looks such as particles, blinks and `stickies`), `reset()` and spot
+  claims never crossing between instances, and four shifts on three buildings through `block.js`.
+- A shift the owner stopped shows as `done` on its building (chip and beacon); only errors and interruptions are `failed`.
+- Scene contract (both scenes; neither extends `FloorSim` any more): `scene.sims` is one `FloorSim` per building and
+  all of them are updated every frame, focused or not. `focus`, `setFocus(i, { snap })` (draw building i in full and
+  go there; leaves the block view), `blockView`, `showBlock({ snap })`, `setBuildingInfo(i, { status, title })`
+  (status: free/running/waiting/done/failed), `opts.onBuilding(i)` (a building was clicked or zoomed into),
+  `opts.onBlock()` (the scene went to the block view by itself). Still true inside every building: nobody comes within
+  `CLEAR`, `squeezes` is 0, and heads never track the camera.
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
-- `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` used by roster/Hiring hall avatars.
+  - `LOTS` is where the three floors sit, in meters: building 1 west (a park north and south of it), 2 north-east,
+    3 south-east. `sims` are `BuildingSim`s (a `FloorSim` subclass that reports spawn/gone/burst/reset back to the
+    scene with its building index). There is one detailed interior group: it is moved to the lot of the building being
+    looked into (`shown`, which trails `focus` until the old lid has closed). The other lots show a closed `Shell`.
+  - Shells: `lift[i]` 0 = closed, 1 = lid off; `updateShells()` runs the lid fade, lights windows by crew count,
+    sets the status beacon and drives each shell's truck from its sim. Shell labels (status, title, worker count)
+    are overlay chips shown while a lid is down, except under the controls at the top of the panel (`TOP_STRIP`).
+    `setFocus` flies the camera; `showBlock` closes every lid and frames the block. Zooming far out of a building
+    enters the block view (`onBlock`); clicking a shell or zooming far into the block asks for that building
+    (`onBuilding`). Lids only animate while the 3D view is drawn: `setActive(true)` puts floor and lids where
+    `focus`/`blockView` say, at once. The frame step is never negative (a stale first rAF timestamp once sent
+    `lift` and sim time backwards).
+- `public/city.js`: `City` (everything outside the buildings, laid out from `{ lots, truckReach, streets, parks }`:
+  sidewalks, ring road with cabs around the whole block, river, bridge and skyline rows behind it, lamps, infill
+  blocks) and `Shell` (a closed building: walls and roof, windows, beacon, truck; four draw calls, no per-worker
+  meshes; `STATUS_COLORS`, the same colours as the DOM chips `.bc > i.<status>` and `STATUS_TINT` in scene2d.js:
+  running gold, waiting green, done blue, failed red). Every truck leaves east from its dock; building 1's runs down the cross street between
+  2 and 3. The ring road lies east of every truck's turning point, so no cab crosses a truck road.
+- `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` used by roster/Hiring hall avatars. Draws building
+  `focus` as before (drawing code reads the focused sim through getters; the title block says "BUILDING n OF 3");
+  the block view (`drawBlock()`) is all three plans side by side with crew as dots, and a click picks a building.
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
   `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Settings), replay.
+  - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;
+    `tr.b` is -1 while it waits). Every event goes through `deliver(tr, ev)`: `note()` (identity, status; always),
+    `feed()` (that building's sim in both scenes; background shifts too; no-op when `b` < 0), `panelApply()` (log,
+    roster, stats, Foreman panel, sound; only for the viewed shift). `floor(b, method, ...)` calls building b's sim in
+    every scene; `views.call/set` are scene-level.
+  - `viewShift(id)` points the panels at a track (`attachPanels` replays its events silently) and focuses its building.
+    It never resets or re-settles a sim. `rebuild(tr)` is the only place a floor is rebuilt from history: when a
+    queued shift gets a building, or history is loaded (first watch, reload, resync, replay scrub).
+  - Seating: `seat()` on a new track, `closeTrack()` on `job.end` (the floor stays until the building is needed),
+    `moveIn()` for queued shifts that got in, `dropTrack()` for an evicted finished shift. A replay is a track with
+    `replay: true`, one at a time; closing it clears and releases its building. After a refresh `resync` seats live
+    shifts in `startOrder()`.
+  - UI: building chips plus a Block chip (`#bldgBar`, `renderBuildings()`), `#floorNote` when the viewed shift has no
+    building, live tabs show the building number or "waiting" (nothing until the shift has a track), `B` toggles the
+    block view. A building's status (`buildingInfo()`) is its track's status, for a replay the one reached at the
+    playhead. `S.focus`/`S.block` mirror the scenes. `window.factory` also exposes `tracks` and `block`.
   Also: the Foreman panel (click him in either view), shift log search + All/Live/Done/Failed chips + "Run again"
   (a demo re-arms as a demo, never a real shift), `?seed=` for repeatable demos, roster DOM diffing (`setHTML`), the
   P perf readout (`window.factory.perf`), hats incl. bucket/flower/party, and unsaved-edit warnings on every way out of
