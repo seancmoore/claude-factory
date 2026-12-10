@@ -4,16 +4,143 @@
 
 You give an order to the foreman (the main Claude Code agent). It splits the job up and hires a crew of axolotl workers (subagents). Every tool call is a trip across the floor. Reading files sends a worker to the Archive, shell commands go to the Engine Room, and web searches go to the Radio Room. When a worker finishes, it carries its report back to the foreman's inbox, and the final answer ships out on the truck.
 
-![The factory floor mid-shift](docs/floor.jpg)
+![The factory floor in the middle of a rush hour shift](docs/floor.jpg)
 
 There are three factory buildings on one city block, so up to three shifts can each have a floor of their own at the same time.
 
 It runs on your machine on top of the real `claude` CLI, so you see what your agents are actually doing, live.
 
+![A demo shift from the first click: the foreman plans, hires four workers and they walk to their stations](docs/demo.gif)
+
+**Contents:** [Quick start](#quick-start) · [Tutorial](#tutorial) · [Keyboard shortcuts](#keyboard-shortcuts) · [Features](#features) · [Access levels](#access-levels) · [Saved workers](#saved-workers-explained) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) 18+ and [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and logged in (`claude` should work in your terminal).
+
+```bash
+git clone https://github.com/seancmoore/claude-factory.git
+cd claude-factory
+npm start
+```
+
+That opens http://127.0.0.1:8795. There are no dependencies to install. Click **Watch a demo shift** to see it without spending tokens, or type an order and press **Start shift**.
+
+Options: `npm start -- --port 9000 --no-open`. Environment variables:
+
+| Variable | What it does |
+|---|---|
+| `FACTORY_PORT` | Port (default `8795`) |
+| `FACTORY_WORKSPACE` | Default working folder for shifts (default `./workspace`) |
+| `FACTORY_DATA` | Where shifts, saved crew and settings are stored (default `./data`) |
+| `CLAUDE_BIN` | Path to the `claude` binary if it isn't found automatically |
+
+On Windows, `scripts/launch-windows.ps1` starts the server in the background and opens it as a Chrome app window. Point a desktop shortcut at it.
+
+## Tutorial
+
+Every picture below comes from demo shifts, so you can follow along without spending a token.
+
+### 1. Start it
+
+Run `npm start`. The page opens on a quiet floor. The terminal for your orders is on the left, the factory is in the middle and the crew list is on the right.
+
+![The start screen with a quiet floor](docs/start.jpg)
+
+### 2. Watch a demo shift
+
+Click **Watch a demo shift**. The foreman reads the order, says how it will split the work, and hires a crew. Each worker clocks in at the lobby, picks up a ticket and walks to the room that matches its tool call. The recording near the top of this page shows these first fifteen seconds.
+
+For a busier floor, type `rush hour` in the terminal and press **Demo** (twelve workers), or type `find me a winter jacket` and press **Demo** (the saved shopping crew).
+
+### 3. Send a real order
+
+1. Type what you want in the terminal, for example *Audit the landing page for performance and accessibility problems and fix the easy ones.*
+2. Pick the **Folder** the crew should work in.
+3. Pick an **Access** level. Read only is the default and the safest. See [Access levels](#access-levels).
+4. Leave **Factory** on Auto unless you want one particular crew, and set the **Crew** slider to the most workers the foreman may hire at once.
+5. Press **Start shift**.
+
+Real shifts use your Claude Code plan or API credit like any other Claude Code session. The header shows workers on the floor, tool calls, tokens, estimated cost, shift time and how much of your 5 hour limit is used.
+
+While the shift runs you can keep typing. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once.
+
+### 4. Read the floor
+
+| Room | What happens there |
+|---|---|
+| Foreman's Office | The main agent. Reports and the final answer land here. |
+| Lobby | Workers clock in and out, and take breaks. |
+| Crew Desks | Thinking and writing. |
+| Archive | Read, Grep and Glob. |
+| Engine Room | Bash and PowerShell commands. |
+| Radio Room | Web search and web fetch. |
+| Assembly Line | Edit and Write. |
+| Planning Room | Todos and plans. |
+| Switchboard | MCP tools, skills and everything else. |
+| Shipping Dock | The final answer leaves on the truck. |
+
+The speech bubble over a worker is the tool call it is making right now, and the live feed at the bottom of the floor lists the latest ones. Drag to pan, right-drag (or Shift-drag) to orbit and scroll to zoom. Press **?** on the floor for the station legend.
+
+### 5. Look closer at a worker or the foreman
+
+Click a worker on the floor or in the crew list. The camera follows it, and the panel on the right shows its job ticket, every tool call it has made, its tokens and its estimated cost.
+
+![Following one worker, with its job ticket and tool calls](docs/worker.jpg)
+
+Click the foreman to see what the main agent has been doing: turns, tokens, who it hired, recent activity and its latest answer.
+
+![The Foreman panel listing the eleven workers it hired](docs/foreman-panel.jpg)
+
+### 6. Run several shifts and switch buildings
+
+Press **New shift** while one is running to start another next to it. Each live shift gets its own building. The chips at the top left of the floor show each building's status and worker count. Click a chip or a building to go there, and press **B** (or the **Block** chip) to see the whole block.
+
 <p>
-  <img src="docs/closeup.png" width="49%" alt="A worker running a command, up close">
-  <img src="docs/hiring-hall.png" width="49%" alt="The Hiring hall with a saved stingy-shopper worker">
+  <img src="docs/buildings.gif" width="44%" alt="Switching from one building to the block view and into another building">
+  <img src="docs/block.jpg" width="54%" alt="The block view with three buildings, each labelled with its shift and worker count">
 </p>
+
+### 7. Switch to the Blueprint
+
+The **Blueprint** button swaps the 3D floor for a flat plan of the same shift. It is lighter on slow machines and easier to read when the floor is crowded. Its block view shows all three plans at once.
+
+<p>
+  <img src="docs/blueprint.jpg" width="49%" alt="The Blueprint view of one building">
+  <img src="docs/blueprint-block.jpg" width="49%" alt="The Blueprint block view with three plans">
+</p>
+
+### 8. Replay a shift
+
+Open the **Shift log** (or press **H**). Every shift is saved there. You can search by order text, filter by status, press **Run again** to load an old order back into the terminal, or press **Replay** to watch the shift again at 1× to 8× and drag the bar to any moment.
+
+![Opening the shift log, replaying a shift and speeding it up to 4×](docs/replay.gif)
+
+### 9. Save workers and build factories
+
+Open the **Hiring hall** (or press **R**). Under **Saved crew** you give a worker a name, a color, a hat, a description the foreman reads when deciding whom to hire, a working style and a toolset. Press **Save** and the worker is on call for future shifts.
+
+![The Hiring hall with Penny, a saved stingy shopper](docs/hiring-hall.jpg)
+
+Under **Factories** you group saved workers with a brief and defaults for access, model and crew size. Tick **Only hire these** to keep the foreman to your own crew.
+
+![A Personal shopping factory with five saved workers on call](docs/hall-factory.jpg)
+
+You can also skip the forms. Give the foreman an order such as *set up a reusable factory for my weekly grocery shopping* and it designs the workers and saves them for you.
+
+## Keyboard shortcuts
+
+| Key | What it does |
+|---|---|
+| **Enter** | Send the order (Shift+Enter for a new line) |
+| **B** | Block view on and off |
+| **Q** / **E** | Rotate the floor left / right |
+| **F** | Fit the floor in view |
+| **R** | Hiring hall |
+| **H** | Shift log |
+| **Space** | Play or pause a replay |
+| **P** | Performance readout |
+| **Esc** | Close the open panel |
 
 ## Features
 
@@ -40,29 +167,6 @@ It runs on your machine on top of the real `claude` CLI, so you see what your ag
 - **Demo shifts.** Scripted shifts that use no tokens, so you can see it working before you spend anything. Type "rush hour" before pressing Demo for a packed floor with twelve workers, or "find me a winter jacket" for the shopping crew. Add `?seed=42` to the address to make every demo from that tab play out the same way each time.
 - **Keeps up in a background tab.** If the browser throttles the page, the floor replays the time it missed as soon as it gets a frame, so the workers are always where the event stream says they are.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
-
-## Quick start
-
-You need [Node.js](https://nodejs.org) 18+ and [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and logged in (`claude` should work in your terminal).
-
-```bash
-git clone https://github.com/seancmoore/claude-factory.git
-cd claude-factory
-npm start
-```
-
-That opens http://127.0.0.1:8795. There are no dependencies to install. Click **Watch a demo shift** to see it without spending tokens, or type an order and press **Start shift**.
-
-Options: `npm start -- --port 9000 --no-open`. Environment variables:
-
-| Variable | What it does |
-|---|---|
-| `FACTORY_PORT` | Port (default `8795`) |
-| `FACTORY_WORKSPACE` | Default working folder for shifts (default `./workspace`) |
-| `FACTORY_DATA` | Where shifts, saved crew and settings are stored (default `./data`) |
-| `CLAUDE_BIN` | Path to the `claude` binary if it isn't found automatically |
-
-On Windows, `scripts/launch-windows.ps1` starts the server in the background and opens it as a Chrome app window. Point a desktop shortcut at it.
 
 ## Access levels
 
@@ -116,6 +220,14 @@ your order ─▶ server (Node, zero deps) ─▶ claude -p --input-format strea
 - Shifts are saved as JSONL in `data/jobs/` and replayed through the same code path.
 
 Run the tests with `npm test`.
+
+## Troubleshooting
+
+- **"claude" is not found.** Install Claude Code and check that `claude` runs in the same terminal. If it lives somewhere unusual, set `CLAUDE_BIN` to its full path.
+- **The port is taken.** Run `npm start -- --port 9000` or set `FACTORY_PORT`.
+- **The 3D floor is slow.** Switch to **Blueprint**, or set 3D quality in Hiring hall, Settings. On Auto, shadows turn off by themselves when frames drop. Press **P** to see the numbers.
+- **A shift stopped with a usage limit message.** Leave the page running. With auto-resume on (Hiring hall, Settings) the shift picks itself back up when your limit resets.
+- **Nothing happens when a shift tries to edit or run commands.** The shift is on Read only. Start it again with a higher access level.
 
 ## Contributing
 
