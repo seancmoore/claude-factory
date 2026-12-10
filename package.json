@@ -1,6 +1,6 @@
 {
   "name": "claude-factory",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Watch Claude Code subagents work on a 3D factory floor. Send orders to a foreman, watch a crew of axolotls run around doing the work, and keep saved workers you can rehire.",
   "license": "MIT",
   "bin": {
