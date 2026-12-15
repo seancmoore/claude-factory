@@ -4,13 +4,19 @@ export function esc(s) {
 }
 
 function inline(s) {
-  s = esc(s);
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // Code spans and link URLs are pulled out first so emphasis never runs inside them (globs like src/**/*.ts).
+  const keep = [];
+  const put = (html) => `\u0000${keep.push(html) - 1}\u0000`;
+  s = esc(String(s ?? '').replace(/\u0000/g, ''));
+  s = s.replace(/`([^`]+)`/g, (_, c) => put(`<code>${c}</code>`));
+  // One level of balanced parentheses is allowed in the URL (Wikipedia: /wiki/Python_(programming_language)).
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g, (_, t, u) => `${put(`<a href="${u}" target="_blank" rel="noopener noreferrer">`)}${t}${put('</a>')}`);
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  return s;
+  return s.replace(/\u0000(\d+)\u0000/g, (_, n) => keep[n]);
 }
+
+const isTable = (lines, i) => /^\s*\|.*\|\s*$/.test(lines[i]) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1]);
 
 export function md(src) {
   const lines = String(src ?? '').replace(/\r/g, '').split('\n');
@@ -26,7 +32,7 @@ export function md(src) {
       out.push(`<pre><code>${esc(buf.join('\n'))}</code></pre>`);
       continue;
     }
-    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+    if (isTable(lines, i)) {
       const row = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
       const head = row(line);
       i += 2;
@@ -51,8 +57,9 @@ export function md(src) {
       continue;
     }
     if (!line.trim()) { i++; continue; }
-    const buf = [];
-    while (i < lines.length && lines[i].trim() && !/^(```|#{1,4}\s|\s*([-*+]|\d+\.)\s|>)/.test(lines[i]) && !/^\s*\|.*\|\s*$/.test(lines[i])) buf.push(lines[i++]);
+    // Always take the first line: a pipe row with no separator under it is plain text, and i must advance.
+    const buf = [lines[i++]];
+    while (i < lines.length && lines[i].trim() && !/^(```|#{1,4}\s|\s*([-*+]|\d+\.)\s|>)/.test(lines[i]) && !isTable(lines, i)) buf.push(lines[i++]);
     out.push(`<p>${inline(buf.join('\n')).replace(/\n/g, '<br>')}</p>`);
   }
   return out.join('');

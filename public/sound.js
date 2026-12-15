@@ -59,7 +59,12 @@ export const CUES = {
 
 const clamp01 = (v) => Math.max(0, Math.min(1, Number(v) || 0));
 
-// opts: { on, volume, AudioContext (for tests), now (ms clock for the rate limit) }
+// Seconds of silence (sound off, or no live shift) before the audio context is suspended, so the browser's audio
+// thread stops running the hum graph. Long enough for the final chord's tail.
+export const IDLE_SUSPEND = 2.5;
+
+// opts: { on, volume, AudioContext (for tests), now (ms clock for the rate limit),
+//         setTimeout/clearTimeout (for tests), userActivation (for tests; defaults to navigator.userActivation) }
 export function createSound(opts = {}) {
   const Ctx = opts.AudioContext || globalThis.AudioContext || globalThis.webkitAudioContext || null;
   const clock = opts.now || (() => Date.now());
@@ -67,6 +72,34 @@ export function createSound(opts = {}) {
   let ctx = null, master = null, cueBus = null, humGain = null, humFilter = null, noiseBuf = null, broken = false;
   let recent = []; // start times (ms) of ordinary cues in the last second
   let busy = { working: 0, live: false };
+  let lastCue = -Infinity, idleTimer = null;
+  const setT = opts.setTimeout || globalThis.setTimeout, clearT = opts.clearTimeout || globalThis.clearTimeout;
+  const activation = () => (opts.userActivation !== undefined ? opts.userActivation : globalThis.navigator && globalThis.navigator.userActivation);
+
+  // A context that is not running yet: ask it to start, and say whether cues may be scheduled on it. Its clock is
+  // frozen while suspended, so cues scheduled before the page has ever had a click or key press would all pile up at
+  // the same instant and fire together once it is finally unlocked. After a first gesture a resume() succeeds within
+  // moments, so scheduling then is fine (the cue just starts a few ms late).
+  function wake() {
+    if (ctx.state === 'running') return true;
+    try { ctx.resume(); } catch { /* no audio */ }
+    if (ctx.state === 'running') return true;
+    const ua = activation();
+    return !!(ua && (ua.isActive || ua.hasBeenActive));
+  }
+  // Suspend the whole graph after a quiet spell; anything that makes sound again resumes it.
+  function idleCheck() {
+    if (idleTimer != null) { try { clearT(idleTimer); } catch { /* none */ } idleTimer = null; }
+    if (!ctx || (state.on && busy.live)) return;
+    if (typeof setT !== 'function') return;
+    idleTimer = setT(() => {
+      idleTimer = null;
+      if (!ctx || (state.on && busy.live) || ctx.state !== 'running') return;
+      if (clock() - lastCue < IDLE_SUSPEND * 1000) { idleCheck(); return; }
+      try { ctx.suspend(); } catch { /* no audio */ }
+    }, IDLE_SUSPEND * 1000);
+    if (idleTimer && typeof idleTimer.unref === 'function') idleTimer.unref();
+  }
 
   function noise() {
     if (noiseBuf) return noiseBuf;
@@ -180,10 +213,12 @@ export function createSound(opts = {}) {
         recent.push(now);
       }
       try {
-        if (ctx.state === 'suspended') ctx.resume();
+        if (!wake()) { state.dropped++; return false; } // blocked until the first click: nothing to queue up
         const t0 = ctx.currentTime + 0.01;
         for (const v of c.voices) voice(v, t0);
         state.played++;
+        lastCue = clock();
+        idleCheck();
         return true;
       } catch { return false; }
     },
@@ -193,20 +228,23 @@ export function createSound(opts = {}) {
     setBusy(working, live) {
       if (busy.working === working && busy.live === !!live) return;
       busy = { working, live: !!live };
-      if (state.on && live) ready();
+      if (state.on && live && ready()) wake();
       applyHum();
+      idleCheck();
     },
     setOn(on) {
       state.on = !!on;
-      if (state.on) { if (ready() && ctx.state === 'suspended') ctx.resume(); }
+      if (state.on) { if (ready()) wake(); }
       applyHum();
+      idleCheck();
     },
     setVolume(v) {
       state.volume = clamp01(v);
       if (ctx) { try { master.gain.setTargetAtTime(state.volume * MIX.masterMax, ctx.currentTime, 0.03); } catch { /* no audio */ } }
     },
     // Browsers keep audio suspended until a click or key press; call this from one.
-    unlock() { if (state.on && ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch { /* no audio */ } } },
+    // A click while the floor is quiet wakes the context, so the idle timer is armed again to put it back to sleep.
+    unlock() { if (state.on && ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch { /* no audio */ } idleCheck(); } },
   };
   return api;
 }

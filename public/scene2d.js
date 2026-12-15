@@ -87,6 +87,14 @@ export class Scene2D {
     };
     requestAnimationFrame(loop);
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
+    // a move to a screen with another scale (or an OS scale change) leaves the panel's CSS size alone: watch it too
+    const watchDpr = () => {
+      if (typeof matchMedia !== 'function') return;
+      const mq = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+      if (!mq || !mq.addEventListener) return;
+      mq.addEventListener('change', () => { this.static = null; if (this.stamps) this.stamps.clear(); this.resize(); watchDpr(); }, { once: true });
+    };
+    watchDpr();
   }
 
   invalidate() {
@@ -128,7 +136,11 @@ export class Scene2D {
   // The blueprint stays at two device pixels per CSS pixel unless the frame rate is really low (under 30 fps for
   // more than 3 s with a shift on the floor); it goes back to full sharpness once the floor is empty.
   watchPerf(now) {
-    const p = this.perf2 || (this.perf2 = { frames: 0, since: now, low: 0, idleSince: 0 });
+    const p = this.perf2 || (this.perf2 = { frames: 0, since: now, low: 0, idleSince: 0, last: now });
+    // a gap since the last measured frame (the view was switched away, the tab was hidden) is not slowness:
+    // start a fresh window instead of counting one frame over the whole gap
+    if (now - p.last > 250) { p.frames = 0; p.since = now; p.prev = 0; p.gap = 0; if (p.idleSince) p.idleSince = now; }
+    p.last = now;
     let busy = false;
     for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden') { busy = true; break; }
     if (!busy) {

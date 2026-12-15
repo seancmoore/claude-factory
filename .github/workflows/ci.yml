@@ -4,21 +4,38 @@ on:
   pull_request:
 jobs:
   test:
+    # Hosted macOS runners are sometimes never acquired: a stuck leg must not hang for 18 minutes or turn the
+    # badge red when every test passed. macOS runs on one Node and is advisory; Linux and Windows gate.
+    timeout-minutes: 10
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        node: [18, 22]
+        os: [ubuntu-latest, windows-latest]
+        # 18 is the oldest version package.json `engines` promises; 22 and 24 are the current LTS lines.
+        node: [18, 22, 24]
+        include:
+          - os: macos-latest
+            node: 22
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
-      - run: npm test
+      # A per-test timeout turns any future hang into a named failure instead of a cancelled 10 minute job.
+      - run: npm test -- --test-timeout=120000
       - name: Server boots
         shell: bash
         run: |
-          FACTORY_PORT=8799 node server/index.js &
-          sleep 2
-          curl -sf http://127.0.0.1:8799/api/state > /dev/null
+          export FACTORY_PORT=8799 FACTORY_DATA="$RUNNER_TEMP/cf-data" FACTORY_WORKSPACE="$RUNNER_TEMP/cf-workspace"
+          node server/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          ok=
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8799/api/state > /dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          if [ -z "$ok" ]; then cat "$RUNNER_TEMP/server.log"; exit 1; fi
           curl -sf http://127.0.0.1:8799/ | grep -q "Claude Factory"

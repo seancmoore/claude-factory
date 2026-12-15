@@ -1165,16 +1165,44 @@ function portraitStage() {
   scene.add(key, rim, new THREE.HemisphereLight('#ffffff', '#4a4458', 0.8));
   const camera = new THREE.PerspectiveCamera(26, 1, 0.05, 20);
   P = { renderer, scene, camera, cache: new Map() };
+  // a lost and restored context keeps the cached portraits (plain 2D canvases) but not the environment map's pixels
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    const old = scene.environment;
+    scene.environment = studioEnvironment(renderer);
+    if (old && old.dispose) old.dispose();
+  });
   return P;
 }
 
 // Draw a 3D portrait of a crew member into a canvas. mode 'head' (round avatar) or 'full' (whole body, can wave).
 // opts.face picks an expression. Returns false if WebGL is unavailable so callers can fall back to the 2D drawing.
+
+// The CSS size to draw at: the laid-out size, else opts.size, else explicit width/height attributes (one makes a
+// square). null when none is known (a canvas not in the page yet): never the 300x150 default, which squashed avatars.
+export function portraitSize(canvas, opts = {}) {
+  if (canvas.clientWidth && canvas.clientHeight) return [canvas.clientWidth, canvas.clientHeight];
+  if (opts.size) return [opts.size, opts.size];
+  const has = (a) => (typeof canvas.hasAttribute === 'function' ? canvas.hasAttribute(a) : false);
+  const aw = has('width') ? canvas.width : 0, ah = has('height') ? canvas.height : 0;
+  if (aw || ah) return [aw || ah, ah || aw];
+  return null;
+}
+
 export function renderPortrait(canvas, morphKey, hat, opts = {}) {
   const st = portraitStage();
   if (st.failed) return false;
+  let size = portraitSize(canvas, opts);
+  if (!size) {
+    // not laid out yet (e.g. a roster card painted just before it is inserted): try again once it is on the page
+    const tries = opts.layoutTries || 0;
+    if (tries < 4 && typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => renderPortrait(canvas, morphKey, hat, { ...opts, layoutTries: tries + 1 }));
+      return true;
+    }
+    size = [34, 34]; // the avatar size in style.css
+  }
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = Math.max(16, canvas.clientWidth || canvas.width), h = Math.max(16, canvas.clientHeight || canvas.height);
+  const w = Math.max(16, size[0]), h = Math.max(16, size[1]);
   const mode = opts.mode || 'head';
   const key = [morphKey, hat, mode, opts.wave ? 1 : 0, opts.vest || '', opts.face || '', w, h, dpr].join('|');
   let img = st.cache.get(key);

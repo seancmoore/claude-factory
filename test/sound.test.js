@@ -10,7 +10,7 @@ let loading = null;
 const load = () => (loading = loading || import('data:text/javascript;base64,' + fs.readFileSync(FILE).toString('base64')).then((mod) => ({ mod }), (e) => ({ mod: null, why: e.message })));
 const soundTest = (name, fn) => test(name, async (t) => {
   const { mod, why } = await load();
-  if (!mod) return t.skip(`cannot import public/sound.js on Node ${process.version}: ${why}`);
+  if (!mod) assert.fail(`cannot import public/sound.js on Node ${process.version}: ${why}`); // a load error fails, never skips
   await fn(mod, t);
 });
 

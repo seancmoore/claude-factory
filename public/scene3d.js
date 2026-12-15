@@ -106,6 +106,7 @@ function integratedGPU(renderer) {
   return (navigator.hardwareConcurrency || 4) <= 8;
 }
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
+const ROOM_KEYS = Object.keys(ROOMS); // the night lamps flicker with the room of the same index
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 const AXES = ['x', 'y', 'z'];
 
@@ -348,6 +349,26 @@ function add(parent, geo, material, x, y, z, s) {
   return m;
 }
 
+// Fixed colors the floor animates between every frame, parsed once (Color.set on a string is a regex parse).
+const LAMP = {
+  gold: new THREE.Color('#ffc65c'), cyan: new THREE.Color('#7ad3e8'), off: new THREE.Color('#16242c'),
+  green: new THREE.Color('#7fe0b0'), ledOff: new THREE.Color('#10241a'),
+  screenGold: new THREE.Color('#e2bd6a'), screenBlue: new THREE.Color('#8fb3ff'),
+};
+const GROUND = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+// Calls fn whenever window.devicePixelRatio changes (the window moved to another screen, or the OS scale changed).
+// A ResizeObserver on the panel misses that when the CSS size stays the same.
+export function watchPixelRatio(fn) {
+  if (typeof matchMedia !== 'function') return;
+  const watch = () => {
+    const mq = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+    if (!mq || !mq.addEventListener) return;
+    mq.addEventListener('change', () => { fn(); watch(); }, { once: true });
+  };
+  watch();
+}
+
 // ---------- one building's simulation ----------
 // sim.js stays as it is: this only forwards the hooks a renderer cares about to the scene, tagged with the
 // building's index. The scene draws effects for the building it is showing and ignores the rest.
@@ -450,7 +471,8 @@ export class Scene3D {
     this.last = performance.now();
     const loop = (now) => {
       // never negative: after a long task the first frame's timestamp can lie before the moment `last` was taken
-      const rawDt = Math.max(0, Math.min(0.05, (now - this.last) / 1000));
+      const realDt = (now - this.last) / 1000;
+      const rawDt = Math.max(0, Math.min(0.05, realDt));
       this.last = now;
       // all three floors keep running, looked at or not (a hidden tab gets no frames at all; when it comes back,
       // each sim's catch-up stepping replays the missed time quietly)
@@ -458,7 +480,8 @@ export class Scene3D {
       if (!document.hidden) {
         if (this.arrivalPending) { if (!this.active) this.endArrival(); else if (++this.arrivalPending > 3) this.startArrival(); }
         this.updateCamera(rawDt);
-        if (this.active) { this.render(rawDt); this.watchPerf(rawDt); }
+        // the perf check gets the real frame time: a stall (shader compile, a hidden tab coming back) is skipped there
+        if (this.active) { this.render(rawDt); this.watchPerf(realDt); }
       }
       requestAnimationFrame(loop);
     };
@@ -466,6 +489,15 @@ export class Scene3D {
     // a hidden tab is not a slow machine: restart the frame-time windows when it comes back
     document.addEventListener('visibilitychange', () => { this.dyn.hold = 1; this.autoState.hold = AUTO.grace; });
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
+    watchPixelRatio(() => this.resize()); // a move to a screen with another scale does not change the panel's size
+    // After a lost and restored GL context three.js re-uploads geometry and textures, but the environment map
+    // lives in a render target whose pixels are gone: rebuild it, and redraw the shadow map.
+    canvas.addEventListener('webglcontextrestored', () => {
+      const old = this.scene.environment;
+      this.scene.environment = studioEnvironment(this.renderer);
+      if (old && old.dispose) old.dispose();
+      this.shadowDirty = 3;
+    });
   }
 
   // The simulation behind the floor that is laid out, and its crew visuals.
@@ -610,6 +642,7 @@ export class Scene3D {
     this.imats = INTERIOR ? new InteriorMaterials(this) : null;
     this.roomMats = {};
     this.pools = {};
+    this.poolList = null;
     for (const key of Object.keys(ROOMS)) this.buildRoom(key);
     this.buildPools();
     this.buildArchive();
@@ -1641,7 +1674,7 @@ export class Scene3D {
   clearEffects() {
     for (const m of this.capsuleMeshes.values()) this.floor.remove(m);
     this.capsuleMeshes.clear();
-    if (this.overlay) for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
+    this.dropFloaterEls();
     this.floaterEls = new WeakMap(); // a floater still alive when this floor is shown again gets a new element
     if (this.sparks) { this.sparks.clear(); this.bits.clear(); }
     if (this.arcFx) this.arcFx.clear();
@@ -1732,6 +1765,7 @@ export class Scene3D {
     const ov = this.overlay;
     ov.innerHTML = '';
     this.labelEls = {};
+    this.labelList = null;
     for (const key of Object.keys(ROOMS)) {
       const st = STATIONS[key];
       const el = document.createElement('div');
@@ -1839,7 +1873,9 @@ export class Scene3D {
   // Bursts the sim asks for: paper confetti with a soft ring (sub-hire arrivals, reports, shipments), an error's
   // red-peach puff and storm cloud, or a grey puff for a failed shipment. Looks only (fx.js draws from its own random).
   simBurst(i, x, y, kind, n, h) {
-    if (i !== this.shown || !this.floor.visible || !this.sparks) return;
+    // only while the 3D floor is drawn: particles only age in renderFloor, so ones spawned behind the blueprint
+    // would pile up frozen and all appear at once on the way back
+    if (!this.active || i !== this.shown || !this.floor.visible || !this.sparks) return;
     const px = X(x), pz = Z(y), py = h * S;
     if (kind === 'smoke') {
       if (n <= 10) { FX.errorCloud(this.bits, px, 0.98, pz); return; }
@@ -1857,7 +1893,7 @@ export class Scene3D {
   // steam puffs, Assembly spark streaks with a hot glow, Switchboard electric twinkles, Radio signal rings off the
   // dish. Plans pinned to the board are sim state, so they pile up in every building.
   simAmbient(sim, dt) {
-    const fx3d = sim === this.sim && this.floor.visible && this.sparks;
+    const fx3d = this.active && sim === this.sim && this.floor.visible && this.sparks;
     const R = FX.rnd, F = FX.FRAME, C = FX.CURVE, A = this.sparks, B = this.bits;
     for (const w of sim.workers.values()) {
       if (w.state !== 'work' || !w.cur || w.path.length || w.gone) continue;
@@ -2036,6 +2072,7 @@ export class Scene3D {
     if (!on) return;
     // lids only move while this view is drawn: a focus change made in the blueprint is already in place here
     if (this.shown !== this.focus) this.showFloor(this.focus);
+    else if (this.sparks) { this.sparks.clear(); this.bits.clear(); } // nothing stale from before the switch
     for (let i = 0; i < this.lift.length; i++) this.lift[i] = i === this.focus && !this.blockView ? 1 : 0;
     this.resize();
   }
@@ -2058,7 +2095,8 @@ export class Scene3D {
     // sprite sizes are in meters: pixels per meter at distance 1 for this projection
     const pxm = (this.ch * dpr) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     for (const p of [this.sparks, this.bits]) if (p) { p.material.uniforms.scale.value = pxm; p.material.uniforms.aspect.value = this.cw / this.ch; }
-    if (this.cam.fitted) this.fit(true);
+    // at rest a refit snaps; mid-flight it only moves the destination, so the glide carries on to the new framing
+    if (this.cam.fitted) this.fit(this.cam.flight ? 'retarget' : true);
   }
   // Camera pose that frames a set of points inside screen margins m (NDC: l, r, b, t; s = share of any spare height
   // left below the points, default 0.34), looking north from tilt phi.
@@ -2227,6 +2265,7 @@ export class Scene3D {
     Object.assign(c.t, { r: pose.r, theta: pose.theta, phi: pose.phi });
     c.t.target.copy(pose.target);
     c.vr = c.vth = c.vph = 0; (c.vt || (c.vt = new THREE.Vector3())).set(0, 0, 0);
+    if (snap === 'retarget' && c.flight) return; // updateCamera lerps toward c.t live
     if (snap) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
     c.theta = pose.theta + Math.atan2(Math.sin(c.theta - pose.theta), Math.cos(c.theta - pose.theta)); // turn the short way round
     const dist = c.target.distanceTo(pose.target);
@@ -2278,7 +2317,8 @@ export class Scene3D {
   // Which closed building is under a screen point (-1: none).
   buildingAt(sx, sy) {
     const ray = this.ray || (this.ray = new THREE.Raycaster());
-    ray.setFromCamera(new THREE.Vector2((sx / this.cw) * 2 - 1, -(sy / this.ch) * 2 + 1), this.camera);
+    const ndc = this.tmpNdc || (this.tmpNdc = new THREE.Vector2());
+    ray.setFromCamera(ndc.set((sx / this.cw) * 2 - 1, -(sy / this.ch) * 2 + 1), this.camera);
     const box = this.tmpBox || (this.tmpBox = new THREE.Box3());
     let best = -1, bd = Infinity;
     LOTS.forEach((l, i) => {
@@ -2391,12 +2431,14 @@ export class Scene3D {
       this.cam.fitted = false;
     }
   }
+  // The ground point under a screen point, or null. The vector is scratch, reused by the next call: copy it to keep it.
   floorAt(sx, sy) {
-    const ndc = new THREE.Vector2((sx / this.cw) * 2 - 1, -(sy / this.ch) * 2 + 1);
-    const ray = new THREE.Raycaster();
+    const ndc = this.tmpNdc || (this.tmpNdc = new THREE.Vector2());
+    ndc.set((sx / this.cw) * 2 - 1, -(sy / this.ch) * 2 + 1);
+    const ray = this.ray || (this.ray = new THREE.Raycaster());
     ray.setFromCamera(ndc, this.camera);
-    const p = new THREE.Vector3();
-    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p) ? p : null;
+    const p = this.tmpFloorP || (this.tmpFloorP = new THREE.Vector3());
+    return ray.ray.intersectPlane(GROUND, p) ? p : null;
   }
   roomAt(sx, sy) {
     const p = this.floorAt(sx, sy);
@@ -2726,7 +2768,7 @@ export class Scene3D {
     }
 
     // light pools + wall trims
-    for (const [k, pool] of Object.entries(this.pools)) {
+    for (const [k, pool] of this.poolList || (this.poolList = Object.entries(this.pools))) {
       const v = L[k] || 0;
       const a = (this.warmK ?? 1) * (this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.x * 3) * 0.06) + v * 0.3);
       this.poolMesh.setColorAt(pool.i, this.poolColor.copy(this.poolRest).lerp(pool.tint, Math.min(0.85, v)).multiplyScalar(a));
@@ -2758,7 +2800,7 @@ export class Scene3D {
         s.material.emissiveMap.offset.y = (t * 0.03 + i * 0.3) % 1;
         return;
       }
-      s.material.emissiveIntensity = fActive ? 0.8 + Math.sin(t * 9 + i) * 0.25 : 0.3; s.material.emissive.set(fActive && i === 1 ? '#e2bd6a' : '#8fb3ff'); s.material.emissiveMap.offset.y = fActive ? (t * 0.5) % 1 : 0;
+      s.material.emissiveIntensity = fActive ? 0.8 + Math.sin(t * 9 + i) * 0.25 : 0.3; s.material.emissive.copy(fActive && i === 1 ? LAMP.screenGold : LAMP.screenBlue); s.material.emissiveMap.offset.y = fActive ? (t * 0.5) % 1 : 0;
     });
     // inbox pile: a report joins it when its parcel lands (reports still in the air are not on it yet), and the pile
     // squashes and bounces for a moment
@@ -2780,24 +2822,32 @@ export class Scene3D {
       this.inboxStack.instanceMatrix.needsUpdate = true;
     }
     // switchboard lamps
+    // (each lamp's color is only rewritten, and the color buffer only re-sent, when it switches on or off)
     const sb = L.switchboard;
-    const c = this.tmpColor || (this.tmpColor = new THREE.Color());
+    const lampOn = this.lampOn || (this.lampOn = new Int8Array(this.switchLampCount).fill(-1));
+    let lampsChanged = false;
     for (let i = 0; i < this.switchLampCount; i++) {
-      const lit = Math.sin(t * (1 + sb * 9) + i * 1.37 + (i % 4) * 2.2) > 0.55 - sb * 0.8;
-      this.switchLamps.setColorAt(i, lit ? c.set(i % 5 === 0 ? '#ffc65c' : '#7ad3e8') : c.set('#16242c'));
+      const lit = Math.sin(t * (1 + sb * 9) + i * 1.37 + (i % 4) * 2.2) > 0.55 - sb * 0.8 ? 1 : 0;
+      if (lampOn[i] === lit) continue;
+      lampOn[i] = lit; lampsChanged = true;
+      this.switchLamps.setColorAt(i, lit ? (i % 5 === 0 ? LAMP.gold : LAMP.cyan) : LAMP.off);
     }
-    this.switchLamps.instanceColor.needsUpdate = true;
+    if (lampsChanged) this.switchLamps.instanceColor.needsUpdate = true;
     this.cables.forEach((cb, i) => { cb.rotation.x = Math.sin(t * 1.3 + i) * 0.02 * (0.3 + sb); });
     // engine
     const eb = L.engine;
     const sp = 2 + eb * 16;
     this.pistons.forEach((p, i) => { p.position.y = 0.74 + Math.max(0, Math.sin(t * sp + i * 1.57)) * 0.12; });
     this.flywheel.rotation.x += rawDt * this.speed * sp * 0.5;
+    const ledOn = this.ledOn || (this.ledOn = new Int8Array(this.ledCount).fill(-1));
+    let ledsChanged = false;
     for (let i = 0; i < this.ledCount; i++) {
-      const on = Math.sin(t * (3 + eb * 12) + i * 3.1 + (i % 7) * 1.7) > 0.4 - eb * 0.7;
-      this.leds.setColorAt(i, on ? c.set(i % 3 === 0 ? '#ffc65c' : '#7fe0b0') : c.set('#10241a'));
+      const on = Math.sin(t * (3 + eb * 12) + i * 3.1 + (i % 7) * 1.7) > 0.4 - eb * 0.7 ? 1 : 0;
+      if (ledOn[i] === on) continue;
+      ledOn[i] = on; ledsChanged = true;
+      this.leds.setColorAt(i, on ? (i % 3 === 0 ? LAMP.gold : LAMP.green) : LAMP.ledOff);
     }
-    this.leds.instanceColor.needsUpdate = true;
+    if (ledsChanged) this.leds.instanceColor.needsUpdate = true;
     for (const m of this.engineScreens) { m.emissiveIntensity = 0.3 + eb * 1.5; m.emissiveMap.offset.y = (t * (0.05 + eb * 0.6)) % 1; }
     // assembly line
     const wb = L.workbench;
@@ -2822,7 +2872,8 @@ export class Scene3D {
     // lobby clock
     this.anim.clockHand.rotation.z = -t * 0.8;
     // pod screens light up in the occupant's color
-    const occ = new Map(), quiet = this.sim.shift.state !== 'running';
+    const occ = this.occ || (this.occ = new Map()), quiet = this.sim.shift.state !== 'running';
+    occ.clear();
     for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && w.hasDesk !== false && w.desk < DESKS.length) occ.set(w.desk, w);
     // merged screens (deskScreenMesh: colour x strength per screen in vertex colours) or the basic build's own materials
     this.deskScreens.forEach((d, i) => {
@@ -2834,7 +2885,7 @@ export class Scene3D {
         const ph = t * 0.05 + i * 0.17;
         c.setHSL((0.58 + Math.sin(ph * TAU) * 0.12 + 1) % 1, 0.55, 0.62);
         k = 0.16 + Math.sin(t * 0.6 + i * 1.3) * 0.05;
-      } else { c.set('#8fb3ff'); k = 0.08; }
+      } else { c.copy(LAMP.screenBlue); k = 0.08; }
       if (d.mat) d.mat.emissiveIntensity = k; else d.k = k;
     });
     if (this.dsMat) this.dsMat.emissiveMap.offset.y = quiet ? (t * 0.02) % 1 : 0;
@@ -2912,7 +2963,8 @@ export class Scene3D {
       P.ring.visible = sel;
       if (sel) {
         // gold only when selected; the worker's own colour on hover; a slow soft pulse
-        P.ring.material.color.set(selected ? '#e2bd6a' : w.color);
+        const rc = selected ? '#e2bd6a' : w.color;
+        if (P.ringC !== rc) { P.ringC = rc; P.ring.material.color.set(rc); } // parse the color string only when it changes
         P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
       }
     }
@@ -3216,7 +3268,14 @@ export class Scene3D {
     for (const v of this.vis.values()) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
     for (const el of this.mergeEls.values()) el.remove();
     this.mergeEls.clear();
-    for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
+    this.dropFloaterEls();
+  }
+  // Floating "+1" style labels on screen are tracked here, so pruning them needs no DOM query each frame.
+  dropFloaterEls() {
+    if (!this.floatEls) return;
+    for (const el of this.floatEls) el.remove();
+    this.floatEls.clear();
+    this.floaterEls = new WeakMap(); // a floater still alive gets a fresh element when it is drawn again
   }
 
   renderOverlay() {
@@ -3248,7 +3307,7 @@ export class Scene3D {
     const tagScale = Math.max(0.86, Math.min(1.1, 11 / dist)) * up;
     const bs = tagScale; // bubbles (11 px) read a size under the room labels (12 px) at every zoom
     // station labels: a pill centred on top of the back wall; the sub-line shows when the room is busy or hovered
-    for (const [key, L] of Object.entries(this.labelEls)) {
+    for (const [key, L] of this.labelList || (this.labelList = Object.entries(this.labelEls))) {
       const r = ROOMS[key];
       const p = this.proj(X(key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));
       if (!p) { L.el.style.display = 'none'; continue; }
@@ -3381,6 +3440,9 @@ export class Scene3D {
       if (v.pip !== pip) { if (v.pip) v.tag.classList.remove(v.pip); if (pip) v.tag.classList.add(pip); v.pip = pip; }
     }
     // floaters
+    const floatEls = this.floatEls || (this.floatEls = new Set());
+    if (!this.floaters.length && !floatEls.size) return;
+    const mark = (this.floatMark = (this.floatMark || 0) + 1);
     for (const f of this.floaters) {
       let el = this.floaterEls.get(f);
       if (!el) {
@@ -3390,15 +3452,16 @@ export class Scene3D {
         el.textContent = f.text;
         this.overlay.appendChild(el);
         this.floaterEls.set(f, el);
-        f.el = el;
+        floatEls.add(el);
       }
+      el.mark = mark;
       const p = this.proj(X(f.x), f.h * S * k + f.t * 0.35, Z(f.y));
       if (!p) { el.style.display = 'none'; continue; }
       el.style.display = '';
       el.style.opacity = String(Math.max(0, 1 - f.t / 1.6));
       el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-50%)`;
     }
-    for (const el of this.overlay.querySelectorAll('.f3-float')) if (!this.floaters.some((f) => f.el === el)) el.remove();
+    for (const el of floatEls) if (el.mark !== mark) { el.remove(); floatEls.delete(el); }
   }
 
   // One speech bubble as a layout item: full form above the head, a dot as the fallback. dotOnly = rationed out.

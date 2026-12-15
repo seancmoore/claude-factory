@@ -13,6 +13,10 @@ const { spawn, execFile } = require('child_process');
 const { Normalizer } = require('./normalize');
 const { buildTimeline } = require('./demo');
 const crewLib = require('./crew');
+const { buildTranscript, listWorkers } = require('./transcript');
+const { parseReset } = require('./limits');
+const { buildMarkdown } = require('./export');
+const guardLib = require('./guard');
 
 const PORT = Number(process.env.FACTORY_PORT || 8795);
 const HOST = process.env.FACTORY_HOST || '127.0.0.1';
@@ -28,6 +32,7 @@ const SCHEDULE = path.join(DATA, 'schedule.json');
 const DEFAULT_CWD = process.env.FACTORY_WORKSPACE || path.join(ROOT, 'workspace');
 const KEEP_JOBS = Number(process.env.FACTORY_KEEP_SHIFTS || 200);
 const IS_WIN = process.platform === 'win32';
+const SETTLE_MS = Number(process.env.FACTORY_SETTLE_MS || 20000);
 
 for (const d of [JOBS, RUNS, DEFAULT_CWD]) fs.mkdirSync(d, { recursive: true });
 
@@ -54,30 +59,77 @@ const CLAUDE = findClaude();
 // .cmd/.bat shims need a shell on Windows; native binaries do not.
 const CLAUDE_SHELL = IS_WIN && /\.(cmd|bat)$/i.test(CLAUDE);
 const shellQuote = (a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
+// With shell:true Node joins command and args with plain spaces, so the shim path itself must be quoted too
+// (a profile such as C:\Users\First Last would otherwise split it).
+const CLAUDE_CMD = CLAUDE_SHELL ? `"${CLAUDE}"` : CLAUDE;
 
 // ---------- persistence ----------
-const readJSON = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+// A missing file gives the default. A file that is there but does not parse is kept as <file>.bak (with a warning)
+// instead of being silently replaced by the default on the next save.
+const readJSON = (f, d) => {
+  let text;
+  try { text = fs.readFileSync(f, 'utf8'); } catch { return d; }
+  try { return JSON.parse(text); } catch (e) {
+    try { fs.copyFileSync(f, f + '.bak'); } catch { /* best effort */ }
+    console.error(`Could not read ${f} (${e.message}); kept a copy at ${f}.bak`);
+    return d;
+  }
+};
 const writeJSONSync = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 1)); fs.renameSync(f + '.tmp', f); };
+// Async atomic write (tmp + rename), one write in flight per file; a save asked for meanwhile writes the newest value after.
+const writers = new Map();
+function writeJSONAtomic(f, get) {
+  let w = writers.get(f);
+  if (!w) writers.set(f, (w = { busy: false, again: false }));
+  if (w.busy) { w.again = true; return; }
+  w.busy = true;
+  const tmp = f + '.tmp';
+  fs.writeFile(tmp, JSON.stringify(get(), null, 1), (err) => {
+    const done = () => { w.busy = false; if (w.again) { w.again = false; writeJSONAtomic(f, get); } };
+    if (err) { console.error(`Could not save ${f}: ${err.message}`); return done(); }
+    fs.rename(tmp, f, (e2) => { if (e2) console.error(`Could not save ${f}: ${e2.message}`); done(); });
+  });
+}
+const flushSync = (f, v) => { try { writeJSONSync(f, v); } catch (e) { console.error(`Could not save ${f}: ${e.message}`); } };
 let jobs = readJSON(INDEX, []);
 for (const j of jobs) if (j.status === 'running' || j.status === 'waiting') j.status = 'interrupted';
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 30, autoResume: true, ...readJSON(CONFIG, {}) };
+config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
 let crew = crewLib.loadCrew(CREW);
-if (!fs.existsSync(CREW)) writeJSONSync(CREW, crew);
+if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
 
 let saveTimer = null;
 function saveIndex() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => fs.writeFile(INDEX, JSON.stringify(jobs, null, 1), () => {}), 300);
+  saveTimer = setTimeout(() => writeJSONAtomic(INDEX, () => jobs), 300);
 }
-const saveConfig = () => fs.writeFile(CONFIG, JSON.stringify(config, null, 1), () => {});
-const saveCrew = () => writeJSONSync(CREW, crew);
-const saveSchedule = () => fs.writeFile(SCHEDULE, JSON.stringify(schedule, null, 1), () => {});
+const saveConfig = () => writeJSONAtomic(CONFIG, () => config);
+// Async and non-throwing: on Windows the rename fails with EPERM while anything else holds crew.json open
+// (Defender, an indexer, an editor). A sync throw here once skipped the turn's state change or, from a process
+// 'close' listener, took the whole server down. A failed save is logged and retried on the next save.
+const saveCrew = () => writeJSONAtomic(CREW, () => crew);
+const saveSchedule = () => writeJSONAtomic(SCHEDULE, () => schedule);
 
+// Resolves when the shift's files are gone (errors such as a file still open on Windows are ignored).
+function removeShiftFiles(id) {
+  dropRawCache(id);
+  const rm = (f, o) => fs.promises.rm(f, { force: true, ...o }).catch(() => {});
+  return Promise.all([
+    ...['.events.jsonl', '.raw.jsonl'].map((ext) => rm(path.join(JOBS, id + ext))),
+    rm(path.join(RUNS, id), { recursive: true }),
+  ]);
+}
+
+// Drop the oldest finished shifts past KEEP_JOBS (a live shift is never pruned: its streams are still open).
 function pruneJobs() {
-  while (jobs.length > KEEP_JOBS) {
-    const old = jobs.pop();
-    for (const ext of ['.events.jsonl', '.raw.jsonl']) fs.rm(path.join(JOBS, old.id + ext), { force: true }, () => {});
+  let extra = jobs.length - KEEP_JOBS;
+  for (let i = jobs.length - 1; i >= 0 && extra > 0; i--) {
+    const old = jobs[i];
+    if (live.has(old.id)) continue;
+    jobs.splice(i, 1);
+    extra--;
+    removeShiftFiles(old.id);
   }
 }
 
@@ -93,6 +145,14 @@ const pushJobs = () => broadcast({ type: 'jobs', ...publicState() });
 
 // ---------- running shifts ----------
 const live = new Map(); // jobId -> run
+const flushing = new Map(); // jobId -> promise for an ended shift whose events file is still being flushed
+// Resolves once every event emitted so far is on disk.
+function eventsOnDisk(id) {
+  const run = live.get(id);
+  if (run && !run.eventsStream.writableEnded) return new Promise((r) => run.eventsStream.write('', () => r()));
+  return flushing.get(id) || Promise.resolve();
+}
+let shuttingDown = false;
 
 function emit(run, ev) {
   ev.seq = ++run.seq;
@@ -101,6 +161,42 @@ function emit(run, ev) {
   run.eventsStream.write(JSON.stringify(ev) + '\n');
   tally(run, ev);
   broadcast({ type: 'event', event: ev });
+  if (ev.kind === 'worker.usage' || ev.kind === 'foreman.usage' || ev.kind === 'job.result') guardTick(run, ev);
+}
+
+// ---------- shift limits (logic in guard.js) ----------
+// Time only counts while the shift works: always for a demo, for a real shift while a turn is active.
+function guardElapsed(run, now = Date.now()) {
+  return run.guardMs + (run.meta.demo || run.turnActive ? now - run.guardAt : 0);
+}
+function guardTick(run, ev) {
+  if (!run.meta.guard || run.guardStopped || run.ended) return;
+  if (ev) guardLib.addEvent(run.guardTally, ev);
+  const hit = guardLib.check(run.meta.guard, run.guardTally, guardElapsed(run));
+  if (!hit) return;
+  const { level, limit, value, cap } = hit;
+  if (level === 'warn') {
+    emit(run, { kind: 'job.guard', level, limit, value, cap });
+    emit(run, { kind: 'job.stderr', text: guardLib.warnText(hit) });
+    return;
+  }
+  // Stop: nothing more from this shift reaches the floor (handleRaw drops it), and the stop itself runs once the
+  // current event is handled, so a half-handled stream line never writes after job.end.
+  run.guardStopped = true;
+  run.meta.stopReason = 'guard';
+  emit(run, { kind: 'job.guard', level, limit, value, cap });
+  emit(run, { kind: 'job.stderr', text: guardLib.stopText(hit) });
+  queueMicrotask(() => stopRun(run.meta.id));
+}
+function armGuardClock(run) {
+  clearInterval(run.guardTimer);
+  run.guardTimer = setInterval(() => {
+    const now = Date.now();
+    run.guardMs = guardElapsed(run, now);
+    run.guardAt = now;
+    guardTick(run, null);
+  }, 5000);
+  run.guardTimer.unref?.();
 }
 
 function tally(run, ev) {
@@ -162,6 +258,8 @@ function newMeta(body, demo) {
     maxWorkers: Math.max(0, Math.min(64, Number(body.maxWorkers) || 0)),
     delegate: body.delegate !== false,
     autoResume: body.autoResume ?? config.autoResume,
+    // Shift limits: a real shift gets the request's or the saved ones; a demo none unless the request sets them.
+    guard: demo && body.guard == null ? null : guardLib.normalizeGuard(body.guard ?? config.guard),
     workers: 0, tools: 0, turns: 0,
   };
 }
@@ -182,7 +280,10 @@ function startRun(meta, extraCreated = {}) {
     eventsStream: fs.createWriteStream(path.join(JOBS, meta.id + '.events.jsonl')),
     rawStream: fs.createWriteStream(path.join(JOBS, meta.id + '.raw.jsonl')),
     turnActive: true, idleTimer: null,
+    pendingTurns: 0, // user lines written whose `result` has not come back yet
+    guardTally: guardLib.createTally(), guardMs: 0, guardAt: Date.now(), guardTimer: null, guardStopped: false,
   };
+  if (meta.guard) armGuardClock(run);
   live.set(meta.id, run);
   jobs.unshift(meta);
   pruneJobs();
@@ -199,7 +300,16 @@ function startRun(meta, extraCreated = {}) {
 
 function handleRaw(run, raw) {
   run.rawStream.write(JSON.stringify(raw) + '\n');
+  run.lastRawAt = Date.now();
+  if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
+  // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
+  if (run.proc && !run.closing && run.meta.status === 'waiting' && (raw.type === 'assistant' || (raw.type === 'system' && raw.subtype === 'init'))) {
+    clearTimeout(run.idleTimer);
+    run.turnActive = true;
+    setStatus(run, 'running');
+  }
   for (const ev of run.norm.feed(raw)) {
+    if (run.guardStopped) break;
     emit(run, ev);
     if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
@@ -212,7 +322,7 @@ function handleSaves(run, text) {
     let err = block.error;
     if (!err) {
       try {
-        const r = crewLib.applySave(crew, block.data);
+        const r = crewLib.applySave(crew, block.data, { maxMode: run.meta.mode });
         crew = r.crew;
         saveCrew();
         broadcast({ type: 'crew', crew });
@@ -230,8 +340,7 @@ function handleSaves(run, text) {
     if (run.proc && !run.closing && !run.saveRetried && run.proc.stdin.writable) {
       run.saveRetried = true;
       const msg = `[Claude Factory] Your ${crewLib.SAVE_LANG} block was not saved: ${err}. Reply with a corrected ${crewLib.SAVE_LANG} block.`;
-      run.proc.stdin.write(userLine(msg));
-      run.turnActive = true;
+      writeTurn(run, msg);
       emit(run, { kind: 'job.message', text: msg, auto: true });
     }
   }
@@ -245,11 +354,46 @@ function setStatus(run, status) {
   pushJobs();
 }
 
-function onTurnEnd(run, ev) {
-  run.turnActive = false;
+// Write a user line to a live shift: each one is answered by one `result`.
+function writeTurn(run, text) {
+  clearTimeout(run.idleTimer);
+  clearTimeout(run.settleTimer);
+  run.proc.stdin.write(userLine(text));
+  run.pendingTurns = (run.pendingTurns || 0) + 1;
+  run.turnActive = true;
+}
+
+function flushCrewStats(run) {
   if (run.crewDirty) { run.crewDirty = false; saveCrew(); broadcast({ type: 'crew', crew }); }
-  if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt);
-  if (!run.proc) return; // demo
+}
+
+function onTurnEnd(run, ev) {
+  try { turnEnd(run, ev); } finally { flushCrewStats(run); }
+}
+function turnEnd(run, ev) {
+  if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt, ev.result);
+  else if (!ev.limitHit) run.meta.resumeAttempt = 0;
+  if (!run.proc) { run.turnActive = false; return; } // demo
+  run.pendingTurns = Math.max(0, (run.pendingTurns || 0) - 1);
+  // A queued follow-up (or the save-fix message) is still to be answered: the shift is still working.
+  // In case Claude folds queued lines into one turn, settle to waiting if no new output arrives for a while.
+  if (run.pendingTurns > 0 && !ev.limitHit) {
+    const since = Date.now();
+    clearTimeout(run.settleTimer);
+    run.settleTimer = setTimeout(function check() {
+      if (run.ended || run.pendingTurns <= 0) return;
+      if ((run.lastRawAt || 0) > since) return; // output is flowing: a real turn is under way
+      run.pendingTurns = 0;
+      toWaiting(run);
+    }, SETTLE_MS);
+    return;
+  }
+  run.pendingTurns = 0;
+  toWaiting(run);
+}
+
+function toWaiting(run) {
+  run.turnActive = false;
   setStatus(run, 'waiting');
   armIdle(run);
 }
@@ -267,26 +411,39 @@ function endRun(run, status, extra = {}) {
   if (run.ended) return;
   run.ended = true;
   clearTimeout(run.idleTimer);
+  clearTimeout(run.settleTimer);
+  clearInterval(run.guardTimer);
+  // A shift the owner stopped stays stopped. (Server shutdown also stops shifts, but keeps their pending resumes.)
+  if (status === 'stopped' && !shuttingDown) cancelSchedule(run.meta.id);
   run.timers.forEach(clearTimeout);
   for (const ev of run.norm.finish(status)) emit(run, ev);
   run.meta.status = status;
   run.meta.endedAt = Date.now();
   run.meta.durationMs = run.meta.endedAt - run.meta.createdAt;
   emit(run, { kind: 'job.end', status, ...extra });
-  run.eventsStream.end();
+  // Until the file is flushed, a read of its history waits for it (so it ends with job.end).
+  const id = run.meta.id;
+  const flushed = new Promise((r) => run.eventsStream.end(r));
+  flushing.set(id, flushed);
+  flushed.then(() => { if (flushing.get(id) === flushed) flushing.delete(id); });
   run.rawStream.end();
   live.delete(run.meta.id);
-  if (run.crewDirty) { run.crewDirty = false; saveCrew(); broadcast({ type: 'crew', crew }); }
+  dropRawCache(run.meta.id);
   saveIndex();
   pushJobs();
+  flushCrewStats(run);
 }
 
 function userLine(text) {
   return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
 }
 
-function runReal(body) {
+// `extra` is for the server's own callers (auto-resume): { title, resumedFromJob }.
+function runReal(body, extra = {}) {
   const meta = newMeta(body, false);
+  if (extra.title) meta.title = String(extra.title).slice(0, 90);
+  if (extra.resumedFromJob) meta.resumedFromJob = extra.resumedFromJob;
+  if (extra.resumeAttempt) meta.resumeAttempt = extra.resumeAttempt;
   const cwd = meta.cwd;
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw Object.assign(new Error(`Folder not found: ${cwd}`), { status: 400 });
   const profile = profileById(meta.profileId);
@@ -300,7 +457,8 @@ function runReal(body) {
     fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew }));
     args.push('--append-system-prompt-file', sp);
   }
-  const agents = profile ? crewLib.agentsFor(profile, crew) : {};
+  // Auto (no profile) puts every saved worker on call, as its foreman prompt says.
+  const agents = crewLib.agentsFor(profile, crew);
   if (Object.keys(agents).length) {
     const ap = path.join(runDir, 'agents.json');
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
@@ -308,12 +466,12 @@ function runReal(body) {
   }
   if (meta.resumeFrom) args.push('--resume', meta.resumeFrom);
 
-  const run = startRun(meta, { hires: Object.keys(agents) });
+  const run = startRun(meta, { hires: Object.keys(agents), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
 
-  const proc = spawn(CLAUDE, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN });
+  const proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN });
   run.proc = proc;
   meta.pid = proc.pid;
 
@@ -340,18 +498,22 @@ function runReal(body) {
   });
   proc.on('error', (e) => endRun(run, 'failed', { error: `Could not start Claude Code (${CLAUDE}): ${e.message}` }));
   proc.on('close', (code) => {
-    const status = run.stopping ? 'stopped' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError ? 'done' : 'failed';
-    endRun(run, status, { code, reason: run.closing || undefined, error: code && !run.stopping ? errBuf.trim().slice(-600) : undefined });
+    // A shift closed while it waits out a usage limit is not a failure: its scheduled resume picks it back up.
+    // Clock out during a pause keeps the resume too (by design, see server-fixes-1); Stop is what cancels it.
+    const limitPause = !!run.meta.pausedUntil && !run.stopping;
+    const status = run.stopping ? 'stopped' : limitPause ? 'done' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError ? 'done' : 'failed';
+    const reason = limitPause ? 'limit' : run.closing || undefined;
+    endRun(run, status, { code, reason, error: code && !run.stopping && !limitPause ? errBuf.trim().slice(-600) : undefined });
   });
   proc.stdin.on('error', () => {});
-  proc.stdin.write(userLine(meta.prompt));
+  writeTurn(run, meta.prompt);
 
   config.recentCwds = [cwd, ...(config.recentCwds || []).filter((c) => c.toLowerCase() !== cwd.toLowerCase())].slice(0, 10);
   saveConfig();
   return meta;
 }
 
-function sendMessage(id, text) {
+function sendMessage(id, text, opts = {}) {
   const run = live.get(id);
   if (!run) throw Object.assign(new Error('That shift is not running any more. Start a new one or continue the session.'), { status: 409 });
   text = String(text || '').trim();
@@ -361,10 +523,10 @@ function sendMessage(id, text) {
     return;
   }
   if (!run.proc || run.closing || !run.proc.stdin.writable) throw Object.assign(new Error('This shift is closing'), { status: 409 });
-  clearTimeout(run.idleTimer);
+  // A manual follow-up replaces the automatic one.
+  if (!opts.auto) { cancelSchedule(id); run.meta.resumeAttempt = 0; }
   run.meta.pausedUntil = null;
-  run.proc.stdin.write(userLine(text));
-  run.turnActive = true;
+  writeTurn(run, text);
   emit(run, { kind: 'job.message', text, queued: run.meta.status === 'running' });
   setStatus(run, 'running');
 }
@@ -423,13 +585,43 @@ function stopRun(id) {
 
 // ---------- auto-resume after usage limits ----------
 const scheduleTimers = new Map();
-function scheduleResume(run, resetAt) {
-  const at = resetAt + 90 * 1000; // give the window a moment to actually reset
+// Forget any pending auto-resume for a shift (stopped, deleted, or continued by hand).
+function cancelSchedule(jobId) {
+  const gone = schedule.filter((s) => s.jobId === jobId);
+  if (!gone.length) return false;
+  for (const s of gone) { clearTimeout(scheduleTimers.get(s.id)); scheduleTimers.delete(s.id); }
+  schedule = schedule.filter((s) => s.jobId !== jobId);
+  saveSchedule();
+  pushJobs();
+  return true;
+}
+// Auto-resume never fires sooner than RESUME_MIN_MS, doubling with every consecutive auto-resume that hit the limit
+// again, and gives up after RESUME_MAX_TRIES. (A reset time already in the past, such as the old "limit reached|<epoch>"
+// form or "resets in 0m", once made it send a real Claude turn about every second.)
+const RESUME_MIN_MS = Number(process.env.FACTORY_RESUME_MIN_MS || 5 * 60000);
+const RESUME_MAX_TRIES = 6;
+const RESUME_RETRY_MS = 10 * 60000; // a resume that could not start (folder gone, shift closing) tries again this much later
+const RESUME_MAX_FAILS = 3;
+function scheduleResume(run, resetAt, text) {
+  const now = Date.now();
+  const attempt = run.meta.resumeAttempt || 0;
+  if (attempt >= RESUME_MAX_TRIES) {
+    run.meta.pausedUntil = null;
+    cancelSchedule(run.meta.id);
+    emit(run, { kind: 'job.stderr', text: `Auto-resume failed: the usage limit was still in place after ${attempt} tries, so the factory stopped trying. Continue this shift by hand once the limit resets.` });
+    return;
+  }
+  // "resets 2:30am" read just after 2:30 (clock skew with the server) rolls to tomorrow; treat it as resetting now.
+  if (text && resetAt - now > 23 * 3600e3) {
+    const fromHourAgo = parseReset(text, now - 3600e3);
+    if (fromHourAgo != null && fromHourAgo <= now) resetAt = now;
+  }
+  const at = Math.max(resetAt + 90 * 1000, now + RESUME_MIN_MS * 2 ** attempt); // give the window a moment to actually reset
   run.meta.pausedUntil = at;
   const entry = {
     id: 'r-' + crypto.randomBytes(3).toString('hex'), at, jobId: run.meta.id, sessionId: run.meta.sessionId,
     title: run.meta.title, cwd: run.meta.cwd, mode: run.meta.mode, model: run.meta.model, profileId: run.meta.profileId,
-    maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate,
+    maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate, guard: run.meta.guard, attempt,
   };
   schedule = schedule.filter((s) => s.jobId !== run.meta.id);
   schedule.push(entry);
@@ -442,23 +634,130 @@ function armSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
   const ms = Math.max(1000, entry.at - Date.now());
   // setTimeout caps near 24.8 days; re-arm in chunks for long waits.
-  scheduleTimers.set(entry.id, setTimeout(() => (entry.at - Date.now() > 2000 ? armSchedule(entry) : fireSchedule(entry)), Math.min(ms, 2 ** 31 - 1)));
+  scheduleTimers.set(entry.id, setTimeout(() => {
+    if (entry.at - Date.now() > 2000) return armSchedule(entry);
+    try { fireSchedule(entry); } catch (e) {
+      // The entry is kept: try again later, and give up (visibly) after a few failures.
+      entry.fails = (entry.fails || 0) + 1;
+      entry.error = e.message;
+      console.error('auto-resume failed:', e.message);
+      if (entry.fails >= RESUME_MAX_FAILS) dropEntry(entry);
+      else { entry.at = Date.now() + RESUME_RETRY_MS; armSchedule(entry); saveSchedule(); }
+      broadcast({ type: 'schedule.failed', id: entry.id, jobId: entry.jobId, title: entry.title, error: e.message, gaveUp: entry.fails >= RESUME_MAX_FAILS });
+      const run = live.get(entry.jobId);
+      if (run) emit(run, { kind: 'job.stderr', text: `Auto-resume failed: ${e.message}` });
+      pushJobs();
+    }
+  }, Math.min(ms, 2 ** 31 - 1)));
 }
-function fireSchedule(entry) {
+function dropEntry(entry) {
+  clearTimeout(scheduleTimers.get(entry.id));
   scheduleTimers.delete(entry.id);
   schedule = schedule.filter((s) => s.id !== entry.id);
   saveSchedule();
+}
+// Starts the resume. Throws (and keeps the entry) if it could not start, so "Resume now" can say why.
+function fireSchedule(entry) {
+  clearTimeout(scheduleTimers.get(entry.id));
+  scheduleTimers.delete(entry.id);
   const msg = 'Your usage limit has reset. Continue exactly where you left off and finish the original order.';
+  const attempt = (entry.attempt || 0) + 1;
   const run = live.get(entry.jobId);
-  try {
-    if (run && run.proc && !run.closing) sendMessage(entry.jobId, msg);
-    else runReal({ prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, resumeSessionId: entry.sessionId });
-  } catch (e) {
-    console.error('auto-resume failed:', e.message);
+  if (run && run.proc && !run.closing) {
+    sendMessage(entry.jobId, msg, { auto: true });
+    run.meta.resumeAttempt = attempt;
+  } else {
+    const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
+    runReal(
+      { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, guard: entry.guard ?? undefined, resumeSessionId: entry.sessionId, autoResume: true },
+      { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId, resumeAttempt: attempt },
+    );
   }
+  dropEntry(entry);
   pushJobs();
 }
 for (const e of schedule) armSchedule(e);
+
+// ---------- raw stream reads ----------
+const SEQ_TAIL = /,"seq":(\d+),"t":-?\d+,"job":"[\w-]+"\}\s*$/;
+// The transcript sheet polls a live shift every few seconds, and a real raw.jsonl runs to tens of MB. A live shift's
+// parsed lines are cached and only the bytes written since the last read are read and parsed. The entry goes when
+// the shift ends, when its files are removed, or after RAW_CACHE_TTL without a read. Ended shifts: see endedCache.
+const rawCache = new Map(); // jobId -> { offset, partial: Buffer, lines: object[], chain: Promise, timer }
+const RAW_CACHE_TTL = 60000;
+// Ended shifts: the Files changed sheet asks for the foreman and then every worker of one shift, so the last
+// ENDED_CACHE_MAX parsed files are kept for RAW_CACHE_TTL after their last read, checked against the file's size and
+// mtime, and concurrent reads of one file share a single parse.
+const endedCache = new Map(); // jobId -> { size, mtimeMs, promise, timer } (Map order = least recently used first)
+const ENDED_CACHE_MAX = 2;
+function dropEndedCache(id, only) {
+  const e = endedCache.get(id);
+  if (e && (!only || e === only)) { clearTimeout(e.timer); endedCache.delete(id); }
+}
+function dropRawCache(id) {
+  const c = rawCache.get(id);
+  if (c) { clearTimeout(c.timer); rawCache.delete(id); }
+  dropEndedCache(id);
+}
+async function endedRawLines(id, f) {
+  const st = await fs.promises.stat(f);
+  let e = endedCache.get(id);
+  if (!e || e.size !== st.size || e.mtimeMs !== st.mtimeMs) {
+    dropEndedCache(id);
+    const entry = { size: st.size, mtimeMs: st.mtimeMs, timer: null, promise: null };
+    entry.promise = fs.promises.readFile(f).then((buf) => {
+      const out = [];
+      const rest = parseRawBuffer(buf, out);
+      parseRawBuffer(Buffer.concat([rest, Buffer.from('\n')]), out);
+      return out;
+    });
+    entry.promise.catch(() => dropEndedCache(id, entry));
+    e = entry;
+  }
+  endedCache.delete(id);
+  endedCache.set(id, e); // most recently used last
+  clearTimeout(e.timer);
+  e.timer = setTimeout(() => dropEndedCache(id, e), RAW_CACHE_TTL);
+  e.timer.unref?.();
+  while (endedCache.size > ENDED_CACHE_MAX) dropEndedCache(endedCache.keys().next().value);
+  return e.promise;
+}
+// Parses every complete line of buf into out; returns the unfinished last line.
+function parseRawBuffer(buf, out) {
+  let start = 0;
+  for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, start)) {
+    const s = buf.toString('utf8', start, i).trim();
+    start = i + 1;
+    if (!s) continue;
+    try { const v = JSON.parse(s); if (v && typeof v === 'object' && !Array.isArray(v)) out.push(v); } catch { /* skipped */ }
+  }
+  return buf.subarray(start);
+}
+async function rawLinesOf(id) {
+  const f = path.join(JOBS, id + '.raw.jsonl');
+  if (!live.has(id)) return endedRawLines(id, f);
+  let c = rawCache.get(id);
+  if (!c) rawCache.set(id, (c = { offset: 0, partial: Buffer.alloc(0), lines: [], chain: Promise.resolve(), timer: null }));
+  clearTimeout(c.timer);
+  c.timer = setTimeout(() => dropRawCache(id), RAW_CACHE_TTL);
+  c.timer.unref?.();
+  const step = c.chain.then(async () => {
+    const fh = await fs.promises.open(f, 'r');
+    try {
+      const { size } = await fh.stat();
+      if (size < c.offset) { c.offset = 0; c.partial = Buffer.alloc(0); c.lines = []; } // replaced: start over
+      if (size > c.offset) {
+        const buf = Buffer.alloc(size - c.offset);
+        const { bytesRead } = await fh.read(buf, 0, buf.length, c.offset);
+        c.offset += bytesRead;
+        c.partial = parseRawBuffer(Buffer.concat([c.partial, buf.subarray(0, bytesRead)]), c.lines);
+      }
+    } finally { await fh.close(); }
+    return c.lines;
+  });
+  c.chain = step.catch(() => {});
+  return step;
+}
 
 // ---------- HTTP ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -476,11 +775,27 @@ function okMutation(req) {
   if (!o) return true;
   try { return ALLOWED_HOSTS.has(new URL(o).host.toLowerCase()); } catch { return false; }
 }
+const BODY_MAX = 2000000; // bytes (a 500k-character prompt of non-ASCII text still fits)
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let s = '';
-    req.on('data', (d) => { s += d; if (s.length > 500000) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } });
-    req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch (e) { reject(Object.assign(e, { status: 400 })); } });
+    // Buffers are joined before decoding, so a UTF-8 character split across two chunks survives.
+    const chunks = [];
+    let bytes = 0;
+    let tooBig = false;
+    req.on('data', (d) => {
+      if (tooBig) return;
+      bytes += d.length;
+      if (bytes > BODY_MAX) { tooBig = true; reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); return; }
+      chunks.push(d);
+    });
+    req.on('end', () => {
+      if (tooBig) return;
+      const s = Buffer.concat(chunks).toString('utf8');
+      let v;
+      try { v = s ? JSON.parse(s) : {}; } catch (e) { return reject(Object.assign(e, { status: 400 })); }
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return reject(Object.assign(new Error('Body must be a JSON object'), { status: 400 }));
+      resolve(v);
+    });
   });
 }
 
@@ -500,7 +815,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/state' && req.method === 'GET') {
       return send(res, 200, {
         ...publicState(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
-        settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume },
+        settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard },
         options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
         platform: process.platform,
       });
@@ -508,16 +823,55 @@ const server = http.createServer(async (req, res) => {
     let m;
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/events$/)) && req.method === 'GET') {
       const f = path.join(JOBS, m[1] + '.events.jsonl');
-      if (!fs.existsSync(f)) return send(res, 404, { error: 'not found' });
-      const events = [];
-      for (const l of fs.readFileSync(f, 'utf8').split('\n')) { if (!l) continue; try { events.push(JSON.parse(l)); } catch { /* partial line while live */ } }
-      return send(res, 200, { events });
+      let text;
+      await eventsOnDisk(m[1]);
+      try { text = await fs.promises.readFile(f, 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
+      // Lines are already JSON: pass them through instead of parsing and re-serializing the whole history.
+      // Only the last line can be partial (still being written while the shift is live).
+      const after = Number(url.searchParams.get('after')) || 0;
+      const lines = text.split('\n').filter(Boolean);
+      if (lines.length) { try { JSON.parse(lines[lines.length - 1]); } catch { lines.pop(); } }
+      // emit() appends the event's own seq, t and job last, so match them at the end of the line. (A first match
+      // anywhere could pick a nested {"seq":..,"t":..} from a tool's input and drop the event.)
+      const seqOf = (l) => {
+        const s = l.match(SEQ_TAIL);
+        if (s) return Number(s[1]);
+        try { return Number(JSON.parse(l).seq) || 0; } catch { return 0; }
+      };
+      const out = after > 0 ? lines.filter((l) => seqOf(l) > after) : lines;
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      return res.end('{"events":[' + out.join(',') + ']}');
     }
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/raw$/)) && req.method === 'GET') {
       const f = path.join(JOBS, m[1] + '.raw.jsonl');
       if (!fs.existsSync(f)) return send(res, 404, { error: 'not found' });
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'content-disposition': `attachment; filename="${m[1]}.raw.jsonl"` });
       return fs.createReadStream(f).pipe(res);
+    }
+    // One worker's full conversation (or the foreman's), read from the raw stream. A live shift's last line may be
+    // half written: buildTranscript skips anything that does not parse.
+    if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/transcript$/)) && req.method === 'GET') {
+      const worker = url.searchParams.get('worker') || '';
+      if (!/^[\w-]+$/.test(worker)) return send(res, 400, { error: 'worker must be a tool use id or foreman' });
+      let lines;
+      try { lines = await rawLinesOf(m[1]); } catch { return send(res, 404, { error: 'not found' }); }
+      return send(res, 200, { ...buildTranscript(lines, { worker }), workers: listWorkers(lines) });
+    }
+    // The whole shift as a readable dossier (md) or as data (json). Live shifts export what exists so far.
+    if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/export$/)) && req.method === 'GET') {
+      const format = url.searchParams.get('format') || 'md';
+      if (format !== 'md' && format !== 'json') return send(res, 400, { error: 'format must be md or json' });
+      const meta = jobs.find((j) => j.id === m[1]);
+      if (!meta) return send(res, 404, { error: 'not found' });
+      await eventsOnDisk(m[1]);
+      let text = '';
+      try { text = await fs.promises.readFile(path.join(JOBS, m[1] + '.events.jsonl'), 'utf8'); } catch { /* no events yet */ }
+      const events = [];
+      for (const l of text.split('\n')) { if (l) { try { events.push(JSON.parse(l)); } catch { /* partial last line */ } } }
+      const name = `claude-factory-${m[1]}.${format}`;
+      const body = format === 'md' ? buildMarkdown(meta, events) : JSON.stringify({ meta, events }, null, 1);
+      res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' });
+      return res.end(body);
     }
     if (p === '/api/crew' && req.method === 'GET') return send(res, 200, { crew });
 
@@ -539,8 +893,8 @@ const server = http.createServer(async (req, res) => {
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)$/)) && req.method === 'DELETE') {
         if (live.has(m[1])) return send(res, 409, { error: 'Shift is still running' });
         jobs = jobs.filter((j) => j.id !== m[1]);
-        for (const ext of ['.events.jsonl', '.raw.jsonl']) fs.rm(path.join(JOBS, m[1] + ext), { force: true }, () => {});
-        fs.rm(path.join(RUNS, m[1]), { recursive: true, force: true }, () => {});
+        cancelSchedule(m[1]);
+        await removeShiftFiles(m[1]);
         saveIndex();
         pushJobs();
         return send(res, 200, { ok: true });
@@ -566,29 +920,60 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         if (body.idleMinutes != null) config.idleMinutes = Math.max(0, Math.min(1440, Number(body.idleMinutes) || 0));
         if (body.autoResume != null) config.autoResume = !!body.autoResume;
+        if (body.guard != null) config.guard = guardLib.normalizeGuard(body.guard);
         saveConfig();
-        return send(res, 200, { settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume } });
+        // Re-arm the idle close of shifts that are already waiting, so the new setting applies to them too.
+        if (body.idleMinutes != null) for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing && !r.ended) armIdle(r);
+        return send(res, 200, { settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard } });
+      }
+      // Change a live shift's limits (raise them after a warning, say). Warnings re-arm for raised limits.
+      if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/guard$/)) && req.method === 'PUT') {
+        const run = live.get(m[1]);
+        if (!run || run.ended || run.guardStopped) return send(res, 404, { error: 'That shift is not running' });
+        const body = await readBody(req);
+        const next = guardLib.normalizeGuard(body.guard ?? body);
+        guardLib.updateGuard(run.guardTally, run.meta.guard, next);
+        run.meta.guard = next;
+        if (!run.guardTimer) armGuardClock(run);
+        emit(run, { kind: 'job.guardSet', guard: next });
+        saveIndex();
+        pushJobs();
+        guardTick(run, null); // a lowered cap can trip at once
+        return send(res, 200, { guard: next });
       }
       if ((m = p.match(/^\/api\/schedule\/([\w-]+)$/)) && req.method === 'DELETE') {
+        const e = schedule.find((s) => s.id === m[1]);
         clearTimeout(scheduleTimers.get(m[1]));
         scheduleTimers.delete(m[1]);
         schedule = schedule.filter((s) => s.id !== m[1]);
         saveSchedule();
+        // The shift is no longer waiting out the limit: the normal idle close applies again, and it ends as a
+        // plain idle close, not as a limit pause.
+        const run = e && live.get(e.jobId);
+        if (run && run.meta.pausedUntil) {
+          run.meta.pausedUntil = null;
+          emit(run, { kind: 'job.resumeCancelled' });
+          if (run.proc && !run.turnActive && !run.closing && !run.ended) armIdle(run);
+        }
         pushJobs();
         return send(res, 200, { ok: true });
       }
       if ((m = p.match(/^\/api\/schedule\/([\w-]+)\/now$/)) && req.method === 'POST') {
         const e = schedule.find((s) => s.id === m[1]);
         if (!e) return send(res, 404, { error: 'not found' });
-        clearTimeout(scheduleTimers.get(e.id));
-        fireSchedule(e);
+        try { fireSchedule(e); } catch (err) {
+          armSchedule(e); // keep the pending resume
+          throw err;
+        }
         return send(res, 200, { ok: true });
       }
       return send(res, 404, { error: 'not found' });
     }
 
     // static
-    const file = path.normalize(path.join(PUB, p === '/' ? 'index.html' : decodeURIComponent(p)));
+    let rel;
+    try { rel = p === '/' ? 'index.html' : decodeURIComponent(p); } catch { res.writeHead(400); return res.end('bad request'); }
+    const file = path.normalize(path.join(PUB, rel));
     if (!file.startsWith(PUB + path.sep) && file !== PUB) { res.writeHead(403); return res.end(); }
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404); return res.end('not found'); }
@@ -611,8 +996,11 @@ server.listen(PORT, HOST, () => {
 });
 
 function shutdown() {
+  shuttingDown = true;
   for (const id of live.keys()) stopRun(id);
-  writeJSONSync(INDEX, jobs);
+  flushSync(INDEX, jobs);
+  flushSync(SCHEDULE, schedule);
+  flushSync(CREW, crew);
   setTimeout(() => process.exit(0), 300);
 }
 process.on('SIGINT', shutdown);

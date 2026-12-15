@@ -160,7 +160,12 @@ export class Particles {
     this.geo.setDrawRange(0, this.n);
     this.points.visible = this.n > 0;
     const at = this.geo.attributes;
-    if (this.n) { at.position.needsUpdate = true; at.rgba.needsUpdate = true; at.aux.needsUpdate = true; at.vel.needsUpdate = true; }
+    // upload only the live slots (the buffers hold max slots, almost all stale); ranges are cleared first so they
+    // never pile up on frames the points are not drawn
+    for (const a of [at.position, at.rgba, at.aux, at.vel]) {
+      a.clearUpdateRanges();
+      if (this.n) { a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
+    }
   }
   // swap-remove: the last live particle takes slot i
   kill(i) {

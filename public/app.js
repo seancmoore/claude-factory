@@ -2,6 +2,7 @@ import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint } from './portrait.js';
 import { md, esc } from './md.js';
+import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 
@@ -71,17 +72,20 @@ const CHECK_SVG = '<svg class="ic chk" viewBox="0 0 16 16" aria-hidden="true"><p
 const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- state ----------
+// One order in flight at a time: requestSubmit() ignores a disabled button, and a quick double Enter (or key
+// repeat) would otherwise start two shifts or send a follow-up twice.
+let sending = false;
 const S = {
   jobs: [], live: new Set(), schedule: [], defaultCwd: '', recentCwds: [], crew: null, settings: {}, options: {},
   viewing: null, meta: null, mode: 'idle', // idle | live | replay
   workers: new Map(), order: [], selected: null, crewSnap: [],
   stats: null, rate: null, finalText: '', ended: false,
-  replay: null, mine: new Set(),
+  replay: null, mine: new Set(), starting: 0, // starting: this page's POST /api/jobs calls still in flight
 };
 // What the foreman himself did this shift, for his panel: tool calls, messages and hires in order.
 function freshForeman() { return { model: '', orders: 0, numTurns: null, items: [] }; }
 function freshStats() {
-  return { tools: 0, tokensOut: 0, tokensIn: 0, cost: null, startAt: Date.now(), endAt: null, durationMs: null, byStation: {}, foremanTools: 0, foremanUsage: [], factor: {} };
+  return { tools: 0, tokensOut: 0, tokensIn: 0, cost: null, costTail: false, startAt: Date.now(), endAt: null, durationMs: null, byStation: {}, foremanTools: 0, foremanUsage: [], factor: {} };
 }
 
 // ---------- cost estimates ----------
@@ -442,7 +446,11 @@ function loadTrack(tr, events) {
   for (const ev of events) note(tr, ev);
   const last = events[events.length - 1];
   tr.lastSeq = (last && last.seq) || 0;
-  tr.startAt = Date.now() - (last ? last.t || 0 : 0);
+  // A running shift's age is since it was created, not since its newest event (it may have been waiting for an
+  // hour). Replays and finished shifts count from their history.
+  const head = Date.now() - (last ? last.t || 0 : 0);
+  const created = !tr.replay && !tr.ended ? S.jobs.find((j) => j.id === tr.job)?.createdAt : null;
+  tr.startAt = Number.isFinite(created) ? Math.min(created, head) : head;
   rebuild(tr);
   if (viewed(tr)) attachPanels(tr);
   if (tr.ended && !tr.closed && !tr.replay) closeTrack(tr);
@@ -461,11 +469,26 @@ function openTrack(id, { fresh } = {}) {
 }
 // Give the track a building if one can be had. A finished shift whose floor is cleared for it stops being tracked.
 function seat(tr) {
-  const { building, evicted } = assign(block, tr.job, S.target ?? -1); // a free building the owner is standing in
+  // A free building the owner is standing in goes only to the owner's own new order, not to whatever shows up first
+  // (another tab's shift, an auto-resume, a replay).
+  const own = S.mine.has(tr.job) || S.starting > 0;
+  const prefer = S.target != null && own ? S.target : -1;
+  const avoid = S.target != null && !own ? S.target : -1;
+  const { building, evicted } = assignAvoiding(block, tr.job, prefer, avoid);
   if (evicted) dropTrack(evicted);
   tr.b = building;
   if (building >= 0) clearFloor(building);
   syncBuildings();
+}
+// assign(), except that a free building `avoid` (the one the owner picked) is held back while any other free or
+// reusable building exists; it is handed over only when it is the last one left. Pure: test/app-fixes-2.test.js
+// runs this exact source against block.js.
+function assignAvoiding(block, job, prefer, avoid) {
+  if (avoid < 0 || avoid >= block.slots.length || block.slots[avoid] !== null) return assign(block, job, prefer);
+  block.slots[avoid] = { job: null, busy: true, at: 0 }; // held while the other buildings are tried
+  let res;
+  try { res = assign(block, job, prefer); } finally { block.slots[avoid] = null; }
+  return res.building >= 0 ? res : assign(block, job, avoid); // only the held one was left: it is in line alone, so it gets it
 }
 function dropTrack(id) {
   const old = tracks.get(id);
@@ -598,6 +621,7 @@ function attachPanels(tr) {
   resetPanels();
   S.instant = true;
   try { for (const ev of tr.events) panelApply(tr, ev); } finally { S.instant = false; }
+  $('log').scrollTop = $('log').scrollHeight;
   if (tr.startAt != null) S.stats.startAt = tr.startAt;
   markDirty();
 }
@@ -678,6 +702,7 @@ function panelApply(tr, ev) {
       break;
     }
     case 'foreman.usage':
+      st.costTail = true; // spent after the last reported cost (a stopped turn never reports its own)
       st.tokensOut += ev.output || 0;
       st.foremanUsage.push(ev);
       if (ev.model && !S.foreman.model) S.foreman.model = ev.model;
@@ -722,6 +747,7 @@ function panelApply(tr, ev) {
     case 'worker.usage': {
       const w = S.workers.get(ev.workerId);
       if (w) { w.usage.push(ev); if (ev.model && !w.model) w.model = ev.model; }
+      st.costTail = true;
       break;
     }
     case 'worker.tool': {
@@ -782,6 +808,7 @@ function panelApply(tr, ev) {
     case 'job.result': {
       endThinking();
       st.cost = ev.costUsd;
+      st.costTail = false;
       st.durationMs = ev.durationMs;
       // Calibrate per-model cost factors so worker costs add up to what Claude Code reports.
       if (ev.modelUsage) {
@@ -800,7 +827,7 @@ function panelApply(tr, ev) {
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'The answer';
       const resText = stripSaves(ev.result);
       const showCost = ev.costUsd != null && !S.meta?.demo;
-      const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'turn' : 'turns'}</span><span>${S.order.length} ${S.order.length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`;
+      const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'turn' : 'turns'}</span><span>${S.order.length} ${S.order.length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a class="export-link" href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)">${icon('download')}Export shift</a></div>` : ''}`;
       const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : 'From the Foreman'}</span>`;
       const prev = S.lastForeman;
       S.lastForeman = null;
@@ -813,7 +840,7 @@ function panelApply(tr, ev) {
         prev.el.querySelector('.who-t').innerHTML = `<b>${esc(title)}</b>${sub}`;
         prev.el.insertAdjacentHTML('beforeend', metaRow);
         const log = $('log');
-        if (S.instant || log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
+        if (!S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
       } else {
         logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${FOREMAN_MINI}<span class="who-t"><b>${esc(title)}</b>${sub}</span></div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
       }
@@ -893,11 +920,13 @@ function logEntry(cls, html, onClick) {
   if (onClick) el.addEventListener('click', onClick);
   stagger(el);
   const log = $('log');
-  const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  // While attachPanels replays a history (S.instant) nothing is measured or scrolled per entry: that forced a layout
+  // for every line. It scrolls once at the end.
+  const stick = !S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.appendChild(el);
   $('welcome').classList.add('hidden'); // the welcome gives way to the first line at once (renderPanels may be a frame away)
   if (el.querySelector('canvas.av')) paintAvatars(el);
-  if (stick || S.instant) log.scrollTop = log.scrollHeight;
+  if (stick) log.scrollTop = log.scrollHeight;
   return el;
 }
 function logSys(text) { return logEntry('sys', esc(text)); }
@@ -956,8 +985,9 @@ function addChip(ev) {
   c.title = JSON.stringify(ev.input || {}, null, 1).slice(0, 800);
   S.chipRow.appendChild(c);
   S.toolChips.set(ev.toolId, c);
+  if (S.instant) return;
   const log = $('log');
-  log.scrollTop = log.scrollHeight;
+  if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // not while reading back
 }
 function flash(el) { el.animate([{ boxShadow: '0 0 0 3px var(--gold)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 700 }); }
 
@@ -1010,7 +1040,7 @@ function renderPanels() {
   tickText($('stTokens'), [st.tokensOut + sumWorkerTokens()], ([n]) => fmtNum(n));
   const live = S.meta && !S.ended && S.meta.status === 'running';
   if (S.meta?.demo) $('stCost').textContent = 'demo';
-  else if (st.cost != null && !live) $('stCost').textContent = '$' + st.cost.toFixed(2);
+  else if (st.cost != null && !live && !st.costTail) $('stCost').textContent = '$' + st.cost.toFixed(2);
   else if (S.meta) { const est = Math.max(st.cost || 0, liveCostEstimate()); $('stCost').textContent = est ? '≈$' + est.toFixed(2) : '…'; }
   else $('stCost').textContent = '$0.00';
   if (S.rate && S.rate.fiveHour != null) {
@@ -1143,7 +1173,7 @@ function renderRoster(working, st) {
     const body = `<div class="task">${esc(w.description)}</div>
         <div class="now">${icon(actIc)}<span>${esc(act)}</span></div>
         ${mini ? `<div class="mini">${mini}</div>` : ''}
-        <div class="meta"><span>${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}</span>${w.tokens ? `<span>${fmtNum(w.tokens)} tokens</span>` : ''}${cost != null ? `<span title="Estimated share of the shift cost">${S.ended || st.cost != null ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
+        <div class="meta"><span>${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}</span>${w.tokens ? `<span>${fmtNum(w.tokens)} tokens</span>` : ''}${cost != null ? `<span title="Estimated share of the shift cost">${(S.ended || st.cost != null) && !st.costTail ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
     if (setHTML(c.bodyEl, body)) { c.timeEl = c.bodyEl.querySelector('.el'); c.time = null; }
     const time = elapsed(w);
     if (c.time !== time && c.timeEl) { c.timeEl.textContent = time; c.time = time; }
@@ -1205,7 +1235,7 @@ function renderStatus() {
   $('btnNew').classList.toggle('hidden', !realOpen);
   $('btnDemo').classList.toggle('hidden', !!open);
   $('btnSend').textContent = S.armedDemo ? 'Run demo' : realOpen ? 'Send' : 'Start shift';
-  $('btnSend').disabled = false;
+  $('btnSend').disabled = sending;
   $('setupBox').classList.toggle('collapsed', !!realOpen);
   $('liveHint').classList.toggle('hidden', !realOpen);
   const target = S.target != null && S.mode === 'idle' && !trackIn(S.target) ? S.target : null;
@@ -1221,7 +1251,8 @@ function renderStatus() {
   const canResume = S.mode !== 'replay' && m && S.ended && !m.demo && m.sessionId;
   $('resumeRow').classList.toggle('hidden', !canResume);
   if (canResume) $('resumeHint').textContent = `(${shortPath(m.cwd)})`;
-  const ms = S.mode === 'replay' ? S.replay?.head || 0 : st().durationMs != null && S.ended ? st().durationMs : m ? (S.ended ? (st().endAt || Date.now()) : Date.now()) - st().startAt : 0;
+  // An ended shift's Time is its wall-clock length, like the shift log: a result's duration_ms covers one turn only.
+  const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : Date.now()) - st().startAt : 0;
   $('stTime').textContent = fmtDur(ms);
 }
 const st = () => S.stats || freshStats();
@@ -1273,10 +1304,15 @@ function timelineHtml(items, openIds, speaker) {
       const h = S.workers.get(t.workerId);
       return h ? `<div class="tl hire" data-w="${esc(h.id)}" role="button" tabindex="0"><div class="tl-sum"><span class="tl-node" style="--tc:${h.color}">${icon('user-plus')}</span><span class="tl-txt"><span class="nm">Hired ${esc(h.name)}</span><span class="sm">${esc(h.description)}</span></span><span class="tl-st go">${icon('arrow-right')}</span></div></div>` : '';
     }
+    // A tool row only changes with its status, result preview, open state or position: reuse its HTML (no
+    // JSON.stringify of every input on every frame while a panel is open).
+    const open = openIds.has(String(i));
+    if (t._h && t._hs === t.status && t._hp === t.preview && t._ho === open && t._hi === i) return t._h;
     const stc = (STATIONS[t.station] || STATIONS.switchboard);
     const stIcon = t.status === 'ok' ? `<span class="tl-st ok" title="Done">${icon('check')}</span>` : t.status === 'error' ? `<span class="tl-st bad" title="Failed">${icon('x-circle')}</span>` : '<span class="tl-st run" title="Running"><i></i></span>';
-    return `<details class="tl" data-k="${i}" ${openIds.has(String(i)) ? 'open' : ''}><summary class="tl-sum"><span class="tl-node" style="--tc:${stc.tint}">${icon(toolIcon(t.name, t.station))}</span><span class="tl-txt"><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span></span>${stIcon}</summary>
-      <div class="tl-more"><pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</div></details>`;
+    t._hs = t.status; t._hp = t.preview; t._ho = open; t._hi = i;
+    return (t._h = `<details class="tl" data-k="${i}" ${open ? 'open' : ''}><summary class="tl-sum"><span class="tl-node" style="--tc:${stc.tint}">${icon(toolIcon(t.name, t.station))}</span><span class="tl-txt"><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span></span>${stIcon}</summary>
+      <div class="tl-more"><pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</div></details>`);
   }).join('');
 }
 // The hero header shared by the worker and Foreman panels: a large portrait on a tint of their colour, the name,
@@ -1306,6 +1342,17 @@ function renderDetail() {
   box.querySelector('.dbody').scrollTop = scrollTop;
 }
 
+// "Full transcript": everything the worker (or the foreman) saw and said, from the raw stream (public/transcript.js).
+const txButton = () => (S.viewing ? '<button class="ghost small" data-tx style="padding:3px 11px;font-size:11.5px" title="Every message, tool call and full result">Full transcript</button>' : '');
+function wireTranscript(box, o) {
+  const b = box.querySelector('[data-tx]');
+  if (b) b.onclick = () => openTranscript({
+    job: viewedTrack()?.job || S.viewing, live: S.mode === 'live' && !S.ended, ...o,
+    names: Object.fromEntries(S.order.map((id) => { const w = S.workers.get(id); return [id, { name: w.name, color: w.color }]; })),
+  });
+}
+const exportHref = (id) => `/api/jobs/${encodeURIComponent(id)}/export?format=md`;
+
 function renderWorkerDetail(box, w, openIds) {
   const tools = w.tools.filter((t) => t.kind === 'tool');
   const tl = timelineHtml(w.tools, openIds, avAttrs(w));
@@ -1315,17 +1362,19 @@ function renderWorkerDetail(box, w, openIds) {
   const html = `
     ${detailHead(w.morph, avAttrs(w), esc(w.name), pills)}
     <div class="dbody">
-      <div class="kv">${statTile('Tools', tools.length)}${statTile('Tokens', w.tokens ? fmtNum(w.tokens) : '…')}${statTile('Cost', cost != null ? '$' + cost.toFixed(cost < 0.1 ? 3 : 2) : '–', 'Estimated share of the shift cost')}${statTile('Time', '<span class="el-d"></span>')}</div>
+      <div class="kv">${statTile('Tools', '<span data-kv="0"></span>')}${statTile('Tokens', '<span data-kv="1"></span>')}${statTile('Cost', '<span data-kv="2"></span>', 'Estimated share of the shift cost')}${statTile('Time', '<span data-kv="3"></span>')}</div>
       <div class="sec"><h4>Job ticket</h4><div class="ticket"><b>${esc(w.description)}</b>${w.prompt && w.prompt.trim() !== w.description.trim() ? `<p>${esc(w.prompt)}</p>` : ''}</div></div>
-      <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
       ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
       ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">${icon('user-plus')}Save ${esc(w.name)} as a rehire</button></div>` : ''}
     </div>`;
+  // The numbers (the clock ticks every second) are text of their own, so the panel is rebuilt only when the worker's
+  // activity changes: a selection in a tool's output or a click on a row survives the ticking.
   const changed = setHTML(box, html);
-  // the clock ticks on its own, so the panel is not rebuilt every second
-  const clock = box.querySelector('.el-d'), time = elapsed(w);
-  if (clock && clock.textContent !== time) clock.textContent = time;
+  const nums = [String(tools.length), w.tokens ? fmtNum(w.tokens) : '…', cost != null ? '$' + cost.toFixed(cost < 0.1 ? 3 : 2) : '–', elapsed(w)];
+  box.querySelectorAll('.kv [data-kv]').forEach((b) => { const t = nums[+b.dataset.kv]; if (b.textContent !== t) b.textContent = t; });
   if (!changed) return false;
+  wireTranscript(box, { worker: w.id, title: w.name, color: w.color });
   const sv = box.querySelector('#btnSaveHire');
   if (sv) sv.onclick = () => openHall('crew', { draft: { name: w.name, title: w.description, color: w.morph, hat: w.hat || 'hardhat', when: w.description, style: w.prompt ? w.prompt.slice(0, 1500) : '' } });
   return true;
@@ -1359,10 +1408,11 @@ function renderForemanDetail(box, openIds) {
     <div class="dbody">
       <div class="kv">${statTile('Turns', f.turns || 0)}${statTile('Tools', f.tools.length)}${statTile('Tokens', f.tokens ? fmtNum(f.tokens) : '…')}${statTile('Cost share', costText, costTitle)}</div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
-      <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
     </div>`;
   if (!setHTML(box, html)) return false;
+  wireTranscript(box, { worker: 'foreman', title: 'Foreman', color: '#e2bd6a' });
   box.querySelectorAll('[data-w]').forEach((el) => (el.onclick = () => selectWorker(el.dataset.w)));
   return true;
 }
@@ -1401,7 +1451,7 @@ function connect() {
     // The first hello seats the shifts that are already running (their history is fetched only now, with the
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
-    if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); if (sheetOpen($('hall')) && !hall.dirty) renderHall(); }
+    if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); refreshHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
   es.onerror = () => { /* EventSource retries on its own */ };
@@ -1412,7 +1462,10 @@ function onLiveEvent(ev) {
   if (ev.kind === 'job.created') {
     S.live.add(ev.job);
     if (!tr) tr = openTrack(ev.job, { fresh: ev.seq === 1 }); // first free building, or the line
-    const busyElsewhere = S.mode === 'replay' || (S.mode === 'live' && S.meta && !S.ended && S.viewing !== ev.job && !S.mine.has(ev.job));
+    const mine = S.mine.has(ev.job) || S.starting > 0;
+    const busyElsewhere = S.mode === 'replay' || (S.mode === 'live' && S.meta && !S.ended && S.viewing !== ev.job && !mine)
+      || (S.mode === 'idle' && S.target != null && !mine) // the owner picked a free building and is writing an order
+      || (!mine && $('prompt').value.trim() !== ''); // the owner is writing an order: it must not turn into a follow-up to this shift
     if (!busyElsewhere) viewShift(ev.job);
     else ticker(`New shift started${tr.b >= 0 ? ' in building ' + (tr.b + 1) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
@@ -1474,6 +1527,9 @@ const opt = {
   cwd: $('optCwd'), model: $('optModel'), mode: $('optMode'), workers: $('optWorkers'), delegate: $('optDelegate'), profile: $('optProfile'),
 };
 const crewLabel = (v) => (+v >= 33 ? 'Any' : String(v));
+// The slider runs 1..32 with 33 meaning no cap. A saved cap above 32 (older factories allowed 64) becomes 32, never
+// the 33 the browser would clamp it to, which would send 0 = no cap at all.
+const crewSlider = (n) => (+n > 0 ? Math.min(32, Math.round(+n)) : 33);
 opt.model.value = store.get('model', '');
 opt.mode.value = store.get('mode', 'readonly');
 opt.workers.value = store.get('workers', 4);
@@ -1504,13 +1560,14 @@ function applyProfileDefaults() {
   if (!p) return;
   opt.mode.value = p.mode; store.set('mode', p.mode);
   if (p.model !== undefined) { opt.model.value = [...opt.model.options].some((o) => o.value === p.model) ? p.model : ''; store.set('model', opt.model.value); }
-  if (p.maxWorkers != null) { opt.workers.value = p.maxWorkers === 0 ? 33 : p.maxWorkers; opt.workers.oninput(); }
+  if (p.maxWorkers != null) { opt.workers.value = crewSlider(p.maxWorkers); opt.workers.oninput(); }
   if (p.cwd) { opt.cwd.value = p.cwd; store.set('cwd', p.cwd); markCwd(); }
 }
 
 $('prompt').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!sending) $('composer').requestSubmit(); }
 });
+
 function liveShiftOpen() { return S.mode === 'live' && S.meta && !S.ended && !S.meta.demo; }
 async function startShift(prompt, { forceNew } = {}) {
   if (S.mode === 'replay') exitReplay(true);
@@ -1525,42 +1582,74 @@ async function startShift(prompt, { forceNew } = {}) {
     cwd: resume ? S.meta.cwd : realCwd(opt.cwd.value) || S.defaultCwd,
     resumeSessionId: resume ? S.meta.sessionId : undefined,
   };
+  // The panels let go of the viewed shift so the new one's job.created can take them; a failed start gives them back.
+  const was = forceNew ? { mode: S.mode, meta: S.meta, ended: S.ended } : null;
   if (forceNew) { S.mode = 'idle'; S.meta = null; S.ended = true; }
-  const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) });
+  let job;
+  try {
+    S.starting++;
+    ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) }));
+  } catch (e) {
+    // viewShift re-reads the shift's events, so whatever arrived while the panels were let go shows up too
+    if (was && S.mode === 'idle' && !S.meta && !(S.viewing && viewShift(S.viewing))) Object.assign(S, was);
+    renderStatus();
+    throw e;
+  } finally {
+    S.starting--;
+  }
   S.mine.add(job.id);
   if (forceNew || !viewed(tracks.get(job.id))) await watch(job.id);
 }
 $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (sending) return;
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); return; }
-  if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
+  sending = true;
   $('btnSend').disabled = true;
   try {
+    if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
     await startShift(prompt);
     $('prompt').value = '';
     $('optResume').checked = false;
   } catch (err) {
     logEntry('err', esc(err.message));
   } finally {
+    sending = false;
     $('btnSend').disabled = false;
     renderStatus();
   }
 });
 $('btnNew').onclick = async () => {
+  if (sending) return;
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); $('prompt').placeholder = 'Write the order for the new shift, then press New shift'; return; }
-  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; } catch (err) { logEntry('err', esc(err.message)); }
+  sending = true;
+  $('btnSend').disabled = true;
+  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
 };
 // ?seed=123 in the address bar makes every demo started from this tab repeatable.
 const urlSeed = new URLSearchParams(location.search).get('seed');
+// demoStarting: a double click on a demo button (or the button plus Enter) must not start two demo shifts.
+let demoStarting = false;
 async function startDemo(o = {}) {
+  if (demoStarting) return;
+  demoStarting = true;
+  for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = true;
+  try { await startDemoOnce(o); } finally {
+    demoStarting = false;
+    for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = false;
+  }
+}
+async function startDemoOnce(o) {
   if (S.mode === 'replay') exitReplay(true);
   const prompt = $('prompt').value.trim();
   const armed = S.armedDemo && S.armedDemo.prompt === prompt ? S.armedDemo : null;
   const seed = o.seed ?? armed?.seed ?? urlSeed ?? undefined;
   try {
-    const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) });
+    let job;
+    S.starting++;
+    try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) })); } finally { S.starting--; }
     S.mine.add(job.id);
     S.armedDemo = null;
     $('prompt').value = '';
@@ -1586,7 +1675,7 @@ function runAgain(j) {
     if (has(opt.mode, j.mode)) { opt.mode.value = j.mode; store.set('mode', j.mode); }
     opt.model.value = has(opt.model, j.model || '') ? j.model || '' : ''; store.set('model', opt.model.value);
     if (j.cwd) { opt.cwd.value = j.cwd; store.set('cwd', j.cwd); markCwd(); }
-    if (j.maxWorkers != null) { opt.workers.value = j.maxWorkers === 0 ? 33 : j.maxWorkers; opt.workers.oninput(); }
+    if (j.maxWorkers != null) { opt.workers.value = crewSlider(j.maxWorkers); opt.workers.oninput(); }
     if (j.delegate != null) { opt.delegate.checked = !!j.delegate; store.set('delegate', opt.delegate.checked); }
     ticker(liveShiftOpen() ? 'Order loaded. Send adds it to the open shift; New shift runs it on its own.' : 'Order and settings loaded. Nothing was sent.', '#e2bd6a');
   }
@@ -1656,6 +1745,7 @@ function renderShifts() {
       <div class="acts">
         <span class="more">
           <button class="icon qb" data-a="again" data-id="${esc(j.id)}" title="${j.demo ? 'Run again: load this demo into the terminal' : 'Run again: copy this order, factory, access, model and folder into the terminal. Nothing is sent.'}" aria-label="Run again">${icon('rotate-right')}</button>
+          <a class="icon qb" href="/api/jobs/${esc(j.id)}/export?format=md" title="Export: a readable dossier with the order, crew, answer and problems (markdown)" aria-label="Export">${icon('download')}</a>
           ${j.demo ? '' : `<a class="icon qb" href="/api/jobs/${esc(j.id)}/raw" title="Raw Claude stream (jsonl)" aria-label="Raw stream">${icon('file')}</a>`}
           ${live ? '' : `<button class="icon qb del" data-a="del" data-id="${esc(j.id)}" title="Delete" aria-label="Delete">${icon('trash')}</button>`}
         </span>
@@ -1813,10 +1903,16 @@ function exitReplay(silent) {
 function seek(ms) {
   const R = S.replay;
   const upto = R.events.filter((e) => e.t <= ms);
+  // The rebuild drops the selection and follow; a chapter jump keeps the worker you were watching (if hired by then).
+  const prev = S.selected, wasFollow = scenes.some((s) => s.followMode);
   loadTrack(R.track, upto); // floor: reset, fast-forward, settle. Panels: rebuilt.
   R.i = upto.length;
   R.head = ms;
   S.stats.startAt = Date.now() - ms;
+  if (prev && viewed(R.track) && (prev === 'foreman' || S.workers.has(prev))) {
+    if (wasFollow) selectWorker(prev);
+    else { S.selected = prev; views.set('selected', prev); $('detail').classList.remove('hidden'); markDirty(); }
+  }
   updateReplayUI();
 }
 function setReplaySpeed(s) {
@@ -1834,7 +1930,9 @@ function updateReplayUI() {
 }
 let lastTick = performance.now();
 function replayTick(now) {
-  const dt = now - lastTick;
+  // Clamped: rAF stops in a hidden tab, and the first frame back must not dump minutes of replay (every log line,
+  // ticker and cue at once). A hidden replay simply pauses where it was.
+  const dt = Math.min(250, Math.max(0, now - lastTick));
   lastTick = now;
   const R = S.replay;
   if (S.mode === 'replay' && R && R.events && R.playing && !S.scrubbing) {
@@ -1890,6 +1988,19 @@ function confirmDiscard(how) {
   m.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 200 });
   return false;
 }
+// The crew changed elsewhere (a foreman saved a hire, another tab, a turn end). Rebuilding the hall under a field
+// the owner is in would drop their focus to <body> (the next letter then fires an app shortcut), so wait until
+// focus leaves the field.
+function refreshHall() {
+  if (!sheetOpen($('hall')) || hall.dirty) return;
+  if (hallFieldFocused()) { hall.stale = true; return; }
+  renderHall();
+}
+function hallFieldFocused() {
+  const a = document.activeElement;
+  return !!a && $('hall').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
+}
+$('hall').addEventListener('focusout', () => setTimeout(() => { if (hall.stale && !hallFieldFocused()) refreshHall(); }, 0));
 function markHallDirty() { hall.dirty = true; hall.warned = false; }
 $('btnHall').onclick = () => openHall();
 $('hallClose').onclick = closeHall;
@@ -1918,10 +2029,13 @@ async function saveCrew(next) {
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 function renderHall() {
-  hall.warned = false;
+  hall.warned = false; hall.stale = false;
   for (const b of $('hallTabs').children) b.classList.toggle('on', b.dataset.t === hall.tab);
   const body = $('hallBody');
   if (!S.crew) { body.innerHTML = '<div class="muted">Loading…</div>'; return; }
+  // With nothing unsaved, editors start from the current crew (a foreman may have saved a worker meanwhile); a
+  // new, unsaved hire keeps its draft.
+  if (!hall.dirty) { hall.draftProfile = null; if (hall.hireId !== '__new') hall.draft = null; }
   if (hall.tab === 'factories') renderFactories(body);
   else if (hall.tab === 'crew') renderCrewTab(body);
   else renderSettings(body);
@@ -2009,7 +2123,7 @@ function renderFactories(body) {
         <div class="frow">
           <label class="field"><span>Default access</span><select id="pfMode">${['readonly', 'edits', 'full'].map((m) => `<option value="${m}" ${d.mode === m ? 'selected' : ''}>${{ readonly: 'Read only', edits: 'Read + edit files', full: 'Full (commands too)' }[m]}</option>`).join('')}</select></label>
           <label class="field"><span>Default model</span><select id="pfModel">${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select></label>
-          <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="64" value="${d.maxWorkers}" title="0 = no cap"></label>
+          <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="32" value="${d.maxWorkers}" title="0 = no cap"></label>
         </div>
         <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(d.cwd)}" placeholder="${esc(SHOW_FOLDER || S.defaultCwd)}" spellcheck="false"></label>
         <div class="sec-h"><b>Saved crew on call</b><label class="toggle small sw-toggle"><span>Only hire these</span><span class="switch"><input type="checkbox" id="pfOnly" ${d.onlyCrew ? 'checked' : ''}><i></i></span></label></div>
@@ -2032,7 +2146,7 @@ function renderFactories(body) {
   const read = () => {
     markHallDirty();
     d.icon = $('pfIcon').value || 'factory'; d.name = $('pfName').value.trim(); d.brief = $('pfBrief').value; d.mode = $('pfMode').value; d.model = $('pfModel').value;
-    d.maxWorkers = Math.max(0, Math.min(64, +$('pfMax').value || 0)); d.cwd = $('pfCwd').value.trim(); d.onlyCrew = $('pfOnly').checked;
+    d.maxWorkers = Math.max(0, Math.min(32, +$('pfMax').value || 0)); d.cwd = $('pfCwd').value.trim(); d.onlyCrew = $('pfOnly').checked;
     d.crew = [...body.querySelectorAll('.crew-pick input:checked')].map((i) => i.dataset.h);
   };
   body.querySelectorAll('.crew-pick input').forEach((i) => (i.onchange = () => { i.closest('.cp').classList.toggle('on', i.checked); read(); }));
@@ -2047,9 +2161,9 @@ function renderFactories(body) {
   $('pfSave').onclick = async () => {
     read();
     if (!d.name) { $('pfMsg').textContent = 'Give it a name'; return; }
-    const next = clone(C);
+    const next = clone(S.crew); // the crew as it is now, not as it was when the form was drawn
     const { __for, ...clean } = d;
-    if (!p) { clean.id = uniqueId(slugify(d.name), new Set(C.profiles.map((x) => x.id))); next.profiles.push(clean); }
+    if (!p) { clean.id = uniqueId(slugify(d.name), new Set(next.profiles.map((x) => x.id))); next.profiles.push(clean); }
     else next.profiles = next.profiles.map((x) => (x.id === p.id ? { ...clean, id: p.id } : x));
     try { await saveCrew(next); hall.profileId = clean.id || p.id; hall.draftProfile = null; hall.dirty = false; renderHall(); flashMsg('Saved'); } catch (e) { $('pfMsg').textContent = e.message; }
   };
@@ -2057,19 +2171,24 @@ function renderFactories(body) {
   if ($('pfDel')) $('pfDel').onclick = async () => {
     const b = $('pfDel');
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('sure'); b.querySelector('span').textContent = 'Click again to delete'; return; }
-    const next = clone(C);
+    const next = clone(S.crew);
     next.profiles = next.profiles.filter((x) => x.id !== p.id);
     if (next.active === p.id) next.active = next.profiles[0].id;
     try { await saveCrew(next); hall.profileId = null; hall.draftProfile = null; hall.dirty = false; renderHall(); } catch (e) { $('pfMsg').textContent = e.message; }
   };
 }
 function askForemanToBuild(kind) {
-  hall.dirty = false;
+  if (hall.dirty && !confirmDiscard('row')) return;
+  hall.dirty = false; hall.draft = null; hall.draftProfile = null; hall.warned = false;
   hideSheet($('hall'));
   const p = $('prompt');
-  p.value = kind === 'worker'
+  const lead = kind === 'worker'
     ? 'Build me a reusable worker I can rehire for: '
     : 'Set up a reusable factory with its own saved crew for: ';
+  // whatever the owner had already written stays, as the description of the job
+  const had = p.value.trim();
+  const isLead = (t) => /^(Build me a reusable worker I can rehire for|Set up a reusable factory with its own saved crew for):/.test(t);
+  p.value = !had ? lead : isLead(had) ? lead + had.replace(/^[^:]*:\s*/, '') : lead + had;
   p.focus();
   p.setSelectionRange(p.value.length, p.value.length);
   ticker('Describe the recurring job, then press Start shift. The foreman designs and saves the crew.', '#e2bd6a');
@@ -2159,8 +2278,11 @@ function bindHireEditor(h) {
   $('heStyle').oninput = () => { h.style = $('heStyle').value; mark(); };
   $('heTools').onchange = () => { h.tools = $('heTools').value; mark(); };
   $('heModel').onchange = () => { h.model = $('heModel').value; mark(); };
-  document.querySelectorAll('.swatches .sw').forEach((b) => (b.onclick = () => { h.color = b.dataset.m; document.querySelectorAll('.swatches .sw').forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
-  document.querySelectorAll('.chips .chipb').forEach((b) => (b.onclick = () => { h.hat = b.dataset.hat; document.querySelectorAll('.chips .chipb').forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
+  // Scoped to the editor: the Shift log's filter chips are also .chips .chipb.
+  const root = $('hallBody');
+  const sws = root.querySelectorAll('.swatches .sw'), hats = root.querySelectorAll('.chips .chipb[data-hat]');
+  sws.forEach((b) => (b.onclick = () => { h.color = b.dataset.m; sws.forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
+  hats.forEach((b) => (b.onclick = () => { h.hat = b.dataset.hat; hats.forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
   $('heSave').onclick = async () => {
     if (!h.name.trim()) { $('heMsg').textContent = 'Every worker needs a name'; return; }
     const next = clone(S.crew);
@@ -2323,12 +2445,16 @@ document.addEventListener('keydown', (e) => {
     else selectWorker(null);
   }
   if (typing) return;
+  // Browser and OS shortcuts (Ctrl+F, Ctrl+1..9, Ctrl+V...) are not app shortcuts; neither is anything typed
+  // while the Hiring hall is open over the floor.
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (sheetOpen($('hall'))) return;
   if (e.key === 'f' || e.key === 'F') activeScene().fit();
   if (e.key === 'h' || e.key === 'H') openShifts();
   if (e.key === 'r' || e.key === 'R') openHall();
   if (e.key === 'v' || e.key === 'V') setView(view === '3d' ? '2d' : '3d');
-  if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && !e.altKey) { if (S.block) focusBuilding(S.focus); else showBlock(); }
-  if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) togglePerf();
+  if (e.key === 'b' || e.key === 'B') { if (S.block) focusBuilding(S.focus); else showBlock(); }
+  if (e.key === 'p' || e.key === 'P') togglePerf();
   if ((e.key === 'q' || e.key === 'Q') && scene3d) scene3d.rotateBy(Math.PI / 4);
   if ((e.key === 'e' || e.key === 'E') && scene3d) scene3d.rotateBy(-Math.PI / 4);
   if (e.key === ' ' && S.mode === 'replay') { e.preventDefault(); $('rpPlay').click(); }

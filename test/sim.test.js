@@ -1,5 +1,6 @@
 // Floor simulation tests. public/sim.js is a browser ES module with no imports and no DOM access, so it loads in
-// node as-is. Older Node versions that cannot import it are skipped instead of failing.
+// node as-is. A load failure (a syntax error, a bad export) fails every test here instead of skipping it, so a
+// broken sim.js can never pass CI with a green check (engines already require Node 18+, which imports it fine).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -20,10 +21,10 @@ function loadSim() {
   })();
   return loading;
 }
-// Wraps a test body so it receives the sim module, or skips when the module cannot be loaded.
+// Wraps a test body so it receives the sim module, and fails it when the module cannot be loaded.
 const simTest = (name, fn) => test(name, async (t) => {
   const { mod, why } = await loadSim();
-  if (!mod) return t.skip(why);
+  if (!mod) assert.fail(why);
   await fn(mod, t);
 });
 
@@ -712,6 +713,24 @@ for (const seed of [1, 2, 3, 42]) {
   });
 }
 
+// The renderers clamp dt to at most 0.05 s, so a 60 Hz display steps the floor at 1/60 s. The 6 s bound must not
+// depend on the step size. Known to fail today (a 2026-12 sweep of 40 seeds found 7 late at exactly 1/60 s and 6 of
+// 30 at 1/30 s, up to 7 s; real frame times jitter and do worse), so these seeds are a todo: they report without
+// failing the run. Drop the todo once sim.js keeps the bound at every frame rate.
+for (const [dt, seeds] of [[1 / 60, [9, 21, 38]], [1 / 30, [7, 11, 14]]]) {
+  test(`rush hour at ${Math.round(1 / dt)} fps, seeds ${seeds.join(', ')}: every tool starts within 6 s`, { todo: 'the 6 s bound only holds at dt 0.05 today' }, async (t) => {
+    const { mod, why } = await loadSim();
+    if (!mod) assert.fail(why);
+    for (const seed of seeds) {
+      const r = playDemo(mod, seed, 'rush hour', dt);
+      assert.equal(r.sim.squeezes, 0);
+      assert.ok(r.closest >= mod.CLEAR, `seed ${seed}: closest pair ${r.closest.toFixed(1)} px`);
+      t.diagnostic(`${Math.round(1 / dt)} fps, seed ${seed}: latest tool at the station ${r.lateArrive.toFixed(1)} s after its event`);
+      assert.ok(r.lateArrive <= 6, `seed ${seed}: a tool started ${r.lateArrive.toFixed(1)} s after its event`);
+    }
+  });
+}
+
 simTest('the default demo, seeds 1, 2, 3 and 42: the same guarantee', (mod, t) => {
   for (const seed of [1, 2, 3, 42]) {
     const r = playDemo(mod, seed, '');
@@ -732,7 +751,17 @@ simTest('rush hour through a throttled tab (catch-up stepping): the same guarant
   let i = 0;
   // The planned walks do not depend on the frame rate: check inside the catch-up too, not only on real frames.
   const realStep = sim.step.bind(sim);
-  sim.step = (dt) => { realStep(dt); checkFloor(mod, sim, names, `throttled, floor time ${sim.time.toFixed(2)}s`); };
+  // Lateness is measured inside the catch-up too: when each tool is reached, on floor time.
+  const arrived = new Set();
+  let lateArrive = 0;
+  sim.step = (dt) => {
+    realStep(dt);
+    checkFloor(mod, sim, names, `throttled, floor time ${sim.time.toFixed(2)}s`);
+    for (const w of sim.workers.values()) {
+      const a = w.cur;
+      if (a && a.kind === 'tool' && a.arrived && !arrived.has(a)) { arrived.add(a); lateArrive = Math.max(lateArrive, sim.time - a.at); }
+    }
+  };
   sim.update(0.05);
   // One frame a second; every 20 s the tab is hidden for 9 s.
   for (let tm = 0; tm < end;) {
@@ -743,6 +772,8 @@ simTest('rush hour through a throttled tab (catch-up stepping): the same guarant
   }
   assert.ok([...sim.workers.values()].every((w) => w.gone));
   assert.equal(sim.squeezes, 0);
+  assert.ok(arrived.size >= 40, `the tools really were used (${arrived.size})`);
+  assert.ok(lateArrive <= 6, `a tool started ${lateArrive.toFixed(1)} s after its event`);
 });
 
 simTest('rush hour fast-forwarded to any point (settle): the same guarantee, and the shift plays on', (mod) => {

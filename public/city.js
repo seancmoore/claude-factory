@@ -1432,16 +1432,17 @@ void main() {
     this.cabO = new THREE.Object3D();
   }
 
-  pointOnLoop(s) {
+  pointOnLoop(s, out = [0, 0, 0]) {
     const p = this.loop;
     s = ((s % this.loopLen) + this.loopLen) % this.loopLen;
     for (let i = 0; i < 4; i++) {
       const a = p[i], b = p[(i + 1) % 4];
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (s <= L) { const k = s / L; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, Math.atan2(-(b[1] - a[1]), b[0] - a[0])]; }
+      if (s <= L) { const k = s / L; out[0] = a[0] + (b[0] - a[0]) * k; out[1] = a[1] + (b[1] - a[1]) * k; out[2] = Math.atan2(-(b[1] - a[1]), b[0] - a[0]); return out; }
       s -= L;
     }
-    return [p[0][0], p[0][1], 0];
+    out[0] = p[0][0]; out[1] = p[0][1]; out[2] = 0;
+    return out;
   }
 
   setTheme(name) {
@@ -1530,7 +1531,7 @@ void main() {
       // each car has its own easy pace, and slows to a stop rather than close on the car ahead
       const gap = (ahead.s - c.s + this.loopLen * 2) % this.loopLen - (c.len + ahead.len) / 2;
       c.s += (1.25 + Math.sin(t * 0.13 + c.ph) * 0.3) * Math.max(0, Math.min(1, (gap - 0.5) / 0.8)) * dt;
-      const [x, z, a] = this.pointOnLoop(c.s);
+      const [x, z, a] = this.pointOnLoop(c.s, this.loopPt || (this.loopPt = [0, 0, 0]));
       o.position.set(x, -0.01, z); o.rotation.y = a; o.scale.set(1, 1, 1); o.updateMatrix();
       c.mesh.setMatrixAt(c.j, o.matrix); touched.add(c.mesh);
       o.scale.setScalar(c.len / 0.6); o.updateMatrix();

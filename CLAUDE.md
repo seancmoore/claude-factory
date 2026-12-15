@@ -21,6 +21,131 @@ far-bank town and roof dioramas; WS3 logo, empty states, README media).
 
 Art direction: `docs/ART_BIBLE.md` is binding for every visual change (palette, light, shape, characters, assets,
 performance); every third-party file is listed in `docs/ASSETS.md` (source, author, licence, what changed).
+Code pass 1 (2026-12-14), behavior worth knowing:
+- Server: every user line goes through `writeTurn` (counts `run.pendingTurns`); a shift turns `waiting` only when no
+  queued line is left (`FACTORY_SETTLE_MS`, default 20 s, settles a folded turn). `cancelSchedule(jobId)` drops a
+  pending auto-resume when a shift is stopped (not on server shutdown), deleted, or continued by hand. JSON files are
+  written tmp+rename; an unreadable one is kept as `.bak`. `GET /api/jobs/:id/events?after=<seq>` returns only newer
+  events and waits for an ended shift's file to flush. A `.cmd` shim path is quoted (spaces in the profile path).
+- Crew: `loadCrew` strips a BOM, skips bad entries, and keeps a bad file as `crew.json.bad-<ts>`. A factory-save can
+  never set Full access or a folder (capped at the shift's mode); only the owner does that in the Hiring hall.
+- Normalizer: a worker is backgrounded only via `run_in_background`, `task_started.is_backgrounded`, or an
+  "Async agent launched" ack. Auto (no profile) shifts get every saved worker as an agent.
+- Sim: `update()` keeps a `debt` of every frame's shortfall (slow frames no longer lose floor time); hidden workers
+  only appear through a planned walk-in; a tool without a result waits up to `TOOL_CAP` (600 s). Known gap: the 6 s
+  tool-start bound can slip to about 7 s at real 30/60 fps steps (two `todo` tests in sim.test.js); each building is
+  still simulated once per scene (2D and 3D), which needs a shared sim set in app.js.
+- Sound: cues before the first user gesture are dropped (not queued); the AudioContext suspends after `IDLE_SUSPEND`.
+- Tests: a sim/three/sound module that fails to load now fails its tests instead of skipping them.
+Code pass 2 (2026-12-14), behavior worth knowing:
+- Server: crew.json saves are async/non-throwing (`writeJSONAtomic`), flushed after a turn's state change and on
+  shutdown. Auto-resume waits at least max(resetAt + 90 s, now + `FACTORY_RESUME_MIN_MS` (5 min) x 2^attempt);
+  `meta.resumeAttempt` carries over into resumed shifts, resets after a non-limit turn or a manual message, and gives
+  up after 6 tries with a visible log line. A resume that cannot start retries in 10 min, up to 3 times
+  (`schedule.failed` broadcast). The transcript endpoint caches a live shift's parsed raw lines and reads only new
+  bytes. `limits.js` reads a year in reset dates ("resets Jan 2, 2027, 2pm (TZ)").
+- Normalizer: task_started registers a worker only for `task_type` local_agent/remote_agent (or no task_type and an
+  unknown tool_use_id); shells and MCP tasks are ignored. If task_started beat the Agent tool_use, the tool_use emits
+  `worker.update` (clients ignore it today). Usage is counted as the growth of the highest usage per message id. A
+  tool_result error is never a background launch ack.
+- Crew: a factory-save cannot touch a factory above the shift's mode (except to lower its mode), hires on such a
+  factory, or (below Full) hires with tools 'all'. Open gap: it can still create a new hire with tools 'all'.
+- Sim: a tool closed early with no result goes into `w.openTools`; its later result shows where the worker stands
+  ('!' + smoke for errors). A deskless worker's queue in `settle()` keeps only the walk-in and an unresolved last tool.
+  `opts.catchupSlices` (opt-in, unused by the scenes yet) spreads tab-return catch-up over frames.
+- App: a `sending` flag stops double submits; a shift from elsewhere never takes over a composer with text in it;
+  `assignAvoiding()` keeps the owner's picked building free for other shifts until it is the last one; the Hiring hall
+  waits for focus to leave a field before re-rendering on a crew broadcast; single-key shortcuts ignore Ctrl/Alt/Meta
+  and the open hall.
+- Render: no particles spawn while the blueprint is shown; the unused skyline theme's GPU texture is disposed; fewer
+  per-frame allocations. Sound: a gesture that wakes audio re-arms the idle suspend.
+- CI: Linux and Windows on Node 18/22/24 gate; macOS on Node 22 is advisory; 10 min job timeout.
+Code pass 3 (2026-12-15), behavior worth knowing:
+- Server: `readBody` joins raw chunks before UTF-8 decoding; the cap is `BODY_MAX` = 2,000,000 bytes (one 413).
+  Ended shifts' parsed raw.jsonl lines are cached (`endedCache`, last 2 shifts, 60 s, checked by size + mtime).
+  Clock out during a usage-limit pause keeps the scheduled resume on purpose; Stop cancels it.
+- Normalizer: worker records keep their `parent`. A turn's `result` does not close foreground helpers under a still
+  running background worker; that worker's task_notification closes any it left open. A launch ack after a fast
+  background worker already finished is dropped. `compactInput` clips nested values too, in tiers, to about 6 KB of
+  JSON per event (full input stays in raw.jsonl). `summarize` tolerates a null input.
+- Crew: a factory-save can only grant or change hires up to the shift's tool level (Read only: research, Read +
+  edit: edit, Full: all); this closes the pass 2 gap. Left over: a Read only shift can still rewrite a read/research
+  hire's style/when. Crew caps above 32 load as 32 in the UI (server still accepts up to 64).
+- Sim: a full station no longer stalls a worker: once the tool has its result or newer work is queued, after
+  `TOOL_WAIT` (3 s) it closes where they stand (`closeTool()`). A worker more than `BACKLOG_LAG` (10 s) behind
+  collapses its queue to the latest tool (`collapseBacklog`). Open: tab-return catch-up still runs every sim in one
+  frame (scenes do not pass `catchupSlices` yet).
+- App: demo buttons have their own double-submit guard; an ended shift's cost shows `≈` when usage came after the last
+  result (`costTail`); ended Time is wall clock; replay dt is clamped to 250 ms; a replay seek keeps the selected
+  worker; tool timeline rows cache their HTML. md.js links allow one level of parentheses in the URL.
+- Render: `renderPortrait` waits for layout (never the 300x150 canvas default; `portraitSize()`); particles upload
+  only live slots via update ranges; the foreman tag and bubble hide when behind the camera.
+- Tests: server tests use `freePort()`, register cleanup before startup, and point `CLAUDE_BIN` at a stub that fails
+  loudly (`findClaude()` falls back to the real Claude when `CLAUDE_BIN` is empty or missing, so never use that). CI runs `npm test -- --test-timeout=120000`.
+
+Features 1 (2026-12-14): four add-on modules, each a separate `<script type="module">` in index.html that never
+imports from app.js (they read `window.factory` and click existing controls):
+- Transcripts + export: `server/transcript.js` (`buildTranscript(rawLines, { worker })`, `listWorkers`; worker =
+  Agent tool_use id or `foreman`; results cut at 20k chars) behind `GET /api/jobs/:id/transcript?worker=`;
+  `server/export.js` (`buildMarkdown(meta, events)`) behind `GET /api/jobs/:id/export?format=md|json` (attachment).
+  `public/transcript.js` is the sheet (filters, search, polls while live), opened by `[data-tx]` in app.js panels.
+- Inbox: `public/attention-rules.js` (pure: `classify(ev, job)`, dedupe by `job:seq`, 12-hour clock) +
+  `public/attention.js` (own EventSource, `#btnInbox` bell + `#inbox` popover, opt-in desktop notifications).
+  A demo's `job.result` counts as "Answer ready" (demos never send `job.status waiting`).
+- Palette: `public/palette-match.js` (pure fuzzy `score`/`rank`) + `public/palette.js` (Ctrl+K palette, `?` sheet;
+  commands come from visible controls; tag a control `data-palette="Label"` to list it; recent in
+  `factory.palette.recent`). `window.factoryPalette` for scripts.
+- Insights: `public/insights-data.js` (pure `summarize(jobs, crew, { range, includeDemos, now })`) +
+  `public/insights.js` (`#btnInsights`, key I, SVG bar chart; blocks app shortcuts while open).
+- Overlay key handling: each sheet listens on `window` in the capture phase, so its Esc closes only itself and app.js
+  single-key shortcuts do not fire underneath. Tests: `test/{transcript,attention,palette,insights}.test.js`.
+- Files changed: `public/changes-data.js` (pure: `collectChanges(transcripts)` turns Edit/MultiEdit/Write/NotebookEdit
+  calls into ops paired with their results (ok true/false/null), grouped per normalized path, `conflict` when 2+
+  workers have non-failed ops on a file; `lineDiff()` LCS line diff with a 250k-cell fallback; `countEventPaths()`
+  for the badge) + `public/changes.js` (`#btnChanges` in the Main terminal head with a count badge read from the
+  track's events, key C, `#changesSheet`; fetches the foreman then worker transcripts 4 at a time, caches ended
+  shifts, refetches a live one on open/Refresh and on new edits no faster than every 5 s; no own EventSource).
+  Tests: `test/changes.test.js`.
+- Problems: `public/problems-data.js` (pure: `collectProblems(events, meta)` -> `{ items, counts }` from tool errors
+  joined to their tool by `toolId`, failed workers (handback + done folded into one row), turn errors, the usage
+  limit, permission denials (one row per tool with a count), stderr ('Heads up' lines are warnings) and failed or
+  interrupted ends; identical rows merge by kind + tool + first 80 chars of detail; sorted by severity then time;
+  `hintFor(item, meta)` is the fix table, e.g. Read only blocking Bash) + `public/problems.js` (`#btnProblems` pill in
+  the Crew panel head, hidden as `.pr-none` but still listed by the palette; recount at most once a second from the
+  viewed track's events or the replay up to its playhead; key X opens `#problems` with Show worker / Transcript /
+  Copy all; no own EventSource). Tests: `test/problems.test.js`.
+- Replay chapters: `public/replay-marks-data.js` (pure: `buildMarks(events, { names })` -> `[{ t, kind, label,
+  workerId }]` for shift start, user orders (`job.message` without `auto`), hires, failed workers, hand-backs (a
+  background worker's completed `worker.done` counts as its report), answers / turn errors / usage limit, stderr and the
+  end; `inferNames()` names workers the way app.js does; `clusterMarks(marks, dur, widthPx, minGapPx)` chains marks
+  closer than the gap into one tick, "Hired 11 workers"; `nextMark(marks, head, dir)` with +250 ms / -750 ms slack;
+  `toScrub(t, dur)` rounds up so a seek always applies the event) + `public/replay-marks.js` (`#rpMarks` pill ticks
+  over `#rpScrub`, colored by kind, the answer tick is the gold one; hover tooltip, click seeks by setting
+  `#rpScrub` and firing input + change, keeping play/pause; `#rpChapters` ghost button with a keyboard-navigable
+  `#rpChaptersPop` list; keys `]` / `[` next / previous tick, Home / End, capture phase, only while the replay bar shows
+  and nothing covers it; a merged tick seeks to its last mark; MutationObservers on `#replay` class and `#rpDur`, a
+  ResizeObserver on the slider, no rAF loop; everything is removed when the replay closes). Tests:
+  `test/replay-marks.test.js`.
+- Shift limits: `server/guard.js` (pure: `normalizeGuard(g)` -> `{ maxCostUsd 0..1000, maxTokens 0..50e6, maxMinutes
+  0..1440 }`, 0 = off, junk -> 0; `estimateCost(usage)` with app.js RATES (cache write 1.25x, read 0.1x input);
+  `createTally()` / `addEvent()` sum tokens + estimated cost from worker/foreman.usage, a `job.result` with costUsd > 0
+  (cumulative per session) becomes reportedCost and resets the since-result estimate; `check(guard, tally, elapsedMs)`
+  -> null or `{ level: warn|stop, limit, value, cap }`, warn once per limit at 80%, stop at 100%, never again after a
+  stop; `updateGuard` re-arms warnings of raised caps; warn/stop copy). Setting `config.guard` (data/config.json, all 0
+  by default) via GET /api/state `settings.guard` and PUT /api/settings `{ guard }`. `newMeta` snapshots `meta.guard`
+  for real shifts (request's guard or the saved one) and for demos only when the request sends `guard` (so the tour and
+  tests are unchanged); `meta.stopReason = 'guard'` after a limit stop; scheduled auto-resumes carry the shift's guard.
+  index.js wiring: `guardTick` after usage/result events in `emit`, a 5 s interval per live run (cleared in `endRun`)
+  for minutes, which count always for demos and only while `turnActive` for real shifts. Warn emits `job.guard` +
+  a `job.stderr` "Heads up" line; stop emits both, sets `run.guardStopped` (handleRaw drops further output) and calls
+  `stopRun` on a microtask. `PUT /api/jobs/:id/guard` changes a live shift's caps (404 if not live; emits
+  `job.guardSet`; a lowered cap can trip at once). `public/guard.js`: `#btnLimits` ghost button after `#btnDemo`
+  (summary label, popover `#gdPop` with three number inputs, Save -> PUT /api/settings), `#guardMeter` above
+  `#prompt` while the viewed live shift has caps (closest-to-cap bar, amber at warn, "Raise 50%" after a warn), and
+  after a limit stop "Stopped by its limit" + "Continue with a higher limit" (raises the saved caps 50%, checks
+  `#optResume`, focuses `#prompt`). It also adds the limit lines to `#log` (app.js only shows error-looking stderr).
+  Reads the viewed track's events, polls once a second, no own EventSource. Tests: `test/guard.test.js` (pure +
+  spawned-server demos with `guard`).
 
 ## Run
 - `npm start` (bin/claude-factory.js) starts the server and opens the browser. `npm test` runs node:test suites.

@@ -44,15 +44,15 @@ async function importSim() {
 let loading = null, loadingRef = null;
 const loadSim = () => (loading = loading || importSim());
 const loadRef = () => (loadingRef = loadingRef || importSim()); // the copy the runs alone share
-// Wraps a test body so it receives the shared sim module (the one all three buildings use), or skips when the
-// module cannot be loaded.
+// Wraps a test body so it receives the shared sim module (the one all three buildings use), and fails it when the
+// module cannot be loaded (never a skip: a broken sim.js must not pass CI).
 const threeTest = (name, fn) => test(name, async (t) => {
   const { mod, why } = await loadSim();
-  if (!mod) return t.skip(why);
+  if (!mod) assert.fail(why);
   await fn(mod, t);
 });
 
-const DT = 0.05; // the frame time the renderers clamp to, and what the rush hour tests in sim.test.js use
+const DT = 0.05; // the longest frame the renderers step (they clamp to it; 60 Hz steps 1/60), as in sim.test.js's rush hours
 const LATE = 6; // seconds: every tool starts within this of its event (the bound sim.test.js uses)
 const BUSY = 6; // workers on one floor for it to count as busy
 

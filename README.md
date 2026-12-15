@@ -156,6 +156,12 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 | **H** | Shift log |
 | **Space** | Play or pause a replay |
 | **P** | Performance readout |
+| **I** | Shift insights |
+| **C** | Files changed in the shift |
+| **X** | Problems |
+| **]** / **[** | Next / previous chapter in a replay |
+| **Ctrl+K** | Command palette: jump to any command, building, worker or past shift |
+| **?** | All keyboard shortcuts |
 | **Esc** | Close the open panel |
 
 ## Features
@@ -182,6 +188,15 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Shift log.** Search past shifts by their order text, filter them with the All, Live, Done and Failed chips, and press **Run again** to put an old order back in the terminal. A demo you run again stays a demo: it never turns into a real shift.
 - **Demo shifts.** Scripted shifts that use no tokens, so you can see it working before you spend anything. Type "rush hour" before pressing Demo for a packed floor with twelve workers, or "find me a winter jacket" for the shopping crew. Add `?seed=42` to the address to make every demo from that tab play out the same way each time.
 - **Keeps up in a background tab.** If the browser throttles the page, the floor replays the time it missed as soon as it gets a frame, so the workers are always where the event stream says they are.
+- **Full transcripts.** In a worker's panel or the Foreman panel, **Full transcript** shows everything that worker saw and said: the job ticket, messages, tool calls with their full results, and errors, with filters and search. It keeps updating during a live shift.
+- **Export a shift.** **Export** in the shift log (or **Export shift** under an answer) downloads a readable markdown dossier: the order, every worker with its tools and report, the answer, and anything that went wrong.
+- **Inbox.** The bell in the header collects what needs you: an answer that is ready, a shift waiting for your next order, a usage limit, a failed worker. Turn on desktop notifications there to hear about it while the tab is in the background.
+- **Command palette.** Press **Ctrl+K** and type to run any command, open a building, a worker or a past shift. Press **?** for every shortcut.
+- **Shift insights.** Press **I** (or the Insights button) for cost, time and shift counts by day, factory and model, the most expensive and longest shifts, and how often each saved worker was hired.
+- **Files changed.** Press **C** (or **Files changed** in the Main terminal) for every file the shift edited or wrote, with a line diff per change, which worker made it, and whether it applied or failed. A file that two workers both changed is flagged as a possible conflict.
+- **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. The Problems pill appears in the Crew panel only when something went wrong; press **X** to open it.
+- **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
+- **Shift limits.** Set a cost, token or time limit with the **Limits** button next to Demo. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
 ## Access levels
