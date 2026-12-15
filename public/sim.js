@@ -126,11 +126,12 @@ export const BREAK_LENGTH = 16; // seconds spent at the spot before heading back
 //   dock         buildDock()          (nobody stands in the dock, so the 2D rows are not listed)
 const PROP_ROWS = [
   ['archive', 'both', 'shelf', 75, 64, 200, 105], ['archive', 'both', 'shelf', 209, 64, 331, 105], ['archive', 'both', 'shelf', 340, 64, 465, 105],
-  ['archive', '3d', 'book stack', 60, 275, 150, 305], ['archive', '3d', 'book stack', 390, 275, 480, 305], ['archive', '3d', 'ladder', 443, 95, 473, 125],
+  ['archive', '3d', 'armchair', 60, 264, 132, 322], ['archive', '3d', 'floor lamp', 132, 294, 152, 314], ['archive', '3d', 'low bookcase', 390, 275, 480, 305], ['archive', '3d', 'ladder', 443, 95, 473, 127],
   ['archive', '2d', 'book stack', 64, 278, 160, 308], ['archive', '2d', 'book stack', 380, 278, 476, 308],
   ['office', 'both', "foreman's desk", 775, 161, 1025, 224], ['office', 'both', "foreman's pouf", 870, 94, 930, 154],
   ['office', '3d', 'printer', 643, 107, 693, 149], ['office', '3d', 'chute', 1107, 107, 1157, 149], ['office', '3d', 'inbox tray', 990, 250, 1040, 274],
   ['office', '3d', 'plant', 655, 257, 681, 283], ['office', '3d', 'plant', 1129, 261, 1151, 283], ['office', '3d', 'coffee', 1136, 48, 1164, 73],
+  ['office', '3d', 'credenza', 665, 44, 805, 68], ['office', '3d', 'credenza', 980, 44, 1120, 68],
   ['office', '2d', 'ticket machine', 642, 106, 694, 148], ['office', '2d', 'shipping machine', 1106, 106, 1158, 148],
   ['office', '2d', 'inbox', 983, 236, 1047, 272], ['office', '2d', 'intake', 885, 47, 915, 77],
   ['office', '2d', 'plant', 632, 274, 672, 314], ['office', '2d', 'plant', 1131, 277, 1169, 315], ['office', '2d', 'cabinet', 1128, 44, 1162, 72],
@@ -141,7 +142,7 @@ const PROP_ROWS = [
   ['antenna', '2d', 'console', 1324, 112, 1356, 196], ['antenna', '2d', 'console', 1324, 216, 1356, 300],
   ['antenna', '2d', 'console', 1704, 112, 1736, 196], ['antenna', '2d', 'console', 1704, 216, 1736, 300],
   ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 311, 438, 337, 452], ['lobby', '3d', 'bench', 200, 583, 310, 603],
-  ['lobby', '3d', 'plant', 312, 480, 336, 504], ['lobby', '3d', 'plant', 66, 442, 86, 462],
+  ['lobby', '3d', 'plant', 312, 480, 336, 504], ['lobby', '3d', 'coat rack', 64, 440, 88, 464], ['lobby', '3d', 'umbrella stand', 164, 586, 180, 602],
   ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 309, 445, 335, 471], ['lobby', '2d', 'bench', 198, 580, 312, 600],
   ['lobby', '2d', 'plant', 313, 575, 343, 605], ['lobby', '2d', 'plant', 59, 575, 89, 605],
   ['pods', 'both', 'water cooler', 1012, 476, 1032, 496],

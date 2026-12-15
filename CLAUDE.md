@@ -9,6 +9,9 @@ Rounds 1 to 3 (2026-12-08/09): dusk-and-gold 3D pass, rush hour demo, sound, For
 seeded demos, catch-up stepping, and the planned-walk floor where nobody phases through anybody.
 Round 4 (2026-12-09): three buildings on one block. Up to three shifts each get their own floor (one `FloorSim` per
 building in each scene); the focused building is drawn in full, the other two are closed shells.
+Visual rounds 1 to 3 (2026-12-14/15): lantern-lit dusk interiors and city, the collectible axolotl crew and its
+animation system, then (round 3) real furniture: `interior.glb` for the warm rooms, `stations.glb` for the machine
+rooms, real-size floor textures and signage.
 
 Art direction: `docs/ART_BIBLE.md` is binding for every visual change (palette, light, shape, characters, assets,
 performance); every third-party file is listed in `docs/ASSETS.md` (source, author, licence, what changed).
@@ -77,9 +80,14 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   renders without post and must look the same palette-wise. Add every new file to `docs/ASSETS.md` and to the merged
   `public/assets/CREDITS.md` (one section per area; builders must not leave per-workstream `CREDITS-*.md` behind).
   Loaders: `city.js` lazy-imports `GLTFLoader` + `BufferGeometryUtils` and loads `assets/models/city.glb` once (Kenney
-  CC0, baked to vertex colours, smooth normals at load); `textures.js` loads `assets/tex/<name>_{c,n,r}.webp`;
+  CC0, baked to vertex colours, smooth normals at load); `interior.js` and `stations.js` lazy-import `GLTFLoader` the
+  same way for `interior.glb` / `stations.glb`; `textures.js` loads `assets/tex/<name>_{c,n,r}.webp` (`assetMaps`)
+  and lays room floors at real size (`floorMaps(kind, wMeters, hMeters)`: wood, herringbone, terrazzo, tile, concrete;
+  `woodFine` is furniture grain);
   `scene3d.js` `ENV_FILES` holds the night/day environment jpgs (fill light only, never a visible sky). Asset prep
   scripts live outside the repo in a local `cf-tools` folder. Keep shipped assets small (round 1 total about 1 MB).
+  After visual round 3 (interior.glb, stations.glb, decor): rush hour 01 shot reads about 306 draws, 580k triangles
+  (the readout counts the AO normal pass too), 28 to 34 fps headless.
   Known perf gap after visual round 1: rush hour on the 3D floor reads about 9 to 16 fps headless at ~490k triangles
   and ~373 draws (block view 62 draws, 15 to 29 fps); the post stack costs the most, re-measure on a quiet machine.
 - `public/axo3d.js`: the crew model, a vinyl-collectible axolotl built entirely in code (no asset files; `axoReady` is an
@@ -146,6 +154,19 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   Falls back to `drawAxoPreview` without WebGL. The blueprint (scene2d.js) draws crew as small top-down tokens.
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
+  - Sibling modules (visual round 3) are imported as namespaces and called through guards, so a missing export never
+    throws: `buildEngine/buildRadio/buildSwitchboard/buildAssembly/buildDock` first try `ST.buildX(this)`
+    (`stations.js`) and keep their old body as the fallback; `buildWorld` calls `DE.buildDecor(this)` (`decor.js`)
+    right before the roomLit traverse and `mergeStatic`, `renderFloor` calls `decor.update(dt, t)` and `applyTheme`
+    calls `decor.applyTheme(name, T)`; `buildRoom` takes `TX.floorMaps(kind, w, h)` per `ROOM_FLOOR`.
+  - Warm rooms (`buildOffice/Archive/Lobby/Pods/Planning`) place `interior.glb` props with `model(name, xpx, ypx,
+    { rotY, elev, s, parent, cast })` (footprint centre in floor px, standing on `FLOOR_Y`). The module loads the GLB
+    with a top-level await before the first floor is built (app.js imports scene3d.js dynamically); if it fails,
+    `this.lib` is null and the `buildXBasic()` methods draw the old built-in furniture. Anim handles stay code-made
+    and keep their names (`officeScreens`, `inboxStack`, `deskScreens`, `lobbyTicket`, `dispenserY`, `anim.clockHand`,
+    `anim.archiveLamp`, `stickyMesh`, `windowMat`): screens sit in the models' bezels, sticky notes on the cork.
+  - `mergeStatic()` carries vertex colours along when the material uses them, so each prop role merges into one draw.
+  - Sconces: the bulb sits inside a downward shade that is not room lit, so the top camera never sees a hot dot.
   - `LOTS` is where the three floors sit, in meters: building 1 west (a park north and south of it), 2 north-east,
     3 south-east. `sims` are `BuildingSim`s (a `FloorSim` subclass that reports spawn/gone/burst/reset back to the
     scene with its building index). There is one detailed interior group: it is moved to the lot of the building being
@@ -158,6 +179,22 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
     (`onBuilding`). Lids only animate while the 3D view is drawn: `setActive(true)` puts floor and lids where
     `focus`/`blockView` say, at once. The frame step is never negative (a stale first rAF timestamp once sent
     `lift` and sim time backwards).
+- `public/interior.js` (visual round 3): `loadInterior()` loads `assets/models/interior.glb` once and returns
+  Map(prop name -> [{ geometry, mat }]) with plain float attributes (quantisation undone, node transforms baked, UVs
+  stored as meters / 8 + 0.5 turned back into meters, missing UVs zero-filled for `mergeStatic`). Props: one node each,
+  real size, origin on the floor at the centre of its `PROPS` footprint, front toward +z; COLOR_0 = palette tint x
+  baked AO. `InteriorMaterials` maps the material roles onto one shared material each: `furniture`, `furnitureHi`,
+  `metal` copy the themed `tm()` materials with vertex colours (`sync()` follows the theme), `wood` is fine grain
+  (`woodFine`), `fabric` uses the fabric maps, `accent`/`gloss` are plain paints, `glass` the cooler bottle, `screen`
+  a soft glow. The props are built in code by a script in the local cf-tools folder (`scripts/interior/`: `props.mjs`
+  models, `lib.mjs` AO bake + writer, `build.mjs`, a preview page); rebuild there and copy the GLB in.
+- `public/stations.js` (visual round 3, WS2): the five machine rooms (Engine, Radio, Switchboard, Assembly, Dock).
+  `buildX(scene)` sets up every live part the animation reads (see its header for the contract), draws a stand-in and
+  swaps in `assets/models/stations.glb` once it loads; materials are roles like interior.glb's.
+- `public/decor.js` (visual round 3, WS3): signage and set dressing that never blocks anyone: enamel room plaques,
+  framed prints, wall clocks that tell the real time, pegboards, floor zoning bands and door mats, skirting.
+  `buildDecor(scene)` adds it all to `scene.world` (pre-merged, about 7 draws, one canvas atlas) and returns
+  `{ update(dt, t), applyTheme(name, T), stats }`.
 - `public/city.js`: `City` (everything outside the buildings, laid out from `{ lots, truckReach, streets, parks }`:
   sidewalks, ring road with cabs around the whole block, river, bridge and skyline rows behind it, lamps, infill
   blocks) and `Shell` (a closed building: walls and roof, windows, beacon, truck; four draw calls, no per-worker

@@ -55,40 +55,41 @@ const clamp = (v) => Math.max(0, Math.min(255, v));
 
 // Each surface returns { map, bump, rough } canvases built from one height field.
 const SURFACES = {
-  // poured concrete: soft blotches, fine grit, a few hairline cracks
+  // poured concrete with a soft epoxy finish: broad gentle clouds and a whisper of grit (no cracks or lines, which
+  // read as streaks once the texture is stretched over a long aisle)
   concrete(n) {
-    const big = fbm(3, 4, 5), grit = fbm(9, 64, 2);
-    const h = (u, v) => 0.55 * big(u, v) + 0.45 * grit(u, v);
+    const big = fbm(3, 3, 4), grit = fbm(9, 64, 1);
+    const h = (u, v) => 0.7 * big(u, v) + 0.3 * grit(u, v);
     return {
-      color: (u, v) => { const k = 226 + (big(u, v) - 0.5) * 22 + (grit(u, v) - 0.5) * 8; return [k, k, k - 2]; },
-      height: (u, v) => 0.5 + (h(u, v) - 0.5) * 0.4, rough: (u, v) => 205 + (big(u, v) - 0.5) * 30,
-      extra(g) { g.strokeStyle = 'rgba(60,60,60,0.07)'; g.lineWidth = 1; const r = rng(5); for (let i = 0; i < 5; i++) { let x = r() * n, y = r() * n; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 40; y += (r() - 0.3) * 30; g.lineTo(x, y); } g.stroke(); } },
+      color: (u, v) => { const k = 228 + (big(u, v) - 0.5) * 16 + (grit(u, v) - 0.5) * 5; return [k, k, k - 1]; },
+      height: (u, v) => 0.5 + (h(u, v) - 0.5) * 0.25, rough: (u, v) => 200 + (big(u, v) - 0.5) * 26,
     };
   },
-  // floor tiles: 3x3 soft glazed squares with rounded corners, thin pale grout and a gentle per-tile tone
+  // floor tiles: 4x4 square glazed tiles, hairline pale grout of even width (square corners, so the joints never
+  // swell into a '+' motif) and a whisper of per-tile tone. Grout sits a touch lower in the bump.
   tile(n) {
-    const big = fbm(21, 3, 3), r = rng(4), tone = Array.from({ length: 9 }, () => (r() - 0.5) * 7);
-    // signed distance to the edge of a rounded square tile (0 at the grout line, 0.5 in the middle)
-    const edge = (u, v) => { const fu = (u * 3) % 1, fv = (v * 3) % 1; const dx = Math.max(0, 0.11 - Math.min(fu, 1 - fu)), dy = Math.max(0, 0.11 - Math.min(fv, 1 - fv)); return Math.min(fu, 1 - fu, fv, 1 - fv) - (dx && dy ? Math.hypot(dx, dy) - Math.min(dx, dy) : 0); };
-    const grout = (u, v) => { const e = edge(u, v); return e < 0.012 ? 0 : e < 0.04 ? ((e - 0.012) / 0.028) ** 0.7 : 1; };
+    const big = fbm(21, 2, 2), r = rng(4), tone = Array.from({ length: 16 }, () => (r() - 0.5) * 4);
+    const line = 1.4 / n; // half width of the grout line in uv (about 3 px at 512)
+    const grout = (u, v) => { const fu = (u * 4) % 1, fv = (v * 4) % 1; const e = Math.min(fu, 1 - fu, fv, 1 - fv) / 4; return e < line ? 0 : e < line * 2.2 ? (e - line) / (line * 1.2) : 1; };
     return {
-      color: (u, v) => { const t = tone[((v * 3) | 0) * 3 + ((u * 3) | 0)], gr = grout(u, v); const k = (234 + t + (big(u, v) - 0.5) * 6) * (0.86 + 0.14 * gr); return [k, k, k]; },
-      height: (u, v) => 0.35 + 0.5 * grout(u, v), rough: (u, v) => (grout(u, v) < 1 ? 235 : 175 + (big(u, v) - 0.5) * 20),
+      color: (u, v) => { const t = tone[((v * 4) | 0) * 4 + ((u * 4) | 0)], gr = grout(u, v); const k = (236 + t + (big(u, v) - 0.5) * 4) * (0.94 + 0.06 * gr); return [k, k, k]; },
+      height: (u, v) => 0.45 + 0.1 * grout(u, v), rough: (u, v) => (grout(u, v) < 1 ? 230 : 185 + (big(u, v) - 0.5) * 12),
     };
   },
-  // wood planks: long boards, grain lines, seams
+  // fine wood (furniture tops, benches, boards): straight close grain and narrow strips (16 per texture, about 7 cm at
+  // 0.9 repeats a meter) with only a faint seam, so nothing reads as floor planks on a desk.
   planks(n) {
-    const grain = fbm(33, 4, 4), fine = fbm(34, 64, 2), r = rng(8), tone = Array.from({ length: 8 }, () => (r() - 0.5) * 30), off = Array.from({ length: 8 }, () => r());
+    const grain = fbm(33, 4, 3), fine = fbm(34, 96, 1), r = rng(8), tone = Array.from({ length: 16 }, () => (r() - 0.5) * 12), off = Array.from({ length: 16 }, () => r());
     return {
       color: (u, v) => {
-        const row = (v * 8) | 0, fv = (v * 8) % 1, fu = (u + off[row]) % 1;
-        const seam = Math.min(fv, 1 - fv) < 0.03 || Math.min(fu, 1 - fu) < 0.004 ? 0.55 : 1;
-        const g = Math.sin((fv * 6 + grain(fu * 0.25, v) * 9) * Math.PI) * 0.5 + 0.5;
-        const k = (205 + tone[row] + g * 28 + (fine(u, v) - 0.5) * 18) * seam;
-        return [k, k * 0.97, k * 0.93];
+        const row = (v * 16) | 0, fv = (v * 16) % 1, fu = (u + off[row]) % 1;
+        const seam = Math.min(fv, 1 - fv) < 0.025 ? 0.9 : 1;
+        const g = Math.sin((fv * 3 + grain(fu * 0.5, v) * 5 + v * 40) * Math.PI) * 0.5 + 0.5;
+        const k = (214 + tone[row] + g * 14 + (fine(u, v) - 0.5) * 10) * seam;
+        return [k, k * 0.975, k * 0.945];
       },
-      height: (u, v) => { const fv = (v * 8) % 1; return Math.min(fv, 1 - fv) < 0.03 ? 0.1 : 0.6 + (fine(u, v) - 0.5) * 0.3; },
-      rough: (u, v) => 150 + (fine(u, v) - 0.5) * 60,
+      height: (u, v) => { const fv = (v * 16) % 1; return Math.min(fv, 1 - fv) < 0.025 ? 0.4 : 0.55 + (fine(u, v) - 0.5) * 0.1; },
+      rough: (u, v) => 170 + (fine(u, v) - 0.5) * 30,
     };
   },
   // painted cinder block walls
@@ -151,16 +152,21 @@ const SURFACES = {
 
 // CC0 photo maps from ambientCG, prepared by cf-tools (see public/assets/tex/LICENSE.txt): a near-grey colour map
 // (the material colour still sets the hue), and optional normal and roughness maps squeezed into a matte range.
-const ASSET_MAPS = { wood: 'cr', plaster: 'n', fabric: 'cnr' };
+// Round 3 (WS3): herringbone (office), terrazzo (lobby), tile (large-format, thin soft grout), concrete (soft epoxy
+// pour) and woodfine (furniture tops: straight fine grain, no planks). 'woodFine' is an alias of 'woodfine'.
+const ASSET_MAPS = { wood: 'cr', plaster: 'n', fabric: 'cnr', herringbone: 'cnr', terrazzo: 'cnr', tile: 'cnr', concrete: 'cnr', woodfine: 'cnr' };
+const ASSET_ALIAS = { woodFine: 'woodfine' };
 const assetCache = new Map();
+const pendingClones = new Map(); // loading texture -> clones made before its image arrived (floorMaps)
 let loader = null;
 export function assetMaps(name, rx, ry = rx) {
+  name = ASSET_ALIAS[name] || name;
   const key = `${name}@${rx}x${ry}`;
   if (assetCache.has(key)) return assetCache.get(key);
   loader = loader || new THREE.TextureLoader();
   const out = {}, has = ASSET_MAPS[name] || '';
   const one = (suffix, srgb) => {
-    const t = loader.load(`assets/tex/${name}_${suffix}.webp`);
+    const t = loader.load(`assets/tex/${name}_${suffix}.webp`, (tt) => { for (const c of pendingClones.get(tt) || []) c.needsUpdate = true; pendingClones.delete(tt); });
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(rx, ry);
@@ -171,6 +177,46 @@ export function assetMaps(name, rx, ry = rx) {
   if (has.includes('n')) out.normalMap = one('n', false);
   if (has.includes('r')) out.roughnessMap = one('r', false);
   assetCache.set(key, out);
+  return out;
+}
+
+// Room floors at their real size: floorMaps(kind, wMeters, hMeters, { unitUV }) -> { map, roughnessMap, normalMap,
+// normalScale } for kind 'wood' | 'herringbone' | 'terrazzo' | 'tile' | 'concrete'.
+// UVs: by default the floor's UVs are in meters, centred on the room (what slabGeo()/ExtrudeGeometry gives in
+// scene3d.js), so the repeat is per meter and w/h only snap the pattern: a whole number of tiles (or a centred
+// herringbone column) meets each wall. With { unitUV: true } the UVs run 0..1 over the room and the repeat is scaled
+// by the room size instead. Textures are cached per kind and size; every room shares the same images.
+// Meters of floor one texture covers (character scale: a crew member is 0.55 m tall, so a tile is about 0.25 m).
+const FLOOR = {
+  wood: { asset: 'wood', span: 1 / 0.9, cells: 8, normal: 0 },
+  herringbone: { asset: 'herringbone', span: 1.3, cells: 4, normal: 0.45 },
+  terrazzo: { asset: 'terrazzo', span: 1.1, cells: 1, normal: 0.35 },
+  tile: { asset: 'tile', span: 2.0, cells: 8, normal: 0.5 },
+  concrete: { asset: 'concrete', span: 2.6, cells: 1, normal: 0.4 },
+};
+const floorCache = new Map();
+export function floorMaps(kind, w = 4, h = 3, o = {}) {
+  const F = FLOOR[kind] || FLOOR.concrete;
+  const key = `${kind}:${w.toFixed(2)}x${h.toFixed(2)}${o.unitUV ? 'u' : 'm'}`;
+  if (floorCache.has(key)) return floorCache.get(key);
+  const base = assetMaps(F.asset, 1);
+  const rep = 1 / F.span, cell = 1 / F.cells;
+  // offset so a grout line (or a plank / column edge) lands on the room's west and north edges
+  const snap = (len) => { const a = (len / 2) * rep; return ((a % cell) + cell) % cell; };
+  const out = {};
+  for (const [k, t] of Object.entries(base)) {
+    if (!t || !t.isTexture) continue;
+    // a new texture on the same image source (not clone(): that marks it for upload before the image exists);
+    // it is marked now if the image is in, else when the load lands
+    const c = new THREE.Texture();
+    c.source = t.source;
+    c.colorSpace = t.colorSpace; c.wrapS = c.wrapT = THREE.RepeatWrapping; c.anisotropy = t.anisotropy;
+    if (t.image && t.image.width) c.needsUpdate = true; else { if (!pendingClones.has(t)) pendingClones.set(t, []); pendingClones.get(t).push(c); }
+    if (o.unitUV) { c.repeat.set(w * rep, h * rep); c.offset.set(0, 0); } else { c.repeat.set(rep, rep); c.offset.set(snap(w), snap(h)); }
+    out[k] = c;
+  }
+  if (out.normalMap) out.normalScale = new THREE.Vector2(F.normal, F.normal);
+  floorCache.set(key, out);
   return out;
 }
 

@@ -8,6 +8,10 @@ import { City, Shell, STATUS_COLORS } from './city.js';
 import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
 import { createAnim, animateWorker, animateForeman, dressCrew } from './axoanim.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
+import * as TX from './textures.js';
+import * as DE from './decor.js';
+import * as ST from './stations.js';
+import { loadInterior, InteriorMaterials } from './interior.js';
 import { Post } from './post.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import {
@@ -15,10 +19,18 @@ import {
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix,
 } from './sim.js';
 
+// Sibling modules of visual round 3 are read through guards (ST.buildEngine ? ... : fallback), so a missing export never
+// throws: stations.js (WS2) builds the five machine rooms, decor.js (WS3) the signage and set dressing, textures.js
+// the real-size floors. interior.glb (interior.js) holds the warm rooms' furniture: it is loaded before the first
+// floor is built (top-level await; app.js imports this module dynamically), and if it fails those rooms keep their
+// built-in furniture.
+const INTERIOR = await loadInterior();
+
 const S = 0.01; // floor pixels -> meters
 const X = (x) => (x - W / 2) * S;
 const Z = (y) => (y - H / 2) * S;
 const WALL_H = 0.42;
+const FLOOR_Y = 0.065; // where model furniture stands: the room floor slab top (0.04 + 0.03), less a hair
 const PIPE_Y = 1.25;
 const TAU = Math.PI * 2;
 const FOREMAN_DY = -26; // floor pixels behind FOREMAN_POS: at full size his belly stops short of the desk edge
@@ -76,8 +88,9 @@ const TM_TEX = {
   wall: ['plaster', 0.5, 0.1], wallTop: ['satin', 1.5, 0], furniture: ['satin', 1.2, 0], furnitureHi: ['satin', 1.2, 0],
   metal: ['brushed', 2, 0], wood: ['planks', 0.9, 0.8],
 };
-// Wood rooms use the photo wood (assetMaps); the rest use soft procedural tile or smooth concrete.
-const ROOM_FLOOR = { archive: 'wood', office: 'wood', lobby: 'tile', planning: 'wood', pods: 'wood', switchboard: 'tile', dock: 'concrete', workbench: 'concrete', engine: 'tile', antenna: 'tile' };
+// Floors per room: textures.js floorMaps() (real-size photo maps); without it wood rooms use the photo wood and the
+// rest soft procedural tile or concrete.
+const ROOM_FLOOR = { archive: 'wood', office: 'herringbone', lobby: 'terrazzo', planning: 'wood', pods: 'wood', switchboard: 'tile', dock: 'concrete', workbench: 'concrete', engine: 'tile', antenna: 'tile' };
 // One warm sconce per room, on the inside of a wall top, clear of doors and of everything tall against the walls:
 // [wall (n/s/e/w), position along that wall 0..1]. Its light (roomLight) sits a little inside the room from it.
 const SCONCE = { archive: ['s', 0.8], office: ['s', 0.22], antenna: ['s', 0.22], lobby: ['s', 0.3], pods: ['s', 0.12], switchboard: ['s', 0.5], dock: ['s', 0.55], planning: ['s', 0.25], workbench: ['s', 0.25], engine: ['s', 0.75] };
@@ -99,6 +112,7 @@ function boxUV(w, h, d) {
 const G = {
   sphere: new THREE.SphereGeometry(1, 22, 16),
   ball: new THREE.SphereGeometry(1, 12, 9),
+  knob: new THREE.SphereGeometry(1, 10, 6, 0, TAU, 0, Math.PI / 2), // the rounded end of a wall rail (top half only)
   cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
   cyl6: new THREE.CylinderGeometry(1, 1, 1, 6),
   cone: new THREE.ConeGeometry(1, 1, 14),
@@ -511,6 +525,26 @@ export class Scene3D {
     return m;
   }
 
+  // Place a copy of interior.glb prop `name` with its footprint centre at floor px (xpx, ypx). o: { rotY, elev (meters,
+  // default the room floor), s (scale), parent, cast }. Returns its meshes (one per material, children of the world
+  // so mergeStatic() bakes them), or null when the library is missing or has no such prop.
+  model(name, xpx, ypx, o = {}) {
+    const parts = this.lib && this.lib.get(name);
+    if (!parts) return null;
+    const out = [];
+    for (const p of parts) {
+      const m = new THREE.Mesh(p.geometry, this.imats.get(p.mat));
+      m.position.set(X(xpx), o.elev ?? FLOOR_Y, Z(ypx));
+      m.rotation.y = o.rotY || 0;
+      if (o.s) m.scale.setScalar(o.s);
+      m.castShadow = o.cast !== false && p.mat !== 'glass';
+      m.receiveShadow = true;
+      (o.parent || this.world).add(m);
+      out.push(m);
+    }
+    return out;
+  }
+
   buildWorld() {
     const world = (this.world = new THREE.Group());
     this.floor.add(world);
@@ -539,7 +573,9 @@ export class Scene3D {
     // entrance mat outside the lobby door
     this.B(0.7, 0.01, 0.64, mat('#8a6a58', { rough: 1, opacity: 0.6 }), 0, 520, 0.04, { r: 0.12, cast: false });
 
-    // rooms
+    // rooms (the warm rooms place interior.glb props through model(); see interior.js)
+    this.lib = INTERIOR;
+    this.imats = INTERIOR ? new InteriorMaterials(this) : null;
     this.roomMats = {};
     this.pools = {};
     for (const key of Object.keys(ROOMS)) this.buildRoom(key);
@@ -556,6 +592,7 @@ export class Scene3D {
     this.buildPipes();
     this.buildContactShadows();
     this.buildOutside();
+    this.decor = DE.buildDecor ? DE.buildDecor(this) : null; // decor.js (WS3): signage and set dressing
     // every lit material on the open floor takes its room's lamp
     world.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
     world.updateMatrixWorld(true);
@@ -606,10 +643,13 @@ export class Scene3D {
         n += g.attributes.position.count;
         return g;
       });
-      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+      // vertex colours (interior.glb props: tint x baked AO) come along when the material uses them
+      const withColor = !!list[0].material.vertexColors;
+      const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = withColor ? new Float32Array(n * 3) : null;
       let o = 0;
       for (const g of parts) {
         pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); uv.set(g.attributes.uv.array, o * 2);
+        if (col) { const c = g.attributes.color; if (c && c.itemSize === 3) col.set(c.array, o * 3); else col.fill(1, o * 3, (o + g.attributes.position.count) * 3); }
         o += g.attributes.position.count;
         g.dispose();
       }
@@ -617,6 +657,7 @@ export class Scene3D {
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       const first = list[0];
       const mesh = new THREE.Mesh(geo, first.material);
       mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; mesh.renderOrder = first.renderOrder;
@@ -632,14 +673,19 @@ export class Scene3D {
     // floor: photo wood (palette tinted) or soft procedural tile / concrete, colour set per theme in applyTheme()
     const kind = ROOM_FLOOR[key] || 'tile';
     let fm;
-    if (kind === 'wood') {
+    const fx = TX.floorMaps ? TX.floorMaps(kind, r.w * S, r.h * S) : null;
+    if (fx) {
+      fm = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'normalScale', 'bumpScale']) if (fx[k] != null) fm[k] = fx[k];
+    } else if (kind === 'wood' || kind === 'herringbone') {
       const a = assetMaps('wood', 0.9);
       fm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: a.map, roughnessMap: a.roughnessMap });
     } else {
-      const fs = surfaceRepeat(kind, kind === 'tile' ? 0.75 : 0.6);
-      fm = new THREE.MeshStandardMaterial({ roughness: 0.9, map: fs.map, bumpMap: fs.bumpMap, bumpScale: kind === 'tile' ? 0.5 : 0.3, roughnessMap: fs.roughnessMap });
+      const k2 = kind === 'concrete' ? 'concrete' : 'tile';
+      const fs = surfaceRepeat(k2, k2 === 'tile' ? 0.75 : 0.6);
+      fm = new THREE.MeshStandardMaterial({ roughness: 0.9, map: fs.map, bumpMap: fs.bumpMap, bumpScale: k2 === 'tile' ? 0.5 : 0.3, roughnessMap: fs.roughnessMap });
     }
-    fm.userData.kind = kind;
+    fm.userData.kind = kind === 'herringbone' ? 'wood' : kind; // floor colour family (applyTheme)
     this.roomMats[key] = roomLit(fm);
     this.B(r.w * S, 0.03, r.h * S, fm, cx, cy, 0.04, { r: 0.22, cast: false });
     // the room's lamp: a small sconce on the inside of a wall top, its light a little into the room (roomLight)
@@ -683,7 +729,7 @@ export class Scene3D {
       cap.receiveShadow = true;
       this.world.add(cap);
       // rounded ends, so a rail that stops at a doorway finishes softly instead of in a sawn-off edge
-      for (const [ex, ey] of [[x1, y1], [x2, y2]]) add(this.world, G.ball, topM, X(ex), 0.04 + WALL_H - 0.012, Z(ey), 0.058).receiveShadow = true;
+      for (const [ex, ey] of [[x1, y1], [x2, y2]]) add(this.world, G.knob, topM, X(ex), 0.04 + WALL_H - 0.012, Z(ey), 0.058).receiveShadow = true;
     };
     const run = (fixed, from, to, list, horiz) => {
       const gs = list.slice().sort((a, b) => a[0] - b[0]);
@@ -703,19 +749,182 @@ export class Scene3D {
     if (!this.lampGroup) { this.lampGroup = new THREE.Group(); this.world.add(this.lampGroup); }
     if (!this.bulbMat) {
       this.bulbMat = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd08a', emissiveIntensity: 3 });
-      this.shadeMat = roomLit(new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.6, emissive: '#ffcf85', emissiveIntensity: 1, side: THREE.DoubleSide }));
+      // the shade is not room lit: the room lamp sits a hand's width from it and would blow it out into a hot dot
+      this.shadeMat = new THREE.MeshStandardMaterial({ color: '#cdb796', roughness: 0.75, emissive: '#ffcf85', emissiveIntensity: 1, side: THREE.DoubleSide });
+      this.shadeMat.userData.roomLit = true; // tells roomLit() to leave it alone
     }
+    // the bulb sits up inside a deep cup (its rim below the bulb), so from above only the shade's matte back shows and
+    // the light reads as a glow on the wall and floor, never as a hot dot
     const y = 0.04 + WALL_H + 0.1, ox = inx * 0.07, oz = iny * 0.07;
     const arm = add(this.lampGroup, G.box, this.tm('metal'), x + ox * 0.5, 0.04 + WALL_H + 0.03, z + oz * 0.5, [Math.abs(inx) * 0.08 + 0.018, 0.018, Math.abs(iny) * 0.08 + 0.018]);
-    const stem = add(this.lampGroup, G.cyl, this.tm('metal'), x + ox, y - 0.04, z + oz, [0.008, 0.07, 0.008]);
-    const shade = add(this.lampGroup, G.dome, this.shadeMat, x + ox, y + 0.005, z + oz, [0.085, 0.065, 0.085]);
-    shade.rotation.x = Math.PI; // open side down
-    shade.position.y = y + 0.05;
-    const bulb = add(this.lampGroup, G.ball, this.bulbMat, x + ox, y + 0.005, z + oz, 0.04);
+    const stem = add(this.lampGroup, G.cyl, this.tm('metal'), x + ox, y - 0.02, z + oz, [0.008, 0.07, 0.008]);
+    const shade = add(this.lampGroup, G.dome, this.shadeMat, x + ox, y, z + oz, [0.062, 0.07, 0.062]); // G.dome opens downward
+    const bulb = add(this.lampGroup, G.ball, this.bulbMat, x + ox, y + 0.022, z + oz, 0.017);
     for (const m of [arm, stem, shade, bulb]) m.castShadow = false;
   }
 
+  // ---------- warm rooms (interior.glb props, see interior.js; every prop stands inside its PROPS footprint) ----------
+  // Archive: three tall bookcases on the back wall with a rail and a rolling ladder, a low case and a reading corner
+  // (armchair + floor lamp) by the south wall, the reading rug in the middle.
   buildArchive() {
+    if (!this.lib) return this.buildArchiveBasic();
+    const r = ROOMS.archive;
+    [['a', 137.5], ['b', 270], ['c', 402.5]].forEach(([k, x]) => this.model('archive_bookcase_' + k, x, 84.5));
+    this.model('archive_rail', 270, 106.5, { elev: FLOOR_Y + 1.2, cast: false });
+    this.anim.ladder = this.model('archive_ladder', 458, 117.5); // hooked on the rail (its meshes; nothing moves it yet)
+    this.model('archive_lowcase', 435, 290, { rotY: Math.PI });
+    this.model('archive_armchair', 96, 292, { rotY: 2.55, s: 0.9 });
+    this.model('archive_floorlamp', 142, 304);
+    // the lamp's drum shade glows with archive work (renderFloor animates its material)
+    const shade = new THREE.Mesh(new THREE.LatheGeometry([[0.07, 0], [0.085, 0], [0.065, 0.12], [0.05, 0.12]].map(([a, b]) => new THREE.Vector2(a, b)), 28), new THREE.MeshStandardMaterial({ color: '#f3e3c2', emissive: '#ffd27a', emissiveIntensity: 0.6, roughness: 0.8, side: THREE.DoubleSide }));
+    shade.position.set(X(142), FLOOR_Y + 0.9, Z(304));
+    shade.userData.dyn = true;
+    this.world.add(shade);
+    this.anim.archiveLamp = shade;
+    this.B(2.2, 0.008, 0.9, this.rugMat('#5d6fa8'), r.x + r.w / 2, r.y + 190, 0.07, { r: 0.3, cast: false });
+  }
+
+  // Office: the kidney executive desk with a leather inlay, two monitors and a low console, a desk lamp, the
+  // Foreman's tufted pouf, ticket printer and shipping chute, the in-tray, a monstera and a fiddle-leaf fig, a coffee
+  // machine and two bookshelf credenzas under the windows.
+  buildOffice() {
+    if (!this.lib) return this.buildOfficeBasic();
+    const r = ROOMS.office;
+    this.buildOfficeWindows(r);
+    this.B(3.4, 0.008, 1.7, this.rugMat('#7a4f5c'), 900, 190, 0.07, { r: 0.4, cast: false });
+    const top = FLOOR_Y + 0.5; // desk top
+    this.model('office_desk', 900, 192.5);
+    this.officeScreens = [];
+    for (let i = 0; i < 3; i++) {
+      const side = i - 1, mx = FOREMAN_POS.x + side * 92;
+      const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#8fb3ff', emissiveIntensity: 0.4, emissiveMap: this.screenTex(i) });
+      let scr;
+      if (side) {
+        this.model('office_monitor', mx, 186, { elev: top, rotY: side * -0.55 });
+        scr = this.B(0.5, 0.25, 0.03, sm, mx, 186, top + 0.22 - 0.125, { rotY: side * -0.55, cast: false });
+      } else {
+        this.model('office_console', mx, 196, { elev: top });
+        scr = this.B(0.46, 0.11, 0.03, sm, mx, 196, top + 0.03, { cast: false });
+        scr.rotation.x = -0.9;
+      }
+      this.officeScreens.push(scr);
+    }
+    this.model('office_lamp', 846, 178, { elev: top, rotY: 0.5 });
+    this.model('office_pouf', FOREMAN_POS.x, FOREMAN_POS.y + FOREMAN_DY);
+    this.model('office_printer', 668, 128);
+    this.model('office_chute', 1132, 128);
+    this.model('office_inbox', INBOX.x, INBOX.y);
+    this.inboxStack = new THREE.InstancedMesh(G.box, mat('#e6c27a'), 12);
+    this.inboxStack.count = 0;
+    this.world.add(this.inboxStack);
+    // intake receiver above the desk
+    this.B(0.3, 0.12, 0.3, this.tm('metal'), 900, 62, 0.85, { r: 0.06 });
+    this.model('office_monstera', 668, 270);
+    this.model('office_fig', 1140, 272);
+    this.model('office_coffee', 1150, 60);
+    this.B(0.04, 0.014, 0.01, mat('#ff7a7a', { emissive: '#ff7a7a', ei: 1 }), 1150, 71.6, FLOOR_Y + 0.33, { cast: false });
+    this.model('office_credenza', 735, 56);
+    this.model('office_credenza', 1050, 56);
+  }
+  buildOfficeWindows(r) {
+    // windows on the back wall: the city at night
+    const win = new THREE.MeshStandardMaterial({ color: '#1b2238', emissive: '#ffcf7a', emissiveIntensity: 1, emissiveMap: canvasTex(512, 128, (g, w, h) => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+      const rnd = mulberry(7);
+      for (let i = 0; i < 26; i++) { const bx = i * 20, bh = 40 + rnd() * 80; g.fillStyle = '#111'; g.fillRect(bx, h - bh, 18, bh); for (let y = h - bh + 6; y < h - 6; y += 10) for (let x = bx + 3; x < bx + 15; x += 6) if (rnd() < 0.45) { g.fillStyle = `rgba(255,${200 + rnd() * 50},${120 + rnd() * 60},${0.5 + rnd() * 0.5})`; g.fillRect(x, y, 3, 4); } }
+    }) });
+    this.windowMat = win;
+    for (const wx of [700, 900, 1100]) {
+      const m = this.B(1.5, 0.55, 0.02, win, wx, r.y + 10, 0.55, { cast: false });
+      m.material = win;
+      this.B(1.56, 0.04, 0.06, this.tm('wallTop'), wx, r.y + 10, 0.53, { cast: false });
+      this.B(1.56, 0.04, 0.06, this.tm('wallTop'), wx, r.y + 10, 1.1, { cast: false });
+    }
+  }
+
+  // Lobby: a ticket kiosk with a little screen and slot, a time clock with a card rack, a cushioned bench, a coat
+  // rack and an umbrella stand, a snake plant, and the street door frame.
+  buildLobby() {
+    if (!this.lib) return this.buildLobbyBasic();
+    const r = ROOMS.lobby;
+    const dx = LOBBY_DISPENSER.x, dy = Math.min(LOBBY_DISPENSER.y - 58, r.y + 60);
+    this.dispenserY = dy;
+    this.model('lobby_kiosk', dx, dy);
+    this.lobbyTicket = this.B(0.12, 0.08, 0.006, mat('#f6f2ea'), dx, dy + 10, FLOOR_Y + 0.37, { cast: false });
+    this.lobbyTicket.rotation.x = 0.25;
+    this.lobbyTicket.userData.dyn = true;
+    const cx = r.x + r.w - 26;
+    this.model('lobby_timeclock', cx, 445);
+    const face = add(this.world, G.cyl, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.25 }), X(cx), FLOOR_Y + 0.76, Z(445) + 0.04, [0.068, 0.01, 0.068]);
+    face.rotation.x = Math.PI / 2;
+    this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(cx), FLOOR_Y + 0.76, Z(445) + 0.047, [0.008, 0.1, 0.004]);
+    this.anim.clockHand.userData.dyn = true;
+    this.model('lobby_bench', 255, r.y + r.h - 17);
+    this.model('lobby_coatrack', 76, 452);
+    this.model('lobby_umbrella', 172, 594);
+    this.model('lobby_snake', r.x + r.w - 26, 492);
+    const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
+    this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
+    this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[1] + 4, 0.04);
+    this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
+  }
+
+  // Crew Desks: six matching desks, each with a monitor (its code screen sits in the model's bezel), keyboard, mug,
+  // a little plant or lamp and an office chair tucked in, all inside the desk footprint; a water cooler by the wall.
+  buildPods() {
+    if (!this.lib) return this.buildPodsBasic();
+    this.deskScreens = [];
+    const pr = ROOMS.pods;
+    DESKS.forEach((d, i) => {
+      const sp = deskSpot(i), dir = Math.sign(sp.face[1] - sp.y) || -1, depth = 24;
+      let top = sp.y + dir * (CLEAR + depth / 2);
+      top = Math.max(pr.y + 8 + depth / 2, Math.min(pr.y + pr.h - 8 - depth / 2, top));
+      const rotY = dir < 0 ? 0 : Math.PI, k = dir < 0 ? 1 : -1; // k: +z of the model in floor px
+      this.model('pods_desk', d.x, top, { rotY });
+      const desk = FLOOR_Y + 0.38;
+      this.model('pods_mug_' + 'abc'[i % 3], d.x + 27 * k, top - 3 * k, { elev: desk, rotY: rotY + i });
+      this.model(i % 2 ? 'pods_lamp' : 'pods_plant', d.x - 27 * k, top - 6 * k, { elev: desk, rotY: rotY + (i % 2 ? 0.6 : i) });
+      const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#8fb3ff', emissiveIntensity: 0.15, emissiveMap: this.screenTex(d.x) });
+      const s = this.B(0.36, 0.22, 0.02, sm, d.x, top + dir * 7, desk + 0.19 - 0.11, { rotY, cast: false });
+      this.deskScreens.push({ mat: sm, mesh: s });
+    });
+    this.model('pods_cooler', pr.x + pr.w - 18, pr.y + pr.h / 2 - 34);
+  }
+
+  // Planning: a smooth round table with five chairs, a whiteboard on a wheeled A-frame and framed cork boards on
+  // posts either side of the door (the stickies pin to their cork).
+  buildPlanning() {
+    if (!this.lib) return this.buildPlanningBasic();
+    const r = ROOMS.planning;
+    const door = doorOf('planning'), back = door.y === r.y;
+    const runs = back ? [[r.x + 22, door.x - 42], [door.x + 42, r.x + r.w - 22]].filter(([a, b]) => b - a > 60) : [[r.x + 40, r.x + r.w - 40]];
+    const pins = [];
+    for (const [x0, x1] of runs) {
+      const cx = (x0 + x1) / 2, len = (x1 - x0) * S;
+      if (Math.abs(len - 1.56) < 0.02) this.model('planning_corkboard', cx, r.y + 11.5);
+      else { this.B(len, 0.85, 0.06, mat('#c9a06c', { rough: 1 }), cx, r.y + 12, 0.35); this.B(len + 0.1, 0.95, 0.04, this.tm('wood'), cx, r.y + 9, 0.3); }
+      const n = Math.max(1, Math.floor((x1 - x0 - 20) / 28));
+      for (let row = 0; row < 2; row++) for (let i = 0; i < n; i++) pins.push([cx + (i - (n - 1) / 2) * 28, row]);
+    }
+    pins.sort((a, b) => (a[1] - b[1]) || (Math.sin(a[0] * 12.9898) - Math.sin(b[0] * 12.9898)));
+    const stickies = pins.map(([x, row], i) => [x, 0.55 + row * 0.3 + (i % 3) * 0.06, ['#ffd27a', '#ff9fb8', '#9fe0b8', '#a8c8ff'][i % 4]]);
+    this.stickyMax = stickies.length;
+    this.stickyMesh = new THREE.InstancedMesh(G.box, new THREE.MeshStandardMaterial({ roughness: 0.9 }), stickies.length);
+    const o = new THREE.Object3D();
+    stickies.forEach(([x, y, c], i) => { o.position.set(X(x), y, Z(r.y + 17)); o.rotation.set(0, 0, Math.sin(i * 7.3) * 0.12); o.scale.set(0.2, 0.18, 0.01); o.updateMatrix(); this.stickyMesh.setMatrixAt(i, o.matrix); this.stickyMesh.setColorAt(i, new THREE.Color(c)); });
+    this.stickyMesh.count = 3;
+    this.world.add(this.stickyMesh);
+    const tx = r.x + 220, ty = r.y + 205;
+    this.model('planning_table', tx, ty);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU + 0.3;
+      this.model('planning_chair', tx + Math.cos(a) * 56, ty + Math.sin(a) * 56, { rotY: Math.atan2(-Math.cos(a), -Math.sin(a)) });
+    }
+    this.model('planning_whiteboard', r.x + r.w - 52, r.y + 168, { rotY: -0.5 });
+  }
+
+  // Built-in furniture, used when interior.glb is unavailable.
+  buildArchiveBasic() {
     const r = ROOMS.archive;
     const rnd = mulberry(42);
     const books = [];
@@ -757,7 +966,8 @@ export class Scene3D {
     this.anim.ladder = lad;
   }
 
-  buildOffice() {
+  // Built-in furniture, used when interior.glb is unavailable.
+  buildOfficeBasic() {
     const r = ROOMS.office;
     // windows on the back wall: the city at night
     const win = new THREE.MeshStandardMaterial({ color: '#1b2238', emissive: '#ffcf7a', emissiveIntensity: 1, emissiveMap: canvasTex(512, 128, (g, w, h) => {
@@ -836,6 +1046,7 @@ export class Scene3D {
   }
 
   buildRadio() {
+    if (ST.buildRadio) return ST.buildRadio(this); // stations.js (WS2) owns this room's look; the body below is the fallback
     const r = ROOMS.antenna;
     const cx = r.x + r.w / 2, cy = r.y + 105;
     // pedestal + dish that turns faster as web work happens
@@ -883,7 +1094,8 @@ export class Scene3D {
     });
   }
 
-  buildLobby() {
+  // Built-in furniture, used when interior.glb is unavailable.
+  buildLobbyBasic() {
     const r = ROOMS.lobby;
     // ticket dispenser where new hires clock in: a slim pedestal against the north side, clear of the walk out
     const dx = LOBBY_DISPENSER.x, dy = Math.min(LOBBY_DISPENSER.y - 58, r.y + 60);
@@ -911,7 +1123,8 @@ export class Scene3D {
     this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
   }
 
-  buildPods() {
+  // Built-in furniture, used when interior.glb is unavailable.
+  buildPodsBasic() {
     this.deskScreens = [];
     const pr = ROOMS.pods;
     DESKS.forEach((d, i) => {
@@ -933,6 +1146,7 @@ export class Scene3D {
   }
 
   buildSwitchboard() {
+    if (ST.buildSwitchboard) return ST.buildSwitchboard(this); // stations.js (WS2) owns this room's look; the body below is the fallback
     const r = ROOMS.switchboard;
     // patch panels either side of the doorway
     const door = doorOf('switchboard'), back = door.y === r.y;
@@ -968,6 +1182,7 @@ export class Scene3D {
   }
 
   buildDock() {
+    if (ST.buildDock) return ST.buildDock(this); // stations.js (WS2) owns this room's look; the body below is the fallback
     const r = ROOMS.dock;
     // chute from the ship tube + a conveyor out to the truck
     this.B(0.34, 0.5, 0.36, this.tm('furnitureHi'), 1614, 470, 0.05, { r: 0.06 });
@@ -1011,7 +1226,8 @@ export class Scene3D {
     this.truckG = tr;
   }
 
-  buildPlanning() {
+  // Built-in furniture, used when interior.glb is unavailable.
+  buildPlanningBasic() {
     const r = ROOMS.planning;
     // cork boards on the back wall, one either side of the doorway
     const door = doorOf('planning'), back = door.y === r.y;
@@ -1043,6 +1259,7 @@ export class Scene3D {
   }
 
   buildAssembly() {
+    if (ST.buildAssembly) return ST.buildAssembly(this); // stations.js (WS2) owns this room's look; the body below is the fallback
     const r = ROOMS.workbench;
     // conveyor belt across the room
     const beltY = r.y + 80;
@@ -1089,6 +1306,7 @@ export class Scene3D {
   }
 
   buildEngine() {
+    if (ST.buildEngine) return ST.buildEngine(this); // stations.js (WS2) owns this room's look; the body below is the fallback
     const r = ROOMS.engine;
     // the big engine block with pistons
     this.B(1.5, 0.55, 0.7, mat('#4a5d55', { rough: 0.5, metal: 0.3 }), r.x + 97, r.y + 60, 0.05, { r: 0.08 });
@@ -1437,7 +1655,7 @@ export class Scene3D {
     this.loadEnv(this.themeName);
     RL.uRLColor.value.set(T.lampColor);
     this.bulbMat.emissiveIntensity = T.bulb;
-    this.shadeMat.emissiveIntensity = T.shade;
+    this.shadeMat.emissiveIntensity = T.shade * 0.18; // a soft glowing back from above, not a second bulb
     this.contact.material.opacity = T.contact * (this.post ? 0.6 : 1);
     this.poolRest = new THREE.Color(T.poolRest);
     if (this.post) this.post.setLook(T.post);
@@ -1445,6 +1663,8 @@ export class Scene3D {
     if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = T.windowI; }
     if (this.city) this.city.setTheme(this.themeName);
     if (this.shells) for (const sh of this.shells) sh.setTheme(night);
+    if (this.imats) this.imats.sync(T);
+    this.decor?.applyTheme?.(this.themeName, this.T);
   }
   setQuality(q) {
     this.quality = q;
@@ -1893,6 +2113,7 @@ export class Scene3D {
     // room lights breathe a touch at night and brighten with their station's work
     const P = RL.uRLPos.value, night = this.themeName === 'night';
     this.roomLamps.forEach((l, i) => { P[i].w = this.T.lampI * ((night ? 0.96 + Math.sin(t * 1.3 + i * 7) * 0.025 : 1) + (L[l.key] || 0) * 0.35); });
+    this.decor?.update?.(rawDt, t);
     this.renderCapsules();
     this.renderArcs(rawDt * this.speed);
     this.renderWorkers();

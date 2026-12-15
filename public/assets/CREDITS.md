@@ -43,3 +43,28 @@ No other third-party files: the axolotl model (sculpted head and body, skinned l
 the Foreman's suit and crown), its skin texture, hats, headset and contact shadow in `public/axo3d.js`, and the lab
 cyclorama and close-up strip in `public/lab.html` are generated in code (visual round 2 added no asset files).
 
+## Room floors, furniture wood, signage (visual round 3)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `assets/tex/herringbone_c/_n/_r.webp` (1024 px, 185 KB) | https://ambientcg.com/view?id=WoodFloor012 | ambientCG (Lennart Demes) | CC0 1.0 | grey, contrast x1.25, normal flattened 20 %, roughness 0.59 to 0.84 |
+| `assets/tex/terrazzo_c/_n/_r.webp` (1024 px, 69 KB) | https://ambientcg.com/view?id=Terrazzo013 | ambientCG (Lennart Demes) | CC0 1.0 | contrast x0.36 with 30 % chroma, normal flattened 50 %, roughness 0.47 to 0.75 |
+| `assets/tex/tile_c/_n/_r.webp` (512 px, 13 KB) | https://ambientcg.com/view?id=Tiles107 | ambientCG (Lennart Demes) | CC0 1.0 | grey, contrast x0.5, normal flattened 30 %, roughness 0.47 to 0.78 |
+| `assets/tex/concrete_c/_n/_r.webp` (512 px, 12 KB) | https://ambientcg.com/view?id=Concrete034 | ambientCG (Lennart Demes) | CC0 1.0 | grey, contrast x0.45, normal flattened 55 %, roughness 0.65 to 0.86 |
+| `assets/tex/woodfine_c/_n/_r.webp` (512 px, 35 KB) | https://ambientcg.com/view?id=Wood058 | ambientCG (Lennart Demes) | CC0 1.0 | grey, contrast x1.1, normal flattened 30 %, roughness 0.55 to 0.8 |
+
+`decor.js` draws all its art (plaques, line icons, prints, map, clock faces, pegboard, corkboard, notice) in code on
+one canvas atlas; its text uses the Inter woff2 above.
+
+## Warm rooms furniture (visual round 3)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `assets/models/interior.glb` (about 1 MB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. 37 props modelled in code (three.js geometry) by a local cf-tools script, AO and palette baked into vertex colours, quantised with glTF-Transform (MIT). At runtime it uses the CC0 fabric and woodfine maps listed above. |
+
+## Machine rooms (visual round 3)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `assets/models/stations.glb` (about 1.6 MB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. The Engine, Radio, Switchboard, Assembly and Dock machines modelled in code with three.js r187 by a local cf-tools script, moving parts as separate nodes, 8 material roles, compressed with glTF-Transform (MIT). |
+

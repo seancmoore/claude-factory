@@ -8,3 +8,10 @@ about 0.55 to 0.9, normal maps (OpenGL convention) resized only.
 wood_c.webp, wood_r.webp      WoodFloor051  https://ambientcg.com/view?id=WoodFloor051   (colour x1.1 contrast, roughness)
 plaster_n.webp                Plaster001    https://ambientcg.com/view?id=Plaster001     (normal map only)
 fabric_c.webp, _n, _r         Fabric026     https://ambientcg.com/view?id=Fabric026      (colour x0.6 contrast, normal, roughness)
+
+Visual round 3 (prepared with cf-tools/scripts/prep-ws3.cjs, same pipeline; terrazzo keeps 30 % chroma):
+herringbone_c/_n/_r.webp      WoodFloor012  https://ambientcg.com/view?id=WoodFloor012   (1024 px, office floor)
+terrazzo_c/_n/_r.webp         Terrazzo013   https://ambientcg.com/view?id=Terrazzo013    (1024 px, lobby floor)
+tile_c/_n/_r.webp             Tiles107      https://ambientcg.com/view?id=Tiles107       (512 px, tile rooms)
+concrete_c/_n/_r.webp         Concrete034   https://ambientcg.com/view?id=Concrete034    (512 px, dock and assembly)
+woodfine_c/_n/_r.webp         Wood058       https://ambientcg.com/view?id=Wood058        (512 px, furniture tops)

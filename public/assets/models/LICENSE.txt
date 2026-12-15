@@ -13,3 +13,11 @@ Car Kit                  https://kenney.nl/assets/car-kit             taxi
 What changed: each model merged into one mesh, the palette texture and material colours baked into vertex colours
 (no textures), small window panes tagged in a _GLOW attribute, centred on x/z with the base at y = 0, then welded,
 deduplicated, pruned and quantised with glTF-Transform. Baked by cf-tools/bake-city.mjs (outside the repo).
+
+public/assets/models/interior.glb
+
+Original work made for Claude Factory, under the project's MIT licence (see LICENSE at the repo root). No third-party
+geometry: every prop (desks, chairs, bookcases, plants, kiosk, time clock and the rest) is modelled in code from
+three.js primitives (MIT) by a script outside the repo, with ambient occlusion and palette tints baked into vertex
+colours, then welded, deduplicated, pruned and quantised with glTF-Transform (MIT).
+

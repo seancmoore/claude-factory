@@ -1,0 +1,475 @@
+// The five industrial stations of the 3D floor: Engine Room, Radio Room, Switchboard, Assembly Line, Shipping Dock.
+// scene3d.js calls buildEngine/buildRadio/buildSwitchboard/buildAssembly/buildDock(scene) while it builds the floor.
+// Each one sets up the live parts the animation reads (LED and lamp instances, screens, radio waves), draws a simple
+// stand-in, and swaps in the real models from assets/models/stations.glb as soon as that has loaded (lazy
+// GLTFLoader, like city.js). The GLB is laid out in floor meters, already merged per material; its materials are
+// roles: furniture / furnitureHi / wood / metal follow the scene's themed materials (day and night), accent is a
+// matte vertex-coloured material, glow an unlit one, screen and livery get canvas textures here. Vertex colours
+// carry a baked soft contact shade. Animation contract (read by Scene3D.renderFloor), kept in both the stand-in and
+// the models:
+//   radio        s.anim.dish (Group, rotation.y), s.anim.dishTip (Mesh, material.emissiveIntensity),
+//                s.anim.mastLight (Mesh), s.waves (3 ring meshes), s.radioScreens (materials, emissiveMap.offset.x)
+//   switchboard  s.switchLamps (InstancedMesh + instanceColor), s.switchLampCount, s.cables (rotation.x sways)
+//   engine       s.pistons (position.y = 0.74 + stroke), s.flywheel (rotation.x), s.leds + s.ledCount,
+//                s.engineScreens (materials, emissiveMap.offset.y)
+//   assembly     s.beltRuns, s.beltBoxes (position.x, visible), s.robotArms [{ turn, upper, elbow, tip, phase }]
+//   dock         s.truckG (Group, position.x, visible), s.truckCrates (visible)
+// Every footprint stays inside the PROPS rows in sim.js (the sim walks around those).
+
+import * as THREE from './vendor/three.module.js';
+import { W, H, ROOMS, doorOf } from './sim.js';
+
+const S = 0.01;
+const X = (x) => (x - W / 2) * S;
+const Z = (y) => (y - H / 2) * S;
+const TAU = Math.PI * 2;
+const FL = 0.065; // where things stand (room floor top is 0.07)
+const MODEL_URL = 'assets/models/stations.glb';
+
+function mulberry(seed) {
+  return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// ---------- shared bits ----------
+const G = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
+  ball: new THREE.SphereGeometry(1, 12, 9),
+  bead: new THREE.SphereGeometry(1, 8, 5),
+  ring: new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2),
+  disc: new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2),
+};
+const matCache = new Map();
+const mat = (color, o = {}) => {
+  const key = color + JSON.stringify(o);
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.75, metalness: o.metal ?? 0, emissive: o.emissive || '#000000', emissiveIntensity: o.ei ?? 1 }));
+  return matCache.get(key);
+};
+function put(parent, geo, material, x, y, z, s, o = {}) {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z);
+  if (s != null) Array.isArray(s) ? m.scale.set(s[0], s[1], s[2]) : m.scale.setScalar(s);
+  if (o.rx) m.rotation.x = o.rx;
+  if (o.rz) m.rotation.z = o.rz;
+  m.castShadow = o.cast !== false;
+  m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+const boxAt = (parent, material, w, h, d, x, y0, z) => put(parent, G.box, material, x, y0 + h / 2, z, [w, h, d]);
+const cylAt = (parent, material, r, h, x, y0, z) => put(parent, G.cyl, material, x, y0 + h / 2, z, [r, h, r]);
+
+function group(s, name) {
+  const g = new THREE.Group();
+  g.name = name;
+  s.world.add(g);
+  return g;
+}
+
+let glowT = null;
+function blobTex() {
+  if (!glowT) glowT = canvasTex(128, 128, (g) => {
+    const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.5, 'rgba(255,255,255,0.4)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  });
+  return glowT;
+}
+
+// ---------- the models ----------
+let modelPromise = null;
+function loadModels() {
+  if (!modelPromise) {
+    modelPromise = import('./vendor/addons/loaders/GLTFLoader.js')
+      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(MODEL_URL))
+      .catch((e) => { console.warn('stations: models unavailable, keeping the stand-ins', e && e.message); return null; });
+  }
+  return modelPromise;
+}
+
+// Per-scene materials for the models. The themed four follow the scene's themed material (colour, roughness) and
+// add vertex colours; only wood keeps its texture (the models carry UVs for wood, screens and livery only), the others
+// take the plain colour, un-boosted (applyTheme() brightens textured colours to make up for the texture's shade).
+// All of them take the scene's room light (its shader hook is borrowed from a themed material).
+const kits = new WeakMap();
+const THEMED = ['furniture', 'furnitureHi', 'wood', 'metal'];
+function kitOf(s) {
+  let k = kits.get(s);
+  if (k) return k;
+  const ref = s.tm('metal');
+  const lit = (m) => { if (ref.userData.roomLit) { m.onBeforeCompile = ref.onBeforeCompile; m.customProgramCacheKey = ref.customProgramCacheKey; m.userData.roomLit = true; } return m; };
+  k = { lit, frame: -1, mats: {} };
+  for (const key of THEMED) k.mats[key] = lit(new THREE.MeshStandardMaterial({ vertexColors: true }));
+  k.mats.accent = lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }));
+  k.mats.glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const tmp = new THREE.Color();
+  // once a frame (from the first model mesh drawn): follow the themed materials, which applyTheme() recolours
+  k.sync = () => {
+    const f = s.renderer ? s.renderer.info.render.frame : 0;
+    if (k.frame === f) return;
+    k.frame = f;
+    for (const key of THEMED) {
+      const src = s.tm(key), m = k.mats[key], textured = key === 'wood';
+      tmp.copy(src.color);
+      if (!textured && src.map && src.userData.boost) tmp.multiplyScalar(1 / src.userData.boost);
+      if (!m.color.equals(tmp)) m.color.copy(tmp);
+      m.roughness = src.roughness; m.metalness = src.metalness;
+      if (textured && (src.map !== m.map || src.roughnessMap !== m.roughnessMap)) {
+        m.map = src.map; m.roughnessMap = src.roughnessMap;
+        m.needsUpdate = true;
+      }
+    }
+  };
+  k.sync();
+  kits.set(s, k);
+  return k;
+}
+
+// Take a node out of the loaded file for this scene: a deep clone with role materials, shadows set, every mesh
+// checking the theme before it draws (cheap: a string compare).
+function takeNode(s, gltf, name, { dyn = false } = {}) {
+  const src = gltf.scene.getObjectByName(name);
+  if (!src) return null;
+  const k = kitOf(s);
+  const node = src.clone(true);
+  node.traverse((o) => {
+    if (!o.isMesh) return;
+    const role = o.material && o.material.name;
+    if (k.mats[role]) o.material = k.mats[role];
+    o.castShadow = !dyn;
+    o.receiveShadow = true;
+    o.onBeforeRender = k.sync;
+    if (dyn) o.userData.dyn = true;
+  });
+  node.updateMatrixWorld(true);
+  return node;
+}
+const meshIn = (node) => { let m = null; node.traverse((o) => { if (!m && o.isMesh) m = o; }); return m; };
+function swapIn(s, gltf, fb, names, opts) {
+  const parts = {};
+  for (const n of names) { const node = takeNode(s, gltf, n, opts && opts[n]); if (!node) return null; parts[n] = node; }
+  return parts;
+}
+function done(s, fb) {
+  if (fb && fb.parent) fb.parent.remove(fb);
+  s.shadowDirty = Math.max(s.shadowDirty || 0, 3);
+}
+
+// =====================================================================================================
+// ENGINE ROOM: boiler with riveted bands, four pumping pistons, a pipe manifold, gauges and a spoked flywheel;
+// three server cabinets with LED doors; two terminals on little consoles.
+// =====================================================================================================
+const LED_CABS = [1624, 1670, 1716];
+export function buildEngine(s) {
+  const r = ROOMS.engine;
+  const live = group(s, 'engine-live');
+  // LEDs on the cabinet doors (one instanced draw; the scene blinks them)
+  const leds = [];
+  for (const cx of LED_CABS) for (let j = 0; j < 8; j++) for (let k = 0; k < 3; k++) leds.push([X(cx) + (k - 1) * 0.07, 0.29 + j * 0.075, Z(760) + 0.226]);
+  s.leds = new THREE.InstancedMesh(G.bead, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1 }), leds.length);
+  const o = new THREE.Object3D();
+  leds.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.scale.set(0.013, 0.013, 0.006); o.updateMatrix(); s.leds.setMatrixAt(i, o.matrix); s.leds.setColorAt(i, new THREE.Color('#123322')); });
+  live.add(s.leds);
+  s.ledCount = leds.length;
+  s.engineScreens = [0, 1].map((i) => new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#7fe0b0', emissiveIntensity: 0.4, emissiveMap: termTex(1315 + i * 371), roughness: 0.35 }));
+
+  // stand-in
+  const fb = group(s, 'engine-fallback');
+  boxAt(fb, mat('#5f7d72'), 1.5, 0.55, 0.7, X(r.x + 97), 0.05, Z(r.y + 60));
+  s.pistons = [];
+  for (let i = 0; i < 4; i++) {
+    const p = put(fb, G.cyl, mat('#c7cbe0', { metal: 0.6, rough: 0.35 }), X(r.x + 46 + i * 36), 0.74, Z(r.y + 60), [0.06, 0.24, 0.06]);
+    p.userData.dyn = true;
+    s.pistons.push(p);
+  }
+  s.flywheel = put(fb, G.cyl, mat('#34314a'), X(r.x + 180), 0.38, Z(r.y + 60), [0.3, 0.08, 0.3]);
+  s.flywheel.rotation.z = Math.PI / 2;
+  for (const cx of LED_CABS) boxAt(fb, s.tm('furniture'), 0.4, 1.05, 0.4, X(cx), 0.05, Z(760));
+  [1345, 1716].forEach((x, i) => {
+    boxAt(fb, s.tm('furnitureHi'), 0.5, 0.42, 0.28, X(x), 0.05, Z(838));
+    const sc = put(fb, G.box, s.engineScreens[i], X(x), 0.6, Z(826), [0.4, 0.24, 0.02], { rx: -0.3 });
+    sc.castShadow = false;
+  });
+
+  loadModels().then((gltf) => {
+    if (!gltf) return;
+    const names = ['engine', 'engine_flywheel', 'engine_screens', 'engine_piston_0', 'engine_piston_1', 'engine_piston_2', 'engine_piston_3'];
+    const dyn = { engine_flywheel: { dyn: true }, engine_piston_0: { dyn: true }, engine_piston_1: { dyn: true }, engine_piston_2: { dyn: true }, engine_piston_3: { dyn: true } };
+    const P = swapIn(s, gltf, fb, names, dyn);
+    if (!P) return;
+    const g = group(s, 'engine-models');
+    for (const n of names) g.add(P[n]);
+    // both terminal screens are one mesh with one material
+    const scr = meshIn(P.engine_screens);
+    scr.material = s.engineScreens[0]; scr.castShadow = false;
+    s.engineScreens.length = 1;
+    P.engine_flywheel.rotation.x = s.flywheel.rotation.x;
+    s.flywheel = P.engine_flywheel;
+    s.pistons.splice(0, s.pistons.length, ...[0, 1, 2, 3].map((i) => P['engine_piston_' + i]));
+    done(s, fb);
+  });
+}
+
+function termTex(seed) {
+  return canvasTex(128, 80, (g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff'; g.font = '10px monospace';
+    const rnd = mulberry(seed);
+    for (let y = 12; y < h; y += 11) g.fillText('$ ' + Array.from({ length: 4 + rnd() * 10 }, () => 'abcdefgnpx01/_-'[(rnd() * 15) | 0]).join(''), 4, y);
+  });
+}
+function waveTex() {
+  return canvasTex(128, 64, (g, w, h) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 1;
+    for (let x = 0; x < w; x += 16) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); }
+    g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath();
+    for (let x = 0; x < w; x++) g.lineTo(x, h / 2 + Math.sin(x * 0.18) * 14 * Math.sin(x * 0.03));
+    g.stroke();
+  });
+}
+
+// =====================================================================================================
+// RADIO ROOM: a parabolic dish on a yoke that turns, feed horn on three struts, a lattice mast with a beacon, and
+// four radio desks (radio set with a scope, dials and knobs, a desk mic, headphones).
+// =====================================================================================================
+export function buildRadio(s) {
+  const r = ROOMS.antenna;
+  const cx = X(r.x + r.w / 2), cz = Z(r.y + 105);
+  const live = group(s, 'radio-live');
+  s.radioScreens = [0, 1, 2, 3].map(() => new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#b59cff', emissiveIntensity: 0.4, emissiveMap: waveTex(), roughness: 0.35 }));
+  // radio waves pulse out of the dish when busy
+  s.waves = [];
+  for (let i = 0; i < 3; i++) {
+    const w = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    w.position.set(cx, 0.95, cz);
+    w.userData.dyn = true;
+    live.add(w);
+    s.waves.push(w);
+  }
+
+  // stand-in
+  const fb = group(s, 'radio-fallback');
+  cylAt(fb, s.tm('furnitureHi'), 0.3, 0.12, cx, 0.05, cz);
+  cylAt(fb, s.tm('metal'), 0.06, 0.5, cx, 0.17, cz);
+  const dish = new THREE.Group();
+  dish.position.set(cx, 0.72, cz);
+  const bowl = put(dish, new THREE.SphereGeometry(0.38, 24, 10, 0, TAU, 0, 1.0), new THREE.MeshStandardMaterial({ color: '#e8e4ef', roughness: 0.6, side: THREE.DoubleSide }), 0, 0, 0.12, null, { cast: false });
+  bowl.rotation.x = Math.PI / 2 + 0.6;
+  s.anim.dishTip = put(dish, G.ball, new THREE.MeshStandardMaterial({ color: '#c8b8ff', emissive: '#b59cff', emissiveIntensity: 2 }), 0, 0.27, -0.2, 0.035, { cast: false });
+  fb.add(dish);
+  s.anim.dish = dish;
+  cylAt(fb, s.tm('metal'), 0.025, 1.9, X(1710), 0.05, Z(80));
+  s.anim.mastLight = put(fb, G.ball, new THREE.MeshStandardMaterial({ color: '#ff7a6e', emissive: '#ff4a3a', emissiveIntensity: 2 }), X(1710), 2.0, Z(80), 0.045, { cast: false });
+  [[1385, 93, 1], [1675, 93, 1], [1356, 301, -1], [1704, 301, -1]].forEach(([x, y, f], i) => {
+    boxAt(fb, s.tm('furnitureHi'), 0.62, 0.4, 0.32, X(x), FL, Z(y));
+    const sc = put(fb, G.box, s.radioScreens[i], X(x), 0.55, Z(y) - f * 0.08, [0.4, 0.2, 0.02], { cast: false });
+    if (f < 0) sc.rotation.y = Math.PI;
+  });
+
+  loadModels().then((gltf) => {
+    if (!gltf) return;
+    const names = ['radio', 'radio_dish', 'radio_beacon', 'radio_screens'];
+    const P = swapIn(s, gltf, fb, names, { radio_dish: { dyn: true }, radio_beacon: { dyn: true } });
+    if (!P) return;
+    const g = group(s, 'radio-models');
+    for (const n of names) g.add(P[n]);
+    // the four desk scopes are one mesh with one material
+    const scr = meshIn(P.radio_screens);
+    scr.material = s.radioScreens[0]; scr.castShadow = false;
+    s.radioScreens.length = 1;
+    const tip = meshIn(P.radio_dish.getObjectByName('radio_tip'));
+    tip.material = new THREE.MeshStandardMaterial({ color: '#d9cfff', emissive: '#b59cff', emissiveIntensity: 2 });
+    const beacon = meshIn(P.radio_beacon);
+    beacon.material = new THREE.MeshStandardMaterial({ color: '#ff8a7e', emissive: '#ff4a3a', emissiveIntensity: 2 });
+    P.radio_dish.rotation.y = s.anim.dish.rotation.y;
+    s.anim.dish = P.radio_dish;
+    s.anim.dishTip = tip;
+    s.anim.mastLight = beacon;
+    // the waves leave from the dish face
+    for (const w of s.waves) w.position.y = 0.86;
+    done(s, fb);
+  });
+}
+
+// =====================================================================================================
+// SWITCHBOARD: two wooden cord switchboards either side of the door (jack field, a lamp over every jack, keyshelf
+// with plug rows and key levers), coiled patch cords hanging in colour, operator chairs.
+// =====================================================================================================
+const SW_RUNS = [[1124, 1190], [1330, 1396]];
+export function buildSwitchboard(s) {
+  const r = ROOMS.switchboard;
+  const live = group(s, 'switch-live');
+  const lamps = [];
+  for (const [x0, x1] of SW_RUNS) {
+    const cx = X((x0 + x1) / 2);
+    for (let row = 0; row < 3; row++) for (let c = 0; c < 6; c++) lamps.push([cx + (c - 2.5) * 0.088, 0.53 + row * 0.105 + 0.045, Z(452) + 0.092]);
+    for (let c = 0; c < 6; c++) lamps.push([cx + (c - 2.5) * 0.088, 0.91, Z(452) + 0.092]);
+  }
+  s.switchLamps = new THREE.InstancedMesh(G.bead, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.9 }), lamps.length);
+  const o = new THREE.Object3D();
+  lamps.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.scale.set(0.013, 0.013, 0.008); o.updateMatrix(); s.switchLamps.setMatrixAt(i, o.matrix); s.switchLamps.setColorAt(i, new THREE.Color('#1a2a33')); });
+  live.add(s.switchLamps);
+  s.switchLampCount = lamps.length;
+
+  // stand-in
+  const fb = group(s, 'switch-fallback');
+  s.cables = [];
+  const cols = ['#d98fa8', '#d9b27a', '#86b9c7', '#93c4a8'];
+  SW_RUNS.forEach(([x0, x1], ri) => {
+    const cx = X((x0 + x1) / 2), len = (x1 - x0) * S;
+    boxAt(fb, s.tm('wood'), len, 1.0, 0.16, cx, FL, Z(452));
+    boxAt(fb, s.tm('wood'), len, 0.045, 0.27, cx, 0.42, Z(452) + 0.2);
+    for (let c = 0; c < 2; c++) {
+      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0.01), new THREE.Vector3(0.1, -0.3, 0.1), new THREE.Vector3(0.2, -0.05 - c * 0.08, 0.1));
+      const m = put(fb, new THREE.TubeGeometry(curve, 16, 0.006, 5), mat(cols[(ri * 2 + c) % 4]), cx - 0.2 + c * 0.15, 0.74, Z(452) + 0.09, null, { cast: false });
+      m.userData.dyn = true;
+      s.cables.push(m);
+    }
+  });
+  for (const x of [1140, 1380]) { cylAt(fb, mat('#86b4c2'), 0.1, 0.05, X(x), 0.25, Z(494)); cylAt(fb, s.tm('metal'), 0.018, 0.2, X(x), FL, Z(494)); }
+
+  loadModels().then((gltf) => {
+    if (!gltf) return;
+    const cables = [0, 1, 2, 3, 4, 5].map((i) => 'switch_cable_' + i);
+    const names = ['switch', ...cables];
+    const P = swapIn(s, gltf, fb, names, Object.fromEntries(cables.map((n) => [n, { dyn: true }])));
+    if (!P) return;
+    const g = group(s, 'switch-models');
+    for (const n of names) g.add(P[n]);
+    s.cables.splice(0, s.cables.length, ...cables.map((n) => P[n]));
+    done(s, fb);
+  });
+}
+
+// =====================================================================================================
+// ASSEMBLY LINE: two roller conveyors either side of the door with parcels riding them, two friendly robot arms,
+// workbenches with a pegboard of tools, a vise and parts bins, a slatted parts crate.
+// =====================================================================================================
+export function buildAssembly(s) {
+  const r = ROOMS.workbench;
+  const beltY = r.y + 80;
+  const door = doorOf('workbench'), back = door.y === r.y;
+  s.beltRuns = back ? [[r.x + 35, door.x - 42], [door.x + 42, r.x + r.w - 35]].filter(([a, b]) => b - a > 80) : [[r.x + 35, r.x + r.w - 35]];
+
+  // stand-in
+  const fb = group(s, 'assembly-fallback');
+  for (const [x0, x1] of s.beltRuns) {
+    const cx = X((x0 + x1) / 2), len = (x1 - x0) * S;
+    boxAt(fb, s.tm('metal'), len, 0.06, 0.5, cx, 0.36, Z(beltY));
+    for (const lx of [x0 + 10, (x0 + x1) / 2, x1 - 10]) boxAt(fb, s.tm('furniture'), 0.05, 0.3, 0.45, X(lx), FL, Z(beltY));
+  }
+  s.beltBoxes = [];
+  const boxM = mat('#c49a72');
+  for (let i = 0; i < 6; i++) { const b = put(fb, G.box, boxM, X(r.x), 0.52, Z(beltY), [0.24, 0.2, 0.24], { cast: false }); b.userData.dyn = true; s.beltBoxes.push(b); }
+  s.robotArms = [];
+  for (const ax of [r.x + 170, r.x + 400]) {
+    const base = new THREE.Group();
+    base.position.set(X(ax), 0.05, Z(beltY - 45));
+    put(base, G.cyl, mat('#d49a8c'), 0, 0.06, 0, [0.15, 0.12, 0.15]);
+    const turn = new THREE.Group(); turn.position.y = 0.12; base.add(turn);
+    const upper = new THREE.Group(); turn.add(upper);
+    put(upper, G.box, mat('#ece5d8'), 0, 0.25, 0, [0.07, 0.5, 0.07], { cast: false });
+    const elbow = new THREE.Group(); elbow.position.y = 0.5; upper.add(elbow);
+    put(elbow, G.box, mat('#ece5d8'), 0, 0, 0.18, [0.06, 0.06, 0.36], { cast: false });
+    const tip = put(elbow, G.ball, new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ff9a3c', emissiveIntensity: 0.3 }), 0, -0.005, 0.385, 0.03, { cast: false });
+    fb.add(base);
+    s.robotArms.push({ turn, upper, elbow, tip, phase: ax * 0.01 });
+  }
+  for (const [x, y] of [[750, 908], [1050, 908]]) boxAt(fb, s.tm('wood'), 1.2, 0.05, 0.36, X(x), 0.38, Z(y));
+  boxAt(fb, s.tm('wood'), 0.6, 0.3, 0.2, X(900), FL, Z(994));
+
+  loadModels().then((gltf) => {
+    if (!gltf) return;
+    const names = ['assembly', 'arm_0', 'arm_1', 'parcel_tpl'];
+    const P = swapIn(s, gltf, fb, names, { arm_0: { dyn: true }, arm_1: { dyn: true }, parcel_tpl: { dyn: true } });
+    if (!P) return;
+    const g = group(s, 'assembly-models');
+    g.add(P.assembly, P.arm_0, P.arm_1);
+    // the arms keep their pose and phase; each tip gets its own glow
+    s.robotArms = s.robotArms.map((old, i) => {
+      const a = P['arm_' + i], q = (n) => a.getObjectByName('arm_' + i + '_' + n);
+      const turn = q('turn'), upper = q('upper'), elbow = q('elbow');
+      turn.rotation.copy(old.turn.rotation); upper.rotation.copy(old.upper.rotation); elbow.rotation.copy(old.elbow.rotation);
+      const tip = meshIn(q('tip'));
+      tip.material = new THREE.MeshStandardMaterial({ color: '#ffd27a', emissive: '#ff9a3c', emissiveIntensity: 0.3 });
+      return { turn, upper, elbow, tip, phase: old.phase };
+    });
+    // parcels on the belts: clones of the template, bottom on the roller tops
+    s.beltBoxes = s.beltBoxes.map((old, i) => {
+      const b = i === 0 ? P.parcel_tpl : P.parcel_tpl.clone(true);
+      b.position.set(old.position.x, 0.42, Z(beltY));
+      b.rotation.y = (i % 3 - 1) * 0.08;
+      b.visible = old.visible;
+      b.traverse((m) => { if (m.isMesh) m.onBeforeRender = kitOf(s).sync; });
+      g.add(b);
+      return b;
+    });
+    done(s, fb);
+  });
+}
+
+// =====================================================================================================
+// SHIPPING DOCK: a hopper chute under the ship tube, a horizontal roller conveyor out through a ribbed roll-up door
+// with a soft lit frame, a pallet of taped boxes, a loaded hand truck, dock bumpers, and the CLAUDE CO. truck.
+// =====================================================================================================
+export function buildDock(s) {
+  const r = ROOMS.dock;
+  const liveryTex = canvasTex(512, 52, (g, w, h) => {
+    g.fillStyle = '#ece5d8'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#5f6896'; g.font = '700 34px Inter, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('CLAUDE CO.', w / 2, h / 2 + 1);
+    g.fillStyle = '#8d97c6'; for (const x of [70, w - 70]) { g.beginPath(); g.arc(x, h / 2, 7, 0, TAU); g.fill(); }
+  });
+  const livery = new THREE.MeshStandardMaterial({ map: liveryTex, roughness: 0.7 });
+
+  // stand-in
+  const fb = group(s, 'dock-fallback');
+  boxAt(fb, s.tm('furnitureHi'), 0.34, 0.5, 0.36, X(1614), FL, Z(470));
+  boxAt(fb, s.tm('furniture'), 1.35, 0.06, 0.34, X(1682), 0.34, Z(540));
+  for (let i = 0; i < 16; i++) put(fb, G.cyl, s.tm('metal'), X(1622 + i * 8.2), 0.39, Z(540), [0.022, 0.32, 0.022], { rx: Math.PI / 2, cast: false });
+  const crate = mat('#c49a72');
+  for (const [x, y, n] of [[1523, 580, 3], [1583, 590, 2]]) for (let i = 0; i < n; i++) boxAt(fb, crate, 0.26, 0.2, 0.24, X(x), FL + i * 0.2, Z(y));
+  const tr = new THREE.Group();
+  const white = mat('#ece5d8'), cab = mat('#8d97c6');
+  put(tr, G.box, white, 0.7, 0.32, 0, [1.4, 0.16, 0.8]);
+  put(tr, G.box, cab, 1.62, 0.45, 0, [0.46, 0.5, 0.78]);
+  for (const [x, z] of [[0.32, 0.36], [1.02, 0.36], [1.66, 0.36], [0.32, -0.36], [1.02, -0.36], [1.66, -0.36]]) put(tr, G.cyl, mat('#2e2c38'), x, 0.14, z, [0.14, 0.07, 0.14], { rx: Math.PI / 2 });
+  s.truckCrates = [];
+  for (let i = 0; i < 3; i++) { const c = put(tr, G.box, crate, 0.3 + i * 0.4, 0.45, 0, 0.26); c.visible = false; s.truckCrates.push(c); }
+  tr.position.set(X(r.x + r.w + 8), 0, Z(533));
+  fb.add(tr);
+  s.truckG = tr;
+  // the truck moves, so it gets a soft blob instead of a mapped shadow (kept across the swap)
+  const blob = new THREE.Mesh(G.disc, new THREE.MeshBasicMaterial({ map: blobTex(), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false }));
+  blob.scale.set(1.3, 1, 0.62); blob.position.set(0.98, 0.012, 0); blob.renderOrder = 1;
+  tr.add(blob);
+
+  loadModels().then((gltf) => {
+    if (!gltf) return;
+    const P = swapIn(s, gltf, fb, ['dock', 'dock_truck'], { dock_truck: { dyn: true } });
+    if (!P) return;
+    const g = group(s, 'dock-models');
+    g.add(P.dock);
+    const t = P.dock_truck;
+    t.traverse((m) => { if (m.isMesh && m.material && m.material.name === 'livery') { m.material = livery; } });
+    t.position.copy(s.truckG.position);
+    t.visible = s.truckG.visible;
+    t.add(blob);
+    g.add(t);
+    const crates = [0, 1, 2].map((i) => t.getObjectByName('truck_crate_' + i));
+    crates.forEach((c, i) => { c.visible = s.truckCrates[i].visible; });
+    s.truckG = t;
+    s.truckCrates = crates;
+    done(s, fb);
+  });
+}

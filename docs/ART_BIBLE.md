@@ -79,7 +79,18 @@ Saturation ceiling: no surface (excluding status lights, screens and axolotl ski
   with pipes and gauges; Switchboard = patch-cord wall; Planning = round table and whiteboard; Assembly = conveyor;
   Shipping = roller door and truck; Foreman = big desk, rug, plants; Crew Desks = a row of tidy desks with monitors.
 - Furniture never changes footprint or position without updating `PROPS` in `public/sim.js` and its tests.
-- Lamps: small pendant or wall sconce scale. No oversized curved desk-lamp arms over whole rooms.
+- Warm rooms (round 3, `assets/models/interior.glb`): chunky toy furniture, one hero per room readable at the default
+  camera. Office: kidney executive desk with a leather inlay (matte, never brass), two rounded monitors and a low
+  console, desk lamp, tufted pouf, rounded ticket printer and chute, in-tray, monstera and fiddle-leaf fig, coffee
+  machine, two bookshelf credenzas under the windows. Archive: three tall bookcases with chunky frames and varied book
+  blocks, a rail with a rolling ladder, a low case, a reading armchair and floor lamp, the reading rug. Crew Desks: six
+  matching desks, each with monitor, keyboard, mug, a small plant or lamp and a chair tucked in, plus a water cooler.
+  Planning: a smooth round table (72 segments, fine grain, a few things on it), five chairs, a whiteboard on a wheeled
+  A-frame, framed cork boards on posts. Lobby: ticket kiosk with a little screen and slot, time clock with a card rack,
+  cushioned bench, coat rack, umbrella stand, snake plant.
+- Wood scale: furniture uses fine straight grain (`woodFine`); only floors show planks or herringbone.
+- Lamps: small pendant or wall sconce scale. No oversized curved desk-lamp arms over whole rooms. A wall sconce's bulb
+  sits inside its shade, which opens downward, so the top camera sees a matte shade and never a hot white dot.
 - City: low, rounded, simplified buildings with lit windows in a few warm and cool tints; trees are rounded
   stylised canopies (2 to 3 overlapping blobs, flat-shaded or soft gradient), not dark spheres.
 
@@ -131,6 +142,11 @@ Saturation ceiling: no surface (excluding status lights, screens and axolotl ski
 - Files live under `public/assets/<area>/` (`env/`, `tex/`, `models/`, `fonts/`). Models as optimised GLB (merged,
   quantised, no embedded textures over 512 px), textures as webp or jpg at 512 px (1k only for HDRI and hero floors).
 - Budget for the whole 10-round effort: under 30 MB added. Per round: under 8 MB.
+- Prop GLBs: one named node per prop, real size in meters (1 floor px = 1 cm), origin on the floor at the centre of its
+  `PROPS` footprint, front toward +z (the camera). Materials are named by role (`furniture`, `furnitureHi`, `wood`,
+  `metal`, `fabric`, `accent`, `gloss`, `glass`, `screen`); the loader maps each role onto ONE shared scene material
+  (themed ones follow day and night), and the palette colour plus baked AO ride in COLOR_0, so a whole room set merges
+  into a handful of draw calls. Lathe profiles run bottom to top, so normals face out.
 - Vendored three.js addons go in `public/vendor/addons/<folder>/` with their bare `'three'` import rewritten to a
   relative path to `public/vendor/three.module.js` (no import map, no build step).
 
@@ -153,3 +169,5 @@ harder to read, and tests are green.
 - 2026-12-14 round 2: section 6 rewritten for the collectible re-model (head, eyes, expressions, gills, body, skin,
   overalls, hat rules, Foreman). Hats may be satin gold only on the Foreman's crown (roughness 0.42, below rule 4's
   0.55): matte gold reads brown under the dusk light.
+- 2026-12-15 round 3 (WS1): section 5 lists the warm rooms' hero furniture, the fine-grain rule for furniture wood and
+  the hidden sconce bulb; section 8 adds the prop GLB conventions (material roles, vertex colours) so props merge.
