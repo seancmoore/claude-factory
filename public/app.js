@@ -2,6 +2,7 @@ import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
 import { Scene2D, drawAxoPreview } from './scene2d.js';
 import { renderPortrait } from './axo3d.js';
 import { md, esc } from './md.js';
+import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 
@@ -611,7 +612,7 @@ function panelApply(tr, ev) {
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'Answer';
       const resText = stripSaves(ev.result);
       const showCost = ev.costUsd != null && !S.meta?.demo;
-      const metaRow = `<div class="result-meta"><span>${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} turns</span><span>${S.order.length} workers</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`;
+      const metaRow = `<div class="result-meta"><span>${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} turns</span><span>${S.order.length} workers</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)" style="color:var(--gold);text-decoration:none;font-family:var(--sans);font-weight:600">Export shift</a></div>` : ''}`;
       const prev = S.lastForeman;
       S.lastForeman = null;
       if (prev && resText && prev.text === resText && prev.el.isConnected) {
@@ -996,6 +997,17 @@ function renderDetail() {
   box.querySelector('.dbody').scrollTop = scrollTop;
 }
 
+// "Full transcript": everything the worker (or the foreman) saw and said, from the raw stream (public/transcript.js).
+const txButton = () => (S.viewing ? '<button class="ghost small" data-tx style="padding:3px 11px;font-size:11.5px" title="Every message, tool call and full result">Full transcript</button>' : '');
+function wireTranscript(box, o) {
+  const b = box.querySelector('[data-tx]');
+  if (b) b.onclick = () => openTranscript({
+    job: viewedTrack()?.job || S.viewing, live: S.mode === 'live' && !S.ended, ...o,
+    names: Object.fromEntries(S.order.map((id) => { const w = S.workers.get(id); return [id, { name: w.name, color: w.color }]; })),
+  });
+}
+const exportHref = (id) => `/api/jobs/${encodeURIComponent(id)}/export?format=md`;
+
 function renderWorkerDetail(box, w, openIds) {
   const tools = w.tools.filter((t) => t.kind === 'tool');
   const tl = timelineHtml(w.tools, openIds);
@@ -1008,7 +1020,7 @@ function renderWorkerDetail(box, w, openIds) {
     <div class="dbody">
       <div class="kv"><div><span>Tools</span><b data-kv="0"></b></div><div><span>Tokens</span><b data-kv="1"></b></div><div><span>Cost</span><b data-kv="2"></b></div><div><span>Time</span><b data-kv="3"></b></div></div>
       <div class="sec"><h4>Job ticket</h4><div class="ticket"><b style="color:var(--text)">${esc(w.description)}</b>\n\n${esc(w.prompt || '')}</div></div>
-      <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
       ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
       ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">★ Save ${esc(w.name)} as a rehire</button></div>` : ''}
     </div>`;
@@ -1018,6 +1030,7 @@ function renderWorkerDetail(box, w, openIds) {
   const nums = [String(tools.length), w.tokens ? fmtNum(w.tokens) : '…', cost != null ? '$' + cost.toFixed(3) : '–', elapsed(w)];
   box.querySelectorAll('.kv b[data-kv]').forEach((b) => { const t = nums[+b.dataset.kv]; if (b.textContent !== t) b.textContent = t; });
   if (!changed) return false;
+  wireTranscript(box, { worker: w.id, title: w.name, color: w.color });
   const sv = box.querySelector('#btnSaveHire');
   if (sv) sv.onclick = () => openHall('crew', { draft: { name: w.name, title: w.description, color: w.morph, hat: w.hat || 'hardhat', when: w.description, style: w.prompt ? w.prompt.slice(0, 1500) : '' } });
   return true;
@@ -1050,10 +1063,11 @@ function renderForemanDetail(box, openIds) {
     <div class="dbody">
       <div class="kv"><div><span>Turns</span><b>${f.turns || 0}</b></div><div><span>Tools</span><b>${f.tools.length}</b></div><div><span>Tokens</span><b>${f.tokens ? fmtNum(f.tokens) : '…'}</b></div><div title="His own share of the shift cost; the rest went to the crew"><span>Cost share</span><b>${costText}</b></div></div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="sv-row">${f.hired.map((w) => `<div class="sv-h" data-w="${esc(w.id)}" style="cursor:pointer" title="Open ${esc(w.name)}"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas><span><b>${esc(w.name)}</b><small>${esc(w.status === 'working' ? w.description : w.status === 'completed' ? 'done · ' + w.description : w.status + ' · ' + w.description)}</small></span></div>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
-      <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
     </div>`;
   if (!setHTML(box, html)) return false;
+  wireTranscript(box, { worker: 'foreman', title: 'Foreman', color: '#e2bd6a' });
   box.querySelectorAll('[data-w]').forEach((el) => (el.onclick = () => selectWorker(el.dataset.w)));
   return true;
 }
@@ -1318,6 +1332,7 @@ function renderShifts() {
       <span>${when} · ${esc(j.status)} · ${j.workers || 0} workers · ${j.tools || 0} tools${j.turns > 1 ? ` · ${j.turns} turns` : ''}${j.durationMs ? ' · ' + fmtDur(j.durationMs) : ''}${j.costUsd ? ' · $' + j.costUsd.toFixed(2) : ''}${j.cwd && j.cwd !== 'demo' ? ' · ' + esc(shortPath(j.cwd)) : ''}</span></div>
       <div class="acts">${live ? `<button class="primary small" data-a="watch" data-id="${j.id}">Watch</button>` : `<button class="primary small" data-a="replay" data-id="${j.id}">Replay</button><button class="ghost small" data-a="open" data-id="${j.id}" title="Jump to the end">Open</button>`}
       <button class="ghost small" data-a="again" data-id="${j.id}" title="${j.demo ? 'Load this demo into the terminal' : 'Copy this order, factory, access, model and folder into the terminal. Nothing is sent.'}">Run again</button>
+      <a class="ghost small" style="text-decoration:none;border-radius:999px;padding:5px 12px" href="${exportHref(j.id)}" title="Download a readable dossier: order, crew, answer and problems (markdown)">Export</a>
       ${j.demo ? '' : `<a class="ghost small" style="text-decoration:none;border-radius:999px;padding:5px 12px" href="/api/jobs/${j.id}/raw" title="Raw Claude stream (jsonl)">Raw</a>`}
       ${live ? '' : `<button class="icon" data-a="del" data-id="${j.id}" title="Delete">🗑</button>`}</div></div>`;
   }).join('');

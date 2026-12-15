@@ -13,6 +13,8 @@ const { spawn, execFile } = require('child_process');
 const { Normalizer } = require('./normalize');
 const { buildTimeline } = require('./demo');
 const crewLib = require('./crew');
+const { buildTranscript, listWorkers } = require('./transcript');
+const { buildMarkdown } = require('./export');
 
 const PORT = Number(process.env.FACTORY_PORT || 8795);
 const HOST = process.env.FACTORY_HOST || '127.0.0.1';
@@ -648,6 +650,32 @@ const server = http.createServer(async (req, res) => {
       if (!fs.existsSync(f)) return send(res, 404, { error: 'not found' });
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'content-disposition': `attachment; filename="${m[1]}.raw.jsonl"` });
       return fs.createReadStream(f).pipe(res);
+    }
+    // One worker's full conversation (or the foreman's), read from the raw stream. A live shift's last line may be
+    // half written: buildTranscript skips anything that does not parse.
+    if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/transcript$/)) && req.method === 'GET') {
+      const worker = url.searchParams.get('worker') || '';
+      if (!/^[\w-]+$/.test(worker)) return send(res, 400, { error: 'worker must be a tool use id or foreman' });
+      let text;
+      try { text = await fs.promises.readFile(path.join(JOBS, m[1] + '.raw.jsonl'), 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
+      const lines = text.split('\n');
+      return send(res, 200, { ...buildTranscript(lines, { worker }), workers: listWorkers(lines) });
+    }
+    // The whole shift as a readable dossier (md) or as data (json). Live shifts export what exists so far.
+    if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/export$/)) && req.method === 'GET') {
+      const format = url.searchParams.get('format') || 'md';
+      if (format !== 'md' && format !== 'json') return send(res, 400, { error: 'format must be md or json' });
+      const meta = jobs.find((j) => j.id === m[1]);
+      if (!meta) return send(res, 404, { error: 'not found' });
+      await eventsOnDisk(m[1]);
+      let text = '';
+      try { text = await fs.promises.readFile(path.join(JOBS, m[1] + '.events.jsonl'), 'utf8'); } catch { /* no events yet */ }
+      const events = [];
+      for (const l of text.split('\n')) { if (l) { try { events.push(JSON.parse(l)); } catch { /* partial last line */ } } }
+      const name = `claude-factory-${m[1]}.${format}`;
+      const body = format === 'md' ? buildMarkdown(meta, events) : JSON.stringify({ meta, events }, null, 1);
+      res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' });
+      return res.end(body);
     }
     if (p === '/api/crew' && req.method === 'GET') return send(res, 200, { crew });
 

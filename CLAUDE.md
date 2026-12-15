@@ -26,6 +26,23 @@ Code pass 1 (2026-12-14), behavior worth knowing:
 - Sound: cues before the first user gesture are dropped (not queued); the AudioContext suspends after `IDLE_SUSPEND`.
 - Tests: a sim/three/sound module that fails to load now fails its tests instead of skipping them.
 
+Features 1 (2026-12-14): four add-on modules, each a separate `<script type="module">` in index.html that never
+imports from app.js (they read `window.factory` and click existing controls):
+- Transcripts + export: `server/transcript.js` (`buildTranscript(rawLines, { worker })`, `listWorkers`; worker =
+  Agent tool_use id or `foreman`; results cut at 20k chars) behind `GET /api/jobs/:id/transcript?worker=`;
+  `server/export.js` (`buildMarkdown(meta, events)`) behind `GET /api/jobs/:id/export?format=md|json` (attachment).
+  `public/transcript.js` is the sheet (filters, search, polls while live), opened by `[data-tx]` in app.js panels.
+- Inbox: `public/attention-rules.js` (pure: `classify(ev, job)`, dedupe by `job:seq`, 12-hour clock) +
+  `public/attention.js` (own EventSource, `#btnInbox` bell + `#inbox` popover, opt-in desktop notifications).
+  A demo's `job.result` counts as "Answer ready" (demos never send `job.status waiting`).
+- Palette: `public/palette-match.js` (pure fuzzy `score`/`rank`) + `public/palette.js` (Ctrl+K palette, `?` sheet;
+  commands come from visible controls; tag a control `data-palette="Label"` to list it; recent in
+  `factory.palette.recent`). `window.factoryPalette` for scripts.
+- Insights: `public/insights-data.js` (pure `summarize(jobs, crew, { range, includeDemos, now })`) +
+  `public/insights.js` (`#btnInsights`, key I, SVG bar chart; blocks app shortcuts while open).
+- Overlay key handling: each sheet listens on `window` in the capture phase, so its Esc closes only itself and app.js
+  single-key shortcuts do not fire underneath. Tests: `test/{transcript,attention,palette,insights}.test.js`.
+
 ## Run
 - `npm start` (bin/claude-factory.js) starts the server and opens the browser. `npm test` runs node:test suites.
 - Windows: `scripts/launch-windows.ps1` (desktop shortcut "Claude Factory") starts it hidden + Chrome `--app`.
