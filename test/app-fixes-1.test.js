@@ -16,7 +16,10 @@ function mdAll(inputs, ms = 3000) {
       (e) => parentPort.postMessage({ error: e.message }));`;
   return new Promise((resolve, reject) => {
     const w = new Worker(code, { eval: true, workerData: inputs });
-    const timer = setTimeout(() => { w.terminate(); reject(new Error(`md() did not return within ${ms} ms`)); }, ms);
+    // The clock starts once the worker is up: a cold worker start on a loaded machine (the whole suite runs in
+    // parallel) is not md() hanging.
+    let timer = null;
+    w.once('online', () => { timer = setTimeout(() => { w.terminate(); reject(new Error(`md() did not return within ${ms} ms`)); }, ms); });
     w.once('message', (m) => { clearTimeout(timer); w.terminate(); m && m.error ? reject(new Error(m.error)) : resolve(m); });
     w.once('error', (e) => { clearTimeout(timer); reject(e); });
   });

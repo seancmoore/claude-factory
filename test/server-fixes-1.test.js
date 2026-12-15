@@ -6,11 +6,18 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { spawn } = require('child_process');
+const net = require('net');
+const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
-let nextPort = 8851 + Math.floor(Math.random() * 40);
+// A port the OS says is free right now (listen on 0), so parallel test runs and dev servers never collide.
+const freePort = () => new Promise((resolve, reject) => {
+  const srv = net.createServer();
+  srv.unref();
+  srv.on('error', reject);
+  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+});
 
 // A fake Claude Code: answers each stream-json user line with init, one assistant line and a result.
 // FAKE_TURN_MS is how long each turn takes; FAKE_LIMIT=1 makes every result a usage-limit error, FAKE_LIMIT=first only each process's first one.
@@ -57,12 +64,12 @@ function makeFake() {
   return { dir, bin };
 }
 
-async function startServer(env = {}) {
+async function startServer(t, env = {}) {
   const fake = makeFake();
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-data-'));
   const ws = path.join(data, 'ws');
   fs.mkdirSync(ws);
-  const port = nextPort++;
+  const port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
     env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FAKE_ARGS: path.join(data, 'args.jsonl'), ...env },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
@@ -70,21 +77,37 @@ async function startServer(env = {}) {
   let log = '';
   proc.stdout.on('data', (d) => { log += d; });
   proc.stderr.on('data', (d) => { log += d; });
-  for (let i = 0; i < 100 && !log.includes('is open at'); i++) await wait(50);
+  let stopped = false;
+  const exited = new Promise((r) => (proc.exitCode != null ? r() : proc.once('exit', r)));
+  // Registered before the startup wait, so a slow or failed start still kills the child and removes its folders.
+  async function stop() {
+    if (stopped) return;
+    stopped = true;
+    if (proc.exitCode == null) {
+      // Stop every live shift through the API first: on Windows proc.kill() is TerminateProcess, so the server's
+      // own SIGTERM shutdown never runs and its fake claude children would be left holding the ws folder.
+      try {
+        const st = await request(port, 'GET', '/api/state');
+        for (const id of (st.body && st.body.live) || []) await request(port, 'POST', `/api/jobs/${id}/stop`).catch(() => {});
+        for (let i = 0; i < 50; i++) { const r = await request(port, 'GET', '/api/state'); if (!r.body.live || !r.body.live.length) break; await wait(60); }
+      } catch { /* server not answering: kill it anyway */ }
+      if (IS_WIN) spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      else proc.kill();
+      await exited;
+    }
+    for (const d of [data, fake.dir]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+  t.after(stop);
+  for (let i = 0; i < 300 && !log.includes('is open at') && proc.exitCode == null; i++) await wait(50);
   assert.ok(log.includes('is open at'), 'server started: ' + log);
   const s = {
-    port, data, ws, proc,
+    port, data, ws, proc, stop,
     req: (method, p, body) => request(port, method, p, body),
     state: () => request(port, 'GET', '/api/state').then((r) => r.body),
     job: async (id) => (await s.state()).jobs.find((j) => j.id === id),
     async until(fn, ms = 20000) {
       const t0 = Date.now();
       for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out\n' + log); await wait(60); }
-    },
-    async stop() {
-      proc.kill();
-      await new Promise((r) => (proc.exitCode != null ? r() : proc.on('exit', r)));
-      for (const d of [data, fake.dir]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* windows lag */ } }
     },
   };
   return s;
@@ -105,8 +128,8 @@ function request(port, method, p, body) {
 }
 const start = (s, body) => s.req('POST', '/api/jobs', { prompt: 'find me a jacket', cwd: s.ws, ...body }).then((r) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.job.id; });
 
-test('a claude .cmd shim in a folder with spaces starts, and Auto registers every saved worker', async () => {
-  const s = await startServer();
+test('a claude .cmd shim in a folder with spaces starts, and Auto registers every saved worker', async (t) => {
+  const s = await startServer(t);
   try {
     const id = await start(s);
     const j = await s.until(async () => { const j = await s.job(id); return j && j.status !== 'running' && j; });
@@ -119,8 +142,8 @@ test('a claude .cmd shim in a folder with spaces starts, and Auto registers ever
   } finally { await s.stop(); }
 });
 
-test('a queued follow-up keeps the shift running until its own result', async () => {
-  const s = await startServer({ FAKE_TURN_MS: '2500', FACTORY_SETTLE_MS: '15000' });
+test('a queued follow-up keeps the shift running until its own result', async (t) => {
+  const s = await startServer(t, { FAKE_TURN_MS: '2500', FACTORY_SETTLE_MS: '15000' });
   try {
     const id = await start(s);
     assert.equal((await s.req('POST', `/api/jobs/${id}/message`, { text: 'and a hat' })).status, 200);
@@ -134,8 +157,8 @@ test('a queued follow-up keeps the shift running until its own result', async ()
   } finally { await s.stop(); }
 });
 
-test('auto-resume is cancelled by stop, by delete and by a manual follow-up; a limit pause is not a failure', async () => {
-  const s = await startServer({ FAKE_LIMIT: 'first' });
+test('auto-resume is cancelled by stop, by delete and by a manual follow-up; a limit pause is not a failure', async (t) => {
+  const s = await startServer(t, { FAKE_LIMIT: 'first' });
   try {
     const sched = async (id) => (await s.state()).schedule.filter((e) => e.jobId === id);
     // stop
@@ -176,8 +199,8 @@ test('auto-resume is cancelled by stop, by delete and by a manual follow-up; a l
   } finally { await s.stop(); }
 });
 
-test('pruning removes old run folders and never a live shift; events support ?after', async () => {
-  const s = await startServer({ FACTORY_KEEP_SHIFTS: '2' });
+test('pruning removes old run folders and never a live shift; events support ?after', async (t) => {
+  const s = await startServer(t, { FACTORY_KEEP_SHIFTS: '2' });
   try {
     const liveId = await start(s, { prompt: 'long one' });
     await s.until(async () => (await s.job(liveId)).status === 'waiting');

@@ -657,7 +657,19 @@ export class FloorSim {
     const w = this.workers.get(id);
     if (!w) return;
     const act = (w.cur && w.cur.toolId === toolId) ? w.cur : w.queue.find((a) => a.toolId === toolId);
-    if (act) act.result = isError ? 'error' : 'ok';
+    if (act) { act.result = isError ? 'error' : 'ok'; return; }
+    // A tool the worker already walked away from (parallel calls: the next one was waiting). Show its result
+    // where the worker stands now, so a failure is never passed off as a success.
+    if (!w.openTools || !w.openTools.delete(toolId)) return;
+    if (this.instant || w.gone || w.state === 'hidden' || !w.ready) return;
+    if (isError) {
+      this.floatText(w.x, w.y, '!', '#ff7a7a', 70);
+      if (!this.quiet) this.burst(w.x, w.y, 'smoke', 8, 30);
+      // Keep the summary bubble of a tool they are working on now; otherwise say what happened.
+      if (!(w.cur && w.cur.kind === 'tool' && w.cur.arrived)) w.bubble = { text: 'That failed, adjusting', kind: 'err', until: this.time + 1.8 };
+    } else {
+      this.floatText(w.x + 12, w.y, '✓', '#8ee6a8', 66);
+    }
   }
   thinking(id) {
     const w = this.workers.get(id);
@@ -707,8 +719,18 @@ export class FloorSim {
       if (w.gone) continue;
       if (w.doneQueued) { w.gone = true; w.state = 'gone'; w.queue = []; w.cur = null; this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); continue; }
       if (!w.ready) continue; // ticket still in the pipe
-      if (!w.hasDesk) { const i = this.claimDesk(w.id); if (i < 0) continue; w.desk = i; w.hasDesk = true; }
       const lastTool = [...w.queue].reverse().find((a) => a.kind === 'tool') || (w.cur && w.cur.kind === 'tool' ? w.cur : null);
+      if (!w.hasDesk) {
+        const i = this.claimDesk(w.id);
+        if (i < 0) {
+          // Still no place in Crew Desks: they keep waiting outside, but only with what is still ahead of them
+          // (the walk in and, if it has no result yet, their latest tool), not every action of the past.
+          w.queue = w.queue.filter((a) => a.walkIn || a.kind === 'pickup' || (a.kind === 'goto' && a.pool))
+            .concat(lastTool && !lastTool.result && lastTool !== w.cur ? [lastTool] : []);
+          continue;
+        }
+        w.desk = i; w.hasDesk = true;
+      }
       let target = lastTool ? this.claimSlot(w, lastTool.station) : null;
       if (target) {
         this.hold(w, target.claim);
@@ -722,6 +744,8 @@ export class FloorSim {
         w.state = 'idle';
         w.bubble = null;
       }
+      // Older tools still waiting for a result are dropped from the queue; their result still shows when it comes.
+      for (const a of w.queue) if (a.kind === 'tool' && !a.result && a.toolId != null && !(w.cur && w.cur.toolId === a.toolId)) (w.openTools = w.openTools || new Set()).add(a.toolId);
       w.queue = [];
       w.x = target.x; w.y = target.y; w.spot = target; w.carry = null; w.appear = 1; w.idleT = 0;
       this.faceToward(w, target, true);
@@ -995,6 +1019,16 @@ export class FloorSim {
       // Long gaps (a throttled or hidden tab) are played quietly; a slow frame's small shortfall plays as normal.
       this.quiet = missing > CATCHUP_GAP;
       const n = Math.floor(missing / CATCHUP_STEP + 1e-6);
+      // opts.catchupSlices (off by default) spreads a long catch-up over several frames: at most that many slices
+      // run per update() and the rest stays owed, so several busy sims cannot freeze one frame when a tab returns.
+      const cap = this.opts.catchupSlices > 0 ? Math.floor(this.opts.catchupSlices) : Infinity;
+      if (n > cap) {
+        for (let i = 0; i < cap; i++) this.step(CATCHUP_STEP);
+        this.debt = missing - cap * CATCHUP_STEP;
+        this.step(dt); // still behind: this frame's own step stays quiet too
+        this.quiet = false;
+        return;
+      }
       for (let i = 0; i < n; i++) this.step(CATCHUP_STEP);
       const rest = missing - n * CATCHUP_STEP;
       if (rest > 1e-6) this.step(rest);
@@ -1155,8 +1189,12 @@ export class FloorSim {
         // only closed early when newer work is waiting for this worker, or after TOOL_CAP with no word at all.
         const resolved = a.result || (w.queue.length && a.t > 3.2) || a.t > TOOL_CAP;
         if (a.t > minWork && resolved) {
-          if (!a.result && !w.queue.length) { if (w.bubble) w.bubble.until = this.time + 0.9; } // gave up waiting: no check mark
-          else if (a.result === 'error') { this.floatText(w.x, w.y, '!', '#ff7a7a', 70); if (!this.quiet) this.burst(w.x, w.y, 'smoke', 8, 30); w.bubble = { text: 'That failed, adjusting', kind: 'err', until: this.time + 1.8 }; }
+          if (!a.result) {
+            // Closed with no result yet (newer work is waiting, or TOOL_CAP ran out): no check mark. The tool is
+            // still running, so its result is shown where the worker is when it arrives (toolResult()).
+            if (a.toolId != null) (w.openTools = w.openTools || new Set()).add(a.toolId);
+            if (w.bubble) w.bubble.until = this.time + 0.9;
+          } else if (a.result === 'error') { this.floatText(w.x, w.y, '!', '#ff7a7a', 70); if (!this.quiet) this.burst(w.x, w.y, 'smoke', 8, 30); w.bubble = { text: 'That failed, adjusting', kind: 'err', until: this.time + 1.8 }; }
           else {
             this.floatText(w.x + 12, w.y, '✓', '#8ee6a8', 66);
             if (w.bubble) w.bubble.until = this.time + 0.9;

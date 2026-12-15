@@ -120,7 +120,7 @@ test('a factory-save cannot grant full access or set a folder', () => {
   const full = JSON.parse(JSON.stringify(c));
   full.profiles.find((x) => x.id === 'code').mode = 'full';
   full.profiles.find((x) => x.id === 'code').cwd = 'C:/proj';
-  p = crew.applySave(full, { factory: { id: 'code', brief: 'new brief' } }, { maxMode: 'readonly' }).crew.profiles.find((x) => x.id === 'code');
+  p = crew.applySave(full, { factory: { id: 'code', brief: 'new brief' } }, { maxMode: 'full' }).crew.profiles.find((x) => x.id === 'code');
   assert.equal(p.mode, 'full');
   assert.equal(p.cwd, 'C:/proj');
 });

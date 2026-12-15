@@ -38,6 +38,7 @@ const SHELL = { w: W * S + 0.16, d: H * S + 0.16, dock: [Z(460), Z(606)], door: 
 // panel stacks them in three rows (see `@container floor` in style.css).
 const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
+const ROOM_KEYS = Object.keys(ROOMS); // the night lamps flicker with the room of the same index
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
 // Night is dusk and gold: cool lavender sky fill, a warm low key light, plum-slate floors, pale plaster walls.
@@ -442,6 +443,7 @@ export class Scene3D {
     // rooms
     this.roomMats = {};
     this.pools = {};
+    this.poolList = null;
     for (const key of Object.keys(ROOMS)) this.buildRoom(key);
     this.buildArchive();
     this.buildOffice();
@@ -1155,6 +1157,7 @@ export class Scene3D {
     const ov = this.overlay;
     ov.innerHTML = '';
     this.labelEls = {};
+    this.labelList = null;
     for (const key of Object.keys(ROOMS)) {
       const st = STATIONS[key];
       const el = document.createElement('div');
@@ -1225,7 +1228,9 @@ export class Scene3D {
   }
 
   simBurst(i, x, y, kind, n, h) {
-    if (i !== this.shown || !this.floor.visible || !this.sparks) return;
+    // only while the 3D floor is drawn: particles only age in renderFloor, so ones spawned behind the blueprint
+    // would pile up frozen and all appear at once on the way back
+    if (!this.active || i !== this.shown || !this.floor.visible || !this.sparks) return;
     const px = X(x), pz = Z(y), py = h * S;
     for (let k = 0; k < n; k++) {
       const a = Math.random() * TAU, sp = 0.6 + Math.random() * 1.6;
@@ -1237,7 +1242,7 @@ export class Scene3D {
   // Sparks, pages and steam for the floor that is shown. Plans pinned to the board are sim state, so they
   // pile up in every building.
   simAmbient(sim, dt) {
-    const fx3d = sim === this.sim && this.floor.visible && this.sparks;
+    const fx3d = this.active && sim === this.sim && this.floor.visible && this.sparks;
     for (const w of sim.workers.values()) {
       if (w.state !== 'work' || !w.cur || w.path.length || w.gone) continue;
       const st = w.cur.station;
@@ -1313,6 +1318,7 @@ export class Scene3D {
     if (!on) return;
     // lids only move while this view is drawn: a focus change made in the blueprint is already in place here
     if (this.shown !== this.focus) this.showFloor(this.focus);
+    else if (this.sparks) { this.sparks.list.length = 0; this.bits.list.length = 0; } // nothing stale from before the switch
     for (let i = 0; i < this.lift.length; i++) this.lift[i] = i === this.focus && !this.blockView ? 1 : 0;
     this.resize();
   }
@@ -1331,7 +1337,8 @@ export class Scene3D {
     this.camera.aspect = this.cw / this.ch;
     this.camera.updateProjectionMatrix();
     for (const p of [this.sparks, this.bits]) if (p) p.material.uniforms.scale.value = this.ch * dpr * 0.9;
-    if (this.cam.fitted) this.fit(true);
+    // at rest a refit snaps; mid-flight it only moves the destination, so the glide carries on to the new framing
+    if (this.cam.fitted) this.fit(this.cam.flight ? 'retarget' : true);
   }
   // Camera pose that frames a set of points inside screen margins m (NDC), looking north from tilt phi.
   frame(pts, m, target, phi) {
@@ -1385,6 +1392,7 @@ export class Scene3D {
     const c = this.cam;
     Object.assign(c.t, { r: pose.r, theta: pose.theta, phi: pose.phi });
     c.t.target.copy(pose.target);
+    if (snap === 'retarget' && c.flight) return; // updateCamera lerps toward c.t live
     if (snap) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
     c.theta = pose.theta + Math.atan2(Math.sin(c.theta - pose.theta), Math.cos(c.theta - pose.theta)); // turn the short way round
     const far = c.target.distanceTo(pose.target) * 0.02 + Math.abs(Math.log(c.r / pose.r)) * 0.3;
@@ -1637,7 +1645,7 @@ export class Scene3D {
     this.bits.update(rawDt * this.speed);
 
     // light pools + wall trims
-    for (const [k, pool] of Object.entries(this.pools)) {
+    for (const [k, pool] of this.poolList || (this.poolList = Object.entries(this.pools))) {
       const v = L[k] || 0;
       pool.material.opacity = this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.position.x * 3) * 0.06) + v * 0.3;
       pool.material.color.copy(this.poolRest).lerp(pool.userData.tint, Math.min(0.85, v));
@@ -1717,7 +1725,8 @@ export class Scene3D {
     // lobby clock
     this.anim.clockHand.rotation.z = -t * 0.8;
     // pod screens light up in the occupant's color
-    const occ = new Map();
+    const occ = this.occ || (this.occ = new Map());
+    occ.clear();
     for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && w.hasDesk !== false && w.desk < DESKS.length) occ.set(w.desk, w);
     this.deskScreens.forEach((d, i) => {
       const w = occ.get(i);
@@ -1730,7 +1739,7 @@ export class Scene3D {
     this.truckG.visible = tr.x < 1400;
     this.truckCrates.forEach((cm, i) => { cm.visible = i < Math.min(3, tr.crates); });
     // lamps flicker a touch at night
-    if (this.themeName === 'night') this.lamps.forEach((l, i) => { l.material.emissiveIntensity = this.T.lamp * (0.92 + Math.sin(t * 2 + i * 7) * 0.04) + (L[Object.keys(ROOMS)[i]] || 0) * 1.2; });
+    if (this.themeName === 'night') this.lamps.forEach((l, i) => { l.material.emissiveIntensity = this.T.lamp * (0.92 + Math.sin(t * 2 + i * 7) * 0.04) + (L[ROOM_KEYS[i]] || 0) * 1.2; });
 
     // hanging lamps get in the way of close-ups
     const showLamps = this.cam.r > 8;
@@ -1825,7 +1834,11 @@ export class Scene3D {
       setCarry(P, w.carry);
       const sel = w.id === this.selected || w.id === this.hover;
       P.ring.visible = sel;
-      if (sel) { P.ring.material.color.set(w.id === this.selected ? '#e2bd6a' : w.color); P.ring.rotation.y = t; }
+      if (sel) {
+        const rc = w.id === this.selected ? '#e2bd6a' : w.color;
+        if (P.ringC !== rc) { P.ringC = rc; P.ring.material.color.set(rc); } // parse the color string only when it changes
+        P.ring.rotation.y = t;
+      }
     }
   }
 
@@ -1906,7 +1919,7 @@ export class Scene3D {
     const t = this.time;
     const tagScale = Math.max(0.78, Math.min(1.1, 11 / dist)) * up;
     // station labels
-    for (const [key, L] of Object.entries(this.labelEls)) {
+    for (const [key, L] of this.labelList || (this.labelList = Object.entries(this.labelEls))) {
       const r = ROOMS[key];
       // a one-line chip centred on top of the back wall; the sub-line shows when the room is busy or hovered
       const p = this.proj(X(key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));

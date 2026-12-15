@@ -239,7 +239,8 @@ export function createSound(opts = {}) {
       if (ctx) { try { master.gain.setTargetAtTime(state.volume * MIX.masterMax, ctx.currentTime, 0.03); } catch { /* no audio */ } }
     },
     // Browsers keep audio suspended until a click or key press; call this from one.
-    unlock() { if (state.on && ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch { /* no audio */ } } },
+    // A click while the floor is quiet wakes the context, so the idle timer is armed again to put it back to sleep.
+    unlock() { if (state.on && ctx && ctx.state === 'suspended') { try { ctx.resume(); } catch { /* no audio */ } idleCheck(); } },
   };
   return api;
 }

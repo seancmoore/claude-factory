@@ -13,6 +13,9 @@ const store = {
 };
 
 // ---------- state ----------
+// One order in flight at a time: requestSubmit() ignores a disabled button, and a quick double Enter (or key
+// repeat) would otherwise start two shifts or send a follow-up twice.
+let sending = false;
 const S = {
   jobs: [], live: new Set(), schedule: [], defaultCwd: '', recentCwds: [], crew: null, settings: {}, options: {},
   viewing: null, meta: null, mode: 'idle', // idle | live | replay
@@ -278,12 +281,24 @@ function openTrack(id, { fresh } = {}) {
 function seat(tr) {
   // A free building the owner is standing in goes only to the owner's own new order, not to whatever shows up first
   // (another tab's shift, an auto-resume, a replay).
-  const prefer = S.target != null && (S.mine.has(tr.job) || S.starting > 0) ? S.target : -1;
-  const { building, evicted } = assign(block, tr.job, prefer);
+  const own = S.mine.has(tr.job) || S.starting > 0;
+  const prefer = S.target != null && own ? S.target : -1;
+  const avoid = S.target != null && !own ? S.target : -1;
+  const { building, evicted } = assignAvoiding(block, tr.job, prefer, avoid);
   if (evicted) dropTrack(evicted);
   tr.b = building;
   if (building >= 0) clearFloor(building);
   syncBuildings();
+}
+// assign(), except that a free building `avoid` (the one the owner picked) is held back while any other free or
+// reusable building exists; it is handed over only when it is the last one left. Pure: test/app-fixes-2.test.js
+// runs this exact source against block.js.
+function assignAvoiding(block, job, prefer, avoid) {
+  if (avoid < 0 || avoid >= block.slots.length || block.slots[avoid] !== null) return assign(block, job, prefer);
+  block.slots[avoid] = { job: null, busy: true, at: 0 }; // held while the other buildings are tried
+  let res;
+  try { res = assign(block, job, prefer); } finally { block.slots[avoid] = null; }
+  return res.building >= 0 ? res : assign(block, job, avoid); // only the held one was left: it is in line alone, so it gets it
 }
 function dropTrack(id) {
   const old = tracks.get(id);
@@ -907,7 +922,7 @@ function renderStatus() {
   $('btnNew').classList.toggle('hidden', !realOpen);
   $('btnDemo').classList.toggle('hidden', !!open);
   $('btnSend').textContent = S.armedDemo ? 'Run demo' : realOpen ? 'Send' : 'Start shift';
-  $('btnSend').disabled = false;
+  $('btnSend').disabled = sending;
   $('setupBox').classList.toggle('collapsed', !!realOpen);
   $('liveHint').classList.toggle('hidden', !realOpen);
   const target = S.target != null && S.mode === 'idle' && !trackIn(S.target) ? S.target : null;
@@ -1106,7 +1121,7 @@ function connect() {
     // The first hello seats the shifts that are already running (their history is fetched only now, with the
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
-    if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); if (!$('hall').classList.contains('hidden') && !hall.dirty) renderHall(); }
+    if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); refreshHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
   es.onerror = () => { /* EventSource retries on its own */ };
@@ -1119,7 +1134,8 @@ function onLiveEvent(ev) {
     if (!tr) tr = openTrack(ev.job, { fresh: ev.seq === 1 }); // first free building, or the line
     const mine = S.mine.has(ev.job) || S.starting > 0;
     const busyElsewhere = S.mode === 'replay' || (S.mode === 'live' && S.meta && !S.ended && S.viewing !== ev.job && !mine)
-      || (S.mode === 'idle' && S.target != null && !mine); // the owner picked a free building and is writing an order
+      || (S.mode === 'idle' && S.target != null && !mine) // the owner picked a free building and is writing an order
+      || (!mine && $('prompt').value.trim() !== ''); // the owner is writing an order: it must not turn into a follow-up to this shift
     if (!busyElsewhere) viewShift(ev.job);
     else ticker(`New shift started${tr.b >= 0 ? ' in building ' + (tr.b + 1) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
@@ -1209,8 +1225,9 @@ function applyProfileDefaults() {
 }
 
 $('prompt').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('composer').requestSubmit(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!sending) $('composer').requestSubmit(); }
 });
+
 function liveShiftOpen() { return S.mode === 'live' && S.meta && !S.ended && !S.meta.demo; }
 async function startShift(prompt, { forceNew } = {}) {
   if (S.mode === 'replay') exitReplay(true);
@@ -1245,25 +1262,31 @@ async function startShift(prompt, { forceNew } = {}) {
 }
 $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (sending) return;
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); return; }
-  if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
+  sending = true;
   $('btnSend').disabled = true;
   try {
+    if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
     await startShift(prompt);
     $('prompt').value = '';
     $('optResume').checked = false;
   } catch (err) {
     logEntry('err', esc(err.message));
   } finally {
+    sending = false;
     $('btnSend').disabled = false;
     renderStatus();
   }
 });
 $('btnNew').onclick = async () => {
+  if (sending) return;
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); $('prompt').placeholder = 'Write the order for the new shift, then press New shift'; return; }
-  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; } catch (err) { logEntry('err', esc(err.message)); }
+  sending = true;
+  $('btnSend').disabled = true;
+  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
 };
 // ?seed=123 in the address bar makes every demo started from this tab repeatable.
 const urlSeed = new URLSearchParams(location.search).get('seed');
@@ -1501,6 +1524,19 @@ function confirmDiscard(how) {
   m.animate([{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'none' }], { duration: 200 });
   return false;
 }
+// The crew changed elsewhere (a foreman saved a hire, another tab, a turn end). Rebuilding the hall under a field
+// the owner is in would drop their focus to <body> (the next letter then fires an app shortcut), so wait until
+// focus leaves the field.
+function refreshHall() {
+  if ($('hall').classList.contains('hidden') || hall.dirty) return;
+  if (hallFieldFocused()) { hall.stale = true; return; }
+  renderHall();
+}
+function hallFieldFocused() {
+  const a = document.activeElement;
+  return !!a && $('hall').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
+}
+$('hall').addEventListener('focusout', () => setTimeout(() => { if (hall.stale && !hallFieldFocused()) refreshHall(); }, 0));
 function markHallDirty() { hall.dirty = true; hall.warned = false; }
 $('btnHall').onclick = () => openHall();
 $('hallClose').onclick = closeHall;
@@ -1529,7 +1565,7 @@ async function saveCrew(next) {
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 function renderHall() {
-  hall.warned = false;
+  hall.warned = false; hall.stale = false;
   for (const b of $('hallTabs').children) b.classList.toggle('on', b.dataset.t === hall.tab);
   const body = $('hallBody');
   if (!S.crew) { body.innerHTML = '<div class="muted">Loading…</div>'; return; }
@@ -1613,12 +1649,17 @@ function renderFactories(body) {
   };
 }
 function askForemanToBuild(kind) {
-  hall.dirty = false;
+  if (hall.dirty && !confirmDiscard('row')) return;
+  hall.dirty = false; hall.draft = null; hall.draftProfile = null; hall.warned = false;
   $('hall').classList.add('hidden');
   const p = $('prompt');
-  p.value = kind === 'worker'
+  const lead = kind === 'worker'
     ? 'Build me a reusable worker I can rehire for: '
     : 'Set up a reusable factory with its own saved crew for: ';
+  // whatever the owner had already written stays, as the description of the job
+  const had = p.value.trim();
+  const isLead = (t) => /^(Build me a reusable worker I can rehire for|Set up a reusable factory with its own saved crew for):/.test(t);
+  p.value = !had ? lead : isLead(had) ? lead + had.replace(/^[^:]*:\s*/, '') : lead + had;
   p.focus();
   p.setSelectionRange(p.value.length, p.value.length);
   ticker('Describe the recurring job, then press Start shift. The foreman designs and saves the crew.', '#e2bd6a');
@@ -1827,12 +1868,16 @@ document.addEventListener('keydown', (e) => {
     else selectWorker(null);
   }
   if (typing) return;
+  // Browser and OS shortcuts (Ctrl+F, Ctrl+1..9, Ctrl+V...) are not app shortcuts; neither is anything typed
+  // while the Hiring hall is open over the floor.
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$('hall').classList.contains('hidden')) return;
   if (e.key === 'f' || e.key === 'F') activeScene().fit();
   if (e.key === 'h' || e.key === 'H') openShifts();
   if (e.key === 'r' || e.key === 'R') openHall();
   if (e.key === 'v' || e.key === 'V') setView(view === '3d' ? '2d' : '3d');
-  if ((e.key === 'b' || e.key === 'B') && !e.ctrlKey && !e.metaKey && !e.altKey) { if (S.block) focusBuilding(S.focus); else showBlock(); }
-  if ((e.key === 'p' || e.key === 'P') && !e.ctrlKey && !e.metaKey && !e.altKey) togglePerf();
+  if (e.key === 'b' || e.key === 'B') { if (S.block) focusBuilding(S.focus); else showBlock(); }
+  if (e.key === 'p' || e.key === 'P') togglePerf();
   if ((e.key === 'q' || e.key === 'Q') && scene3d) scene3d.rotateBy(Math.PI / 4);
   if ((e.key === 'e' || e.key === 'E') && scene3d) scene3d.rotateBy(-Math.PI / 4);
   if (e.key === ' ' && S.mode === 'replay') { e.preventDefault(); $('rpPlay').click(); }

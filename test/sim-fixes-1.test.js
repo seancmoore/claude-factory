@@ -7,10 +7,12 @@ const path = require('node:path');
 
 const SIM_FILE = path.join(__dirname, '..', 'public', 'sim.js');
 let loading = null;
-const loadSim = () => (loading = loading || import('data:text/javascript;base64,' + fs.readFileSync(SIM_FILE).toString('base64')).catch(() => null));
+const loadSim = () => (loading = loading || import('data:text/javascript;base64,' + fs.readFileSync(SIM_FILE).toString('base64')).then((mod) => ({ mod }), (e) => ({ mod: null, why: e.message })));
 const simTest = (name, fn) => test(name, async (t) => {
-  const mod = await loadSim();
-  if (!mod) return t.skip('cannot import public/sim.js on Node ' + process.version);
+  const { mod, why } = await loadSim();
+  if (!mod) assert.fail(`cannot import public/sim.js on Node ${process.version}: ${why}`); // a load error fails, never skips
+  assert.equal(typeof mod.FloorSim, 'function', 'sim.js exports FloorSim');
+  assert.ok(Number.isInteger(mod.DESK_PLACES) && mod.DESK_PLACES > 0, 'sim.js exports DESK_PLACES');
   await fn(mod, t);
 });
 

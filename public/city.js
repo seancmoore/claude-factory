@@ -531,16 +531,17 @@ export class City {
     this.cabO = new THREE.Object3D();
   }
 
-  pointOnLoop(s) {
+  pointOnLoop(s, out = [0, 0, 0]) {
     const p = this.loop;
     s = ((s % this.loopLen) + this.loopLen) % this.loopLen;
     for (let i = 0; i < 4; i++) {
       const a = p[i], b = p[(i + 1) % 4];
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (s <= L) { const k = s / L; return [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, Math.atan2(-(b[1] - a[1]), b[0] - a[0])]; }
+      if (s <= L) { const k = s / L; out[0] = a[0] + (b[0] - a[0]) * k; out[1] = a[1] + (b[1] - a[1]) * k; out[2] = Math.atan2(-(b[1] - a[1]), b[0] - a[0]); return out; }
       s -= L;
     }
-    return [p[0][0], p[0][1], 0];
+    out[0] = p[0][0]; out[1] = p[0][1]; out[2] = 0;
+    return out;
   }
 
   setTheme(name) {
@@ -575,7 +576,7 @@ export class City {
       // each cab has its own easy pace, and slows to a stop rather than close on the cab ahead
       const gap = (C[(i + 1) % C.length].s - c.s + this.loopLen * 2) % this.loopLen;
       c.s += (1.3 + Math.sin(t * 0.13 + c.ph) * 0.3) * Math.max(0, Math.min(1, (gap - 1) / 0.8)) * dt;
-      const [x, z, a] = this.pointOnLoop(c.s);
+      const [x, z, a] = this.pointOnLoop(c.s, this.loopPt || (this.loopPt = [0, 0, 0]));
       o.position.set(x, -0.02, z); o.rotation.y = a; o.updateMatrix();
       this.cabBodies.setMatrixAt(i, o.matrix); this.cabLights.setMatrixAt(i, o.matrix);
     }
@@ -597,6 +598,7 @@ export class City {
 // A shell costs four draw calls (walls and roof, windows, status beacon, truck) and has no per-worker meshes.
 // What goes on inside shows in its windows: more of them light up, and warmer, as the crew on that floor grows.
 export const STATUS_COLORS = { free: '#5d6684', running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
+const STATUS_RGB = Object.fromEntries(Object.entries(STATUS_COLORS).map(([k, c]) => [k, new THREE.Color(c)])); // parsed once, copied per frame
 const SHELL_H = 1.5; // wall height above the plinth
 let shellGeo = null;
 
@@ -736,7 +738,7 @@ export class Shell {
     if (!this.lid.visible) return;
     // the windows breathe a little when there is a crew inside
     this.winMat.color.setScalar(this.crew > 0 ? 1 + Math.sin(t * 2.3 + this.group.position.x) * 0.06 : 1);
-    const s = this.status, b = this.beaconMat.color.set(STATUS_COLORS[s]);
+    const s = this.status, b = this.beaconMat.color.copy(STATUS_RGB[s]);
     const pulse = s === 'running' ? 0.75 + Math.sin(t * 4) * 0.35 : s === 'waiting' ? (Math.sin(t * 2.4) > 0 ? 1.15 : 0.45) : s === 'failed' ? 0.9 + Math.sin(t * 7) * 0.25 : s === 'done' ? 1 : 0.7;
     b.multiplyScalar(pulse);
     this.beacon.scale.setScalar(s === 'free' ? 0.7 : 1 + (pulse - 0.8) * 0.25);

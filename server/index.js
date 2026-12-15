@@ -14,6 +14,7 @@ const { Normalizer } = require('./normalize');
 const { buildTimeline } = require('./demo');
 const crewLib = require('./crew');
 const { buildTranscript, listWorkers } = require('./transcript');
+const { parseReset } = require('./limits');
 const { buildMarkdown } = require('./export');
 
 const PORT = Number(process.env.FACTORY_PORT || 8795);
@@ -93,7 +94,7 @@ let jobs = readJSON(INDEX, []);
 for (const j of jobs) if (j.status === 'running' || j.status === 'waiting') j.status = 'interrupted';
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 30, autoResume: true, ...readJSON(CONFIG, {}) };
 let crew = crewLib.loadCrew(CREW);
-if (!fs.existsSync(CREW)) writeJSONSync(CREW, crew);
+if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
 
 let saveTimer = null;
@@ -102,11 +103,15 @@ function saveIndex() {
   saveTimer = setTimeout(() => writeJSONAtomic(INDEX, () => jobs), 300);
 }
 const saveConfig = () => writeJSONAtomic(CONFIG, () => config);
-const saveCrew = () => writeJSONSync(CREW, crew);
+// Async and non-throwing: on Windows the rename fails with EPERM while anything else holds crew.json open
+// (Defender, an indexer, an editor). A sync throw here once skipped the turn's state change or, from a process
+// 'close' listener, took the whole server down. A failed save is logged and retried on the next save.
+const saveCrew = () => writeJSONAtomic(CREW, () => crew);
 const saveSchedule = () => writeJSONAtomic(SCHEDULE, () => schedule);
 
 // Resolves when the shift's files are gone (errors such as a file still open on Windows are ignored).
 function removeShiftFiles(id) {
+  dropRawCache(id);
   const rm = (f, o) => fs.promises.rm(f, { force: true, ...o }).catch(() => {});
   return Promise.all([
     ...['.events.jsonl', '.raw.jsonl'].map((ext) => rm(path.join(JOBS, id + ext))),
@@ -314,9 +319,16 @@ function writeTurn(run, text) {
   run.turnActive = true;
 }
 
-function onTurnEnd(run, ev) {
+function flushCrewStats(run) {
   if (run.crewDirty) { run.crewDirty = false; saveCrew(); broadcast({ type: 'crew', crew }); }
-  if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt);
+}
+
+function onTurnEnd(run, ev) {
+  try { turnEnd(run, ev); } finally { flushCrewStats(run); }
+}
+function turnEnd(run, ev) {
+  if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt, ev.result);
+  else if (!ev.limitHit) run.meta.resumeAttempt = 0;
   if (!run.proc) { run.turnActive = false; return; } // demo
   run.pendingTurns = Math.max(0, (run.pendingTurns || 0) - 1);
   // A queued follow-up (or the save-fix message) is still to be answered: the shift is still working.
@@ -371,9 +383,10 @@ function endRun(run, status, extra = {}) {
   flushed.then(() => { if (flushing.get(id) === flushed) flushing.delete(id); });
   run.rawStream.end();
   live.delete(run.meta.id);
-  if (run.crewDirty) { run.crewDirty = false; saveCrew(); broadcast({ type: 'crew', crew }); }
+  dropRawCache(run.meta.id);
   saveIndex();
   pushJobs();
+  flushCrewStats(run);
 }
 
 function userLine(text) {
@@ -385,6 +398,7 @@ function runReal(body, extra = {}) {
   const meta = newMeta(body, false);
   if (extra.title) meta.title = String(extra.title).slice(0, 90);
   if (extra.resumedFromJob) meta.resumedFromJob = extra.resumedFromJob;
+  if (extra.resumeAttempt) meta.resumeAttempt = extra.resumeAttempt;
   const cwd = meta.cwd;
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw Object.assign(new Error(`Folder not found: ${cwd}`), { status: 400 });
   const profile = profileById(meta.profileId);
@@ -464,7 +478,7 @@ function sendMessage(id, text, opts = {}) {
   }
   if (!run.proc || run.closing || !run.proc.stdin.writable) throw Object.assign(new Error('This shift is closing'), { status: 409 });
   // A manual follow-up replaces the automatic one.
-  if (!opts.auto) cancelSchedule(id);
+  if (!opts.auto) { cancelSchedule(id); run.meta.resumeAttempt = 0; }
   run.meta.pausedUntil = null;
   writeTurn(run, text);
   emit(run, { kind: 'job.message', text, queued: run.meta.status === 'running' });
@@ -535,13 +549,33 @@ function cancelSchedule(jobId) {
   pushJobs();
   return true;
 }
-function scheduleResume(run, resetAt) {
-  const at = resetAt + 90 * 1000; // give the window a moment to actually reset
+// Auto-resume never fires sooner than RESUME_MIN_MS, doubling with every consecutive auto-resume that hit the limit
+// again, and gives up after RESUME_MAX_TRIES. (A reset time already in the past, such as the old "limit reached|<epoch>"
+// form or "resets in 0m", once made it send a real Claude turn about every second.)
+const RESUME_MIN_MS = Number(process.env.FACTORY_RESUME_MIN_MS || 5 * 60000);
+const RESUME_MAX_TRIES = 6;
+const RESUME_RETRY_MS = 10 * 60000; // a resume that could not start (folder gone, shift closing) tries again this much later
+const RESUME_MAX_FAILS = 3;
+function scheduleResume(run, resetAt, text) {
+  const now = Date.now();
+  const attempt = run.meta.resumeAttempt || 0;
+  if (attempt >= RESUME_MAX_TRIES) {
+    run.meta.pausedUntil = null;
+    cancelSchedule(run.meta.id);
+    emit(run, { kind: 'job.stderr', text: `Auto-resume failed: the usage limit was still in place after ${attempt} tries, so the factory stopped trying. Continue this shift by hand once the limit resets.` });
+    return;
+  }
+  // "resets 2:30am" read just after 2:30 (clock skew with the server) rolls to tomorrow; treat it as resetting now.
+  if (text && resetAt - now > 23 * 3600e3) {
+    const fromHourAgo = parseReset(text, now - 3600e3);
+    if (fromHourAgo != null && fromHourAgo <= now) resetAt = now;
+  }
+  const at = Math.max(resetAt + 90 * 1000, now + RESUME_MIN_MS * 2 ** attempt); // give the window a moment to actually reset
   run.meta.pausedUntil = at;
   const entry = {
     id: 'r-' + crypto.randomBytes(3).toString('hex'), at, jobId: run.meta.id, sessionId: run.meta.sessionId,
     title: run.meta.title, cwd: run.meta.cwd, mode: run.meta.mode, model: run.meta.model, profileId: run.meta.profileId,
-    maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate,
+    maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate, attempt,
   };
   schedule = schedule.filter((s) => s.jobId !== run.meta.id);
   schedule.push(entry);
@@ -554,29 +588,102 @@ function armSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
   const ms = Math.max(1000, entry.at - Date.now());
   // setTimeout caps near 24.8 days; re-arm in chunks for long waits.
-  scheduleTimers.set(entry.id, setTimeout(() => (entry.at - Date.now() > 2000 ? armSchedule(entry) : fireSchedule(entry)), Math.min(ms, 2 ** 31 - 1)));
+  scheduleTimers.set(entry.id, setTimeout(() => {
+    if (entry.at - Date.now() > 2000) return armSchedule(entry);
+    try { fireSchedule(entry); } catch (e) {
+      // The entry is kept: try again later, and give up (visibly) after a few failures.
+      entry.fails = (entry.fails || 0) + 1;
+      entry.error = e.message;
+      console.error('auto-resume failed:', e.message);
+      if (entry.fails >= RESUME_MAX_FAILS) dropEntry(entry);
+      else { entry.at = Date.now() + RESUME_RETRY_MS; armSchedule(entry); saveSchedule(); }
+      broadcast({ type: 'schedule.failed', id: entry.id, jobId: entry.jobId, title: entry.title, error: e.message, gaveUp: entry.fails >= RESUME_MAX_FAILS });
+      const run = live.get(entry.jobId);
+      if (run) emit(run, { kind: 'job.stderr', text: `Auto-resume failed: ${e.message}` });
+      pushJobs();
+    }
+  }, Math.min(ms, 2 ** 31 - 1)));
 }
-function fireSchedule(entry) {
+function dropEntry(entry) {
+  clearTimeout(scheduleTimers.get(entry.id));
   scheduleTimers.delete(entry.id);
   schedule = schedule.filter((s) => s.id !== entry.id);
   saveSchedule();
+}
+// Starts the resume. Throws (and keeps the entry) if it could not start, so "Resume now" can say why.
+function fireSchedule(entry) {
+  clearTimeout(scheduleTimers.get(entry.id));
+  scheduleTimers.delete(entry.id);
   const msg = 'Your usage limit has reset. Continue exactly where you left off and finish the original order.';
+  const attempt = (entry.attempt || 0) + 1;
   const run = live.get(entry.jobId);
-  try {
-    if (run && run.proc && !run.closing) sendMessage(entry.jobId, msg, { auto: true });
-    else {
-      const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
-      runReal(
-        { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, resumeSessionId: entry.sessionId, autoResume: true },
-        { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId },
-      );
-    }
-  } catch (e) {
-    console.error('auto-resume failed:', e.message);
+  if (run && run.proc && !run.closing) {
+    sendMessage(entry.jobId, msg, { auto: true });
+    run.meta.resumeAttempt = attempt;
+  } else {
+    const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
+    runReal(
+      { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, resumeSessionId: entry.sessionId, autoResume: true },
+      { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId, resumeAttempt: attempt },
+    );
   }
+  dropEntry(entry);
   pushJobs();
 }
 for (const e of schedule) armSchedule(e);
+
+// ---------- raw stream reads ----------
+const SEQ_TAIL = /,"seq":(\d+),"t":-?\d+,"job":"[\w-]+"\}\s*$/;
+// The transcript sheet polls a live shift every few seconds, and a real raw.jsonl runs to tens of MB. A live shift's
+// parsed lines are cached and only the bytes written since the last read are read and parsed. The entry goes when
+// the shift ends, when its files are removed, or after RAW_CACHE_TTL without a read. Ended shifts are read whole.
+const rawCache = new Map(); // jobId -> { offset, partial: Buffer, lines: object[], chain: Promise, timer }
+const RAW_CACHE_TTL = 60000;
+function dropRawCache(id) {
+  const c = rawCache.get(id);
+  if (c) { clearTimeout(c.timer); rawCache.delete(id); }
+}
+// Parses every complete line of buf into out; returns the unfinished last line.
+function parseRawBuffer(buf, out) {
+  let start = 0;
+  for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, start)) {
+    const s = buf.toString('utf8', start, i).trim();
+    start = i + 1;
+    if (!s) continue;
+    try { const v = JSON.parse(s); if (v && typeof v === 'object' && !Array.isArray(v)) out.push(v); } catch { /* skipped */ }
+  }
+  return buf.subarray(start);
+}
+async function rawLinesOf(id) {
+  const f = path.join(JOBS, id + '.raw.jsonl');
+  if (!live.has(id)) {
+    const out = [];
+    const rest = parseRawBuffer(await fs.promises.readFile(f), out);
+    parseRawBuffer(Buffer.concat([rest, Buffer.from('\n')]), out);
+    return out;
+  }
+  let c = rawCache.get(id);
+  if (!c) rawCache.set(id, (c = { offset: 0, partial: Buffer.alloc(0), lines: [], chain: Promise.resolve(), timer: null }));
+  clearTimeout(c.timer);
+  c.timer = setTimeout(() => dropRawCache(id), RAW_CACHE_TTL);
+  c.timer.unref?.();
+  const step = c.chain.then(async () => {
+    const fh = await fs.promises.open(f, 'r');
+    try {
+      const { size } = await fh.stat();
+      if (size < c.offset) { c.offset = 0; c.partial = Buffer.alloc(0); c.lines = []; } // replaced: start over
+      if (size > c.offset) {
+        const buf = Buffer.alloc(size - c.offset);
+        const { bytesRead } = await fh.read(buf, 0, buf.length, c.offset);
+        c.offset += bytesRead;
+        c.partial = parseRawBuffer(Buffer.concat([c.partial, buf.subarray(0, bytesRead)]), c.lines);
+      }
+    } finally { await fh.close(); }
+    return c.lines;
+  });
+  c.chain = step.catch(() => {});
+  return step;
+}
 
 // ---------- HTTP ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -639,8 +746,13 @@ const server = http.createServer(async (req, res) => {
       const after = Number(url.searchParams.get('after')) || 0;
       const lines = text.split('\n').filter(Boolean);
       if (lines.length) { try { JSON.parse(lines[lines.length - 1]); } catch { lines.pop(); } }
-      // `,"seq":N,` cannot occur unescaped inside a string value, so this finds the event's own seq.
-      const seqOf = (l) => { const s = l.match(/,"seq":(\d+),"t":/); return s ? Number(s[1]) : 0; };
+      // emit() appends the event's own seq, t and job last, so match them at the end of the line. (A first match
+      // anywhere could pick a nested {"seq":..,"t":..} from a tool's input and drop the event.)
+      const seqOf = (l) => {
+        const s = l.match(SEQ_TAIL);
+        if (s) return Number(s[1]);
+        try { return Number(JSON.parse(l).seq) || 0; } catch { return 0; }
+      };
       const out = after > 0 ? lines.filter((l) => seqOf(l) > after) : lines;
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       return res.end('{"events":[' + out.join(',') + ']}');
@@ -656,9 +768,8 @@ const server = http.createServer(async (req, res) => {
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/transcript$/)) && req.method === 'GET') {
       const worker = url.searchParams.get('worker') || '';
       if (!/^[\w-]+$/.test(worker)) return send(res, 400, { error: 'worker must be a tool use id or foreman' });
-      let text;
-      try { text = await fs.promises.readFile(path.join(JOBS, m[1] + '.raw.jsonl'), 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
-      const lines = text.split('\n');
+      let lines;
+      try { lines = await rawLinesOf(m[1]); } catch { return send(res, 404, { error: 'not found' }); }
       return send(res, 200, { ...buildTranscript(lines, { worker }), workers: listWorkers(lines) });
     }
     // The whole shift as a readable dossier (md) or as data (json). Live shifts export what exists so far.
@@ -730,25 +841,38 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume } });
       }
       if ((m = p.match(/^\/api\/schedule\/([\w-]+)$/)) && req.method === 'DELETE') {
+        const e = schedule.find((s) => s.id === m[1]);
         clearTimeout(scheduleTimers.get(m[1]));
         scheduleTimers.delete(m[1]);
         schedule = schedule.filter((s) => s.id !== m[1]);
         saveSchedule();
+        // The shift is no longer waiting out the limit: the normal idle close applies again, and it ends as a
+        // plain idle close, not as a limit pause.
+        const run = e && live.get(e.jobId);
+        if (run && run.meta.pausedUntil) {
+          run.meta.pausedUntil = null;
+          emit(run, { kind: 'job.resumeCancelled' });
+          if (run.proc && !run.turnActive && !run.closing && !run.ended) armIdle(run);
+        }
         pushJobs();
         return send(res, 200, { ok: true });
       }
       if ((m = p.match(/^\/api\/schedule\/([\w-]+)\/now$/)) && req.method === 'POST') {
         const e = schedule.find((s) => s.id === m[1]);
         if (!e) return send(res, 404, { error: 'not found' });
-        clearTimeout(scheduleTimers.get(e.id));
-        fireSchedule(e);
+        try { fireSchedule(e); } catch (err) {
+          armSchedule(e); // keep the pending resume
+          throw err;
+        }
         return send(res, 200, { ok: true });
       }
       return send(res, 404, { error: 'not found' });
     }
 
     // static
-    const file = path.normalize(path.join(PUB, p === '/' ? 'index.html' : decodeURIComponent(p)));
+    let rel;
+    try { rel = p === '/' ? 'index.html' : decodeURIComponent(p); } catch { res.writeHead(400); return res.end('bad request'); }
+    const file = path.normalize(path.join(PUB, rel));
     if (!file.startsWith(PUB + path.sep) && file !== PUB) { res.writeHead(403); return res.end(); }
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404); return res.end('not found'); }
@@ -775,6 +899,7 @@ function shutdown() {
   for (const id of live.keys()) stopRun(id);
   flushSync(INDEX, jobs);
   flushSync(SCHEDULE, schedule);
+  flushSync(CREW, crew);
   setTimeout(() => process.exit(0), 300);
 }
 process.on('SIGINT', shutdown);

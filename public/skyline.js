@@ -128,9 +128,16 @@ export class Skyline {
     this.mesh.renderOrder = -1;
     scene.add(this.mesh);
   }
+  // Each painting is a 4096 px canvas. The one not on screen keeps only its canvas (so a toggle back costs an
+  // upload, not a repaint); its GPU copy, about 22 MB of shared memory with mipmaps, is released.
   setTheme(name) {
+    const old = this.material.map;
     if (!this.textures[name]) { const t = paint(name); t.repeat.set(2, 1); this.textures[name] = t; }
-    this.material.map = this.textures[name];
+    const next = this.textures[name];
+    if (old === next) return;
+    if (old) old.dispose(); // three re-uploads it from its canvas if it is shown again
+    next.needsUpdate = true;
+    this.material.map = next;
     this.material.needsUpdate = true;
   }
 }

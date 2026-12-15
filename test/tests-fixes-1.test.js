@@ -102,7 +102,7 @@ test('http: the request guards refuse foreign hosts, missing headers, foreign or
     assert.ok(!/"name": "claude-factory"|require\(/.test(r.text), `${p} leaked a file outside public/`);
   }
   assert.equal((await request(port, { path: '/nope.js' })).status, 404);
-  assert.notEqual((await request(port, { path: '/%E0%A4%A' })).status, 200, 'a malformed escape is not served');
+  assert.equal((await request(port, { path: '/%E0%A4%A' })).status, 400, 'a malformed escape is a client error, not a 500');
 });
 
 test('http: a JSON body that is not an object is a 400, not a 500', async (t) => {

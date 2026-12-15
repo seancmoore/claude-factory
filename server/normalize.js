@@ -10,6 +10,9 @@
 const { parseReset, isLimitMessage } = require('./limits');
 
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
+// Tool results that only say a worker was started (or parked at a permission prompt), not its report:
+// "Async agent launched successfully", "Cloud agent launched.", "The agent has not finished. It is waiting ...".
+const LAUNCH_ACK = /^\s*(async agent launched|cloud agent launched|the agent has not finished)/i;
 
 const STATION_OF = {
   Read: 'archive', Glob: 'archive', Grep: 'archive', LS: 'archive', NotebookRead: 'archive',
@@ -94,11 +97,19 @@ class Normalizer {
     this.taskToWorker = new Map(); // task_id -> tool_use_id
     this.toolOwner = new Map(); // tool_use_id (non-agent) -> worker id or null (foreman)
     this.sessionId = null;
-    this.seenUsage = new Set();
+    this.seenUsage = new Map(); // message id -> highest usage seen so far
   }
 
   ownerOf(parentToolUseId) {
     return parentToolUseId && this.workers.has(parentToolUseId) ? parentToolUseId : null;
+  }
+
+  // Is this task_started about a subagent? Newer CLIs say so in task_type; older ones send no task_type, and
+  // then anything whose tool_use_id we already saw as a plain (non-Agent) tool call is not one.
+  isAgentTask(m) {
+    if (this.toolOwner.has(m.tool_use_id)) return false;
+    if (m.task_type) return m.task_type === 'local_agent' || m.task_type === 'remote_agent';
+    return true;
   }
 
   feed(m) {
@@ -120,18 +131,23 @@ class Normalizer {
         case 'task_started': {
           const wid = m.tool_use_id;
           if (!wid) break;
-          this.taskToWorker.set(m.task_id, wid);
           const w = this.workers.get(wid);
+          // Shells, monitors and MCP tasks get task_started too (task_type local_bash, mcp_task, ...). Their
+          // tool_use_id is a plain tool call, not a worker: leave them alone.
+          if (!w && !this.isAgentTask(m)) break;
+          this.taskToWorker.set(m.task_id, wid);
           if (w) {
             w.taskId = m.task_id;
             if (m.is_backgrounded) w.background = true;
             push('worker.started', { workerId: wid, taskId: m.task_id, background: !!m.is_backgrounded, depth: m.spawn_depth || 1 });
           } else {
             // task_started without a visible tool_use (e.g. nested): register it now
+            const pw = m.parent_task_id ? this.taskToWorker.get(m.parent_task_id) : null;
+            const parentWorker = pw && this.workers.has(pw) ? pw : null;
             this.workers.set(wid, { id: wid, taskId: m.task_id, done: false, background: !!m.is_backgrounded });
             push('worker.spawn', {
               workerId: wid, taskId: m.task_id, type: m.subagent_type || 'agent', description: m.description || 'Worker',
-              prompt: m.prompt || '', background: !!m.is_backgrounded, depth: m.spawn_depth || 1, parentWorker: null,
+              prompt: m.prompt || '', background: !!m.is_backgrounded, depth: m.spawn_depth || (parentWorker ? 2 : 1), parentWorker,
             });
           }
           break;
@@ -180,8 +196,18 @@ class Normalizer {
         } else if (c.type === 'tool_use') {
           if (AGENT_TOOLS.has(c.name)) {
             const inp = c.input || {};
-            this.workers.set(c.id, { id: c.id, taskId: null, done: false, background: !!inp.run_in_background });
             this.toolOwner.set(c.id, owner);
+            const known = this.workers.get(c.id);
+            if (known) {
+              // task_started got here first and already spawned this worker: keep its task id and background flag.
+              if (inp.run_in_background) known.background = true;
+              push('worker.update', {
+                workerId: c.id, type: inp.subagent_type || 'general-purpose', description: inp.description || 'Worker',
+                prompt: inp.prompt || '', background: !!known.background, model: inp.model || null, parentWorker: owner,
+              });
+              continue;
+            }
+            this.workers.set(c.id, { id: c.id, taskId: null, done: false, background: !!inp.run_in_background });
             push('worker.spawn', {
               workerId: c.id, type: inp.subagent_type || 'general-purpose', description: inp.description || 'Worker',
               prompt: inp.prompt || '', background: !!inp.run_in_background, model: inp.model || null,
@@ -196,18 +222,31 @@ class Normalizer {
           }
         }
       }
-      // Each content block arrives as its own line repeating the message usage; count each message once.
+      // Each content block arrives as its own line repeating the message usage, and earlier lines can carry a
+      // partial output_tokens. Keep the highest count seen per message id and emit only the growth, so the sum of
+      // usage events is the message's final usage, counted once.
       const u = m.message?.usage;
       const msgId = m.message?.id;
-      if (u && (!msgId || !this.seenUsage.has(msgId))) {
-        if (msgId) this.seenUsage.add(msgId);
-        const usage = {
-          model: m.message.model || null, output: u.output_tokens || 0, inputRaw: u.input_tokens || 0,
+      if (u) {
+        const cur = {
+          output: u.output_tokens || 0, inputRaw: u.input_tokens || 0,
           cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0,
         };
-        usage.input = usage.inputRaw + usage.cacheRead + usage.cacheWrite;
-        if (owner) push('worker.usage', { workerId: owner, ...usage });
-        else push('foreman.usage', usage);
+        const prev = msgId ? this.seenUsage.get(msgId) : null;
+        const usage = { model: m.message.model || null };
+        let grew = !prev;
+        for (const k of Object.keys(cur)) {
+          const top = prev ? Math.max(prev[k], cur[k]) : cur[k];
+          usage[k] = prev ? top - prev[k] : top;
+          if (usage[k] > 0) grew = true;
+          cur[k] = top;
+        }
+        if (msgId) this.seenUsage.set(msgId, cur);
+        if (grew) {
+          usage.input = usage.inputRaw + usage.cacheRead + usage.cacheWrite;
+          if (owner) push('worker.usage', { workerId: owner, ...usage });
+          else push('foreman.usage', usage);
+        }
       }
       return ev;
     }
@@ -224,7 +263,9 @@ class Normalizer {
           const text = stripHandback(resultPreview(c.content));
           // Background is decided from what we know (run_in_background, task_started.is_backgrounded) or the
           // launch-ack wording itself. Foreground reports often end with "agentId: ..." or mention "background".
-          const bgAck = !w.done && (w.background || /^\s*async agent launched/i.test(text));
+          // An error is never a launch ack: a background launch that failed (unknown type, subagent limit, denied)
+          // has no task and no notification coming, so it is handed back as failed right here.
+          const bgAck = !w.done && !c.is_error && (w.background || LAUNCH_ACK.test(text));
           if (bgAck) {
             w.background = true;
             push('worker.backgrounded', { workerId: tid });

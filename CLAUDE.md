@@ -25,6 +25,29 @@ Code pass 1 (2026-12-14), behavior worth knowing:
   still simulated once per scene (2D and 3D), which needs a shared sim set in app.js.
 - Sound: cues before the first user gesture are dropped (not queued); the AudioContext suspends after `IDLE_SUSPEND`.
 - Tests: a sim/three/sound module that fails to load now fails its tests instead of skipping them.
+Code pass 2 (2026-12-14), behavior worth knowing:
+- Server: crew.json saves are async/non-throwing (`writeJSONAtomic`), flushed after a turn's state change and on
+  shutdown. Auto-resume waits at least max(resetAt + 90 s, now + `FACTORY_RESUME_MIN_MS` (5 min) x 2^attempt);
+  `meta.resumeAttempt` carries over into resumed shifts, resets after a non-limit turn or a manual message, and gives
+  up after 6 tries with a visible log line. A resume that cannot start retries in 10 min, up to 3 times
+  (`schedule.failed` broadcast). The transcript endpoint caches a live shift's parsed raw lines and reads only new
+  bytes. `limits.js` reads a year in reset dates ("resets Jan 2, 2027, 2pm (TZ)").
+- Normalizer: task_started registers a worker only for `task_type` local_agent/remote_agent (or no task_type and an
+  unknown tool_use_id); shells and MCP tasks are ignored. If task_started beat the Agent tool_use, the tool_use emits
+  `worker.update` (clients ignore it today). Usage is counted as the growth of the highest usage per message id. A
+  tool_result error is never a background launch ack.
+- Crew: a factory-save cannot touch a factory above the shift's mode (except to lower its mode), hires on such a
+  factory, or (below Full) hires with tools 'all'. Open gap: it can still create a new hire with tools 'all'.
+- Sim: a tool closed early with no result goes into `w.openTools`; its later result shows where the worker stands
+  ('!' + smoke for errors). A deskless worker's queue in `settle()` keeps only the walk-in and an unresolved last tool.
+  `opts.catchupSlices` (opt-in, unused by the scenes yet) spreads tab-return catch-up over frames.
+- App: a `sending` flag stops double submits; a shift from elsewhere never takes over a composer with text in it;
+  `assignAvoiding()` keeps the owner's picked building free for other shifts until it is the last one; the Hiring hall
+  waits for focus to leave a field before re-rendering on a crew broadcast; single-key shortcuts ignore Ctrl/Alt/Meta
+  and the open hall.
+- Render: no particles spawn while the blueprint is shown; the unused skyline theme's GPU texture is disposed; fewer
+  per-frame allocations. Sound: a gesture that wakes audio re-arms the idle suspend.
+- CI: Linux and Windows on Node 18/22/24 gate; macOS on Node 22 is advisory; 10 min job timeout.
 
 Features 1 (2026-12-14): four add-on modules, each a separate `<script type="module">` in index.html that never
 imports from app.js (they read `window.factory` and click existing controls):

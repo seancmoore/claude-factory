@@ -265,12 +265,25 @@ const MODE_OF = ['readonly', 'edits', 'full'];
 // A save comes from model output (which may have read untrusted pages), so it can never raise a factory's access
 // above the shift's own mode (opts.maxMode) and never to Full, and it cannot set a factory's folder: only the owner
 // sets those in the Hiring hall. Existing access and folder are kept.
+// It also cannot change anything that runs with more access than the shift had: a factory above the shift's mode
+// (except to lower its mode), a worker on such a factory, or (below Full) a worker that inherits every tool.
+// New workers and factories are still fine.
 function applySave(crew, data, { maxMode = 'edits' } = {}) {
   if (!data || typeof data !== 'object') throw new Error('Expected a JSON object');
   const next = JSON.parse(JSON.stringify(crew));
+  const shiftRank = Object.hasOwn(MODE_RANK, maxMode) ? MODE_RANK[maxMode] : 0;
+  const above = next.profiles.filter((p) => (MODE_RANK[p.mode] ?? 0) > shiftRank);
+  const refuse = (what) => { throw new Error(`${what} has more access than this shift, so only the owner can change it in the Hiring hall`); };
   const savedHires = [];
   for (const h of Array.isArray(data.hires) ? data.hires : []) {
+    if (!h || typeof h !== 'object') throw new Error('Every worker in "hires" must be an object');
     const i = next.hires.findIndex((x) => x.id === h.id);
+    if (i !== -1) {
+      const old = next.hires[i];
+      const on = above.find((p) => p.crew.includes(old.id));
+      if (on) refuse(`Worker "${old.id}" is on factory "${on.id}", which`);
+      if (shiftRank < MODE_RANK.full && (old.tools === 'all' || h.tools === 'all')) refuse(`Worker "${old.id}" can use every tool, which`);
+    }
     const merged = i === -1 ? { ...h } : { ...next.hires[i], ...h, stats: next.hires[i].stats };
     if (i === -1 && merged.name) {
       // keep names unique so the floor and the roster stay readable
@@ -286,6 +299,11 @@ function applySave(crew, data, { maxMode = 'edits' } = {}) {
     const { cwd, ...f } = data.factory;
     const i = next.profiles.findIndex((x) => x.id === f.id);
     const prev = i === -1 ? null : next.profiles[i];
+    if (prev && above.includes(prev)) {
+      // Only a plain lowering of its access (id and mode, nothing else) is allowed.
+      const lowerOnly = Object.keys(f).every((k) => k === 'id' || k === 'mode') && Object.hasOwn(MODE_RANK, f.mode) && MODE_RANK[f.mode] <= shiftRank;
+      if (!lowerOnly) refuse(`Factory "${prev.id}"`);
+    }
     const cap = Math.min(Object.hasOwn(MODE_RANK, maxMode) ? MODE_RANK[maxMode] : 0, MODE_RANK.edits);
     const prevRank = prev ? MODE_RANK[prev.mode] ?? 0 : 0;
     const asked = Object.hasOwn(MODE_RANK, f.mode) ? MODE_RANK[f.mode] : prevRank;
