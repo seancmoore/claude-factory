@@ -164,6 +164,7 @@ function add(parent, geo, material, x, y, z, s) {
 }
 
 // ---------- particles (one draw call, per-particle size + alpha) ----------
+const PARTICLE_ATTRS = ['position', 'rgba', 'psize'];
 class Particles {
   constructor(max, additive) {
     this.max = max;
@@ -219,7 +220,14 @@ class Particles {
     }
     L.length = n;
     this.geo.setDrawRange(0, n);
-    for (const a of ['position', 'rgba', 'psize']) this.geo.attributes[a].needsUpdate = true;
+    // Upload only the live slots (the buffers hold max slots, almost all stale); nothing at all while empty.
+    // Ranges are cleared first so they never pile up on frames the points are not drawn.
+    const A = this.geo.attributes;
+    for (const a of PARTICLE_ATTRS) {
+      const attr = A[a];
+      attr.clearUpdateRanges();
+      if (n) { attr.addUpdateRange(0, n * attr.itemSize); attr.needsUpdate = true; }
+    }
   }
 }
 
@@ -1940,11 +1948,12 @@ export class Scene3D {
     for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && (Math.hypot(w.x - INBOX.x, w.y - INBOX.y) < 60 || (Math.abs(w.x - FOREMAN_POS.x) < 80 && w.y > FOREMAN_POS.y + 50 && w.y < FOREMAN_POS.y + 150))) { crowd = true; break; }
     this.foremanTag.style.opacity = crowd ? 0.12 : 1;
     if (fp) { this.foremanTag.style.display = ''; this.foremanTag.style.transform = `translate(${fp[0].toFixed(1)}px,${fp[1].toFixed(1)}px) translate(-50%,0) scale(${tagScale.toFixed(3)})`; }
+    else this.foremanTag.style.display = 'none'; // behind the camera: never leave it frozen at its last spot
     const fh = this.proj(X(FOREMAN_POS.x), FOREMAN_Y + 0.75 * fk, Z(FOREMAN_POS.y + FOREMAN_DY));
     if (fh) {
       this.paintBubble(this.foremanBubble, this.foreman.bubble, fh, '#e2bd6a', true, false);
       if (this.foreman.bubble) placed.push(bubbleRect(this.foreman.bubble, fh, true));
-    }
+    } else this.paintBubble(this.foremanBubble, null);
     // workers: name tags always; speech bubbles are rationed so a busy room stays readable.
     // Per room the newest two show (plus whoever is selected or hovered); any bubble that would land on another
     // collapses to a small dot in the worker's color above their head.

@@ -23,7 +23,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
-      - run: npm test
+      # A per-test timeout turns any future hang into a named failure instead of a cancelled 10 minute job.
+      - run: npm test -- --test-timeout=120000
       - name: Server boots
         shell: bash
         run: |

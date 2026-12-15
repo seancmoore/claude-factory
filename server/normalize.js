@@ -38,7 +38,10 @@ const clip = (s, n) => {
 };
 
 // Short human label for a tool call, shown in the worker's speech bubble.
-function summarize(name, input = {}) {
+function summarize(name, input) {
+  // input can be null (a malformed or empty tool_use); a default parameter only covers undefined.
+  if (!input || typeof input !== 'object') input = {};
+  name = String(name || 'tool');
   switch (name) {
     case 'Read': return `Reading ${base(input.file_path)}`;
     case 'Glob': return `Finding ${clip(input.pattern, 40)}`;
@@ -81,12 +84,39 @@ function stripHandback(text) {
   return text.slice(i + marker.length).replace(/^\n/, '').replace(/^ {2}/gm, '');
 }
 
-function compactInput(input) {
+// Tool input as carried on worker.tool / foreman.tool events (log, SSE, client history, export). The full input
+// stays in raw.jsonl for transcripts, so this is clipped all the way down: nested strings, long arrays and deep
+// objects, with the whole thing kept to about INPUT_CAP bytes of JSON (a MultiEdit or MCP payload can be megabytes).
+const INPUT_CAP = 6000;
+function compactValue(v, depth, lim) {
+  if (typeof v === 'string') {
+    const n = depth <= 1 ? lim.top : lim.nested; // depth 1 = a top-level field of the input
+    return v.length > n ? v.slice(0, n) + '…' : v;
+  }
+  if (v === null || typeof v !== 'object') return v;
+  if (depth >= lim.depth) return Array.isArray(v) ? `[${v.length} items]` : '{…}';
+  if (Array.isArray(v)) {
+    const out = v.slice(0, lim.items).map((x) => compactValue(x, depth + 1, lim));
+    if (v.length > lim.items) out.push(`[+${v.length - lim.items} more]`);
+    return out;
+  }
   const out = {};
-  for (const [k, v] of Object.entries(input || {})) {
-    if (typeof v === 'string') out[k] = v.length > 1500 ? v.slice(0, 1500) + '…' : v;
-    else if (Array.isArray(v)) out[k] = v.length > 30 ? `[${v.length} items]` : v;
-    else out[k] = v;
+  const keys = Object.keys(v);
+  for (const k of keys.slice(0, lim.keys)) out[k] = compactValue(v[k], depth + 1, lim);
+  if (keys.length > lim.keys) out['…'] = `+${keys.length - lim.keys} more keys`;
+  return out;
+}
+function compactInput(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const tiers = [
+    { top: 1500, nested: 300, items: 10, keys: 40, depth: 3 },
+    { top: 400, nested: 80, items: 4, keys: 20, depth: 2 },
+    { top: 120, nested: 40, items: 2, keys: 10, depth: 1 },
+  ];
+  let out;
+  for (const lim of tiers) {
+    out = compactValue(input, 0, lim);
+    if (JSON.stringify(out).length <= INPUT_CAP) return out;
   }
   return out;
 }
@@ -98,6 +128,25 @@ class Normalizer {
     this.toolOwner = new Map(); // tool_use_id (non-agent) -> worker id or null (foreman)
     this.sessionId = null;
     this.seenUsage = new Map(); // message id -> highest usage seen so far
+  }
+
+  // Is some ancestor of w a background worker that has not finished?
+  underLiveBackground(w) {
+    const seen = new Set();
+    for (let p = w.parent && this.workers.get(w.parent); p && !seen.has(p.id); p = p.parent && this.workers.get(p.parent)) {
+      seen.add(p.id);
+      if (p.background && !p.done) return true;
+    }
+    return false;
+  }
+
+  descendsFrom(w, ancestorId) {
+    const seen = new Set();
+    for (let p = w.parent; p && !seen.has(p); p = this.workers.get(p)?.parent) {
+      if (p === ancestorId) return true;
+      seen.add(p);
+    }
+    return false;
   }
 
   ownerOf(parentToolUseId) {
@@ -144,7 +193,7 @@ class Normalizer {
             // task_started without a visible tool_use (e.g. nested): register it now
             const pw = m.parent_task_id ? this.taskToWorker.get(m.parent_task_id) : null;
             const parentWorker = pw && this.workers.has(pw) ? pw : null;
-            this.workers.set(wid, { id: wid, taskId: m.task_id, done: false, background: !!m.is_backgrounded });
+            this.workers.set(wid, { id: wid, taskId: m.task_id, done: false, background: !!m.is_backgrounded, parent: parentWorker });
             push('worker.spawn', {
               workerId: wid, taskId: m.task_id, type: m.subagent_type || 'agent', description: m.description || 'Worker',
               prompt: m.prompt || '', background: !!m.is_backgrounded, depth: m.spawn_depth || (parentWorker ? 2 : 1), parentWorker,
@@ -178,6 +227,12 @@ class Normalizer {
             workerId: wid, status: m.status || 'completed', summary: m.summary || '',
             tokens: m.usage?.total_tokens ?? null, toolUses: m.usage?.tool_uses ?? null, durationMs: m.usage?.duration_ms ?? null,
           });
+          // Its foreground helpers cannot outlive it (normally their hand-backs came first): close any left open.
+          for (const x of this.workers.values()) {
+            if (x.done || x.background || !this.descendsFrom(x, wid) || this.underLiveBackground(x)) continue;
+            x.done = true;
+            push('worker.done', { workerId: x.id, status: m.status || 'completed', summary: '' });
+          }
           break;
         }
         default:
@@ -201,13 +256,14 @@ class Normalizer {
             if (known) {
               // task_started got here first and already spawned this worker: keep its task id and background flag.
               if (inp.run_in_background) known.background = true;
+              if (owner && !known.parent) known.parent = owner;
               push('worker.update', {
                 workerId: c.id, type: inp.subagent_type || 'general-purpose', description: inp.description || 'Worker',
                 prompt: inp.prompt || '', background: !!known.background, model: inp.model || null, parentWorker: owner,
               });
               continue;
             }
-            this.workers.set(c.id, { id: c.id, taskId: null, done: false, background: !!inp.run_in_background });
+            this.workers.set(c.id, { id: c.id, taskId: null, done: false, background: !!inp.run_in_background, parent: owner });
             push('worker.spawn', {
               workerId: c.id, type: inp.subagent_type || 'general-purpose', description: inp.description || 'Worker',
               prompt: inp.prompt || '', background: !!inp.run_in_background, model: inp.model || null,
@@ -265,10 +321,12 @@ class Normalizer {
           // launch-ack wording itself. Foreground reports often end with "agentId: ..." or mention "background".
           // An error is never a launch ack: a background launch that failed (unknown type, subagent limit, denied)
           // has no task and no notification coming, so it is handed back as failed right here.
-          const bgAck = !w.done && !c.is_error && (w.background || LAUNCH_ACK.test(text));
+          // A fast background worker can finish (task_notification) before its launch ack arrives: the ack is still
+          // never a report, it is just dropped.
+          const bgAck = !c.is_error && (w.background || LAUNCH_ACK.test(text));
           if (bgAck) {
             w.background = true;
-            push('worker.backgrounded', { workerId: tid });
+            if (!w.done) push('worker.backgrounded', { workerId: tid });
           } else {
             const fullText = Array.isArray(c.content) ? c.content.map((x) => x.text || '').join('\n') : String(c.content ?? '');
             push('worker.handback', { workerId: tid, isError: !!c.is_error, report: stripHandback(fullText).slice(0, 8000) });
@@ -314,9 +372,10 @@ class Normalizer {
         permissionDenials: (m.permission_denials || []).map((d) => d.tool_name || d.toolName || 'tool'),
         sessionId: m.session_id,
       });
-      // The turn is over: foreground workers are finished. Background workers keep running into later turns.
+      // The turn is over: foreground workers are finished. Background workers keep running into later turns, and so
+      // do the helpers they hired (foreground to their parent, but the parent is still running them).
       for (const w of this.workers.values()) {
-        if (!w.done && !w.background) { w.done = true; push('worker.done', { workerId: w.id, status: limitHit ? 'paused' : m.is_error ? 'failed' : 'completed', summary: '' }); }
+        if (!w.done && !w.background && !this.underLiveBackground(w)) { w.done = true; push('worker.done', { workerId: w.id, status: limitHit ? 'paused' : m.is_error ? 'failed' : 'completed', summary: '' }); }
       }
       return ev;
     }

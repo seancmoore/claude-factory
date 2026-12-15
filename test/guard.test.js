@@ -5,11 +5,34 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { spawn } = require('child_process');
+const net = require('net');
+const { spawn, spawnSync } = require('child_process');
 const g = require('../server/guard');
 
 const ROOT = path.join(__dirname, '..');
-let nextPort = 8961 + Math.floor(Math.random() * 30);
+const IS_WIN = process.platform === 'win32';
+// A port the OS says is free right now (listen on 0), so parallel test runs and other local apps never collide.
+const freePort = () => new Promise((resolve, reject) => {
+  const srv = net.createServer();
+  srv.unref();
+  srv.on('error', reject);
+  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+});
+// A stand-in for Claude Code that only records that it ran and fails. An empty or missing CLAUDE_BIN is not enough:
+// findClaude() then falls back to the developer's real, signed-in claude, so a regressed guard would spend money.
+function noClaude(dir) {
+  const marker = path.join(dir, 'claude-was-called.txt');
+  let bin;
+  if (IS_WIN) {
+    bin = path.join(dir, 'no-claude.cmd');
+    fs.writeFileSync(bin, '@echo called>>"%~dp0claude-was-called.txt"\r\n@exit /b 1\r\n');
+  } else {
+    bin = path.join(dir, 'no-claude');
+    fs.writeFileSync(bin, '#!/bin/sh\necho called >> "$(dirname "$0")/claude-was-called.txt"\nexit 1\n');
+    fs.chmodSync(bin, 0o755);
+  }
+  return { bin, marker };
+}
 
 // ---------- pure ----------
 test('normalizeGuard defaults, clamps and drops junk', () => {
@@ -141,22 +164,38 @@ function request(port, method, p, body) {
     r.end(data);
   });
 }
-async function startServer(dataDir) {
+async function startServer(t, dataDir) {
   const data = dataDir || fs.mkdtempSync(path.join(os.tmpdir(), 'cf-guard-'));
   const ws = path.join(data, 'ws');
   fs.mkdirSync(ws, { recursive: true });
-  const port = nextPort++;
-  // CLAUDE_BIN points nowhere real: these tests only run demos, which never start Claude Code.
+  const port = await freePort();
+  // These tests only run demos, which never start Claude Code: the stub proves it.
+  const fake = noClaude(data);
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: path.join(data, 'no-claude') },
+    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
-  let exited = false;
   proc.stdout.on('data', (d) => { log += d; });
   proc.stderr.on('data', (d) => { log += d; });
-  proc.on('exit', () => { exited = true; });
-  for (let i = 0; i < 100 && !log.includes('is open at'); i++) await wait(50);
+  const exited = new Promise((r) => (proc.exitCode != null ? r() : proc.once('exit', r)));
+  let stopped = false;
+  // Registered before the startup wait, so a slow or failed start still kills the child (whose pipes would otherwise
+  // keep this test process alive) and removes its folder.
+  async function stop({ keep } = {}) {
+    if (stopped) return;
+    stopped = true;
+    if (proc.exitCode == null) {
+      if (IS_WIN) spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      else proc.kill();
+      await exited;
+    }
+    const called = fs.existsSync(fake.marker);
+    if (!keep) fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    assert.equal(called, false, 'the server tried to start Claude Code');
+  }
+  t.after(() => stop());
+  for (let i = 0; i < 300 && !log.includes('is open at') && proc.exitCode == null; i++) await wait(50);
   assert.ok(log.includes('is open at'), 'server started: ' + log);
   const s = {
     port, data,
@@ -169,17 +208,14 @@ async function startServer(dataDir) {
       const t0 = Date.now();
       for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out\n' + log); await wait(100); }
     },
-    async stop({ keep } = {}) {
-      if (!exited) { proc.kill(); await new Promise((r) => (proc.exitCode != null ? r() : proc.on('exit', r))); }
-      if (!keep) { try { fs.rmSync(data, { recursive: true, force: true }); } catch { /* windows lag */ } }
-    },
+    stop,
   };
   return s;
 }
 const demo = (s, extra) => s.req('POST', '/api/jobs', { demo: true, prompt: 'rush hour', seed: 1, ...extra }).then((r) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.job; });
 
-test('a rush hour demo with a 50k token limit warns, then stops itself, and nothing works after the stop', async () => {
-  const s = await startServer();
+test('a rush hour demo with a 50k token limit warns, then stops itself, and nothing works after the stop', async (t) => {
+  const s = await startServer(t);
   try {
     const job = await demo(s, { guard: { maxTokens: 50000 } });
     assert.deepEqual(job.guard, { maxCostUsd: 0, maxTokens: 50000, maxMinutes: 0 });
@@ -206,8 +242,8 @@ test('a rush hour demo with a 50k token limit warns, then stops itself, and noth
   } finally { await s.stop(); }
 });
 
-test('the same demo with no limit still finishes done, and raising a live limit lets it finish', async () => {
-  const s = await startServer();
+test('the same demo with no limit still finishes done, and raising a live limit lets it finish', async (t) => {
+  const s = await startServer(t);
   try {
     const plain = await demo(s, { speed: 4 });
     assert.equal(plain.guard, null, 'a demo without a guard has none');
@@ -229,8 +265,8 @@ test('the same demo with no limit still finishes done, and raising a live limit 
   } finally { await s.stop(); }
 });
 
-test('lowering a live limit below what is used stops the shift at once', async () => {
-  const s = await startServer();
+test('lowering a live limit below what is used stops the shift at once', async (t) => {
+  const s = await startServer(t);
   try {
     const job = await demo(s, { guard: {} });
     await s.until(async () => (await s.events(job.id)).some((e) => e.kind === 'worker.usage'), 15000);
@@ -241,8 +277,8 @@ test('lowering a live limit below what is used stops the shift at once', async (
   } finally { await s.stop(); }
 });
 
-test('the limits setting is saved, cleaned, and survives a restart', async () => {
-  let s = await startServer();
+test('the limits setting is saved, cleaned, and survives a restart', async (t) => {
+  let s = await startServer(t);
   const data = s.data;
   try {
     assert.deepEqual((await s.state()).settings.guard, { maxCostUsd: 0, maxTokens: 0, maxMinutes: 0 });
@@ -251,9 +287,13 @@ test('the limits setting is saved, cleaned, and survives a restart', async () =>
     assert.deepEqual(put.body.settings.guard, { maxCostUsd: 5, maxTokens: 200000, maxMinutes: 0 });
     // Other settings leave it alone.
     await s.req('PUT', '/api/settings', { idleMinutes: 15 });
-    await wait(400); // config writes are async
+    // Config writes are async (tmp + rename): wait until both changes are on disk rather than guessing how long.
+    const cfgFile = path.join(data, 'config.json');
+    await s.until(() => {
+      try { const c = JSON.parse(fs.readFileSync(cfgFile, 'utf8')); return c.idleMinutes === 15 && c.guard && c.guard.maxTokens === 200000; } catch { return false; }
+    }, 15000);
     await s.stop({ keep: true });
-    s = await startServer(data);
+    s = await startServer(t, data);
     const st = await s.state();
     assert.deepEqual(st.settings.guard, { maxCostUsd: 5, maxTokens: 200000, maxMinutes: 0 });
     assert.equal(st.settings.idleMinutes, 15);

@@ -516,6 +516,8 @@ const STUCK_MAX = 4; // seconds of failed attempts before a worker sets off rega
 const DUE = 3.5; // seconds a walk should take at most, before lateness shortens it further
 const FADE = 0.5; // seconds a leaver takes to fade out on the street
 const WALKS = { goto: 1, break: 1, tool: 1, deliver: 1, exit: 1 }; // actions that start with a planned walk
+const TOOL_WAIT = 3; // seconds a worker waits for a full station once that tool is done or newer work is queued
+const BACKLOG_LAG = 10; // seconds behind the event stream at which a worker's backlog is collapsed (collapseBacklog)
 const TOOL_CAP = 600; // seconds a tool with no result and nothing queued after it is shown running before giving up
 
 export class FloorSim {
@@ -731,10 +733,16 @@ export class FloorSim {
         }
         w.desk = i; w.hasDesk = true;
       }
-      let target = lastTool ? this.claimSlot(w, lastTool.station) : null;
+      // They are posed at the station only while that tool is still what they are doing: it has no result yet, or
+      // nothing came after it. A tool that finished long ago (the report is being written since) leaves them at
+      // their desk, so a scrub or rebuild never replays an old failure or holds a spot live work needs.
+      const after = lastTool && lastTool !== w.cur ? w.queue.slice(w.queue.indexOf(lastTool) + 1) : w.queue;
+      const current = lastTool && (!lastTool.result || !after.some((q) => q.at != null || q.kind === 'think'));
+      let target = current ? this.claimSlot(w, lastTool.station) : null;
       if (target) {
         this.hold(w, target.claim);
-        w.cur = { ...lastTool, arrived: true, t: 0, target, walks: true };
+        // settled: a result it already had closes quietly (no second check mark, '!' or 'That failed').
+        w.cur = { ...lastTool, arrived: true, t: 0, target, walks: true, settled: !!lastTool.result };
         w.state = 'work';
         w.bubble = { text: lastTool.summary, kind: 'say', until: this.time + 999 };
       } else {
@@ -1127,6 +1135,7 @@ export class FloorSim {
     if (w.cur && w.cur.kind === 'break' && w.queue.length && !w.cur.cut) this.endBreak(w);
 
     if (!w.cur) {
+      if (lag > BACKLOG_LAG && w.queue.length > 1) this.collapseBacklog(w);
       w.cur = w.queue.shift() || null;
       // Work is already waiting for a new arrival: straight to the station, the desk can wait.
       while (w.cur && (w.cur.walkIn) && w.queue.some((q) => q.kind === 'tool' || q.kind === 'deliver')) w.cur = w.queue.shift() || null;
@@ -1188,22 +1197,7 @@ export class FloorSim {
         // A tool with no result yet keeps the worker at the station (builds and test runs take minutes). It is
         // only closed early when newer work is waiting for this worker, or after TOOL_CAP with no word at all.
         const resolved = a.result || (w.queue.length && a.t > 3.2) || a.t > TOOL_CAP;
-        if (a.t > minWork && resolved) {
-          if (!a.result) {
-            // Closed with no result yet (newer work is waiting, or TOOL_CAP ran out): no check mark. The tool is
-            // still running, so its result is shown where the worker is when it arrives (toolResult()).
-            if (a.toolId != null) (w.openTools = w.openTools || new Set()).add(a.toolId);
-            if (w.bubble) w.bubble.until = this.time + 0.9;
-          } else if (a.result === 'error') { this.floatText(w.x, w.y, '!', '#ff7a7a', 70); if (!this.quiet) this.burst(w.x, w.y, 'smoke', 8, 30); w.bubble = { text: 'That failed, adjusting', kind: 'err', until: this.time + 1.8 }; }
-          else {
-            this.floatText(w.x + 12, w.y, '✓', '#8ee6a8', 66);
-            if (w.bubble) w.bubble.until = this.time + 0.9;
-          }
-          const next = w.queue[0];
-          if (!(next && next.kind === 'tool' && next.station === a.station)) w.carry = null;
-          w.cur = null;
-          w.idleT = 0;
-        }
+        if (a.t > minWork && resolved) this.closeTool(w, a);
         break;
       }
       case 'think':
@@ -1234,6 +1228,47 @@ export class FloorSim {
       default:
         w.cur = null;
     }
+  }
+
+  // A tool is over for this worker: show how it went where they stand and move on. With no result yet (newer work
+  // is waiting, TOOL_CAP ran out, or the station never had room) there is no check mark: the tool is still running,
+  // so its result is shown where the worker is when it arrives (toolResult()). a.settled (settle()) closes quietly.
+  closeTool(w, a) {
+    const seen = w.state !== 'hidden';
+    if (!a.result) {
+      if (a.toolId != null) (w.openTools = w.openTools || new Set()).add(a.toolId);
+      if (w.bubble) w.bubble.until = this.time + 0.9;
+    } else if (a.settled || !seen) {
+      if (w.bubble) w.bubble.until = this.time + 0.9;
+    } else if (a.result === 'error') { this.floatText(w.x, w.y, '!', '#ff7a7a', 70); if (!this.quiet) this.burst(w.x, w.y, 'smoke', 8, 30); w.bubble = { text: 'That failed, adjusting', kind: 'err', until: this.time + 1.8 }; }
+    else {
+      this.floatText(w.x + 12, w.y, '✓', '#8ee6a8', 66);
+      if (w.bubble) w.bubble.until = this.time + 0.9;
+    }
+    const next = w.queue[0];
+    if (!(a.arrived && next && next.kind === 'tool' && next.station === a.station)) w.carry = null;
+    w.cur = null;
+    w.idleT = 0;
+  }
+  // A worker far behind the event stream (waited outside for a desk, or stuck behind a full station) does not play
+  // out every action of the past: only the latest tool is kept (older ones still waiting for a result go into
+  // w.openTools, so their result shows when it comes), thinks before it are dropped and a run of thinks becomes
+  // its last one. The walk in, the report and the clock-out are always kept.
+  collapseBacklog(w) {
+    const q = w.queue;
+    let last = -1;
+    for (let k = q.length - 1; k >= 0; k--) if (q[k].kind === 'tool') { last = k; break; }
+    const out = [];
+    for (let k = 0; k < q.length; k++) {
+      const a = q[k];
+      if (a.kind === 'tool' && k !== last) {
+        if (!a.result && a.toolId != null) (w.openTools = w.openTools || new Set()).add(a.toolId);
+        continue;
+      }
+      if (a.kind === 'think' && (k < last || (q[k + 1] && q[k + 1].kind === 'think'))) continue;
+      out.push(a);
+    }
+    w.queue = out;
   }
 
   beginAction(w, a) {
@@ -1284,6 +1319,14 @@ export class FloorSim {
     if (!a.target) {
       a.target = this.targetFor(w, a);
       if (!a.target) {
+        // The station is full. Waiting for it must not hold up the rest of this worker's day: once the tool has
+        // its result or newer work is queued, after TOOL_WAIT seconds it is closed where they stand and they move
+        // on. A lone tool still running keeps waiting for the next free spot (it is all they have to show).
+        if (a.kind === 'tool') {
+          if (a.waitFrom == null) a.waitFrom = this.time;
+          const newer = a.result || w.queue.some((q) => q.kind === 'tool' || q.kind === 'deliver');
+          if (newer && this.time - a.waitFrom >= TOOL_WAIT) { this.closeTool(w, a); return; }
+        }
         // The room is full. Wait at the desk (walking there first if need be) and take the next spot that frees up.
         const atDesk = w.spot && w.spot.desk != null;
         // (A finished worker without a desk waits where they are: hidden outside, or on the spot they hold.)

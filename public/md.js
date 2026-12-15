@@ -9,7 +9,8 @@ function inline(s) {
   const put = (html) => `\u0000${keep.push(html) - 1}\u0000`;
   s = esc(String(s ?? '').replace(/\u0000/g, ''));
   s = s.replace(/`([^`]+)`/g, (_, c) => put(`<code>${c}</code>`));
-  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, t, u) => `${put(`<a href="${u}" target="_blank" rel="noopener noreferrer">`)}${t}${put('</a>')}`);
+  // One level of balanced parentheses is allowed in the URL (Wikipedia: /wiki/Python_(programming_language)).
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/(?:[^()\s]|\([^()\s]*\))+)\)/g, (_, t, u) => `${put(`<a href="${u}" target="_blank" rel="noopener noreferrer">`)}${t}${put('</a>')}`);
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   return s.replace(/\u0000(\d+)\u0000/g, (_, n) => keep[n]);

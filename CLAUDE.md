@@ -48,6 +48,28 @@ Code pass 2 (2026-12-14), behavior worth knowing:
 - Render: no particles spawn while the blueprint is shown; the unused skyline theme's GPU texture is disposed; fewer
   per-frame allocations. Sound: a gesture that wakes audio re-arms the idle suspend.
 - CI: Linux and Windows on Node 18/22/24 gate; macOS on Node 22 is advisory; 10 min job timeout.
+Code pass 3 (2026-12-15), behavior worth knowing:
+- Server: `readBody` joins raw chunks before UTF-8 decoding; the cap is `BODY_MAX` = 2,000,000 bytes (one 413).
+  Ended shifts' parsed raw.jsonl lines are cached (`endedCache`, last 2 shifts, 60 s, checked by size + mtime).
+  Clock out during a usage-limit pause keeps the scheduled resume on purpose; Stop cancels it.
+- Normalizer: worker records keep their `parent`. A turn's `result` does not close foreground helpers under a still
+  running background worker; that worker's task_notification closes any it left open. A launch ack after a fast
+  background worker already finished is dropped. `compactInput` clips nested values too, in tiers, to about 6 KB of
+  JSON per event (full input stays in raw.jsonl). `summarize` tolerates a null input.
+- Crew: a factory-save can only grant or change hires up to the shift's tool level (Read only: research, Read +
+  edit: edit, Full: all); this closes the pass 2 gap. Left over: a Read only shift can still rewrite a read/research
+  hire's style/when. Crew caps above 32 load as 32 in the UI (server still accepts up to 64).
+- Sim: a full station no longer stalls a worker: once the tool has its result or newer work is queued, after
+  `TOOL_WAIT` (3 s) it closes where they stand (`closeTool()`). A worker more than `BACKLOG_LAG` (10 s) behind
+  collapses its queue to the latest tool (`collapseBacklog`). Open: tab-return catch-up still runs every sim in one
+  frame (scenes do not pass `catchupSlices` yet).
+- App: demo buttons have their own double-submit guard; an ended shift's cost shows `≈` when usage came after the last
+  result (`costTail`); ended Time is wall clock; replay dt is clamped to 250 ms; a replay seek keeps the selected
+  worker; tool timeline rows cache their HTML. md.js links allow one level of parentheses in the URL.
+- Render: `renderPortrait` waits for layout (never the 300x150 canvas default; `portraitSize()`); particles upload
+  only live slots via update ranges; the foreman tag and bubble hide when behind the camera.
+- Tests: server tests use `freePort()`, register cleanup before startup, and point `CLAUDE_BIN` at a stub that fails
+  loudly (`findClaude()` falls back to the real Claude when `CLAUDE_BIN` is empty or missing, so never use that). CI runs `npm test -- --test-timeout=120000`.
 
 Features 1 (2026-12-14): four add-on modules, each a separate `<script type="module">` in index.html that never
 imports from app.js (they read `window.factory` and click existing controls):

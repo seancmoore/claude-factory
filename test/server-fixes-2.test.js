@@ -6,11 +6,18 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { spawn } = require('child_process');
+const net = require('net');
+const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
-let nextPort = 8901 + Math.floor(Math.random() * 40);
+// A port the OS says is free right now (listen on 0), so parallel test runs and other local apps never collide.
+const freePort = () => new Promise((resolve, reject) => {
+  const srv = net.createServer();
+  srv.unref();
+  srv.on('error', reject);
+  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
+});
 
 // A fake Claude Code. Each stream-json user line gets init, an optional scripted opening, one assistant line and a
 // result, after FAKE_TURN_MS. FAKE_LIMIT_TEXT: every result is a usage-limit error with that text (FAKE_LIMIT_FIRST=1:
@@ -78,13 +85,13 @@ function request(port, method, p, body) {
   });
 }
 
-async function startServer(env = {}, prep) {
+async function startServer(t, env = {}, prep) {
   const fake = makeFake();
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-data2-'));
   const ws = path.join(data, 'ws');
   fs.mkdirSync(ws);
   if (prep) prep(data);
-  const port = nextPort++;
+  const port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
     env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FAKE_LINES: path.join(data, 'lines.txt'), ...env },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
@@ -93,8 +100,29 @@ async function startServer(env = {}, prep) {
   let exited = false;
   proc.stdout.on('data', (d) => { log += d; });
   proc.stderr.on('data', (d) => { log += d; });
+  const gone = new Promise((r) => (proc.exitCode != null ? r() : proc.once('exit', r)));
   proc.on('exit', () => { exited = true; });
-  for (let i = 0; i < 100 && !log.includes('is open at'); i++) await wait(50);
+  let stopped = false;
+  // Registered before the startup wait, so a slow or failed start still kills the child and removes its folders.
+  async function stop() {
+    if (stopped) return;
+    stopped = true;
+    if (proc.exitCode == null) {
+      // Stop every live shift through the API first: on Windows proc.kill() is TerminateProcess, so the server's
+      // own SIGTERM shutdown never runs and its fake claude children would be left holding the ws folder.
+      try {
+        const st = await request(port, 'GET', '/api/state');
+        for (const id of (st.body && st.body.live) || []) await request(port, 'POST', `/api/jobs/${id}/stop`).catch(() => {});
+        for (let i = 0; i < 50; i++) { const r = await request(port, 'GET', '/api/state'); if (!r.body.live || !r.body.live.length) break; await wait(60); }
+      } catch { /* server not answering: kill it anyway */ }
+      if (IS_WIN) spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      else proc.kill();
+      await gone;
+    }
+    for (const d of [data, fake.dir]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+  t.after(stop);
+  for (let i = 0; i < 300 && !log.includes('is open at') && proc.exitCode == null; i++) await wait(50);
   assert.ok(log.includes('is open at'), 'server started: ' + log);
   const s = {
     port, data, ws, proc,
@@ -108,18 +136,15 @@ async function startServer(env = {}, prep) {
       const t0 = Date.now();
       for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out\n' + log); await wait(60); }
     },
-    async stop() {
-      if (!exited) { proc.kill(); await new Promise((r) => (proc.exitCode != null ? r() : proc.on('exit', r))); }
-      for (const d of [data, fake.dir]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { /* windows lag */ } }
-    },
+    stop,
   };
   return s;
 }
 const start = (s, body) => s.req('POST', '/api/jobs', { prompt: 'find me a jacket', cwd: s.ws, ...body }).then((r) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.job.id; });
 
-test('a crew.json that cannot be saved neither crashes the server nor fails the request', async () => {
+test('a crew.json that cannot be saved neither crashes the server nor fails the request', async (t) => {
   // crew.json is a directory: every rename onto it fails, like EPERM on Windows while another program holds it open.
-  const s = await startServer({ FAKE_HIRE: 'stingy-shopper', FAKE_TURN_MS: '60000' }, (data) => fs.mkdirSync(path.join(data, 'crew.json')));
+  const s = await startServer(t, { FAKE_HIRE: 'stingy-shopper', FAKE_TURN_MS: '60000' }, (data) => fs.mkdirSync(path.join(data, 'crew.json')));
   try {
     const crew = (await s.state()).crew;
     const put = await s.req('PUT', '/api/crew', { crew });
@@ -135,8 +160,8 @@ test('a crew.json that cannot be saved neither crashes the server nor fails the 
   } finally { await s.stop(); }
 });
 
-test('auto-resume after a reset time in the past waits at least the floor instead of firing every second', async () => {
-  const s = await startServer({ FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800' });
+test('auto-resume after a reset time in the past waits at least the floor instead of firing every second', async (t) => {
+  const s = await startServer(t, { FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800' });
   try {
     const id = await start(s);
     const entry = await s.until(async () => (await s.state()).schedule.find((e) => e.jobId === id));
@@ -148,8 +173,8 @@ test('auto-resume after a reset time in the past waits at least the floor instea
   } finally { await s.stop(); }
 });
 
-test('auto-resume backs off and gives up after repeated limits', async () => {
-  const s = await startServer({ FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800', FACTORY_RESUME_MIN_MS: '100' });
+test('auto-resume backs off and gives up after repeated limits', async (t) => {
+  const s = await startServer(t, { FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800', FACTORY_RESUME_MIN_MS: '100' });
   try {
     const id = await start(s);
     // 100 ms floor doubling: 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 s (each at least the 1 s timer floor), then it stops.
@@ -162,8 +187,8 @@ test('auto-resume backs off and gives up after repeated limits', async () => {
   } finally { await s.stop(); }
 });
 
-test('"Resume now" reports a resume that could not start and keeps the pending entry', async () => {
-  const s = await startServer({ FAKE_LIMIT_TEXT: "You've hit your session limit · resets in 30m", FAKE_LIMIT_FIRST: '1' });
+test('"Resume now" reports a resume that could not start and keeps the pending entry', async (t) => {
+  const s = await startServer(t, { FAKE_LIMIT_TEXT: "You've hit your session limit · resets in 30m", FAKE_LIMIT_FIRST: '1' });
   try {
     const cwd = path.join(s.data, 'gone');
     fs.mkdirSync(cwd);
@@ -179,8 +204,8 @@ test('"Resume now" reports a resume that could not start and keeps the pending e
   } finally { await s.stop(); }
 });
 
-test('cancelling a pending resume clears the pause: the shift then ends as a plain close, not a limit pause', async () => {
-  const s = await startServer({ FAKE_LIMIT_TEXT: "You've hit your session limit · resets in 30m", FAKE_LIMIT_FIRST: '1' });
+test('cancelling a pending resume clears the pause: the shift then ends as a plain close, not a limit pause', async (t) => {
+  const s = await startServer(t, { FAKE_LIMIT_TEXT: "You've hit your session limit · resets in 30m", FAKE_LIMIT_FIRST: '1' });
   try {
     const id = await start(s);
     const entry = await s.until(async () => (await s.state()).schedule.find((e) => e.jobId === id));
@@ -193,8 +218,8 @@ test('cancelling a pending resume clears the pause: the shift then ends as a pla
   } finally { await s.stop(); }
 });
 
-test('?after keeps an event whose tool input holds nested seq and t keys; transcripts of a live shift stay current', async () => {
-  const s = await startServer({ FAKE_NESTED: '1' });
+test('?after keeps an event whose tool input holds nested seq and t keys; transcripts of a live shift stay current', async (t) => {
+  const s = await startServer(t, { FAKE_NESTED: '1' });
   try {
     const id = await start(s);
     await s.until(async () => (await s.job(id)).status === 'waiting');

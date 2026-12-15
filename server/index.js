@@ -499,6 +499,7 @@ function runReal(body, extra = {}) {
   proc.on('error', (e) => endRun(run, 'failed', { error: `Could not start Claude Code (${CLAUDE}): ${e.message}` }));
   proc.on('close', (code) => {
     // A shift closed while it waits out a usage limit is not a failure: its scheduled resume picks it back up.
+    // Clock out during a pause keeps the resume too (by design, see server-fixes-1); Stop is what cancels it.
     const limitPause = !!run.meta.pausedUntil && !run.stopping;
     const status = run.stopping ? 'stopped' : limitPause ? 'done' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError ? 'done' : 'failed';
     const reason = limitPause ? 'limit' : run.closing || undefined;
@@ -681,12 +682,45 @@ for (const e of schedule) armSchedule(e);
 const SEQ_TAIL = /,"seq":(\d+),"t":-?\d+,"job":"[\w-]+"\}\s*$/;
 // The transcript sheet polls a live shift every few seconds, and a real raw.jsonl runs to tens of MB. A live shift's
 // parsed lines are cached and only the bytes written since the last read are read and parsed. The entry goes when
-// the shift ends, when its files are removed, or after RAW_CACHE_TTL without a read. Ended shifts are read whole.
+// the shift ends, when its files are removed, or after RAW_CACHE_TTL without a read. Ended shifts: see endedCache.
 const rawCache = new Map(); // jobId -> { offset, partial: Buffer, lines: object[], chain: Promise, timer }
 const RAW_CACHE_TTL = 60000;
+// Ended shifts: the Files changed sheet asks for the foreman and then every worker of one shift, so the last
+// ENDED_CACHE_MAX parsed files are kept for RAW_CACHE_TTL after their last read, checked against the file's size and
+// mtime, and concurrent reads of one file share a single parse.
+const endedCache = new Map(); // jobId -> { size, mtimeMs, promise, timer } (Map order = least recently used first)
+const ENDED_CACHE_MAX = 2;
+function dropEndedCache(id, only) {
+  const e = endedCache.get(id);
+  if (e && (!only || e === only)) { clearTimeout(e.timer); endedCache.delete(id); }
+}
 function dropRawCache(id) {
   const c = rawCache.get(id);
   if (c) { clearTimeout(c.timer); rawCache.delete(id); }
+  dropEndedCache(id);
+}
+async function endedRawLines(id, f) {
+  const st = await fs.promises.stat(f);
+  let e = endedCache.get(id);
+  if (!e || e.size !== st.size || e.mtimeMs !== st.mtimeMs) {
+    dropEndedCache(id);
+    const entry = { size: st.size, mtimeMs: st.mtimeMs, timer: null, promise: null };
+    entry.promise = fs.promises.readFile(f).then((buf) => {
+      const out = [];
+      const rest = parseRawBuffer(buf, out);
+      parseRawBuffer(Buffer.concat([rest, Buffer.from('\n')]), out);
+      return out;
+    });
+    entry.promise.catch(() => dropEndedCache(id, entry));
+    e = entry;
+  }
+  endedCache.delete(id);
+  endedCache.set(id, e); // most recently used last
+  clearTimeout(e.timer);
+  e.timer = setTimeout(() => dropEndedCache(id, e), RAW_CACHE_TTL);
+  e.timer.unref?.();
+  while (endedCache.size > ENDED_CACHE_MAX) dropEndedCache(endedCache.keys().next().value);
+  return e.promise;
 }
 // Parses every complete line of buf into out; returns the unfinished last line.
 function parseRawBuffer(buf, out) {
@@ -701,12 +735,7 @@ function parseRawBuffer(buf, out) {
 }
 async function rawLinesOf(id) {
   const f = path.join(JOBS, id + '.raw.jsonl');
-  if (!live.has(id)) {
-    const out = [];
-    const rest = parseRawBuffer(await fs.promises.readFile(f), out);
-    parseRawBuffer(Buffer.concat([rest, Buffer.from('\n')]), out);
-    return out;
-  }
+  if (!live.has(id)) return endedRawLines(id, f);
   let c = rawCache.get(id);
   if (!c) rawCache.set(id, (c = { offset: 0, partial: Buffer.alloc(0), lines: [], chain: Promise.resolve(), timer: null }));
   clearTimeout(c.timer);
@@ -746,11 +775,22 @@ function okMutation(req) {
   if (!o) return true;
   try { return ALLOWED_HOSTS.has(new URL(o).host.toLowerCase()); } catch { return false; }
 }
+const BODY_MAX = 2000000; // bytes (a 500k-character prompt of non-ASCII text still fits)
 function readBody(req) {
   return new Promise((resolve, reject) => {
-    let s = '';
-    req.on('data', (d) => { s += d; if (s.length > 500000) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } });
+    // Buffers are joined before decoding, so a UTF-8 character split across two chunks survives.
+    const chunks = [];
+    let bytes = 0;
+    let tooBig = false;
+    req.on('data', (d) => {
+      if (tooBig) return;
+      bytes += d.length;
+      if (bytes > BODY_MAX) { tooBig = true; reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); return; }
+      chunks.push(d);
+    });
     req.on('end', () => {
+      if (tooBig) return;
+      const s = Buffer.concat(chunks).toString('utf8');
       let v;
       try { v = s ? JSON.parse(s) : {}; } catch (e) { return reject(Object.assign(e, { status: 400 })); }
       if (!v || typeof v !== 'object' || Array.isArray(v)) return reject(Object.assign(new Error('Body must be a JSON object'), { status: 400 }));

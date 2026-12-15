@@ -11,6 +11,21 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 
 const SERVER = path.join(__dirname, '..', 'server', 'index.js');
+// A stand-in for Claude Code that only records that it ran and fails. An empty CLAUDE_BIN is not enough: findClaude()
+// then falls back to the developer's real, signed-in claude, so a regressed guard here would start a paid session.
+function noClaude(dir) {
+  const marker = path.join(dir, 'claude-was-called.txt');
+  let bin;
+  if (process.platform === 'win32') {
+    bin = path.join(dir, 'no-claude.cmd');
+    fs.writeFileSync(bin, '@echo called>>"%~dp0claude-was-called.txt"\r\n@exit /b 1\r\n');
+  } else {
+    bin = path.join(dir, 'no-claude');
+    fs.writeFileSync(bin, '#!/bin/sh\necho called >> "$(dirname "$0")/claude-was-called.txt"\nexit 1\n');
+    fs.chmodSync(bin, 0o755);
+  }
+  return { bin, marker };
+}
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const freePort = () => new Promise((resolve, reject) => {
@@ -60,8 +75,9 @@ function firstFrame(port) {
 async function startServer(t) {
   const port = await freePort();
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-http2-'));
+  const fake = noClaude(tmp);
   const child = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: '' },
+    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: fake.bin },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
@@ -73,7 +89,9 @@ async function startServer(t) {
       child.kill();
       await gone;
     }
+    const called = fs.existsSync(fake.marker);
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    assert.equal(called, false, 'the server tried to start Claude Code');
   });
   for (let i = 0; i < 150; i++) {
     if (child.exitCode != null) break;

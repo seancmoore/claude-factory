@@ -82,7 +82,7 @@ const SEED_PROFILES = [
 const str = (v, n) => String(v ?? '').slice(0, n);
 
 function cleanHire(h) {
-  if (!h || !SLUG.test(String(h.id || ''))) throw new Error(`Worker id must be lowercase letters, numbers and dashes (got "${h && h.id}")`);
+  if (!h || typeof h.id !== 'string' || !SLUG.test(h.id)) throw new Error(`Worker id must be lowercase letters, numbers and dashes (got "${h && h.id}")`);
   if (['general-purpose', 'explore', 'plan', 'web-fetch', 'claude'].includes(h.id.toLowerCase())) throw new Error(`"${h.id}" is a built-in worker type; pick another id`);
   const name = str(h.name, 30).trim();
   if (!name) throw new Error('Every worker needs a name');
@@ -101,13 +101,13 @@ function cleanHire(h) {
 }
 
 function cleanProfile(p, hireIds) {
-  if (!p || !SLUG.test(String(p.id || ''))) throw new Error('Profile id must be lowercase letters, numbers and dashes');
+  if (!p || typeof p.id !== 'string' || !SLUG.test(p.id)) throw new Error('Profile id must be lowercase letters, numbers and dashes');
   return {
     id: p.id,
     name: str(p.name, 40).trim() || p.id,
     icon: str(p.icon, 8) || '🏭',
     brief: str(p.brief, 3000).trim(),
-    crew: [...new Set((Array.isArray(p.crew) ? p.crew : []).filter((c) => hireIds.has(c)))],
+    crew: [...new Set((Array.isArray(p.crew) ? p.crew : []).filter((c) => typeof c === 'string' && hireIds.has(c)))],
     onlyCrew: !!p.onlyCrew,
     mode: ['readonly', 'edits', 'full'].includes(p.mode) ? p.mode : 'readonly',
     model: str(p.model, 60),
@@ -205,7 +205,7 @@ function savePromptLines() {
     '{"factory": {"id": "sneaker-shopping", "name": "Sneaker shopping", "icon": "👟", "brief": "What this factory is for and the rules every shift should follow.", "crew": ["sneaker-scout", "resale-checker"], "onlyCrew": false, "mode": "readonly"},',
     ' "hires": [{"id": "sneaker-scout", "name": "Scout", "title": "Sneaker deal scout", "when": "When to hire this worker.", "style": "Their personality, method and rules, written as instructions to them.", "tools": "research", "model": "", "color": "blue", "hat": "cap"}]}',
     FENCE,
-    `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}. model is "", haiku, sonnet or opus. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly or edits (only the owner can give a factory full access or a folder, in the Hiring hall). Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
+    `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}, and a save can only give what this shift's own access allows (Read only: read or research; Read + edit: up to edit; all only from a Full access shift). model is "", haiku, sonnet or opus. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly or edits (only the owner can give a factory full access or a folder, in the Hiring hall). Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
   ];
 }
 
@@ -260,18 +260,26 @@ function extractSaves(text) {
 
 const MODE_RANK = { readonly: 0, edits: 1, full: 2 };
 const MODE_OF = ['readonly', 'edits', 'full'];
+// How much a hire's toolset can do, and the most a factory-save from a shift of each mode may grant or touch:
+// a Read only shift up to research, Read + edit up to edit, only Full may give or change a worker with every tool.
+const TOOL_RANK = { read: 0, research: 1, edit: 2, all: 3 };
+const TOOL_CAP = [TOOL_RANK.research, TOOL_RANK.edit, TOOL_RANK.all];
+const TOOL_WHAT = { edit: 'can edit files', all: 'can use every tool' };
 
 // Merge a factory-save payload into the crew doc. Returns { crew, hires, factory } or throws.
 // A save comes from model output (which may have read untrusted pages), so it can never raise a factory's access
 // above the shift's own mode (opts.maxMode) and never to Full, and it cannot set a factory's folder: only the owner
 // sets those in the Hiring hall. Existing access and folder are kept.
 // It also cannot change anything that runs with more access than the shift had: a factory above the shift's mode
-// (except to lower its mode), a worker on such a factory, or (below Full) a worker that inherits every tool.
-// New workers and factories are still fine.
+// (except to lower its mode), a worker on such a factory, or a worker whose toolset is above the shift's (TOOL_CAP),
+// and it cannot give any worker, new or old, a toolset above the shift's. Otherwise a Read only shift that read an
+// untrusted page could plant a worker with every tool that a later Full (Auto) shift puts on call.
+// New workers and factories within those limits are still fine.
 function applySave(crew, data, { maxMode = 'edits' } = {}) {
   if (!data || typeof data !== 'object') throw new Error('Expected a JSON object');
   const next = JSON.parse(JSON.stringify(crew));
   const shiftRank = Object.hasOwn(MODE_RANK, maxMode) ? MODE_RANK[maxMode] : 0;
+  const toolCap = TOOL_CAP[shiftRank];
   const above = next.profiles.filter((p) => (MODE_RANK[p.mode] ?? 0) > shiftRank);
   const refuse = (what) => { throw new Error(`${what} has more access than this shift, so only the owner can change it in the Hiring hall`); };
   const savedHires = [];
@@ -282,7 +290,10 @@ function applySave(crew, data, { maxMode = 'edits' } = {}) {
       const old = next.hires[i];
       const on = above.find((p) => p.crew.includes(old.id));
       if (on) refuse(`Worker "${old.id}" is on factory "${on.id}", which`);
-      if (shiftRank < MODE_RANK.full && (old.tools === 'all' || h.tools === 'all')) refuse(`Worker "${old.id}" can use every tool, which`);
+      if ((TOOL_RANK[old.tools] ?? 0) > toolCap) refuse(`Worker "${old.id}" ${TOOL_WHAT[old.tools]}, which`);
+    }
+    if (Object.hasOwn(TOOL_RANK, h.tools) && TOOL_RANK[h.tools] > toolCap) {
+      refuse(`A worker that ${TOOL_WHAT[h.tools]} (asked for "${String(h.id)}")`);
     }
     const merged = i === -1 ? { ...h } : { ...next.hires[i], ...h, stats: next.hires[i].stats };
     if (i === -1 && merged.name) {
@@ -316,7 +327,7 @@ function applySave(crew, data, { maxMode = 'edits' } = {}) {
   const cleaned = cleanCrew(next);
   if (factory) {
     const p = cleaned.profiles.find((x) => x.id === factory);
-    const missing = (data.factory.crew || []).filter((id) => !p.crew.includes(id));
+    const missing = (Array.isArray(data.factory.crew) ? data.factory.crew : []).filter((id) => !p.crew.includes(id));
     if (missing.length) throw new Error(`Factory crew lists unknown worker ids: ${missing.join(', ')}`);
   }
   return { crew: cleaned, hires: savedHires, factory };

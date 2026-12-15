@@ -26,7 +26,7 @@ const S = {
 // What the foreman himself did this shift, for his panel: tool calls, messages and hires in order.
 function freshForeman() { return { model: '', orders: 0, numTurns: null, items: [] }; }
 function freshStats() {
-  return { tools: 0, tokensOut: 0, tokensIn: 0, cost: null, startAt: Date.now(), endAt: null, durationMs: null, byStation: {}, foremanTools: 0, foremanUsage: [], factor: {} };
+  return { tools: 0, tokensOut: 0, tokensIn: 0, cost: null, costTail: false, startAt: Date.now(), endAt: null, durationMs: null, byStation: {}, foremanTools: 0, foremanUsage: [], factor: {} };
 }
 
 // ---------- cost estimates ----------
@@ -510,6 +510,7 @@ function panelApply(tr, ev) {
       break;
     }
     case 'foreman.usage':
+      st.costTail = true; // spent after the last reported cost (a stopped turn never reports its own)
       st.tokensOut += ev.output || 0;
       st.foremanUsage.push(ev);
       if (ev.model && !S.foreman.model) S.foreman.model = ev.model;
@@ -555,6 +556,7 @@ function panelApply(tr, ev) {
     case 'worker.usage': {
       const w = S.workers.get(ev.workerId);
       if (w) { w.usage.push(ev); if (ev.model && !w.model) w.model = ev.model; }
+      st.costTail = true;
       break;
     }
     case 'worker.tool': {
@@ -609,6 +611,7 @@ function panelApply(tr, ev) {
     case 'job.result': {
       endThinking();
       st.cost = ev.costUsd;
+      st.costTail = false;
       st.durationMs = ev.durationMs;
       // Calibrate per-model cost factors so worker costs add up to what Claude Code reports.
       if (ev.modelUsage) {
@@ -772,7 +775,7 @@ function renderPanels() {
   $('stTokens').textContent = fmtNum(st.tokensOut + sumWorkerTokens());
   const live = S.meta && !S.ended && S.meta.status === 'running';
   if (S.meta?.demo) $('stCost').textContent = 'demo';
-  else if (st.cost != null && !live) $('stCost').textContent = '$' + st.cost.toFixed(2);
+  else if (st.cost != null && !live && !st.costTail) $('stCost').textContent = '$' + st.cost.toFixed(2);
   else if (S.meta) { const est = Math.max(st.cost || 0, liveCostEstimate()); $('stCost').textContent = est ? '≈$' + est.toFixed(2) : '…'; }
   else $('stCost').textContent = '$0.00';
   if (S.rate && S.rate.fiveHour != null) {
@@ -873,7 +876,7 @@ function renderRoster(working, st) {
     const body = `<div class="task">${esc(w.description)}</div>
         <div class="now">${esc(w.activity || '')}</div>
         ${mini ? `<div class="mini">${mini}</div>` : ''}
-        <div class="meta"><span>${tools.length} tools</span><span>${w.tokens ? fmtNum(w.tokens) + ' tok' : ''}</span>${cost != null ? `<span title="Estimated share of the shift cost">${S.ended || st.cost != null ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
+        <div class="meta"><span>${tools.length} tools</span><span>${w.tokens ? fmtNum(w.tokens) + ' tok' : ''}</span>${cost != null ? `<span title="Estimated share of the shift cost">${(S.ended || st.cost != null) && !st.costTail ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
     if (setHTML(c.bodyEl, body)) { c.timeEl = c.bodyEl.querySelector('.el'); c.time = null; }
     const time = elapsed(w);
     if (c.time !== time && c.timeEl) { c.timeEl.textContent = time; c.time = time; }
@@ -938,7 +941,8 @@ function renderStatus() {
   const canResume = S.mode !== 'replay' && m && S.ended && !m.demo && m.sessionId;
   $('resumeRow').classList.toggle('hidden', !canResume);
   if (canResume) $('resumeHint').textContent = `(${shortPath(m.cwd)})`;
-  const ms = S.mode === 'replay' ? S.replay?.head || 0 : st().durationMs != null && S.ended ? st().durationMs : m ? (S.ended ? (st().endAt || Date.now()) : Date.now()) - st().startAt : 0;
+  // An ended shift's Time is its wall-clock length, like the shift log: a result's duration_ms covers one turn only.
+  const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : Date.now()) - st().startAt : 0;
   $('stTime').textContent = fmtDur(ms);
 }
 const st = () => S.stats || freshStats();
@@ -988,10 +992,15 @@ function timelineHtml(items, openIds) {
       const h = S.workers.get(t.workerId);
       return h ? `<div class="tl" data-w="${esc(h.id)}" style="cursor:pointer"><summary><i class="dot" style="background:${h.color}"></i><span class="nm">Hired</span><span class="sm">${esc(h.name)} · ${esc(h.description)}</span></summary></div>` : '';
     }
+    // A tool row only changes with its status, result preview, open state or position: reuse its HTML (no
+    // JSON.stringify of every input on every frame while a panel is open).
+    const open = openIds.has(String(i));
+    if (t._h && t._hs === t.status && t._hp === t.preview && t._ho === open && t._hi === i) return t._h;
     const stc = (STATIONS[t.station] || STATIONS.switchboard);
     const stIcon = t.status === 'ok' ? '<span class="ok">✓</span>' : t.status === 'error' ? '<span class="bad">✕</span>' : '<span class="run">…</span>';
-    return `<details class="tl" data-k="${i}" ${openIds.has(String(i)) ? 'open' : ''}><summary><i class="dot" style="background:${stc.tint}"></i><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span>${stIcon}</summary>
-      <pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</details>`;
+    t._hs = t.status; t._hp = t.preview; t._ho = open; t._hi = i;
+    return (t._h = `<details class="tl" data-k="${i}" ${open ? 'open' : ''}><summary><i class="dot" style="background:${stc.tint}"></i><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span>${stIcon}</summary>
+      <pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</details>`);
   }).join('');
 }
 
@@ -1197,6 +1206,9 @@ const opt = {
   cwd: $('optCwd'), model: $('optModel'), mode: $('optMode'), workers: $('optWorkers'), delegate: $('optDelegate'), profile: $('optProfile'),
 };
 const crewLabel = (v) => (+v >= 33 ? '∞' : String(v));
+// The slider runs 1..32 with 33 meaning no cap. A saved cap above 32 (older factories allowed 64) becomes 32, never
+// the 33 the browser would clamp it to, which would send 0 = no cap at all.
+const crewSlider = (n) => (+n > 0 ? Math.min(32, Math.round(+n)) : 33);
 opt.model.value = store.get('model', '');
 opt.mode.value = store.get('mode', 'readonly');
 opt.workers.value = store.get('workers', 4);
@@ -1220,7 +1232,7 @@ function applyProfileDefaults() {
   if (!p) return;
   opt.mode.value = p.mode; store.set('mode', p.mode);
   if (p.model !== undefined) { opt.model.value = [...opt.model.options].some((o) => o.value === p.model) ? p.model : ''; store.set('model', opt.model.value); }
-  if (p.maxWorkers != null) { opt.workers.value = p.maxWorkers === 0 ? 33 : p.maxWorkers; opt.workers.oninput(); }
+  if (p.maxWorkers != null) { opt.workers.value = crewSlider(p.maxWorkers); opt.workers.oninput(); }
   if (p.cwd) { opt.cwd.value = p.cwd; store.set('cwd', p.cwd); }
 }
 
@@ -1290,7 +1302,18 @@ $('btnNew').onclick = async () => {
 };
 // ?seed=123 in the address bar makes every demo started from this tab repeatable.
 const urlSeed = new URLSearchParams(location.search).get('seed');
+// demoStarting: a double click on a demo button (or the button plus Enter) must not start two demo shifts.
+let demoStarting = false;
 async function startDemo(o = {}) {
+  if (demoStarting) return;
+  demoStarting = true;
+  for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = true;
+  try { await startDemoOnce(o); } finally {
+    demoStarting = false;
+    for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = false;
+  }
+}
+async function startDemoOnce(o) {
   if (S.mode === 'replay') exitReplay(true);
   const prompt = $('prompt').value.trim();
   const armed = S.armedDemo && S.armedDemo.prompt === prompt ? S.armedDemo : null;
@@ -1324,7 +1347,7 @@ function runAgain(j) {
     if (has(opt.mode, j.mode)) { opt.mode.value = j.mode; store.set('mode', j.mode); }
     opt.model.value = has(opt.model, j.model || '') ? j.model || '' : ''; store.set('model', opt.model.value);
     if (j.cwd) { opt.cwd.value = j.cwd; store.set('cwd', j.cwd); }
-    if (j.maxWorkers != null) { opt.workers.value = j.maxWorkers === 0 ? 33 : j.maxWorkers; opt.workers.oninput(); }
+    if (j.maxWorkers != null) { opt.workers.value = crewSlider(j.maxWorkers); opt.workers.oninput(); }
     if (j.delegate != null) { opt.delegate.checked = !!j.delegate; store.set('delegate', opt.delegate.checked); }
     ticker(liveShiftOpen() ? 'Order loaded. Send adds it to the open shift; New shift runs it on its own.' : 'Order and settings loaded. Nothing was sent.', '#e2bd6a');
   }
@@ -1448,10 +1471,16 @@ function exitReplay(silent) {
 function seek(ms) {
   const R = S.replay;
   const upto = R.events.filter((e) => e.t <= ms);
+  // The rebuild drops the selection and follow; a chapter jump keeps the worker you were watching (if hired by then).
+  const prev = S.selected, wasFollow = scenes.some((s) => s.followMode);
   loadTrack(R.track, upto); // floor: reset, fast-forward, settle. Panels: rebuilt.
   R.i = upto.length;
   R.head = ms;
   S.stats.startAt = Date.now() - ms;
+  if (prev && viewed(R.track) && (prev === 'foreman' || S.workers.has(prev))) {
+    if (wasFollow) selectWorker(prev);
+    else { S.selected = prev; views.set('selected', prev); $('detail').classList.remove('hidden'); markDirty(); }
+  }
   updateReplayUI();
 }
 function setReplaySpeed(s) {
@@ -1468,7 +1497,9 @@ function updateReplayUI() {
 }
 let lastTick = performance.now();
 function replayTick(now) {
-  const dt = now - lastTick;
+  // Clamped: rAF stops in a hidden tab, and the first frame back must not dump minutes of replay (every log line,
+  // ticker and cue at once). A hidden replay simply pauses where it was.
+  const dt = Math.min(250, Math.max(0, now - lastTick));
   lastTick = now;
   const R = S.replay;
   if (S.mode === 'replay' && R && R.events && R.playing && !S.scrubbing) {
@@ -1601,7 +1632,7 @@ function renderFactories(body) {
         <div class="frow">
           <label class="field"><span>Default access</span><select id="pfMode">${['readonly', 'edits', 'full'].map((m) => `<option value="${m}" ${d.mode === m ? 'selected' : ''}>${{ readonly: 'Read only', edits: 'Read + edit files', full: 'Full (commands too)' }[m]}</option>`).join('')}</select></label>
           <label class="field"><span>Default model</span><select id="pfModel">${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select></label>
-          <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="64" value="${d.maxWorkers}" title="0 = no cap"></label>
+          <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="32" value="${d.maxWorkers}" title="0 = no cap"></label>
         </div>
         <label class="field"><span>Default folder <em class="muted">· optional</em></span><input id="pfCwd" value="${esc(d.cwd)}" placeholder="${esc(S.defaultCwd)}" spellcheck="false"></label>
         <div class="sec-h"><b>Saved crew on call</b><label class="toggle small"><input type="checkbox" id="pfOnly" ${d.onlyCrew ? 'checked' : ''}><span>Only hire these</span></label></div>
@@ -1624,7 +1655,7 @@ function renderFactories(body) {
   const read = () => {
     markHallDirty();
     d.icon = $('pfIcon').value.trim() || '🏭'; d.name = $('pfName').value.trim(); d.brief = $('pfBrief').value; d.mode = $('pfMode').value; d.model = $('pfModel').value;
-    d.maxWorkers = Math.max(0, Math.min(64, +$('pfMax').value || 0)); d.cwd = $('pfCwd').value.trim(); d.onlyCrew = $('pfOnly').checked;
+    d.maxWorkers = Math.max(0, Math.min(32, +$('pfMax').value || 0)); d.cwd = $('pfCwd').value.trim(); d.onlyCrew = $('pfOnly').checked;
     d.crew = [...body.querySelectorAll('.crew-pick input:checked')].map((i) => i.dataset.h);
   };
   body.querySelectorAll('.crew-pick input').forEach((i) => (i.onchange = () => { i.closest('.cp').classList.toggle('on', i.checked); read(); }));
