@@ -11,12 +11,16 @@
 // resolution by the vendored three.js tilt-shift shaders (two 9-tap passes, their blur spread re-aimed at a focus
 // band instead of a focus line), and the grade mixes the blur in above and below the band. `tilt` (0..1) is set by
 // scene3d.js every frame and eases in and out with the camera flight; at 0 the two passes are skipped.
+// The painted sky is kept out of it (visual round 8): the grade traces each pixel's view ray to skyline.js's backdrop
+// cylinder (`SKY.radius`, `SKY.horizon`) and keeps only `skyBlur` (15 %) of the blur above the painted horizon, so the
+// moon and the clouds stay legible instead of smearing into a bright band.
 
 import * as THREE from './vendor/three.module.js';
 import { GTAOPass } from './vendor/addons/postprocessing/GTAOPass.js';
 import { FullScreenQuad } from './vendor/addons/postprocessing/Pass.js';
 import { HorizontalTiltShiftShader } from './vendor/addons/shaders/HorizontalTiltShiftShader.js';
 import { VerticalTiltShiftShader } from './vendor/addons/shaders/VerticalTiltShiftShader.js';
+import { SKY } from './skyline.js';
 
 // The vendored shaders blur by distance from one line (r); here the spread is 0 inside the band [uLo, uHi] (vUv.y,
 // 0 = bottom) and ramps to full over uRamp outside it.
@@ -56,6 +60,11 @@ const GradeShader = {
     tBlur: { value: null },
     uTilt: { value: 0 },
     uBand: { value: new THREE.Vector3(0.2, 0.6, 0.25) }, // lo, hi, ramp (vUv.y)
+    // the painted sky (skyline.js): radius and horizon height of the backdrop cylinder, the share of the blur kept
+    // above its horizon, and 1 when known. The backdrop is soft already; blurring it smeared the clouds into a band.
+    uSky: { value: new THREE.Vector4(62, 1.6, 0.15, 0) },
+    uInvProj: { value: new THREE.Matrix4() },
+    uCamWorld: { value: new THREE.Matrix4() },
   },
   vertexShader: /* glsl */`
     precision highp float;
@@ -79,6 +88,15 @@ const GradeShader = {
       return sum / max(wsum, 1e-4);
     }
     uniform sampler2D tBlur; uniform float uTilt; uniform vec3 uBand;
+    uniform vec4 uSky; uniform mat4 uInvProj; uniform mat4 uCamWorld;
+    // metres above the painted horizon where this pixel's view ray meets the backdrop cylinder (centred on the origin)
+    float skyHeight(vec2 uv) {
+      vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+      vec3 d = normalize(mat3(uCamWorld) * (v.xyz / v.w)), o = uCamWorld[3].xyz;
+      float a = max(dot(d.xz, d.xz), 1e-6), b = dot(o.xz, d.xz), c = dot(o.xz, o.xz) - uSky.x * uSky.x;
+      float t = (-b + sqrt(max(b * b - a * c, 0.0))) / a;
+      return o.y + t * d.y - uSky.y;
+    }
     uniform vec3 uLift; uniform float uLiftAmt; uniform vec3 uWarm; uniform float uWarmAmt; uniform float uVignette; uniform float uSat; uniform float uContrast;
     #include <tonemapping_pars_fragment>
     #include <colorspace_pars_fragment>
@@ -89,7 +107,10 @@ const GradeShader = {
       if (uAO > 0.0) c.rgb *= mix(1.0, pow(aoAt(vUv), 1.35), uAO);
       if (uTilt > 0.0) {
         float tb = clamp(max(uBand.x - vUv.y, vUv.y - uBand.y) / uBand.z, 0.0, 1.0);
-        c.rgb = mix(c.rgb, texture2D(tBlur, vUv).rgb, uTilt * smoothstep(0.0, 1.0, tb));
+        float k = uTilt * smoothstep(0.0, 1.0, tb);
+        // the sky above the painted horizon keeps only a touch of the blur (its far city and clouds are painted soft)
+        if (uSky.w > 0.0) k *= mix(1.0, uSky.z, smoothstep(0.2, 2.6, skyHeight(vUv)));
+        c.rgb = mix(c.rgb, texture2D(tBlur, vUv).rgb, k);
       }
       c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
       #if defined( AGX_TONE_MAPPING )
@@ -277,6 +298,7 @@ export class Post {
     this.tilt = 0;
     this.band = new THREE.Vector3(0.2, 0.6, 0.25);
     this.tiltSpread = 1.2; // half-resolution pixels between taps at full blur (9 taps)
+    this.skyBlur = 0.15; // share of the tilt-shift blur kept on the painted sky above its horizon
     this.toneMapping = -1;
     this.ao = true;
     this.aoLook = 1;
@@ -358,6 +380,7 @@ export class Post {
     if (this.tilt > 0.001) {
       for (const m of [this.tiltH, this.tiltV]) { m.uniforms.uLo.value = this.band.x; m.uniforms.uHi.value = this.band.y; m.uniforms.uRamp.value = this.band.z; }
       u.uBand.value.copy(this.band);
+      if (SKY.radius > 0) { u.uSky.value.set(SKY.radius, SKY.horizon, this.skyBlur, 1); u.uInvProj.value.copy(this.camera.projectionMatrixInverse); u.uCamWorld.value.copy(this.camera.matrixWorld); }
       this.tiltH.uniforms.tDiffuse.value = this.sceneRT.texture;
       this.tiltQuad.material = this.tiltH; r.setRenderTarget(this.tiltA); this.tiltQuad.render(r);
       this.tiltV.uniforms.tDiffuse.value = this.tiltA.texture;

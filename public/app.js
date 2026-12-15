@@ -26,6 +26,20 @@ fetch(SPRITE).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.statusTe
   markDirty();
 }).catch(() => { /* the external references keep working */ });
 const icon = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="${spriteHere ? '' : SPRITE}#i-${name}"/></svg>`;
+// Factory icons (visual round 8): chrome shows sprite icons only, never emoji. A factory stores a sprite name from
+// FAC_ICONS; emoji from older saves, the built-in factories or the Foreman's designs map to the closest sprite, and
+// anything unknown shows the factory.
+const FAC_ICONS = ['factory', 'wrench', 'coins', 'package', 'book', 'pencil', 'search', 'globe', 'terminal', 'chat', 'calendar', 'heart', 'star', 'coffee', 'robot', 'flag'];
+const FAC_EMOJI = [['\u{1F3ED}', 'factory'], ['\u{1F6CD}', 'coins'], ['\u{1F6D2}', 'coins'], ['\u{1F4B0}', 'coins'], ['\u{1F4B5}', 'coins'], ['\u{1F6E0}', 'wrench'], ['\u{1F527}', 'wrench'], ['\u2699', 'wrench'], ['\u{1F528}', 'wrench'],
+  ['\u{1F4E6}', 'package'], ['\u{1F45F}', 'package'], ['\u{1F4DA}', 'book'], ['\u{1F4D6}', 'book'], ['\u{1F4DD}', 'pencil'], ['\u270D', 'pencil'], ['\u{1F50D}', 'search'], ['\u{1F50E}', 'search'], ['\u{1F310}', 'globe'],
+  ['\u{1F4BB}', 'terminal'], ['\u{1F5A5}', 'terminal'], ['\u{1F4AC}', 'chat'], ['\u{1F4C5}', 'calendar'], ['\u2764', 'heart'], ['\u2B50', 'star'], ['\u2728', 'star'], ['\u2615', 'coffee'], ['\u{1F916}', 'robot'], ['\u{1F6A9}', 'flag']];
+function facIconName(v) {
+  v = String(v || '').trim();
+  if (FAC_ICONS.includes(v)) return v;
+  const hit = FAC_EMOJI.find(([e]) => v.startsWith(e));
+  return hit ? hit[1] : 'factory';
+}
+const facIcon = (v) => icon(facIconName(v));
 const STATION_ICON = { archive: 'file', antenna: 'globe', engine: 'terminal', workbench: 'pencil', planning: 'list', switchboard: 'lightning', office: 'sparkle', dock: 'arrow-right', pods: 'pencil', lobby: 'arrow-right' };
 // The small picture for a tool call: by tool name first, then by the station it walks to.
 function toolIcon(name, station) {
@@ -100,7 +114,7 @@ const sceneOpts = {
   onGone: () => markDirty(),
   onBuilding: (b) => openBuilding(b),
   onBlock: () => showBlock(),
-  onQuality: (q) => { if (store.get('quality', 'auto') === 'auto') logSys(`3D quality lowered to keep things smooth (${q}). Change it in Hiring hall → Settings.`); },
+  onQuality: (q) => { if (store.get('quality', 'auto') === 'auto') logSys(`3D quality lowered to keep things smooth (${q}). Change it in the Hiring hall under Settings.`); },
 };
 const scenes = [];
 let scene3d = null;
@@ -315,7 +329,7 @@ function newTrack(job, o = {}) {
   return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
 }
 function freshTrackState() {
-  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0 };
+  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), toolIds: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0 };
 }
 const viewed = (tr) => !!tr && S.mode !== 'idle' && S.viewing === tr.job && tracks.get(tr.job) === tr;
 const viewedTrack = () => (S.mode !== 'idle' && S.viewing ? tracks.get(S.viewing) || null : null);
@@ -351,6 +365,9 @@ function note(tr, ev) {
     case 'job.status': tr.status = ev.status; break;
     case 'worker.spawn': identify(tr, ev); tr.working.add(ev.workerId); break;
     case 'worker.done': tr.working.delete(ev.workerId); break;
+    // the Shift log row counts tool calls live (the server's job summary only refreshes on a reload); by id, so a
+    // rebuilt history never counts one twice
+    case 'worker.tool': case 'foreman.tool': tr.toolIds.add(ev.toolId || `${ev.workerId || 'fm'}:${ev.t}:${ev.name}`); break;
     case 'job.end': tr.status = ev.status; tr.ended = true; tr.endAt = Date.now(); break;
     default: break;
   }
@@ -593,7 +610,7 @@ function panelApply(tr, ev) {
       S.meta = { ...(S.jobs.find((j) => j.id === ev.job) || {}), id: ev.job, prompt: ev.prompt, mode: ev.mode, demo: ev.demo, cwd: ev.cwd, status: 'running', profileName: ev.profileName, profileIcon: ev.profileIcon };
       S.crewSnap = ev.crew || [];
       S.stats.startAt = tr.startAt ?? Date.now() - (ev.t || 0);
-      logEntry('user', `<div class="who">You${ev.resumed ? ' · continuing session' : ''}${ev.profileName ? ` · <span class="fac">${ev.profileIcon && ev.profileIcon !== '✨' ? `<span class="fac-ic">${esc(ev.profileIcon)}</span>` : ''}${esc(ev.profileName)}</span>` : ''}</div><div class="body">${esc(ev.prompt)}</div>`);
+      logEntry('user', `<div class="who">You${ev.resumed ? ' · continuing session' : ''}${ev.profileName ? ` · <span class="fac">${ev.profileIcon && ev.profileIcon !== '✨' && ev.profileId !== 'auto' ? `<span class="fac-ic">${facIcon(ev.profileIcon)}</span>` : ''}${esc(ev.profileName)}</span>` : ''}</div><div class="body">${esc(ev.prompt)}</div>`);
       if (ev.demo) logSys('Demo shift: scripted events, no tokens used.');
       if (ev.hires && ev.hires.length) logSys(`Saved crew on call: ${ev.hires.map((id) => (S.crewSnap.find((c) => c.id === id) || { name: id }).name).join(', ')}`);
       S.foreman.orders++;
@@ -803,7 +820,7 @@ function panelApply(tr, ev) {
       const hires = ev.hires || [];
       const f = ev.factory;
       const el = logEntry('saved', `<div class="who">${icon('sparkle')}Saved to the Hiring hall</div>
-        ${f ? `<div class="sv-f"><span class="emo-tile">${esc(f.icon || '🏭')}</span><b>${esc(f.name)}</b><span class="muted">factory · ${f.crew} workers</span></div>` : ''}
+        ${f ? `<div class="sv-f"><span class="emo-tile">${facIcon(f.icon)}</span><b>${esc(f.name)}</b><span class="muted">factory · ${f.crew} workers</span></div>` : ''}
         <div class="sv-row">${hires.map((h) => `<div class="sv-h"><canvas class="av" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span></div>`).join('')}</div>
         <div class="sv-a"><button class="ghost small" data-open="${esc(f ? 'factories' : 'crew')}">Open Hiring hall</button>${f ? `<button class="primary small" data-use="${esc(f.id)}">Use this factory</button>` : ''}</div>`);
       paintAvatars(el);
@@ -1441,7 +1458,7 @@ async function resyncTrack(tr) {
 const opt = {
   cwd: $('optCwd'), model: $('optModel'), mode: $('optMode'), workers: $('optWorkers'), delegate: $('optDelegate'), profile: $('optProfile'),
 };
-const crewLabel = (v) => (+v >= 33 ? '∞' : String(v));
+const crewLabel = (v) => (+v >= 33 ? 'Any' : String(v));
 opt.model.value = store.get('model', '');
 opt.mode.value = store.get('mode', 'readonly');
 opt.workers.value = store.get('workers', 4);
@@ -1457,7 +1474,7 @@ opt.profile.onchange = () => { store.set('profile', opt.profile.value); applyPro
 function renderProfiles() {
   if (!S.crew) return;
   const cur = opt.profile.value || store.get('profile', 'auto');
-  opt.profile.innerHTML = `<option value="auto">Auto (the Foreman picks the crew)</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.icon)} ${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
+  opt.profile.innerHTML = `<option value="auto">Auto (the Foreman picks the crew)</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
   opt.profile.value = S.crew.profiles.some((p) => p.id === cur) ? cur : 'auto';
 }
 function applyProfileDefaults() {
@@ -1582,8 +1599,8 @@ function renderShifts() {
     const when = new Date(j.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
     const status = live ? (j.status === 'waiting' ? 'open' : 'running') : j.status;
     const tags = `${j.demo ? '<span class="tag">Demo</span>' : ''}${j.profileName && j.profileId !== 'general' && j.profileName !== 'Auto' ? `<span class="tag">${esc(j.profileName)}</span>` : ''}`;
-    const tr = tracks.get(j.id), nw = Math.max(j.workers || 0, tr ? tr.idents.size : 0);
-    const meta = [when, `${nw} ${nw === 1 ? 'worker' : 'workers'}`, `${j.tools || 0} tools`, j.turns > 1 ? `${j.turns} turns` : '', j.durationMs ? fmtDur(j.durationMs) : '', j.costUsd ? '$' + j.costUsd.toFixed(2) : '', j.cwd && j.cwd !== 'demo' ? esc(shortPath(j.cwd)) : ''].filter(Boolean);
+    const tr = tracks.get(j.id), nw = Math.max(j.workers || 0, tr ? tr.idents.size : 0), nt = Math.max(j.tools || 0, tr ? tr.toolIds.size : 0);
+    const meta = [when, `${nw} ${nw === 1 ? 'worker' : 'workers'}`, `${nt} ${nt === 1 ? 'tool' : 'tools'}`, j.turns > 1 ? `${j.turns} turns` : '', j.durationMs ? fmtDur(j.durationMs) : '', j.costUsd ? '$' + j.costUsd.toFixed(2) : '', j.cwd && j.cwd !== 'demo' ? esc(shortPath(j.cwd)) : ''].filter(Boolean);
     html += `<div class="srow ${live ? 'live' : ''}" data-id="${esc(j.id)}" data-go="${live ? 'watch' : 'open'}" role="button" tabindex="0" title="${live ? 'Watch this shift' : 'Open this shift at its end'}">
       <span class="sl-crew" data-crew="${esc(j.id)}">${crewStackHtml(j)}</span>
       <div class="tt"><b><span class="ttl">${esc(j.title || '(empty)')}</span>${tags}</b>
@@ -1871,11 +1888,34 @@ function paintPreviews(root) {
   paintHeroTint();
   paintAvatars(root);
 }
-// The hero card behind the live figure takes a soft tint of the worker's colour (re-tinted on a theme switch).
+// The hero card behind the live figure (visual round 8): a lit studio card in the dusk-glass family. The morph's
+// pastel (the same recipe as the avatar discs: night a dusky mid tone of the hue, day light and warm) as a radial
+// pool behind the figure, a soft top sheen and a floor shadow (style.css). Re-tinted on a theme switch.
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const rgbHex = (c) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('');
+const mixC = (a, b, t) => rgbHex(hexRgb(a).map((v, i) => v + (hexRgb(b)[i] - v) * t));
+function toHsl(hex) {
+  const [r, g, b] = hexRgb(hex), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return { h: 0, s: 0, l };
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: h / 6, s, l };
+}
+function hslC(h, s, l) {
+  s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l));
+  const k = (n) => (n + h * 12) % 12, a = s * Math.min(l, 1 - l);
+  return rgbHex([0, 8, 4].map((n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))));
+}
+function heroTint(morph, th) {
+  const M = morphOf(morph), H = toHsl(M.ui || M.body), dark = toHsl(M.body).l < 0.42, s = Math.min(0.5, H.s * 0.42 + 0.08);
+  if (th === 'day') return { hi: mixC(hslC(H.h, s + 0.24, 0.86), '#fff4e4', 0.22), mid: mixC(hslC(H.h, s + 0.16, 0.78), '#f1e6da', 0.3), lo: mixC(hslC(H.h, s + 0.1, 0.68), '#d9cfc6', 0.36) };
+  // night: dusk glass (indigo, a breath of the hue) with the morph's pastel as a lit pool behind the figure
+  return { hi: mixC(hslC(H.h, s + 0.1, dark ? 0.68 : 0.6), '#7d74b0', 0.14), mid: mixC(hslC(H.h, s * 0.6, 0.32), '#2f2a56', 0.68), lo: mixC(hslC(H.h, s * 0.5, 0.2), '#1b1833', 0.8) };
+}
 function paintHeroTint() {
   const card = document.querySelector('#hallBody .hero-card');
   if (!card) return;
-  const T = portraitTint(card.dataset.morph);
+  const T = heroTint(card.dataset.morph, document.documentElement.dataset.theme === 'day' ? 'day' : 'night');
   card.style.setProperty('--h-hi', T.hi); card.style.setProperty('--h-mid', T.mid); card.style.setProperty('--h-lo', T.lo);
 }
 // Point the hero at another look (colour or hat picked, a template hovered) without rebuilding the hall.
@@ -1899,17 +1939,18 @@ function renderFactories(body) {
   const C = S.crew;
   if (hall.profileId !== '__new' && (!hall.profileId || !C.profiles.some((p) => p.id === hall.profileId))) hall.profileId = C.profiles.some((p) => p.id === opt.profile.value) ? opt.profile.value : C.profiles[0].id;
   const p = hall.profileId === '__new' ? null : C.profiles.find((x) => x.id === hall.profileId);
-  const d = hall.draftProfile && hall.draftProfile.__for === hall.profileId ? hall.draftProfile : (hall.draftProfile = { ...(p ? clone(p) : { id: '', name: 'New factory', icon: '🏭', brief: '', crew: [], onlyCrew: false, mode: 'readonly', model: '', maxWorkers: 6, cwd: '' }), __for: hall.profileId });
+  const d = hall.draftProfile && hall.draftProfile.__for === hall.profileId ? hall.draftProfile : (hall.draftProfile = { ...(p ? clone(p) : { id: '', name: 'New factory', icon: 'factory', brief: '', crew: [], onlyCrew: false, mode: 'readonly', model: '', maxWorkers: 6, cwd: '' }), __for: hall.profileId });
   body.innerHTML = `
     <div class="hall-split">
       <div class="hall-list">
-        ${C.profiles.map((x) => `<button class="hl-item fac ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic emo-tile">${esc(x.icon)}</span><span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved ${x.crew.length === 1 ? 'worker' : 'workers'}` : 'Built-in workers only'}</small>${x.id === opt.profile.value ? '<span class="inuse">In use</span>' : ''}</span>${crewStack(x.crew)}</button>`).join('')}
+        ${C.profiles.map((x) => `<button class="hl-item fac ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic emo-tile">${facIcon(x.icon)}</span><span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved ${x.crew.length === 1 ? 'worker' : 'workers'}` : 'Built-in workers only'}</small>${x.id === opt.profile.value ? '<span class="inuse">In use</span>' : ''}</span>${crewStack(x.crew)}</button>`).join('')}
         <button class="hl-item add" data-p="__new"><span class="ic">${icon('plus')}</span><span><b>New factory</b><small>For example personal shopping or a research desk</small></span></button>
         <button class="hl-item add ask" data-ask="factory"><span class="ic">${icon('sparkle')}</span><span><b>Ask the Foreman to build one</b><small>Describe the job, he designs the crew</small></span></button>
         <div class="hall-note">With <b>Auto</b> picked in the terminal, every saved worker is on call and the Foreman picks the right factory for each order.</div>
       </div>
       <div class="hall-edit">
-        <div class="frow"><label class="field emo-field" style="width:84px"><span>Icon</span><input id="pfIcon" value="${esc(d.icon)}" maxlength="4"></label><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
+        <div class="frow"><div class="field icon-field" style="width:84px"><span>Icon</span><button type="button" class="icon-pick" id="pfIconBtn" aria-haspopup="true" aria-expanded="false" title="Pick an icon">${facIcon(d.icon)}</button><input type="hidden" id="pfIcon" value="${facIconName(d.icon)}"></div><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
+        <div class="icon-menu hidden" id="pfIconMenu" role="group" aria-label="Factory icon">${FAC_ICONS.map((n) => `<button type="button" data-ic="${n}" class="${n === facIconName(d.icon) ? 'on' : ''}" title="${n[0].toUpperCase() + n.slice(1)}" aria-label="${n}">${icon(n)}</button>`).join('')}</div>
         <label class="field"><span>What this factory is for <em class="muted">The Foreman reads this before every shift</em></span><textarea id="pfBrief" rows="3" placeholder="For example: this factory handles my personal shopping. Budget matters. Always include links and final prices.">${esc(d.brief)}</textarea></label>
         <div class="frow">
           <label class="field"><span>Default access</span><select id="pfMode">${['readonly', 'edits', 'full'].map((m) => `<option value="${m}" ${d.mode === m ? 'selected' : ''}>${{ readonly: 'Read only', edits: 'Read + edit files', full: 'Full (commands too)' }[m]}</option>`).join('')}</select></label>
@@ -1936,12 +1977,19 @@ function renderFactories(body) {
   }));
   const read = () => {
     markHallDirty();
-    d.icon = $('pfIcon').value.trim() || '🏭'; d.name = $('pfName').value.trim(); d.brief = $('pfBrief').value; d.mode = $('pfMode').value; d.model = $('pfModel').value;
+    d.icon = $('pfIcon').value || 'factory'; d.name = $('pfName').value.trim(); d.brief = $('pfBrief').value; d.mode = $('pfMode').value; d.model = $('pfModel').value;
     d.maxWorkers = Math.max(0, Math.min(64, +$('pfMax').value || 0)); d.cwd = $('pfCwd').value.trim(); d.onlyCrew = $('pfOnly').checked;
     d.crew = [...body.querySelectorAll('.crew-pick input:checked')].map((i) => i.dataset.h);
   };
   body.querySelectorAll('.crew-pick input').forEach((i) => (i.onchange = () => { i.closest('.cp').classList.toggle('on', i.checked); read(); }));
-  for (const id of ['pfIcon', 'pfName', 'pfBrief', 'pfMode', 'pfModel', 'pfMax', 'pfCwd', 'pfOnly']) $(id).addEventListener('input', read);
+  for (const id of ['pfName', 'pfBrief', 'pfMode', 'pfModel', 'pfMax', 'pfCwd', 'pfOnly']) $(id).addEventListener('input', read);
+  const menu = $('pfIconMenu');
+  $('pfIconBtn').onclick = () => { const open = menu.classList.toggle('hidden') === false; $('pfIconBtn').setAttribute('aria-expanded', String(open)); };
+  menu.querySelectorAll('[data-ic]').forEach((b) => (b.onclick = () => {
+    $('pfIcon').value = b.dataset.ic; $('pfIconBtn').innerHTML = icon(b.dataset.ic);
+    menu.querySelectorAll('[data-ic]').forEach((x) => x.classList.toggle('on', x === b));
+    menu.classList.add('hidden'); $('pfIconBtn').setAttribute('aria-expanded', 'false'); read();
+  }));
   $('pfSave').onclick = async () => {
     read();
     if (!d.name) { $('pfMsg').textContent = 'Give it a name'; return; }
@@ -1980,7 +2028,7 @@ function renderCrewTab(body) {
   const C = S.crew;
   if (hall.hireId && hall.hireId !== '__new' && !C.hires.some((h) => h.id === hall.hireId)) hall.hireId = null;
   const editing = hall.hireId === '__new' ? hall.draft : hall.hireId ? (hall.draft && hall.draft.__for === hall.hireId ? hall.draft : (hall.draft = { ...clone(C.hires.find((h) => h.id === hall.hireId)), __for: hall.hireId })) : null;
-  const inFactories = (id) => C.profiles.filter((p) => p.crew.includes(id)).map((p) => p.icon + ' ' + p.name);
+  const inFactories = (id) => C.profiles.filter((p) => p.crew.includes(id)).map((p) => p.name);
   body.innerHTML = `
     <div class="hall-split">
       <div class="hall-list crew-list">

@@ -164,6 +164,16 @@ const PROP_ROWS = [
   ['engine', '2d', 'terminal', 1389, 916, 1451, 942], ['engine', '2d', 'terminal', 1609, 916, 1671, 942],
   ['dock', '3d', 'chute', 1597, 452, 1631, 488], ['dock', '3d', 'roller conveyor', 1615, 522, 1750, 558],
   ['dock', '3d', 'crates', 1507, 567, 1539, 593], ['dock', '3d', 'crates', 1567, 577, 1599, 603],
+  // Visual round 8 (decor.js): corner and wall-hugging set dressing, drawn inside these footprints.
+  ['archive', '3d', 'file boxes', 162, 292, 204, 319], ['archive', '3d', 'file boxes', 340, 294, 382, 319], ['archive', '3d', 'potted plant', 458, 134, 480, 160],
+  ['antenna', '3d', 'potted plant', 1320, 60, 1348, 92],
+  ['lobby', '3d', 'potted plant', 60, 574, 88, 602],
+  ['switchboard', '3d', 'ladder', 1119, 520, 1137, 592], ['switchboard', '3d', 'cable reel', 1372, 570, 1400, 600],
+  ['dock', '3d', 'shelving', 1489, 440, 1519, 540], ['dock', '3d', 'pallet', 1652, 442, 1730, 500],
+  ['planning', '3d', 'potted plant', 60, 736, 86, 772], ['planning', '3d', 'flip chart', 436, 742, 478, 786],
+  ['workbench', '3d', 'tool cart', 629, 836, 671, 882], ['workbench', '3d', 'parts rack', 1140, 838, 1171, 934],
+  ['workbench', '3d', 'parcels', 629, 944, 690, 1001], ['workbench', '3d', 'crates', 1110, 944, 1171, 1001],
+  ['engine', '3d', 'water heater', 1696, 946, 1741, 1001], ['engine', '3d', 'tool chest', 1319, 956, 1372, 1001],
 ];
 // Standing desks, as each view draws them. scene3d (buildPods) places each desk DESK_CLEAR px beyond where its
 // worker stands (deskSpot), clamped inside the room; scene2d draws from DESKS. DESK_CLEAR mirrors CLEAR in scene3d.js.

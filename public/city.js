@@ -1,7 +1,8 @@
 // The quiet dusk town around the factory: a calm model-railway town at blue hour that frames the three factories.
 // Streets with raised curbs, zebra crossings, street trees in planters and stubby lantern lamps; cars on the ring
 // road; pocket parks with rounded trees, flower beds and a fountain; a stone embankment, an arched bridge and moored
-// boats on the river; and across it a loose, low city of soft rounded blocks that steps up gently into the haze.
+// boats on the river; and across it a loose, low city of soft rounded blocks that steps up gently into the haze, with
+// varied roofs (flat in five colours, pitched and hipped by the water, gardens and tanks) and six hand-placed landmarks.
 //
 // Look: darker and lower in contrast than the factory, so the factory stays the brightest, warmest thing in frame.
 // Every colour lives in PAL below (night and day); materials are vertex or instance coloured from it and repainted on
@@ -23,8 +24,13 @@ export const PAL = {
     bench: '#7a5b45', iron: '#2a2836', stone: '#5f5b6c', stoneLt: '#7d788a', pond: '#1d2b4b', water: '#1a2744', bank: '#545062', coping: '#8d8698',
     fountain: '#7d9cbc', soil: '#3b3236', flowerA: '#c48a98', flowerB: '#d8c9a4', flowerC: '#9a8cc0', planter: '#5d5869', shelter: '#3d3b4d', shelterGlass: '#6d7a9a', hydrant: '#9a5a5e', manhole: '#2b2935',
     // city blocks: wall tints (instance colours), roofs stay dusky and matte
-    bldMul: '#ffffff', bldTints: ['#837f9c', '#8e8394', '#7a8199', '#928b84', '#7f8a94', '#8a819e'], bldCap: '#a39cb0', bldRoof: '#3f3d50', bldDetail: '#55526a',
+    bldMul: '#ffffff', bldTints: ['#837f9c', '#8e8394', '#7a8199', '#928b84', '#7f8a94', '#8a819e'], bldCap: '#a39cb0', bldDetail: '#55526a',
     houseRoof: '#5c4a52', glass: '#262a40', houseMul: '#b4b1c4',
+    // far city roofs (visual round 8): terracotta, slate blue, sage, warm grey, plum grey (HSL saturation <= 35 %)
+    roofs: ['#6b4a48', '#414a66', '#4a5a4b', '#544c4e', '#574a5e'], garden: '#3d5a49',
+    // landmarks across the river
+    lmStone: '#8a8196', lmBrick: '#7a504b', lmRoofA: '#6b4a48', lmRoofB: '#4f6b66', lmSlate: '#454c66', lmIron: '#3a3848', lmDeco: '#867c96',
+    lmClock: '#ffe2b0', lmRed: '#ff5a4a', lmLight: '#ffc98a', lmWin: '#ffcf96', lmWheel: '#d8cfc0', lmGondA: '#c98f7a', lmGondB: '#8193b8',
     win: ['#ffc98a', '#ffd6a0', '#ffb36e', '#b8c6ff'], winI: 1.05, winFrac: 0.15, glassMix: 0.42,
     cab: '#c9a55c', van: '#7f93a6', carPaint: '#d0cac0', cabDark: '#2a2934', headlight: '#ffe2b0', tail: '#ff5a4a',
     carTints: ['#8e5f5c', '#5f7187', '#7d8a78', '#b7b0a6'],
@@ -33,12 +39,15 @@ export const PAL = {
     ferry: '#e4ddd0', ferryDeck: '#b9876b',
   },
   day: {
-    ground: '#9c968c', road: '#958f85', sidewalk: '#e2d9c8', curb: '#efe8da', lane: '#f4eee0', lamp: '#fff1d6', lampHead: '#f4ead8', pole: '#5d5a68',
+    ground: '#b8b2a5', road: '#afa99d', sidewalk: '#e2d9c8', curb: '#efe8da', lane: '#f4eee0', lamp: '#fff1d6', lampHead: '#f4ead8', pole: '#5d5a68',
     grass: '#8fb27a', grassEdge: '#9cb888', path: '#e8dcc4', pathEdge: '#f2ead8', foliage: '#6f9a6a', foliage2: '#83aa72', foliage3: '#5f8c68', trunk: '#8b6a55',
     bench: '#b08560', iron: '#4a4858', stone: '#c9c0b0', stoneLt: '#ddd5c6', pond: '#86a3b8', water: '#7393b0', bank: '#bdb3a2', coping: '#ece4d4',
     fountain: '#a9c6dc', soil: '#7d6a5c', flowerA: '#d49aa6', flowerB: '#efe2bd', flowerC: '#ad9fd0', planter: '#c9c0b0', shelter: '#6a6878', shelterGlass: '#b4c6d6', hydrant: '#b46a68', manhole: '#7e786f',
-    bldMul: '#ffffff', bldTints: ['#d8cbbd', '#cfd3c4', '#c6ced8', '#dcd2bb', '#d5c8cf', '#c8d4cf'], bldCap: '#efe8dc', bldRoof: '#a9a3a3', bldDetail: '#bdb8b8',
+    bldMul: '#ffffff', bldTints: ['#d8cbbd', '#cfd3c4', '#c6ced8', '#dcd2bb', '#d5c8cf', '#c8d4cf'], bldCap: '#efe8dc', bldDetail: '#bdb8b8',
     houseRoof: '#b88a7c', glass: '#8ea6c0', houseMul: '#ffffff',
+    roofs: ['#c08c7c', '#8d9cb3', '#9cae95', '#b3aaa3', '#ab9db2'], garden: '#8fb07e',
+    lmStone: '#e4d9c8', lmBrick: '#b07a6e', lmRoofA: '#c08c7c', lmRoofB: '#8fb0a6', lmSlate: '#8d9cb3', lmIron: '#6a6776', lmDeco: '#ddd0c2',
+    lmClock: '#f6efe2', lmRed: '#e0574a', lmLight: '#f4ead8', lmWin: '#a9bccf', lmWheel: '#f3ede2', lmGondA: '#d49aa6', lmGondB: '#8ea4bd',
     win: ['#ffe9c2', '#ffe0b0', '#ffd49a', '#dfe8ff'], winI: 0, winFrac: 0.15, glassMix: 0.38,
     cab: '#dcbc6e', van: '#9fb2c2', carPaint: '#f1ede6', cabDark: '#3a3946', headlight: '#fff6e0', tail: '#e0574a',
     carTints: ['#c98a84', '#8ea4bd', '#a9b79e', '#ece6dc'],
@@ -136,10 +145,10 @@ function paintRoles(geo) {
 // The haze fades everything into the sky colour with distance from the block, so the town dissolves into the dusk and
 // the world never ends in a hard edge. It uses the scene fog colour (copied every frame), so it matches the sky.
 const U = {
-  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) },
+  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) }, uHazeL: { value: new THREE.Vector2(40, 72) },
   uWinI: { value: 1 }, uGlassMix: { value: 0.75 }, uWinFrac: { value: 0.15 }, uGlass: { value: new THREE.Color('#262a40') }, uGlowI: { value: 1 },
   uWin0: { value: new THREE.Color() }, uWin1: { value: new THREE.Color() }, uWin2: { value: new THREE.Color() }, uWin3: { value: new THREE.Color() },
-  uRoof: { value: new THREE.Color('#3f3d50') }, uTime: { value: 0 },
+  uTime: { value: 0 },
 };
 // opts: haze (fade with distance), glow (aGlow self-lit vertex colour), windows: 'blocks' (the procedural city blocks:
 // instanced unit prisms, windows laid out per facade in the block's own frame) or 'panes' (models whose small glass
@@ -147,7 +156,9 @@ const U = {
 function patch(mat, opts = {}) {
   const { haze = true, glow = false, windows = false } = opts;
   const blocks = windows === 'blocks', panes = windows === 'panes';
-  mat.customProgramCacheKey = () => `city${+haze}${+glow}${blocks ? 'b' : panes ? 'p' : ''}`;
+  // haze range: R (the town), B (far buildings), L (the landmarks, which keep their silhouette further out)
+  const range = opts.range || (blocks || panes ? 'B' : 'R');
+  mat.customProgramCacheKey = () => `city${+haze}${+glow}${blocks ? 'b' : panes ? 'p' : ''}${range}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     let v = sh.vertexShader, f = sh.fragmentShader;
@@ -155,7 +166,7 @@ function patch(mat, opts = {}) {
 varying vec3 vHzW;
 ${glow || panes ? 'attribute float aGlow; varying float vGlow;' : ''}
 ${panes ? 'attribute vec3 aTint; varying vec3 vTint; varying vec3 vHzN; varying float vSeed;' : ''}
-${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed;' : ''}`);
+${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; attribute vec3 aRoof; varying vec3 vRoof;' : ''}`);
     v = v.replace('#include <project_vertex>', `#include <project_vertex>
 {
   vec4 hzw = vec4( transformed, 1.0 );
@@ -180,16 +191,16 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
   #else
   vDim = vec3( 1.0 ); vSeed = 0.5;
   #endif
-  vLoc = transformed * vDim; vLN = objectNormal;` : ''}
+  vLoc = transformed * vDim; vLN = objectNormal; vRoof = aRoof;` : ''}
 }`);
     f = f.replace('#include <common>', `#include <common>
 varying vec3 vHzW;
-uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB;
+uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL;
 ${glow || panes ? 'varying float vGlow; uniform float uGlowI;' : ''}
 ${panes || blocks ? `uniform float uWinI; uniform float uGlassMix; uniform float uWinFrac; uniform vec3 uGlass; uniform vec3 uWin0; uniform vec3 uWin1; uniform vec3 uWin2; uniform vec3 uWin3;
 float hzHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }` : ''}
 ${panes ? 'varying vec3 vTint; varying vec3 vHzN; varying float vSeed;' : ''}
-${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; uniform vec3 uRoof; uniform float uTime;' : ''}`);
+${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; varying vec3 vRoof; uniform float uTime;' : ''}`);
     if (blocks) {
       // Windows in the block's own frame: whole columns centred on each facade, one row per storey (0.36 m), each a
       // soft rounded rectangle with an analytic edge, so nothing shimmers. A few are lit (pairs of panes, like a
@@ -200,7 +211,7 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
   float bRoof = smoothstep( 0.55, 0.85, bN.y );
   float bWall = 1.0 - smoothstep( 0.3, 0.55, abs( bN.y ) );
   diffuseColor.rgb *= 0.74 + 0.26 * smoothstep( 0.0, 1.6, vHzW.y );
-  diffuseColor.rgb = mix( diffuseColor.rgb, uRoof * ( 0.92 + 0.16 * vSeed ), bRoof );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vRoof * ( 0.94 + 0.12 * vSeed ), bRoof );
   bool bXf = abs( bN.x ) > abs( bN.z );
   float bW = bXf ? vDim.z : vDim.x;
   float bM = 0.16 * min( vDim.x, vDim.z ) + 0.1;
@@ -243,7 +254,7 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
   totalEmissiveRadiance += vColor.rgb * vGlow * uGlowI;`);
     }
     if (haze) f = f.replace('#include <fog_fragment>', `#include <fog_fragment>
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( ${blocks || panes ? 'uHazeB.x, uHazeB.y' : 'uHazeR.x, uHazeR.y'}, length( vHzW.xz - uHazeC ) ) );`);
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( uHaze${range}.x, uHaze${range}.y, length( vHzW.xz - uHazeC ) ) );`);
     sh.vertexShader = v; sh.fragmentShader = f;
   };
   return mat;
@@ -417,6 +428,20 @@ function roleColours(geo, rules) {
   geo.attributes.color.needsUpdate = true;
 }
 const PAINT = (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) > 0.18 && Math.max(r, g, b) > 0.25; // car body paint
+
+// A pitched roof over a unit footprint (x, z in -0.5..0.5, eaves at y 0, ridge along x at y 1): hipped (the ends slope
+// in) or gabled (vertical ends, a little darker). Flat facets, vertex colours 1 on the slopes so instance colours tint it.
+function roofGeometry(hip) {
+  const k = hip ? 0.3 : 0, A = [-0.5, 0, -0.5], B = [0.5, 0, -0.5], C = [0.5, 0, 0.5], D = [-0.5, 0, 0.5], R1 = [-0.5 + k, 1, 0], R2 = [0.5 - k, 1, 0];
+  const faces = [[[D, C, R2], 1], [[D, R2, R1], 1], [[B, A, R1], 0.9], [[B, R1, R2], 0.9], [[A, D, R1], hip ? 0.95 : 0.8], [[C, B, R2], hip ? 0.95 : 0.8]];
+  const pos = [], col = [];
+  for (const [tri, sh] of faces) for (const v of tri) { pos.push(...v); col.push(sh, sh, sh); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 // ---------- rounded stylised trees (art bible: two or three overlapping soft blobs, gradient shaded) ----------
 const BLOB = new THREE.SphereGeometry(1, 10, 7);
@@ -734,25 +759,37 @@ export class City {
     const { near: riverNear, far: riverFar } = this.river;
     const front = clear.z1 + 2.4;
     const rad = this.skyline.radius - 5;
-    this.backZ = riverFar - 26;
-    const slots = []; // { x, z, w, d, h, kind: 'block' | 'house', tiers, r, rot }
-    const tiersFor = (w, d, h, r) => {
-      // a building is one to three rounded prisms: a base, maybe a set-back upper storey or two, a soft coping
+    this.backZ = riverFar - 33;
+    const slots = []; // { x, z, w, d, h, kind: 'block' | 'house', tiers, r, rot, roof }
+    // a building is one to three rounded prisms [y, w, d, h, ox, oz]: a base, maybe a set-back upper storey, or an L
+    // (a long range along the back and a wing coming forward on one side); a soft coping or a pitched roof on top
+    const tiersFor = (w, d, h, r, shape = 1) => {
       const t = [];
-      if (h > 1.9 && r < 0.75) { const h1 = h * (0.55 + r * 0.15); t.push([0, w, d, h1]); t.push([h1, w * 0.72, d * 0.72, h - h1]); }
-      else t.push([0, w, d, h]);
+      if (shape < 0.22 && w > 1.6 && d > 1.4) {
+        const side = r < 0.5 ? -1 : 1;
+        t.push([0, w, d * 0.52, h, 0, -d * 0.24]);
+        t.push([0, w * 0.44, d, h * (0.7 + 0.25 * r), side * w * 0.28, 0]);
+      } else if (h > 1.9 && r < 0.75) { const h1 = h * (0.55 + r * 0.15); t.push([0, w, d, h1, 0, 0]); t.push([h1, w * 0.72, d * 0.72, h - h1, (r - 0.4) * w * 0.2, (0.5 - r) * d * 0.15]); }
+      else t.push([0, w, d, h, 0, 0]);
       return t;
     };
-    // across the river: blocks of 6.2 x 5 m with 1.4 m streets; the avenue off the bridge is one of the streets
+    // across the river: blocks of 6.2 x 5 m with 1.4 m streets; the avenue off the bridge is one of the streets.
+    // Six blocks are given to hand-placed landmarks (visual round 8) so the skyline has a silhouette you can draw:
+    // the town hall's clock tower, a church spire, a round brick gas holder, a stepped art-deco tower, a radio mast with
+    // red lights and a small Ferris wheel by the water (see buildLandmarks).
     const PX = 6.2, PZ = 5.0, ST = 1.4, z0 = riverFar - 1.0;
+    const LM = { '1,1': 'hall', '2,3': 'church', '1,6': 'gas', '3,4': 'deco', '3,7': 'mast', '1,-1': 'wheel' };
+    this.landmarks = [];
     let plaza = 0;
     for (let row = 0; z0 - row * PZ > this.backZ; row++) {
       const bz1 = z0 - row * PZ, bz0 = bz1 - (PZ - ST);
       for (let col = -12; col <= 12; col++) {
         const bx0 = this.bridgeX + ST / 2 + col * PX, bx1 = bx0 + PX - ST, mx = (bx0 + bx1) / 2, mz = (bz0 + bz1) / 2;
+        const lm = LM[`${row},${col}`];
+        if (lm) { this.landmarks.push({ kind: lm, x: mx, z: mz, w: bx1 - bx0, d: bz1 - bz0 }); continue; }
         if (Math.hypot(mx, mz) > rad - 2) continue;
         const dist = Math.hypot(mx - cx, mz - cz);
-        if (rnd() < 0.08 + 0.55 * smooth(30, 52, dist)) continue; // thins out into the dusk
+        if (rnd() < 0.06 + 0.4 * smooth(34, 56, dist)) continue; // thins out into the dusk
         if (rnd() < 0.12 && plaza < 6) { plaza++; this.plazas = (this.plazas || []).concat([[mx, mz, bx1 - bx0, bz1 - bz0]]); continue; }
         // the block's lots: one or two along x, one or two deep, so the shapes stay few and big; a yard now and then
         const nx = rnd() < 0.55 ? 1 : 2, nz = rnd() < 0.35 ? 1 : 2, lw = (bx1 - bx0) / nx, ld = (bz1 - bz0) / nz;
@@ -765,8 +802,10 @@ export class City {
           let h = base + rnd() * (0.3 + back * 0.18);
           if (back >= 3 && rnd() < 0.18) h += 1.2 + rnd() * 0.8; // the odd tower far back
           h *= 1 - 0.2 * smooth(36, 58, dist);
-          const r = rnd();
-          slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, r), r, rot: 0, far: true });
+          const r = rnd(), shape = rnd();
+          // the two rows nearest the water get pitched and hipped roofs, like an old quay
+          const roof = back < 2 && h < 2.2 && rnd() < 0.72 ? (shape < 0.5 ? 'hip' : 'gable') : null;
+          slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, r, roof ? 1 : shape), r, rot: 0, far: true, roof });
         }
       }
     }
@@ -803,29 +842,55 @@ export class City {
       }
     }
     this.slots = slots;
-    // the blocks: one instanced mesh of a rounded unit prism (tiers, copings and roof units), instance colours
-    this.bldMat = lam({}, { windows: 'blocks' });
+    // the blocks: one instanced mesh of a rounded unit prism (tiers, copings and roof units), instance colours for the
+    // walls and a per-instance roof colour (aRoof: terracotta, slate, sage, warm grey, plum; gardens green)
+    // the far city skips the scene fog (it is measured from the camera, which in the block view stands 120 m off and
+    // washed every far roof out by day); its own haze, from the block centre like the backdrop's, does the fading
+    this.bldMat = lam({ fog: false }, { windows: 'blocks' });
     const unit = slab(1, 1, 1, 0.16, 0.035, 2, 1).clone();
-    const rows = [], roles = [], tanks = [];
+    const rows = [], roles = [], roofRoles = [], tanks = [], pitched = { hip: [[], []], gable: [[], []] };
     for (const s of slots) {
       if (s.kind !== 'block') continue;
-      const tint = `bldTint${Math.floor(s.r * 97) % 6}`;
-      for (const [y, w, d, h] of s.tiers) {
-        rows.push([s.x, y, s.z, w, h, d, 0]); roles.push(tint);
-        rows.push([s.x, y + h - 0.02, s.z, w + 0.06, 0.07, d + 0.06, 0]); roles.push('bldCap'); // the soft coping
+      const tint = `bldTint${Math.floor(s.r * 97) % 6}`, roofR = `roof${Math.floor(s.r * 389) % 5}`, last = s.tiers.length - 1;
+      s.tiers.forEach(([y, w, d, h, ox = 0, oz = 0], k) => {
+        const x = s.x + ox, z = s.z + oz;
+        rows.push([x, y, z, w, h, d, 0]); roles.push(tint); roofRoles.push(roofR);
+        if (s.roof && k === last) return; // a pitched roof instead of the coping
+        rows.push([x, y + h - 0.02, z, w + 0.06, 0.07, d + 0.06, 0]); roles.push('bldCap'); roofRoles.push(roofR); // the soft coping
+      });
+      const [ty, tw, td, th, tox = 0, toz = 0] = s.tiers[last], top = ty + th + 0.03, tx = s.x + tox, tz = s.z + toz;
+      if (s.roof) {
+        const along = tw >= td, rh = Math.min(tw, td) * (s.roof === 'hip' ? 0.3 : 0.36);
+        const P2 = pitched[s.roof];
+        P2[0].push([tx, ty + th - 0.01, tz, (along ? tw : td) + 0.14, rh, (along ? td : tw) + 0.14, along ? 0 : Math.PI / 2]); P2[1].push(roofR);
+        continue;
       }
-      const [ty, tw, td, th] = s.tiers[s.tiers.length - 1], top = ty + th + 0.03;
-      // one or two matte roof details: a rounded plant box, sometimes a little water tank
-      if (s.r > 0.3) { rows.push([s.x + (s.r - 0.6) * tw * 0.5, top, s.z - td * 0.15, Math.min(0.5, tw * 0.3), 0.16, Math.min(0.4, td * 0.25), 0]); roles.push('bldDetail'); }
-      if (s.r < 0.2 && th > 0.8) tanks.push([s.x - tw * 0.2, top, s.z + td * 0.18, 1, 1, 1, 0]);
+      // flat roofs: a roof garden with a bush or two, or a rounded plant box; water tanks on some
+      if (s.r > 0.8 && tw > 1.2 && td > 0.9) {
+        rows.push([tx - tw * 0.1, top, tz, tw * 0.42, 0.07, td * 0.45, 0]); roles.push('garden'); roofRoles.push('garden');
+        this.bushAt.push([tx - tw * 0.22, top + 0.05, tz - td * 0.08, 0.55, s.r], [tx + tw * 0.02, top + 0.05, tz + td * 0.1, 0.45, 1 - s.r]);
+      } else if (s.r > 0.3) { rows.push([tx + (s.r - 0.6) * tw * 0.5, top, tz - td * 0.15, Math.min(0.5, tw * 0.3), 0.16, Math.min(0.4, td * 0.25), 0]); roles.push('bldDetail'); roofRoles.push('bldDetail'); }
+      if ((s.r < 0.3 || s.r > 0.9) && th > 0.7) tanks.push([tx - tw * 0.2, top, tz + td * 0.18, 1, 1, 1, 0]);
     }
+    unit.setAttribute('aRoof', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, rows.length) * 3), 3));
     this.blocks = this.instanceSet(unit, this.bldMat, rows, roles.map((r) => this.roleColor(r)));
     this.blocks.castShadow = false;
+    this.blocks.userData.roofRoles = roofRoles;
+    this.paintRoofs();
     this.recolour.push([this.blocks, roles]);
+    // pitched and hipped roofs on the two rows by the water: one instanced mesh each, coloured like the flat roofs
+    this.roofMat = lam({ vertexColors: true, fog: false }, { range: 'B' });
+    for (const kind of ['hip', 'gable']) {
+      const [rws, rr] = pitched[kind];
+      if (!rws.length) continue;
+      const m = this.instanceSet(roofGeometry(kind === 'hip'), this.roofMat, rws, rr.map((r) => this.roleColor(r)));
+      this.recolour.push([m, rr]);
+    }
     const tankG = mergeParts([[CYL6, TM(0.13, 0.09, 0.13, 0.015, 0.18, 0.015), 'iron'], [CYL6, TM(-0.13, 0.09, -0.13, 0.015, 0.18, 0.015), 'iron'], [CYL6, TM(0.13, 0.09, -0.13, 0.015, 0.18, 0.015), 'iron'], [CYL6, TM(-0.13, 0.09, 0.13, 0.015, 0.18, 0.015), 'iron'],
       [CYL10, TM(0, 0.3, 0, 0.18, 0.24, 0.18), 'tank'], [new THREE.ConeGeometry(1, 1, 10), TM(0, 0.48, 0, 0.2, 0.12, 0.2), 'tankDk']]);
     this.painted.push(tankG);
     this.tanks = this.instanceSet(tankG, this.vcMat, tanks);
+    this.buildLandmarks();
     // houses: procedural stand-ins (a rounded box and a pitched roof) until the Kenney houses arrive
     this.houseSlots = slots.filter((s) => s.kind === 'house');
     const hg = mergeParts([[rbox(1, 0.62, 1, 0.06), TM(0, 0.31, 0), 'stoneLt'], [new THREE.CylinderGeometry(0.62, 0.62, 1.04, 3, 1), TM(0, 0.62 + 0.15, 0, 1, 0.5, 1, 0, 0, Math.PI / 2), 'houseRoof']]);
@@ -852,7 +917,88 @@ export class City {
     this.painted.push(bg);
     this.trees.push(this.instanceSet(bg, this.treeMat, this.bushAt.map(([x, y, z, s, a]) => [x, y, z, s, s, s, a * TAU]), this.bushAt.map((b) => new THREE.Color().setScalar(0.88 + b[4] * 0.22))));
   }
-  roleColor(role) { const m = /^bldTint(\d)$/.exec(role); return new THREE.Color(m ? PAL[THEME].bldTints[+m[1]] : P(role)); }
+  roleColor(role) { const m = /^(bldTint|roof)(\d)$/.exec(role); return new THREE.Color(m ? PAL[THEME][m[1] === 'roof' ? 'roofs' : 'bldTints'][+m[2]] : P(role)); }
+  paintRoofs() {
+    const a = this.blocks.geometry.attributes.aRoof, c = new THREE.Color();
+    this.blocks.userData.roofRoles.forEach((r, i) => { c.copy(this.roleColor(r)); a.setXYZ(i, c.r, c.g, c.b); });
+    a.needsUpdate = true;
+  }
+
+  // Landmarks across the river (visual round 8), built in code and merged into one draw (the Ferris wheel turns, so it
+  // is a second one): the town hall with a clock tower, a church with a slim spire, a round brick gas holder in an iron
+  // frame, a stepped art-deco tower with lit set-backs, a lattice radio mast with red lights and a small Ferris wheel
+  // by the water. Colours are PAL roles (lm*), lit parts glow through aGlow; their haze starts further out.
+  buildLandmarks() {
+    this.lmMat = lam({ vertexColors: true, fog: false }, { glow: true, range: 'L' });
+    const parts = [], wheel = [];
+    const hipG = roofGeometry(true), gabG = roofGeometry(false);
+    const PYR = new THREE.ConeGeometry(1, 1, 4, 1).rotateY(Math.PI / 4), SPIRE = new THREE.ConeGeometry(1, 1, 10, 1), DISC = new THREE.CylinderGeometry(1, 1, 1, 20).rotateX(Math.PI / 2);
+    const BOX = new THREE.BoxGeometry(1, 1, 1), DRUM = new THREE.CylinderGeometry(1, 1, 1, 32), RING = new THREE.TorusGeometry(1, 0.025, 4, 48).rotateX(Math.PI / 2);
+    const up = new THREE.Vector3(0, 1, 0), dv = new THREE.Vector3(), q = new THREE.Quaternion();
+    const stick = (a, b, r) => { dv.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const L = dv.length(); q.setFromUnitVectors(up, dv.normalize()); return new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, L, r)); };
+    for (const L of this.landmarks) {
+      const { x, z } = L;
+      if (L.kind === 'hall') {
+        parts.push([rbox(3.2, 1.25, 2.0, 0.08, 1), TM(x + 0.5, 0.625, z - 0.3), 'lmStone'], [hipG, TM(x + 0.5, 1.24, z - 0.3, 3.4, 0.72, 2.2), 'lmRoofA']);
+        parts.push([BOX, TM(x + 0.6, 0.82, z + 0.71, 2.7, 0.14, 0.02), 'lmWin', 0.5], [BOX, TM(x + 0.6, 0.42, z + 0.71, 2.7, 0.14, 0.02), 'lmWin', 0.35]);
+        const tx = x - 1.45, tz = z + 0.35;
+        const cy = 4.71; // the clock's centre
+        parts.push([rbox(0.9, 4.2, 0.9, 0.06, 1), TM(tx, 2.1, tz), 'lmStone'], [rbox(1.04, 0.12, 1.04, 0.04, 1), TM(tx, 4.2, tz), 'lmDeco'], [rbox(1.0, 0.9, 1.0, 0.06, 1), TM(tx, cy, tz), 'lmStone'], [rbox(1.1, 0.1, 1.1, 0.04, 1), TM(tx, cy + 0.47, tz), 'lmDeco']);
+        for (const [dx, dz, ry] of [[0, 0.5, 0], [0, -0.5, 0], [0.5, 0, Math.PI / 2], [-0.5, 0, Math.PI / 2]]) parts.push([DISC, TM(tx + dx, cy, tz + dz, 0.31, 0.31, 0.04, ry), 'lmClock', 1.1]);
+        parts.push([BOX, TM(tx + 0.03, cy + 0.07, tz + 0.53, 0.035, 0.22, 0.02, 0, 0, -0.4), 'lmIron'], [BOX, TM(tx - 0.05, cy - 0.02, tz + 0.53, 0.03, 0.16, 0.02, 0, 0, 1.2), 'lmIron']);
+        parts.push([PYR, TM(tx, cy + 1.07, tz, 0.82, 1.1, 0.82), 'lmRoofB'], [BALL6, TM(tx, cy + 1.67, tz, 0.07, 0.07, 0.07), 'lmLight', 0.3]);
+      } else if (L.kind === 'church') {
+        parts.push([rbox(1.5, 1.5, 3.0, 0.06, 1), TM(x, 0.75, z - 0.5), 'lmStone'], [gabG, TM(x, 1.48, z - 0.5, 3.1, 0.95, 1.66, Math.PI / 2), 'lmSlate']);
+        for (const sx of [-1, 1]) parts.push([BOX, TM(x + sx * 0.76, 0.8, z - 0.55, 0.02, 0.55, 2.3), 'lmWin', 0.35]);
+        const tz = z + 1.3;
+        parts.push([rbox(1.0, 2.8, 1.0, 0.06, 1), TM(x, 1.4, tz), 'lmStone'], [rbox(1.12, 0.1, 1.12, 0.04, 1), TM(x, 2.82, tz), 'lmDeco']);
+        parts.push([DISC, TM(x, 2.15, tz + 0.51, 0.2, 0.2, 0.03), 'lmWin', 0.8], [rbox(0.3, 0.6, 0.02, 0.08), TM(x, 0.3, tz + 0.51), 'lmWin', 0.5]);
+        parts.push([SPIRE, TM(x, 2.87 + 2.1, tz, 0.6, 4.2, 0.6), 'lmSlate'], [BOX, TM(x, 7.22, tz, 0.04, 0.34, 0.04), 'lmLight', 0.5], [BOX, TM(x, 7.28, tz, 0.18, 0.04, 0.04), 'lmLight', 0.5]);
+      } else if (L.kind === 'gas') {
+        parts.push([DRUM, TM(x, 1.05, z, 1.55, 2.1, 1.55), 'lmBrick'], [DOME, TM(x, 2.09, z, 1.55, 0.3, 1.55), 'lmRoofB']);
+        for (const y of [0.55, 1.1, 1.65, 2.12]) parts.push([DRUM, TM(x, y, z, 1.58, 0.05, 1.58), 'lmIron']);
+        for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; parts.push([CYL6, TM(x + Math.cos(a) * 1.72, 1.4, z + Math.sin(a) * 1.72, 0.045, 2.8, 0.045), 'lmIron']); }
+        for (const y of [1.4, 2.8]) parts.push([RING, TM(x, y, z, 1.72, 1.72, 1.72), 'lmIron']);
+        parts.push([BALL6, TM(x, 2.86, z + 1.72, 0.06, 0.06, 0.06), 'lmLight', 1.2]);
+      } else if (L.kind === 'deco') {
+        let y = 0;
+        for (const [w, h] of [[2.4, 3.0], [1.8, 1.5], [1.25, 1.1], [0.8, 0.8]]) {
+          parts.push([rbox(w, h, w, 0.08, 1), TM(x, y + h / 2, z), 'lmDeco']);
+          const n = Math.max(2, Math.round(w / 0.42));
+          for (let i = 0; i < n; i++) {
+            const u = ((i + 0.5) / n - 0.5) * w * 0.84;
+            for (const [dx, dz, ry] of [[u, w / 2 + 0.004, 0], [w / 2 + 0.004, u, Math.PI / 2], [-w / 2 - 0.004, u, Math.PI / 2]]) parts.push([BOX, TM(x + dx, y + h / 2, z + dz, 0.09, h * 0.78, 0.02, ry), 'lmWin', (i * 7 + Math.round(y * 3)) % 3 === 0 ? 0.2 : 0.02]);
+          }
+          y += h;
+          parts.push([rbox(w + 0.08, 0.08, w + 0.08, 0.03), TM(x, y, z), 'lmLight', 0.18]);
+        }
+        parts.push([SPIRE, TM(x, y + 0.75, z, 0.17, 1.5, 0.17), 'lmDeco'], [BALL6, TM(x, y + 1.55, z, 0.05, 0.05, 0.05), 'lmRed', 1.6]);
+      } else if (L.kind === 'mast') {
+        parts.push([rbox(1.3, 0.6, 0.9, 0.05, 1), TM(x - 1.3, 0.3, z + 0.7), 'lmStone'], [gabG, TM(x - 1.3, 0.6, z + 0.7, 1.4, 0.3, 1.0), 'lmRoofA']);
+        const H = 9.5, legs = [0, 1, 2].map((i) => (i / 3) * TAU + 0.5);
+        const at = (a, y) => { const r = 0.55 - 0.47 * (y / H); return [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; };
+        for (const a of legs) parts.push([CYL6, stick(at(a, 0), at(a, H), 0.045), 'lmIron']);
+        for (let y = 0.8; y < H; y += 0.8) for (let i = 0; i < 3; i++) { parts.push([CYL6, stick(at(legs[i], y), at(legs[(i + 1) % 3], y), 0.025), 'lmIron'], [CYL6, stick(at(legs[i], y - 0.8), at(legs[(i + 1) % 3], y), 0.018), 'lmIron']); }
+        parts.push([BALL6, TM(x, H + 0.1, z, 0.12, 0.12, 0.12), 'lmRed', 2.2], [BALL6, TM(x + 0.3, H * 0.55, z, 0.08, 0.08, 0.08), 'lmRed', 1.6], [BALL6, TM(x - 0.3, H * 0.55, z, 0.08, 0.08, 0.08), 'lmRed', 1.6]);
+      } else if (L.kind === 'wheel') {
+        const hy = 2.25, R0 = 1.75, wz = z + 0.4;
+        parts.push([rbox(3.0, 0.14, 1.4, 0.05, 1), TM(x, 0.07, wz), 'lmStone'], [rbox(0.6, 0.5, 0.5, 0.05, 1), TM(x + 1.1, 0.35, wz + 0.4), 'lmGondA']);
+        for (const sz of [-0.32, 0.32]) for (const lx of [-0.95, 0.95]) parts.push([CYL6, stick([x + lx, 0.1, wz + sz * 1.5], [x, hy, wz + sz], 0.05), 'lmWheel']);
+        for (const sz of [-0.2, 0.2]) wheel.push([RING, TM(0, 0, sz, R0, R0, R0, 0, Math.PI / 2), 'lmWheel'], [RING, TM(0, 0, sz, R0 * 0.55, R0 * 0.55, R0 * 0.55, 0, Math.PI / 2), 'lmWheel']);
+        wheel.push([CYL8, TM(0, 0, 0, 0.12, 0.6, 0.12, 0, Math.PI / 2), 'lmIron']);
+        const n = 12;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+          for (const sz of [-0.2, 0.2]) wheel.push([CYL6, stick([0, 0, sz], [ca * R0, sa * R0, sz], 0.018), 'lmWheel']);
+          wheel.push([rbox(0.3, 0.3, 0.34, 0.08, 1), TM(ca * R0, sa * R0 - 0.2, 0), i % 2 ? 'lmGondA' : 'lmGondB', 0.18]);
+          for (let k = 0; k < 2; k++) { const b = a + (k * Math.PI) / n; wheel.push([BALL4, TM(Math.cos(b) * R0, Math.sin(b) * R0, 0.24, 0.045, 0.045, 0.045), 'lmLight', 1.5]); }
+        }
+        this.wheelAt = [x, hy, wz];
+      }
+    }
+    this.landmarkMesh = this.vc(parts, this.lmMat);
+    if (wheel.length) { this.wheel = this.vc(wheel, this.lmMat); this.wheel.position.set(...this.wheelAt); }
+  }
 
   // An instanced set of models with per-instance tints (aTint, repainted on a theme switch) and lit window panes.
   buildingSet(geo, rows, slots) {
@@ -1081,6 +1227,7 @@ export class City {
     this.skyline.setTheme(THEME);
     for (const g of this.painted) paintRoles(g);
     for (const [m, roles] of this.recolour) { roles.forEach((r, i) => m.setColorAt(i, this.roleColor(r))); m.instanceColor.needsUpdate = true; }
+    this.paintRoofs();
     for (const m of this.bldSets || []) { this.paintBuildings(m); if (m.geometry.userData.rules) roleColours(m.geometry, m.geometry.userData.rules); }
     for (const m of this.carMeshes || []) {
       roleColours(m.geometry, m.geometry.userData.rules);
@@ -1089,13 +1236,15 @@ export class City {
     this.groundMat.color.set(T.ground);
     this.lawnMat?.color.set(T.grass);
     this.bldMat.color.set(T.bldMul);
-    U.uWinI.value = T.winI; U.uWinFrac.value = T.winFrac; U.uGlassMix.value = T.glassMix; U.uGlass.value.set(T.glass); U.uRoof.value.set(T.bldRoof);
+    U.uWinI.value = T.winI; U.uWinFrac.value = T.winFrac; U.uGlassMix.value = T.glassMix; U.uGlass.value.set(T.glass);
     T.win.forEach((c, i) => U[`uWin${i}`].value.set(c));
     U.uGlowI.value = night ? 1 : 0.15;
     this.glows.visible = night;
     if (this.decals) this.decals.visible = night;
     // by day the far buildings keep more of their shape (pale blocks with soft shadows); ground and backdrop as before
-    U.uHazeB.value.set(night ? 30 : 37, night ? 60 : 63);
+    U.uHazeB.value.set(night ? 30 : 46, night ? 60 : 80);
+    U.uHazeL.value.set(night ? 38 : 48, night ? 72 : 84);
+    U.uHazeR.value.set(night ? 30 : 36, night ? 60 : 70);
     this.waterMat.color.set(T.water);
     this.waterMat.roughness = night ? 0.3 : 0.7; this.waterMat.metalness = night ? 0.3 : 0; this.waterMat.normalScale.setScalar(night ? 0.35 : 0.2); this.waterMat.envMapIntensity = night ? 1 : 0.35;
     this.streaks.material.color.set(night ? '#ffcf96' : '#fff6e2');
@@ -1128,6 +1277,7 @@ export class City {
     this.reflections.forEach((m, i) => { m.material.map.offset.x = (t * (i ? -0.004 : 0.0028)) % 1; m.material.opacity = m.userData.base * (0.88 + Math.sin(t * (0.9 + i * 0.5) + i * 2) * 0.12); });
     this.ripple.offset.set((t * 0.012) % 1, (t * 0.02) % 1);
     if (this.boats) this.boats.position.y = Math.sin(t * 1.1) * 0.008;
+    if (this.wheel) this.wheel.rotation.z = -t * 0.07;
     if (this.ferry) { this.ferry.position.x = -18 + ((t * 0.5) % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.012; }
     U.uTime.value = t;
     if (dec) {

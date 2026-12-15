@@ -194,6 +194,11 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   Falls back to `drawAxoPreview` without WebGL. The blueprint (scene2d.js) draws crew as small top-down tokens.
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
+  - Hero framing (visual round 8, WS1): the default fit makes the building the hero (`ROOMS_X0/X1`, `FIT_TOP`,
+    `FIT_TOP_NARROW`, `HERO_TOP`, `HERO_KEEP`). A pose is solved by bisecting the camera distance so the room span
+    fits side to side and the back wall to front edge fits top to bottom. On narrow floor panels (about 872 px wide
+    at 1600x1000) the outer rooms may crop, and `heroSlide(dt)` glides the fitted camera along its right axis toward
+    the crew (span from `this.hero`, kept across refits). Resize, F and B in/out still refit.
   - Sibling modules (visual round 3) are imported as namespaces and called through guards, so a missing export never
     throws: `buildEngine/buildRadio/buildSwitchboard/buildAssembly/buildDock` first try `ST.buildX(this)`
     (`stations.js`) and keep their old body as the fallback; `buildWorld` calls `DE.buildDecor(this)` (`decor.js`)
@@ -256,8 +261,24 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   swaps in `assets/models/stations.glb` once it loads; materials are roles like interior.glb's.
 - `public/decor.js` (visual round 3, WS3): signage and set dressing that never blocks anyone: enamel room plaques,
   framed prints, wall clocks that tell the real time, pegboards, floor zoning bands and door mats, skirting.
-  `buildDecor(scene)` adds it all to `scene.world` (pre-merged, about 7 draws, one canvas atlas) and returns
+  `buildDecor(scene)` adds it all to `scene.world` (pre-merged, one canvas atlas) and returns
   `{ update(dt, t), applyTheme(name, T), stats }`.
+  Visual round 8 (WS2, lived-in rooms; rules in ART_BIBLE "Changes"): a panelled wainscot (lower 35 % of every inner
+  face and the outer south face, darker room tint, panel joints, rounded chair rail), wall art in every room (the atlas
+  is now 1024 x 2048: pictogram safety posters, prints, calendar, chart, flip page, sticky-note whiteboard, cork
+  board, coffee board, schedule, gauges, tool-shadow pegboard, fuse box), shelves with jars and mugs (coffee corner
+  and snack shelf in Crew Desks), cable trays (Switchboard), pipe runs (Engine), bunting (Lobby), coat hooks (Dock),
+  mullioned windows in the outer walls (outside pane glows warm at night, inside pane shows the sky), bordered rugs
+  (Crew Desks runner, Lobby entry runner, Radio round and side rugs, Planning oval), rubber work mats and painted
+  floor (zones, hazard bands, pallet bays, walkway dashes, drains, cable covers) in the machine rooms, and small
+  pendant lamps over the hero props (Planning, Assembly, Engine, Switchboard, Lobby, Dock). Floor clutter is drawn
+  by `buildClutter()` inside the round 8 `PROPS` rows of sim.js, looked up by room and name (`fpOf`), so moving a
+  row moves the prop: archive file boxes and a plant, Radio plant, Lobby plant, Switchboard ladder and cable reel,
+  Dock shelving and pallet, Planning plant and flip chart, Assembly tool cart, parts rack, parcels and crates, Engine
+  water heater and tool chest. Helpers: `Kit` (a geometry pen over a `Batch`, optionally in a wall's frame),
+  `wallFrame(room, side, along)` (n / w / e / si inner faces, s / wo / eo outer), `Batch.add(..., ao)` bakes a
+  soft contact shade into vertex colours. Cost: 14 meshes, about 54k triangles for all decor (headless 01 shot reads
+  about 255 to 265 draws).
 - `public/city.js` (visual round 4, WS2): `City`, everything outside the buildings, laid out from
   `{ lots, truckReach, streets, parks }`. `Shell` and `STATUS_COLORS` live in `shell.js`; city.js only re-exports
   them (`export { Shell, STATUS_COLORS } from './shell.js'`) so scene3d.js keeps one import.
@@ -339,6 +360,10 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   night / 1.7 day), optional `glowKnee`, `glowWarmth`. `pulse(hex, strength, seconds)` is the event glow (a
   screen-blended edge wash plus a bloom boost, 0.2 s rise, quadratic decay; bad input is ignored, never thrown).
   Bloom targets and the pulse colours are in ART_BIBLE section 4c.
+  Visual round 8 (WS3): once `SKY.radius` is set, the grade pass traces each pixel's view ray to the sky cylinder;
+  above `SKY.horizon` it keeps only `skyBlur` (15 %) of the tilt-shift blur, so the night sky no longer smears.
+  skyline.js now draws the moon, clouds and halo in metres (texels are about 2:1 on the cylinder) and the night cloud
+  band is about 11 separate dim puffs with a muted peach underside.
 - `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` (portrait.js's no-WebGL fallback; signature and
   output unchanged, it lives at the end of the file with `drawHat`/`drawAxoFigure`). Draws building `focus` (drawing
   code reads the focused sim through getters) as an architectural sheet (visual round 6, ART_BIBLE 4b). The canvas

@@ -1,9 +1,12 @@
 // The sky and the far city: a painted theatre backdrop on the inside of a tall open cylinder around the whole scene.
 // From the bottom up: pure haze (the scene fog colour, so the 3D ground and town melt into it with no seam), the
 // horizon, soft rounded far-city silhouettes that dissolve into the haze toward their feet (a few lit windows), then
-// a real sky. Night: deep indigo with a warm peach city glow along the horizon, a band of soft clouds lit warm from
-// below, sparse stars and a moon. Day: a real CC0 sky photo (Poly Haven, see assets/env/LICENSE.txt) fading into a
-// pale blue-grey haze at the horizon.
+// a real sky. Night: deep indigo with a warm peach city glow along the horizon, separate soft cloud puffs lit a muted
+// peach from below (dim, under 0.5 linear, so the glow never catches them), sparse stars and a round moon. Day: a real
+// CC0 sky photo (Poly Haven, see assets/env/LICENSE.txt) shown at twice its scale so the block view's low slice of sky
+// holds blue and cumulus, over a thin blue-grey haze band (#aebfd2) at the horizon; the far silhouettes take pastel
+// walls. Round shapes are drawn in metres (texture pixels are about 2:1 on the cylinder). post.js keeps its
+// tilt-shift blur off this sky (it reads SKY.radius / SKY.horizon).
 //
 // How the haze is applied: the painting carries a per-pixel haze amount in its alpha channel (0 = clear, 1 = all
 // haze), and the shader mixes toward `uHaze` at the same point of the pipeline as city.js's haze, so the backdrop and
@@ -19,7 +22,8 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 
 // Shape of the backdrop, in meters. The painted horizon stands a little above street level so a high camera still
 // sees it (like a far haze bank); everything below it is haze.
-export const SKY = { height: 96, bottom: -2, horizon: 1.6 };
+// `radius` is filled in by the Skyline constructor (post.js reads it to keep the tilt-shift blur off the sky).
+export const SKY = { height: 96, bottom: -2, horizon: 1.6, radius: 0 };
 const W = 2048, H = 1024; // one turn of the cylinder (no repeat: a single moon)
 const PXM = H / SKY.height; // pixels per meter, vertical
 const HROW = H - (SKY.horizon - SKY.bottom) * PXM; // canvas row of the horizon
@@ -33,15 +37,19 @@ const PALETTES = {
     glow: [255, 176, 128, 0.24], stars: 40, moon: '#f8eedb',
     far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.07, 0.1, 0.12],
     haze: { far: [0.86, 0.46], mid: [0.76, 0.3], near: [0.66, 0.2], win: 0.25 },
-    // painted cloud banks (visual round 7): clean rounded shapes, cool on top, lit peach from below
-    banks: { back: ['#2c2650', '#4a3c66', '#b07a84'], front: ['#383062', '#6a4f74', '#e9a487'] },
+    // painted clouds (visual round 8): separate soft cumulus puffs with gaps of clear sky between them, cool lavender
+    // on top and a muted peach underside; kept dim (well under 0.5 linear) so neither the glow nor the tilt-shift
+    // smears them into a band
+    banks: { back: ['#342d5e', '#493e6e', '#7c5c78'], front: ['#383062', '#504370', '#94707e'] },
   },
   day: {
     // blue-grey all the way down (never cream or white), with a warmer band low on the horizon
     sky: [['#d9d6d4', 0], ['#c9d2de', 1.8], ['#b6c5d7', 6], ['#a3b8d0', 22], ['#8fa9c8', 90]],
     glow: [255, 214, 178, 0.2], stars: 0, moon: null,
-    far: '#a9b6c7', mid: '#97a6ba', near: '#8a9ab0', lit: ['#fdf3e2', '#f7e7cd', '#e8eef7'], litChance: [0.02, 0.03, 0.04],
-    haze: { far: [0.8, 0.42], mid: [0.7, 0.28], near: [0.62, 0.18], win: 0.6 },
+    far: '#b9c3cf', mid: '#a9b3c2', near: '#9eaabb', lit: ['#fdf3e2', '#f7e7cd', '#e8eef7'], litChance: [0.02, 0.03, 0.04],
+    // pastel walls for the painted far city by day (each building picks one), so it reads as a town, not fog
+    tints: ['#d6c3b8', '#c3cdd8', '#c9d1c0', '#d9cfbd', '#cfc3cf', '#bfcbd0'],
+    haze: { far: [0.5, 0.22], mid: [0.4, 0.13], near: [0.32, 0.08], win: 0.6 },
     photo: true,
   },
 };
@@ -52,6 +60,7 @@ function roundTop(g, x, top, w, h, r) {
   g.moveTo(x, top + h); g.lineTo(x, top + r); g.quadraticCurveTo(x, top, x + r, top); g.lineTo(x + w - r, top); g.quadraticCurveTo(x + w, top, x + w, top + r); g.lineTo(x + w, top + h);
   g.closePath();
 }
+const mixHex = (a, b, k) => { const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)); const A = p(a), B = p(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(',')})`; };
 const grey = (h) => { const v = Math.round(Math.max(0, Math.min(1, h)) * 255); return `rgb(${v},${v},${v})`; };
 
 // The sky photo (a strip from the horizon up to 55 degrees, made from a Poly Haven HDRI outside the repo), loaded once.
@@ -82,8 +91,8 @@ function paintPhoto(g, theme, P, radius) {
   const top = Math.max(0, Math.floor(rowAt(radius * Math.tan((PHOTO_TOP * Math.PI) / 180))));
   const bottom = Math.ceil(HROW);
   const img = g.getImageData(0, top, W, bottom - top), d = img.data;
-  const sample = (u, v) => { // bilinear-ish: nearest is plenty after the warp, the texture is mipmapped
-    const x = Math.min(photo.w - 1, Math.max(0, (u * photo.w) | 0)), y = Math.min(photo.h - 1, Math.max(0, (v * photo.h) | 0));
+  const sample = (u, v) => { // nearest is plenty after the warp, the texture is mipmapped; u wraps (the strip is a full turn)
+    const x = Math.min(photo.w - 1, Math.max(0, ((u - Math.floor(u)) * photo.w) | 0)), y = Math.min(photo.h - 1, Math.max(0, (v * photo.h) | 0));
     return (y * photo.w + x) * 4;
   };
   const C = P.clouds;
@@ -93,11 +102,13 @@ function paintPhoto(g, theme, P, radius) {
     const v = 1 - elev / PHOTO_TOP; // 0 = strip top
     const o = (r - top) * W * 4;
     if (theme === 'day') {
-      // the photo, blended into the painted gradient over the first few meters so the horizon stays soft
-      const k = smooth(0.5, 7, m);
+      // The block view only sees the lowest 14 degrees or so, where the photo is white haze. So the strip is shown at
+      // twice its scale (elevation and longitude both x2, clouds keep their shape) and turned so the cumulus side faces
+      // north: blue sky and clouds fill the view above a thin haze band. Blended in over the first few metres.
+      const k = smooth(0.4, 3.2, m), vd = 1 - Math.min(PHOTO_TOP, elev * 2) / PHOTO_TOP;
       for (let x = 0; x < W; x++) {
-        const s = sample(x / W, v), i = o + x * 4;
-        d[i] += (photo.data[s] * 1.02 - d[i]) * k; d[i + 1] += (photo.data[s + 1] * 1.01 - d[i + 1]) * k; d[i + 2] += (photo.data[s + 2] - d[i + 2]) * k;
+        const s = sample((x / W) * 2 + 0.16, vd), i = o + x * 4;
+        d[i] += (photo.data[s] * 1.3 - d[i]) * k; d[i + 1] += (photo.data[s + 1] * 1.25 - d[i + 1]) * k; d[i + 2] += (Math.min(255, photo.data[s + 2] * 1.14) - d[i + 2]) * k;
       }
     } else {
       // clouds only in a band above the horizon; warm underlight near it, cool lavender higher up
@@ -136,9 +147,9 @@ function paint(theme, radius) {
   if (P.photo && photoState === 2) {
     paintPhoto(g, theme, P, radius);
     // the photo's own horizon is near white: lay the blue-grey gradient back over its lowest metres
-    const lo = g.createLinearGradient(0, rowAt(9), 0, HROW);
-    for (const [c, m] of P.sky) if (m <= 9) lo.addColorStop(1 - m / 9, c);
-    g.globalAlpha = 0.85; g.fillStyle = lo; g.fillRect(0, rowAt(9), W, HROW - rowAt(9)); g.globalAlpha = 1;
+    const lo = g.createLinearGradient(0, rowAt(3.5), 0, HROW);
+    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.6, 'rgba(174,191,210,0.55)'); lo.addColorStop(1, 'rgba(174,191,210,0.9)'); // #aebfd2, the day fog
+    g.fillStyle = lo; g.fillRect(0, rowAt(3.5), W, HROW - rowAt(3.5));
   }
   const rnd = mulberry(theme === 'night' ? 11 : 12);
   if (P.stars) {
@@ -147,48 +158,53 @@ function paint(theme, radius) {
       g.fillStyle = `rgba(255,246,230,${a})`; g.beginPath(); g.arc(x, rowAt(m), rnd() < 0.12 ? 1.5 : 0.9, 0, 7); g.fill();
     }
   }
+  // texture pixels are not square on the cylinder (a turn is 2048 px around 2 pi r metres, the height 1024 px over 96 m),
+  // so round things are drawn in metres: x scaled by PXH, y by PXM (about twice as many pixels per metre)
+  const PXH = W / (2 * Math.PI * radius), ASP = PXM / PXH;
   if (P.moon) {
     // low in the north-west sky, so the block view sees it above the far city: a crisp soft-edged disc, a gentle halo
-    const mx = W * 0.535, my = rowAt(9.2), mr = 22;
-    const halo = g.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 7);
-    halo.addColorStop(0, 'rgba(255,232,204,0.34)'); halo.addColorStop(0.25, 'rgba(255,226,196,0.12)'); halo.addColorStop(1, 'rgba(255,226,196,0)');
-    g.fillStyle = halo; g.fillRect(mx - mr * 7, my - mr * 7, mr * 14, mr * 14);
-    const disc = g.createRadialGradient(mx - mr * 0.3, my - mr * 0.35, 1, mx, my, mr);
+    const mx = W * 0.458, my = rowAt(10), mr = 14;
+    g.save(); g.translate(mx, my); g.scale(1, ASP);
+    const halo = g.createRadialGradient(0, 0, mr * 0.9, 0, 0, mr * 5);
+    halo.addColorStop(0, 'rgba(255,232,204,0.2)'); halo.addColorStop(0.3, 'rgba(255,226,196,0.06)'); halo.addColorStop(1, 'rgba(255,226,196,0)');
+    g.fillStyle = halo; g.fillRect(-mr * 5, -mr * 5, mr * 10, mr * 10);
+    const disc = g.createRadialGradient(-mr * 0.3, -mr * 0.35, 1, 0, 0, mr);
     disc.addColorStop(0, '#fffaf0'); disc.addColorStop(0.75, P.moon); disc.addColorStop(1, '#eadcc4');
-    g.save(); g.filter = 'blur(0.6px)'; g.fillStyle = disc; g.beginPath(); g.arc(mx, my, mr, 0, 7); g.fill(); g.restore();
-    g.fillStyle = 'rgba(214,196,178,0.28)';
-    for (const [dx, dy, r] of [[4, -3, 3.4], [-5, 4, 2.6], [2, 6, 1.8], [-3, -6, 1.6]]) { g.beginPath(); g.arc(mx + dx, my + dy, r, 0, 7); g.fill(); }
+    g.filter = 'blur(0.5px)'; g.fillStyle = disc; g.beginPath(); g.arc(0, 0, mr, 0, 7); g.fill(); g.filter = 'none';
+    g.fillStyle = 'rgba(214,196,178,0.3)';
+    for (const [dx, dy, r] of [[3.5, -2.5, 3], [-4, 3, 2.3], [1.5, 5, 1.6], [-2.5, -5, 1.4]]) { g.beginPath(); g.arc(dx, dy, r, 0, 7); g.fill(); }
+    g.restore();
   }
   if (P.banks) {
-    // cloud banks: flat-bottomed rows of round bumps, cool lavender on top, peach where the city lights them from
-    // below; a back layer (higher, dimmer) and a front layer. Mostly in the block view's slice of the sky.
+    // clouds: flat-bottomed clusters of round bumps (drawn in metres), cool lavender on top, a muted peach underside
+    // where the city lights them from below
     const cr = mulberry(77);
-    const bank = (cx, m, w, h, cols, alpha) => {
-      const base = rowAt(m), hp = h * PXM * 1.3;
-      const path = new Path2D();
-      let x = cx - w / 2;
-      while (x < cx + w / 2) {
-        const edge = Math.min(x - (cx - w / 2), cx + w / 2 - x) / (w / 2);
-        const r = hp * (0.38 + 0.55 * Math.sqrt(Math.max(0.05, edge)) * (0.65 + cr() * 0.35));
-        path.moveTo(x + r, base - r * 0.62); path.arc(x, base - r * 0.62, r, 0, Math.PI * 2);
-        x += r * (0.9 + cr() * 0.5);
+    const bank = (cx, m, wm, hm, cols, alpha) => {
+      const base = rowAt(m), path = new Path2D();
+      let x = -wm / 2;
+      while (x < wm / 2) {
+        const edge = Math.min(x + wm / 2, wm / 2 - x) / (wm / 2);
+        const r = hm * (0.42 + 0.6 * Math.sqrt(Math.max(0.05, edge)) * (0.6 + cr() * 0.4));
+        path.moveTo(x + r, -r * 0.62); path.arc(x, -r * 0.62, r, 0, Math.PI * 2);
+        x += r * (0.75 + cr() * 0.5);
       }
-      path.rect(cx - w / 2, base - hp * 0.42, w, hp * 0.42);
+      path.rect(-wm / 2, -hm * 0.42, wm, hm * 0.42);
       g.save();
       g.beginPath(); g.rect(0, 0, W, base); g.clip(); // a flat underside
-      g.filter = 'blur(1.2px)';
-      const gr2 = g.createLinearGradient(0, base - hp * 1.3, 0, base);
+      g.translate(cx, base); g.scale(PXH, PXM);
+      g.filter = 'blur(1.6px)';
+      const gr2 = g.createLinearGradient(0, -hm * 1.6, 0, 0);
       gr2.addColorStop(0, cols[0]); gr2.addColorStop(0.55, cols[1]); gr2.addColorStop(1, cols[2]);
       g.globalAlpha = alpha; g.fillStyle = gr2; g.fill(path);
       g.restore();
     };
-    const B = P.banks, u0 = 0.535;
-    // back layer
-    for (const [u, m, w, h] of [[u0 - 0.075, 11.5, 230, 2.4], [u0 + 0.06, 12.5, 260, 2.6], [u0 - 0.01, 13.8, 180, 2.0], [u0 + 0.16, 10.5, 220, 2.2], [u0 - 0.17, 10.8, 240, 2.4]]) bank(u * W, m, w, h, B.back, 0.92);
-    // front layer
-    for (const [u, m, w, h] of [[u0 - 0.045, 5.6, 210, 1.7], [u0 + 0.035, 6.6, 150, 1.4], [u0 + 0.105, 5.2, 240, 1.9], [u0 - 0.12, 6.2, 190, 1.6], [u0 + 0.2, 6.8, 200, 1.6], [u0 - 0.22, 5.4, 220, 1.8]]) bank(u * W, m, w, h, B.front, 0.95);
-    // and a loose ring of smaller banks all the way round
-    for (let i = 0; i < 18; i++) { const u = cr(); if (Math.abs(u - u0) < 0.26) continue; bank(u * W, 5 + cr() * 9, 120 + cr() * 160, 1.2 + cr() * 1.3, cr() < 0.5 ? B.back : B.front, 0.9); }
+    const B = P.banks, u0 = 0.5;
+    // the block view's slice of sky (north): separate puffs (u, base m, width m, bump m) above the far skyline, higher
+    // smaller ones further back, and the moon in a clear gap
+    for (const [u, m, w, h] of [[0.385, 11.0, 9, 1.4], [0.52, 11.4, 10, 1.5], [0.33, 11.6, 9, 1.4], [0.585, 11.2, 9, 1.4], [0.43, 12.4, 7, 1.2]]) bank(u * W, m, w, h, B.back, 0.85);
+    for (const [u, m, w, h] of [[0.37, 6.6, 12, 1.9], [0.41, 7.6, 9, 1.6], [0.505, 6.8, 12, 2.0], [0.55, 7.7, 9, 1.6], [0.3, 6.7, 11, 1.8], [0.61, 6.9, 11, 1.8]]) bank(u * W, m, w, h, B.front, 0.92);
+    // and a loose ring of smaller ones all the way round
+    for (let i = 0; i < 18; i++) { const u = cr(); if (Math.abs(u - u0) < 0.28) continue; bank(u * W, 5 + cr() * 8, 9 + cr() * 9, 1.2 + cr() * 0.8, cr() < 0.5 ? B.back : B.front, 0.85); }
   }
   // warm city glow along the horizon (night peach, day a pale warm haze)
   const [gr, gg, gb, ga] = P.glow;
@@ -231,7 +247,9 @@ function paint(theme, radius) {
     let x = -10;
     while (x < W + 10) {
       const w = minW + rnd() * (maxW - minW), hm = minH + rnd() * (maxH - minH) * (rnd() < 0.12 ? 1.4 : 1);
-      block(x, w, hm, color, hz2, chance, scale);
+      // by day each building takes a pastel wall (mixed toward the layer colour, so the far rows stay paler)
+      const col = P.tints ? mixHex(P.tints[(rnd() * P.tints.length) | 0], color, 0.18) : color;
+      block(x, w, hm, col, hz2, chance, scale);
       x += w + (rnd() < 0.35 ? 2 + rnd() * 14 : 0);
     }
   };
@@ -280,6 +298,7 @@ export class Skyline {
   constructor(scene, opts = {}) {
     this.scene = scene;
     this.radius = opts.radius || 52;
+    SKY.radius = this.radius;
     this.height = SKY.height;
     this.horizon = SKY.horizon;
     this.textures = {};

@@ -394,7 +394,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 
 /* Saved crew: hero polish, templates that lift */
 .hero-card { border-radius: 26px; }
-.hero-kicker { font-size: 10.5px; }
+.hero-kicker { font-size: 11.5px; }
 .tpl-h { font-size: 13px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--soft); margin: 8px 2px 0; }
 .tpl-row { gap: 12px; }
 .tpl {
@@ -559,3 +559,24 @@ canvas.av[data-st="done"], canvas.av[data-st="completed"] { --pip: var(--ok); } 
 canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="interrupted"] { --pip: var(--bad); }
 @keyframes av-breathe { 0%, 100% { --pip-a: 1; } 50% { --pip-a: .35; } }
 /* the selected crew card already wears the one gold ring (its border): the portrait stays as it is */
+
+/* ================= factory icons (visual round 8): sprite icons in the tiles, a small picker in the editor ================= */
+.emo-tile { color: var(--soft); }
+.emo-tile > svg.ic { width: 14px; height: 14px; }
+.sv-f .emo-tile > svg.ic { width: 16px; height: 16px; }
+.hl-item .ic.emo-tile > svg.ic { width: 19px; height: 19px; }
+.hl-item.on .ic.emo-tile { color: var(--text); }
+.fac-ic { color: var(--soft); }
+.fac-ic > svg.ic { width: 11px; height: 11px; }
+.icon-pick { height: 38px; border: 0; border-radius: 12px; display: grid; place-items: center; cursor: pointer; color: var(--text);
+  background: color-mix(in srgb, var(--bg0) 32%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring-hi); transition: box-shadow .15s, background .15s; }
+[data-theme="day"] .icon-pick { background: #fff; }
+.icon-pick > svg.ic { width: 19px; height: 19px; }
+.icon-pick:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
+.icon-pick:focus-visible, .icon-pick[aria-expanded="true"] { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 75%, transparent), 0 0 0 4px var(--gold-glow); }
+.icon-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; margin-top: -4px; border-radius: 14px;
+  background: color-mix(in srgb, var(--bg0) 22%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring); }
+.icon-menu button { width: 34px; height: 34px; border: 0; border-radius: 10px; display: grid; place-items: center; cursor: pointer; background: transparent; color: var(--soft); transition: background .15s, color .15s; }
+.icon-menu button > svg.ic { width: 17px; height: 17px; }
+.icon-menu button:hover { background: var(--pgh); color: var(--text); }
+.icon-menu button.on { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--gold); }

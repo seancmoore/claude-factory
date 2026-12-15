@@ -365,3 +365,15 @@ harder to read, and tests are green.
   beacons and smoke, lid lift, bloom targets, the event glow, chrome motion, sound). The bloom is now a six-level
   dual-filter glow with a soft knee and amber halation; AO got a slight curve so contact shadows read; AgX stays the
   night tone mapping after a pixel comparison with Neutral.
+- 2026-12-15 round 8 (WS2): room density rules. Every room is lived-in at the default camera while its hero stays the
+  first read: (1) wainscot on every inner wall face and the camera-facing outer south face, the lower 35 % in a darker
+  desaturated room tint with faint panel joints and a slim rounded chair rail; (2) at least one wall-hung thing per
+  room (framed print, pictogram safety poster with no words or brands, notice board, calendar, shelf with jars, cable
+  tray, pipe run, bunting, coat hooks); outer walls get mullioned windows that glow warm from outside at night;
+  (3) floors: warm rooms get a bordered rug with soft corners (round or oval under a table, runners in walkways),
+  machine rooms get rubber work mats, painted zones, 45 degree hazard bands, pallet bays, walkway dashes and drains,
+  so bare floor stays under about a third of a room; (4) clutter hugs walls and corners (plants in three sizes,
+  parcels on pallets, crates, archive boxes, a tool cart, a parts rack, a water heater, a tool chest, a ladder, a
+  cable reel), always inside its own `PROPS` row, never gold, no surface over 55 % saturation; (5) small pendant
+  lamps over hero props only: a matte shade opening downward with a softly lit lip, a cord that fades out above
+  (there is no ceiling), and a faint amber pool under it.

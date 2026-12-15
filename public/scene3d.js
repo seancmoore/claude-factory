@@ -59,7 +59,17 @@ const CLICK_SLOP = 5, CLICK_MS = 250;
 const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
 // floor view framing: the rooms' outer extent (floor px), how much of the outer walls may be cut at the panel's sides,
 // and the CSS px kept free at the top of the panel for the building chips and view controls
-const ROOMS_X0 = 50, ROOMS_X1 = 1750, FIT_TRIM = [26, 58], FIT_TOP = 78, FIT_TOP_NARROW = 120; // trim [west, east]: every standing spot stays inside (x 84 to 1660)
+const ROOMS_X0 = 50, ROOMS_X1 = 1750, FIT_TOP = 86, FIT_TOP_NARROW = 128;
+// Hero framing (visual round 8): the building fills the panel's height; on squarish panels the outer rooms may be cut
+// by up to HERO_KEEP (floor px kept in view at the least: half a room off each side), and the fitted camera then
+// slides along the floor after the crew (HERO_FOLLOW: spring rate, dead band in m). A 15 degree yaw (HERO_THETA) turns
+// it into a three-quarter diorama; HERO_TOP is the share of the height left above the back wall for the street.
+const HERO_THETA = 0.26, HERO_KEEP = [270, 1530], HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1, dead: 0.35, edge: 0.25 };
+// every standing spot lies in x 84 to 1660, y 124 to 974 (sim.standSpots()); a fit that shows them all is taken when
+// its distance is at most HERO_ALL times the hero crop's (the crew lose at most that share of their height)
+const SPOTS_X = [84, 1660], SPOTS_Y = [124, 974], HERO_ALL = 1.2;
+const heroPhi = (aspect) => Math.max(0.44, Math.min(0.62, 0.5 + (aspect - 0.95) * 0.32));
+const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
 const FLOOR_TILT = 0.42; // tilt-shift strength on the floor view (the block view uses 1)
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
@@ -346,6 +356,7 @@ export class Scene3D {
     this.cam = { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9, t: { target: new THREE.Vector3(0, 0, 0.35), r: 16, theta: 0, phi: 0.9 }, fitted: true, flight: null };
     this.tmpV = new THREE.Vector3();
     this.tmpV2 = new THREE.Vector3();
+    this.tmpV2D = new THREE.Vector2();
     this.anim = {}; // animated props
     this.floaterEls = new WeakMap();
     this.capsuleMeshes = new Map();
@@ -1318,7 +1329,11 @@ export class Scene3D {
 
   buildPipes() {
     const glass = new THREE.MeshStandardMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.1, depthWrite: false });
-    const brass = mat('#c9a04e', { metal: 0.6, rough: 0.35 });
+    // the joints are soft ceramic collars (pewter-lilac at night, cream by day), slightly flattened: gold is for
+    // the interactive things only, and a shiny sphere read as a UI dot (round 8)
+    const collar = this.tm('collar');
+    collar.color.set(this.themeName === 'day' ? COLLAR.day : COLLAR.night); collar.roughness = 0.5; collar.metalness = 0.3;
+    const joint = (x, y, z) => { const j = add(this.world, G.ball, collar, x, y, z, 0.075); j.scale.y = 0.05; j.castShadow = false; return j; };
     const mk = (pts2, startH, endH) => {
       const pts = [];
       pts.push(new THREE.Vector3(X(pts2[0][0]), startH, Z(pts2[0][1])));
@@ -1330,7 +1345,7 @@ export class Scene3D {
       const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 240, 0.055, 10, false), glass);
       tube.renderOrder = 3;
       this.world.add(tube);
-      for (let i = 1; i < pts.length - 1; i++) { const j = add(this.world, G.ball, brass, pts[i].x, pts[i].y, pts[i].z, 0.075); j.castShadow = false; }
+      for (let i = 1; i < pts.length - 1; i++) joint(pts[i].x, pts[i].y, pts[i].z);
       // support posts
       for (const [x, y] of pts2.slice(1, -1)) if (Math.abs(y - UA) > 60 && Math.abs(y - LA) > 60) this.C(0.02, PIPE_Y, this.tm('metal'), x, y, 0, { cast: false }); // none in the aisles, where the crew walk
       return { path, pts };
@@ -1345,7 +1360,7 @@ export class Scene3D {
         path.add(new THREE.LineCurve3(a, b));
         const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 20, 0.055, 10, false), glass);
         this.world.add(tube);
-        add(this.world, G.ball, brass, a.x, a.y, a.z, 0.075).castShadow = false; // a brass cap where it leaves the run
+        joint(a.x, a.y, a.z); // a collar where it leaves the run
         return { path };
       })()],
     ]);
@@ -1498,6 +1513,18 @@ export class Scene3D {
       });
       this.tickObs.observe(tk, { childList: true });
     }
+    // the hover card's activity line (app.js writes it in an inline mono font; overlay.css makes it Inter): set only
+    // file and tool names in mono (round 8; guarded, so a different tooltip markup is left alone)
+    const tt = !this.ttObs && ov.parentElement && ov.parentElement.querySelector('#tooltip');
+    if (tt && typeof MutationObserver === 'function') {
+      this.ttObs = new MutationObserver(() => {
+        const line = tt.querySelector('div[style*="mono"]');
+        if (!line || line.children.length || !line.textContent) return;
+        const html = escapeHtml(line.textContent).replace(/(\$ [^]*$|[\w./\\-]+\.[A-Za-z0-9]{1,6}\b|\b(?:Read|Grep|Glob|Bash|Edit|Write|WebFetch|WebSearch|TodoWrite|NotebookEdit)\b)/g, '<code>$1</code>');
+        if (html !== line.innerHTML) line.innerHTML = html;
+      });
+      this.ttObs.observe(tt, { childList: true });
+    }
   }
   mkTag(name, color, gold) {
     const el = document.createElement('div');
@@ -1626,7 +1653,7 @@ export class Scene3D {
     for (const k of ['ground', 'road']) { const m = this.tm(k); if (m.userData.map === undefined) m.userData.map = m.map; const want = night ? m.userData.map : null; if (m.map !== want) { m.map = want; m.needsUpdate = true; } m.bumpScale = night ? TM_TEX[k][2] : 0.25; }
     set('line', T.line, { emissive: T.line, ei: night ? 0.35 : 0.05 });
     set('wall', T.wall, { rough: 0.9 }); set('wallTop', T.wallTop); set('furniture', T.furniture, { rough: 0.8 }); set('furnitureHi', T.furnitureHi, { rough: 0.78 });
-    set('metal', T.metal, { metal: 0.5, rough: 0.45 }); set('wood', T.wood, { rough: 0.72 }); set('road', night ? '#1c1f2b' : '#a59c8d');
+    set('metal', T.metal, { metal: 0.5, rough: 0.45 }); set('collar', night ? COLLAR.night : COLLAR.day, { metal: 0.3, rough: 0.5 }); set('wood', T.wood, { rough: 0.72 }); set('road', night ? '#1c1f2b' : '#a59c8d');
     // floors: a warm neutral with the room's identity colour at 20 to 30 percent; photo wood keeps a wood hue
     for (const [k, m] of Object.entries(this.roomMats)) {
       const base = m.userData.kind === 'wood' ? mix(T.wood, T.floorBase, 0.55) : T.floorBase;
@@ -1737,35 +1764,43 @@ export class Scene3D {
     place(); // fitCam now shows the returned pose (callers may project with it)
     return { target, r, theta: 0, phi };
   }
-  // Floor framing: the points span the full width (or the height between b and t, if that is the tighter one) with
-  // their lowest point on b, looking north from tilt phi. Nested bisections on the distance and the target's z (both
-  // move the frame monotonically), so it converges at every tilt; frame()'s fixed-point step can run away at steep
-  // tilts with the spare all above. Leaves fitCam at the returned pose.
-  frameFloor(pts, b, t, target, phi) {
+  // Hero framing (visual round 8): a pose at yaw theta and tilt phi where every point of wide fits between the side
+  // edges (centred on them) and every point of tall fits between b and t (lowest on b). Bisects the distance with the
+  // target's sideways and depth offsets re-seated at each step (each moves the frame monotonically), so whichever set
+  // is the tighter one decides. Leaves fitCam at the returned pose.
+  frameHero(wide, tall, b, t, target, phi, theta) {
     const cam = this.fitCam || (this.fitCam = new THREE.PerspectiveCamera());
     cam.fov = this.camera.fov; cam.aspect = (this.cw || 1) / (this.ch || 1); cam.near = 0.1; cam.far = 300; cam.updateProjectionMatrix();
-    const v = this.tmpV;
+    const v = this.tmpV, sp = Math.sin(phi), cp = Math.cos(phi), st = Math.sin(theta), ct = Math.cos(theta);
     const ext = { x0: 0, x1: 0, y0: 0, y1: 0 };
-    const place = (r, tz) => {
-      cam.position.set(target.x, r * Math.cos(phi), tz + r * Math.sin(phi)); cam.lookAt(target.x, 0, tz); cam.updateMatrixWorld(true);
+    const place = (r, u, w) => {
+      // u slides along the camera's right (cos, 0, -sin), w along the ground toward the camera (sin, 0, cos)
+      const tx = target.x + u * ct + w * st, tz = target.z - u * st + w * ct;
+      cam.position.set(tx + r * sp * st, r * cp, tz + r * sp * ct); cam.lookAt(tx, 0, tz); cam.updateMatrixWorld(true);
       ext.x0 = 9; ext.x1 = -9; ext.y0 = 9; ext.y1 = -9;
-      for (const p of pts) { v.set(p[0], p[1], p[2]).project(cam); ext.x0 = Math.min(ext.x0, v.x); ext.x1 = Math.max(ext.x1, v.x); ext.y0 = Math.min(ext.y0, v.y); ext.y1 = Math.max(ext.y1, v.y); }
+      for (const p of wide) { v.set(p[0], p[1], p[2]).project(cam); ext.x0 = Math.min(ext.x0, v.x); ext.x1 = Math.max(ext.x1, v.x); ext.y0 = Math.min(ext.y0, v.y); ext.y1 = Math.max(ext.y1, v.y); }
+      for (const p of tall) { v.set(p[0], p[1], p[2]).project(cam); ext.y0 = Math.min(ext.y0, v.y); ext.y1 = Math.max(ext.y1, v.y); }
+      return [tx, tz];
     };
-    // for a distance r: the target z that puts the lowest point on b
     const seat = (r) => {
-      let lo = target.z - 25, hi = target.z + 25;
-      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; place(r, m); if (ext.y0 > b) hi = m; else lo = m; }
-      return (lo + hi) / 2;
+      let u = 0, w = 0;
+      for (let k = 0; k < 4; k++) {
+        let lo = -25, hi = 25;
+        for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; place(r, m, w); if (ext.x0 + ext.x1 > 0) lo = m; else hi = m; }
+        u = (lo + hi) / 2; lo = -25; hi = 25;
+        for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; place(r, u, m); if (ext.y0 > b) hi = m; else lo = m; }
+        w = (lo + hi) / 2;
+      }
+      return [u, w];
     };
     let rlo = 3, rhi = 140;
-    for (let i = 0; i < 36; i++) {
-      const r = (rlo + rhi) / 2;
-      place(r, seat(r));
+    for (let i = 0; i < 30; i++) {
+      const r = (rlo + rhi) / 2, [u, w] = seat(r);
+      place(r, u, w);
       if (ext.x1 - ext.x0 > 2 || ext.y1 > t) rlo = r; else rhi = r;
     }
-    const r = rhi, tz = seat(r);
-    place(r, tz);
-    return { target: new THREE.Vector3(target.x, 0, tz), r, theta: 0, phi };
+    const [u, w] = seat(rhi), [tx, tz] = place(rhi, u, w);
+    return { target: new THREE.Vector3(tx, 0, tz), r: rhi, theta, phi };
   }
   // Frame the focused factory as large as the panel allows, leaving a band on top for the river and skyline.
   // In block view: frame all three buildings.
@@ -1789,24 +1824,73 @@ export class Scene3D {
       pose = best.pose;
       this.blockR = pose.r;
     } else {
-      // Hero framing (visual round 7): the ten rooms fill the panel's width. The decorative margins (slab border, the
-      // lobby door apron, the truck) are left out and the outer walls may be trimmed by FIT_TRIM, never a standing spot.
-      // The floor is 1.7:1, so on a squarish panel it cannot also fill the height, and the crew's size is set by the
-      // width: a lower, model-photo angle (phi up to 0.92) makes them stand taller (about 24 px at 1600 x 1000) while
-      // the spare height goes above the slab (street, park and river, soft under the floor tilt-shift) and the bottom
-      // edge stays on the slab. Wide panels are limited by height and look further down, so the floor fills it.
-      const phi = Math.max(0.72, Math.min(0.92, 1.02 - aspect * 0.13));
+      // Hero framing (visual round 8): a model-photo beauty shot of ONE building. The slab fills the panel from just
+      // under the top controls (a sliver of lamp-lit street above the back wall, HERO_TOP) down to its front wall plus
+      // a strip of street; a 15 degree yaw makes it a three-quarter diorama. The floor is 1.7:1, so on a squarish
+      // panel the height decides and the outer rooms run off the sides: at most half a room each (HERO_KEEP stays in
+      // view), and heroSlide() then glides the fitted camera along the floor after the crew. Wide panels show it all.
+      // (Round 7 filled the width instead: every room in view, but the crew were 20 px specks under a band of city.)
+      const phi = heroPhi(aspect), theta = HERO_THETA;
       const l = LOTS[this.focus];
-      const xa = l.x + X(ROOMS_X0 + FIT_TRIM[0]), xb = l.x + X(ROOMS_X1 - FIT_TRIM[1]), za = l.z + Z(ROOMS.office.y), zb = l.z + Z(ROOMS.planning.y + ROOMS.planning.h + 14);
-      // the back wall's tops with the room labels just above them must clear the controls at the top of the panel
-      const pts = [[xa, 0, za], [xb, 0, za], [xa, 0, zb], [xb, 0, zb], [xa, WALL_H + 0.2, za], [xb, WALL_H + 0.2, za]];
-      const top = 1 - (2 * (this.cw <= NARROW_PANEL ? FIT_TOP_NARROW : FIT_TOP)) / Math.max(1, this.ch);
-      pose = this.frameFloor(pts, -1 + 10 / Math.max(1, this.ch), top, new THREE.Vector3((xa + xb) / 2, 0, l.z), phi);
+      const za = l.z + Z(ROOMS.office.y), zb = l.z + Z(ROOMS.planning.y + ROOMS.planning.h + 14);
+      const wide = [], tall = [];
+      for (const x of [HERO_KEEP[0], HERO_KEEP[1]]) wide.push([l.x + X(x), 0, za], [l.x + X(x), WALL_H + 0.2, za], [l.x + X(x), 0, zb]);
+      // the whole back wall (tops, with the room labels just above) and the whole front edge fit top to bottom, so a
+      // slide never brings a cut room into the bottom edge or the labels under the controls
+      for (let x = ROOMS_X0; x <= ROOMS_X1; x += 170) tall.push([l.x + X(x), WALL_H + 0.2, za], [l.x + X(x), 0, zb]);
+      const narrow = this.cw <= NARROW_PANEL;
+      const topPx = Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP);
+      const b = -1 + 12 / Math.max(1, this.ch), t = 1 - (2 * topPx) / Math.max(1, this.ch), mid = new THREE.Vector3(l.x + X(W / 2), 0, l.z);
+      // every standing spot in view if that costs the crew little (wide panels): else the hero crop
+      const all = [];
+      for (const x of [SPOTS_X[0], SPOTS_X[1]]) for (const y of [SPOTS_Y[0], SPOTS_Y[1]]) all.push([l.x + X(x), 0, l.z + Z(y)], [l.x + X(x), 0.62, l.z + Z(y)]);
+      const full = this.frameHero(all, tall, b, t, mid, phi, theta);
+      pose = this.frameHero(wide, tall, b, t, mid, phi, theta);
+      if (full.r <= pose.r * HERO_ALL) pose = this.frameHero(all, tall, b, t, mid, phi, theta);
       this.fitR = pose.r;
+      this.heroRange(pose);
+      // keep the current slide on a refit (resize, F): the camera stays with the crew
+      const d = Math.max(this.hero.lo, Math.min(this.hero.hi, this.hero.d));
+      this.hero.d = d;
+      pose.target.x += d * Math.cos(theta); pose.target.z -= d * Math.sin(theta);
     }
     this.flyTo(pose, snap);
     this.cam.fitted = true;
     this.followMode = false;
+  }
+  // The span the fitted hero camera may slide along its right axis (visual round 8): from the fitted pose (fitCam is
+  // still there), where the panel's side edges meet the floor's middle row, against the rooms' outer walls. A window
+  // wider than the floor gets no slide.
+  heroRange(pose) {
+    const h = this.hero || (this.hero = { d: 0, v: 0, goal: 0, lo: 0, hi: 0, base: new THREE.Vector3(), win: 0 });
+    h.base.copy(pose.target); h.theta = pose.theta;
+    const ray = this.ray || (this.ray = new THREE.Raycaster());
+    const ct = Math.cos(pose.theta), st = Math.sin(pose.theta), l = LOTS[this.focus], zc = l.z + Z(530);
+    const along = (x, z) => (x - pose.target.x) * ct - (z - pose.target.z) * st;
+    const plane = this.groundPlane || (this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+    const edge = (nx) => { ray.setFromCamera(this.tmpV2D.set(nx, 0), this.fitCam); const p = ray.ray.intersectPlane(plane, this.tmpV); return p ? along(p.x, p.z) : 0; };
+    const sl = edge(-1), sr = edge(1), m = HERO_FOLLOW.edge;
+    const eW = along(l.x + X(ROOMS_X0), zc), eE = along(l.x + X(ROOMS_X1), zc);
+    h.lo = Math.min(0, eW - m - sl); h.hi = Math.max(0, eE + m - sr); h.win = sr - sl;
+  }
+  // Fitted floor camera on a squarish panel: glide along the floor toward the crew (the middle of where they stand, or
+  // their mean when they are spread wider than the panel), slowly and with a dead band so it never twitches.
+  heroSlide(dt) {
+    const h = this.hero, c = this.cam;
+    let lo = Infinity, hi = -Infinity, sum = 0, n = 0;
+    const ct = Math.cos(h.theta), st = Math.sin(h.theta), l = LOTS[this.focus];
+    for (const w of this.sims[this.focus].workers.values()) {
+      if (w.gone || w.state === 'hidden') continue;
+      const s = (l.x + X(w.x) - h.base.x) * ct - (l.z + Z(w.y) - h.base.z) * st;
+      lo = Math.min(lo, s); hi = Math.max(hi, s); sum += s; n++;
+    }
+    let want = 0;
+    if (n) want = hi - lo < h.win * 0.8 ? (lo + hi) / 2 : sum / n;
+    want = Math.max(h.lo, Math.min(h.hi, want));
+    if (Math.abs(want - h.goal) > HERO_FOLLOW.dead || (!n && h.goal !== 0)) h.goal = want;
+    const o = this.springTmp2 || (this.springTmp2 = { x: 0, v: 0 });
+    o.x = h.d; o.v = h.v; this.spring(o, 'x', 'v', h.goal, HERO_FOLLOW.w, dt); h.d = o.x; h.v = o.v;
+    c.t.target.set(h.base.x + h.d * ct, 0, h.base.z - h.d * st);
   }
   // Glide the camera to a pose (visual round 7): a breath of anticipation (it eases back a hair first), then a
   // critically damped glide that settles without overshoot. Long flights (between buildings, into or out of the block)
@@ -1985,6 +2069,7 @@ export class Scene3D {
     const c = this.cam;
     const follow = this.selected && !this.blockView && this.sims[this.focus].workers.get(this.selected);
     const following = follow && !follow.gone && this.followMode && follow.state !== 'hidden';
+    if (!following && c.fitted && !c.flight && !this.blockView && this.hero && this.hero.hi - this.hero.lo > 0.01) this.heroSlide(rawDt);
     if (following) {
       // the worker plus a third of the way to their room's centre, so the room stays in the shot
       const rk = roomOf(follow.x, follow.y), R = ROOMS[rk];
@@ -2158,10 +2243,15 @@ export class Scene3D {
         }
       });
     } else {
+      // the slab's back wall tops and front edge where they are on screen (round 8: the yawed hero shot runs the
+      // outer rooms off the sides, and an off-screen corner would widen the band into the street above)
       const l = LOTS[this.shown];
-      for (let k = 0; k < 8; k++) {
-        v.set(l.x + (k & 1 ? X(W + 20) : X(-20)), k & 4 ? WALL_H + 0.25 : 0, l.z + (k & 2 ? Z(H + 20) : Z(-20))).project(this.camera);
-        if (v.z < 1) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      for (let i = 0; i <= 12; i++) {
+        const x = l.x + X(-20 + (i / 12) * (W + 40));
+        for (let k = 0; k < 2; k++) {
+          v.set(x, k ? 0 : WALL_H + 0.25, l.z + (k ? Z(H + 20) : Z(-20))).project(this.camera);
+          if (v.z < 1 && Math.abs(v.x) <= 1.05) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+        }
       }
     }
     if (y0 > y1) return;
@@ -2440,6 +2530,11 @@ export class Scene3D {
     const items = this.ovItems.slice(0, this.ovN);
     items.sort((a, b) => b.pri - a.pri);
     const placed = this.ovPlaced; placed.length = 0;
+    // the HUD drawn over the canvas (building chips, view tools, live feed, perf readout) is placed first: chips
+    // give way to it (or hide) instead of sliding under it
+    for (const r of this.hudRects()) placed.push(r);
+    const cw = this.cw, ch = this.ch, gone = this.ovGone || (this.ovGone = []);
+    gone.length = 0;
     const hit = (x0, y0, x1, y1, pad) => {
       for (let i = 0; i < placed.length; i++) { const p = placed[i]; if (x0 < p[2] + pad && x1 > p[0] - pad && y0 < p[3] + pad && y1 > p[1] - pad) return true; }
       return false;
@@ -2456,7 +2551,12 @@ export class Scene3D {
       else {
         // keep last frame's nudge while it still fits and the home spot is still taken: chips do not hop about
         const prev = el.loff;
-        const fits = (i) => i >= 0 && i < offs.length && !hit(it.x + offs[i][0], it.y + offs[i][1], it.x + offs[i][0] + it.w, it.y + offs[i][1] + it.h, pad);
+        // a chip that would run off the panel is hidden, never clipped
+        const fits = (i) => {
+          if (i < 0 || i >= offs.length) return false;
+          const x0 = it.x + offs[i][0], y0 = it.y + offs[i][1];
+          return x0 >= 2 && y0 >= 2 && x0 + it.w <= cw - 2 && y0 + it.h <= ch - 2 && !hit(x0, y0, x0 + it.w, y0 + it.h, pad);
+        };
         if (el.loffs === offs && prev > 0 && fits(prev) && !fits(0)) oi = prev;
         else for (let i = 0; i < offs.length; i++) if (fits(i)) { oi = i; break; }
       }
@@ -2475,7 +2575,8 @@ export class Scene3D {
         for (const o of [0, -6, -12]) if (!hit(d[0], d[1] + o, d[0] + d[2], d[1] + o + d[3], 1)) { mode = 'dot'; dOff = o; break; }
       }
       const dx = oi >= 0 ? offs[oi][0] : 0, dy = oi >= 0 ? offs[oi][1] : 0;
-      if (mode === 'full') placed.push([it.x + dx, it.y + dy, it.x + dx + it.w, it.y + dy + it.h]);
+      if (mode === 'full') { placed.push([it.x + dx, it.y + dy, it.x + dx + it.w, it.y + dy + it.h]); const r = el.lrect || (el.lrect = [0, 0, 0, 0]); r[0] = it.x + dx; r[1] = it.y + dy; r[2] = r[0] + it.w; r[3] = r[1] + it.h; if (el.snapped) { el.snapped = false; el.style.transition = ''; } }
+      else if (mode === 'none' && el.lmode === 'full' && el.lrect) gone.push(el);
       if (mode === 'dot') placed.push([it.dot[0], it.dot[1] + dOff, it.dot[0] + it.dot[2], it.dot[1] + dOff + it.dot[3]]);
       const was = el.lmode;
       el.lmode = mode;
@@ -2522,6 +2623,34 @@ export class Scene3D {
       }
     }
     for (let i = nl; i < this.leads.length; i++) if (this.leads[i].style.opacity !== '0') this.leads[i].style.opacity = '0';
+    // a chip that gave way to one now on its place goes at once: a fading ghost under a new label reads as a smudge
+    for (const el of gone) FADING.add(el);
+    for (const el of FADING) {
+      const r = el.lrect;
+      if (el.lop !== '0' || el.style.visibility === 'hidden' || !el.isConnected) { FADING.delete(el); continue; }
+      if (!r || !hit(r[0], r[1], r[2], r[3], 0)) continue;
+      el.snapped = true; el.style.transition = 'none'; el.style.visibility = 'hidden';
+      FADING.delete(el);
+    }
+  }
+  // Screen rects (overlay px) of the HUD over the floor, re-read at most every 0.4 s (reading layout is not free).
+  hudRects() {
+    const now = OV_NOW;
+    if (this.hudT != null && now - this.hudT < 0.4 && this.hudCache) return this.hudCache;
+    this.hudT = now;
+    const out = this.hudCache || (this.hudCache = []);
+    out.length = 0;
+    const root = this.overlay && this.overlay.parentElement;
+    if (!root) return out;
+    const o = this.overlay.getBoundingClientRect();
+    for (const el of root.querySelectorAll('#bldgBar, #liveTabs, .floor-tools, #floorNote, #legend, #ticker, #perf')) {
+      if (el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2) continue;
+      if (getComputedStyle(el).visibility === 'hidden') continue;
+      out.push([r.left - o.left - 4, r.top - o.top - 4, r.right - o.left + 4, r.bottom - o.top + 4]);
+    }
+    return out;
   }
   mkLead() {
     const el = document.createElement('div');
@@ -2597,7 +2726,7 @@ export class Scene3D {
     this.overlayOff = false;
     const t = this.time;
     const tagScale = Math.max(0.86, Math.min(1.1, 11 / dist)) * up;
-    const bs = Math.min(1.2, up);
+    const bs = tagScale; // bubbles (11 px) read a size under the room labels (12 px) at every zoom
     // station labels: a pill centred on top of the back wall; the sub-line shows when the room is busy or hovered
     for (const [key, L] of Object.entries(this.labelEls)) {
       const r = ROOMS[key];
@@ -2653,58 +2782,75 @@ export class Scene3D {
       if (!b.since) b.since = t;
       cands.push({ w, v, b, sel, head, alpha, room: roomOf(w.x, w.y) });
     }
-    // merge: same room, same words, three or more (never the selected worker, never errors or thinking)
+    // Speech bubbles (visual round 8): small and few. Words said by several workers show once: a crowd in one room
+    // (within 260 px of the speaker) shares one bubble with a count ("Reading brief.md ×6"), and the same words
+    // elsewhere only put a pip in those workers' name tags. At most BUBBLE_MAX bubbles at once, the Foreman's
+    // included: the selected worker first, then errors, then the newest lines; the rest are pips.
+    const units = [];
     const groups = new Map();
     for (const c of cands) {
-      if (c.sel || c.b.kind !== 'say' || !c.b.text) continue;
-      const gk = c.room + '|' + c.b.text;
-      let g = groups.get(gk);
-      if (!g) groups.set(gk, (g = []));
+      if (c.b.kind !== 'say' || !c.b.text) { units.push({ c, sel: c.sel, err: c.b.kind === 'err', since: c.b.since + (c.v.bShown ? BUBBLE_KEEP : 0) }); continue; }
+      let g = groups.get(c.b.text);
+      if (!g) groups.set(c.b.text, (g = []));
       g.push(c);
     }
+    for (const [text, g] of groups) {
+      // the speaker: the selected worker, else whoever's bubble (or room's shared bubble) is already up, else the newest
+      const up = (c) => c.b.since + (c.v.bShown ? BUBBLE_KEEP : 0) + ((this.mergeEls.get(c.room + '|' + text) || {}).lshown ? BUBBLE_KEEP : 0);
+      g.sort((a, b) => (b.sel - a.sel) || (up(b) - up(a)));
+      const lead = g[0];
+      const crowd = g.length < 2 || lead.room === 'aisle' ? [lead] : g.filter((c) => c.room === lead.room && Math.abs(c.head[0] - lead.head[0]) < 260);
+      for (const c of g) if (!crowd.includes(c)) { c.muted = true; this.paintBubble(c.v.bubble, null); c.v.bShown = false; }
+      if (crowd.length < 2) { units.push({ c: lead, sel: lead.sel, err: false, since: lead.b.since + (lead.v.bShown ? BUBBLE_KEEP : 0) }); continue; }
+      let since = 0;
+      for (const c of crowd) { c.merged = true; since = Math.max(since, c.b.since); this.paintBubble(c.v.bubble, null); c.v.bShown = false; }
+      const gk = lead.room + '|' + text, prev = this.mergeEls.get(gk);
+      units.push({ text, crowd, sel: crowd.some((c) => c.sel), err: false, since: since + (prev && prev.lshown ? BUBBLE_KEEP : 0), gk });
+    }
+    units.sort((x, y) => (y.sel - x.sel) || (y.err - x.err) || (y.since - x.since));
+    let room = BUBBLE_MAX - (fh && this.foreman.bubble ? 1 : 0);
     const seen = new Set();
-    for (const [gk, g] of groups) {
-      if (g.length < 3 || gk.startsWith('aisle|')) continue; // walkers in the aisle are on their way somewhere
-      let lo = Infinity, hi = -Infinity;
-      for (const c of g) { lo = Math.min(lo, c.head[0]); hi = Math.max(hi, c.head[0]); }
-      if (hi - lo > 260) continue; // too spread out to point one bubble at
-      let x = 0, y = Infinity, since = 0;
-      for (const c of g) { c.merged = true; x += c.head[0]; y = Math.min(y, c.head[1]); since = Math.max(since, c.b.since); this.paintBubble(c.v.bubble, null); c.v.bShown = false; }
+    for (const u of units) {
+      const show = room > 0;
+      if (show) room--;
+      if (!u.crowd) {
+        const c = u.c;
+        if (!show) { c.muted = true; this.paintBubble(c.v.bubble, null); c.v.bShown = false; continue; }
+        const pri = c.sel ? 9.6e6 : 5e6 + c.b.since + (c.b.kind === 'err' ? 4 : 0);
+        this.bubbleItem(c.v.bubble, c.b, c.head, c.w.color, c.sel, pri, bs, false, c.alpha, c.sel);
+        c.v.bShown = true;
+        continue;
+      }
+      if (!show) continue;
+      const g = u.crowd;
+      let x = 0, y = Infinity;
+      for (const c of g) { x += c.head[0]; y = Math.min(y, c.head[1]); }
       x /= g.length;
-      let el = this.mergeEls.get(gk);
-      if (!el) { el = document.createElement('div'); this.overlay.appendChild(el); this.mergeEls.set(gk, el); el.mkey = ''; }
-      seen.add(gk);
-      g.sort((a, b) => (a.w.name < b.w.name ? -1 : 1));
-      const mkey = g.map((c) => c.w.id).join(',');
+      let el = this.mergeEls.get(u.gk);
+      // born invisible: a new chip sits at the overlay's corner until the layout places it
+      if (!el) { el = document.createElement('div'); el.style.opacity = '0'; el.style.visibility = 'hidden'; el.lop = '0'; this.overlay.appendChild(el); this.mergeEls.set(u.gk, el); el.mkey = ''; }
+      el.goneT = null;
+      seen.add(u.gk);
+      const mkey = g.map((c) => c.w.id).sort().join(',');
       if (el.mkey !== mkey) {
         el.mkey = mkey;
         el.className = 'f3-bubble say merged';
-        const faces = g.slice(0, 3).map((c) => `<i class="av" style="--c:${c.w.color}">${escapeHtml((c.w.name || '?')[0])}</i>`).join('');
-        const text = g[0].b.text;
-        el.innerHTML = `<span class="avs">${faces}</span><span class="tx">${g.length} ${escapeHtml(clipText(lowerFirst(text), 28))}</span>`;
-        el.title = g.map((c) => c.w.name).join(', ') + ': ' + text;
+        el.style.setProperty('--c', g[0].w.color);
+        el.innerHTML = `${ICON(bubbleIcon(g[0].b))}<span class="tx">${escapeHtml(clipText(u.text, 30))}</span><span class="tk">×${g.length}</span>`;
+        el.title = g.map((c) => c.w.name).sort().join(', ') + ': ' + u.text;
         el.mk = (el.mk | 0) + 1;
       }
       const [w, h] = this.elSize(el);
-      this.ovItem(el, Math.round(x - (w * bs) / 2), Math.round(y - BUBBLE_GAP - h * bs), w, h, bs, 0.9e6 + since, OFF_MERGED, { lead: [x, y - 4], nub: true });
+      this.ovItem(el, Math.round(x - (w * bs) / 2), Math.round(y - BUBBLE_GAP - h * bs), w, h, bs, (u.sel ? 9.6e6 : 5e6) + u.since, OFF_MERGED, { lead: [x, y - 4], nub: true });
     }
-    for (const [gk, el] of this.mergeEls) if (!seen.has(gk)) { el.remove(); this.mergeEls.delete(gk); }
-    // the rest: fresh lines outrank name tags, lines older than a few seconds give way to them and to the room labels. At most three
-    // full bubbles per room (the aisle four); the others are dots in the worker's colour.
-    cands.sort((x, y) => (y.sel - x.sel) || (y.b.since - x.b.since));
-    const perRoom = {};
-    for (const c of cands) {
-      if (c.merged) continue;
-      const fresh = t - c.b.since < 5 || c.b.kind === 'err';
-      const pri = c.sel ? 9.6e6 : (fresh ? 5e6 : 0.5e6) + c.b.since + (c.b.kind === 'err' ? 4 : 0);
-      const n = perRoom[c.room] || 0;
-      const room = c.sel || n < (c.room === 'aisle' ? 4 : 3);
-      if (room && !c.sel) perRoom[c.room] = n + 1;
-      this.bubbleItem(c.v.bubble, c.b, c.head, c.w.color, c.sel, pri, bs, !room, c.alpha, c.sel);
-      c.v.bShown = true;
+    // a merged bubble that is not wanted fades like any chip and is dropped a moment later
+    for (const [gk, el] of this.mergeEls) {
+      if (seen.has(gk)) continue;
+      if (el.goneT == null) el.goneT = OV_NOW;
+      if (OV_NOW - el.goneT > 0.6) { el.remove(); this.mergeEls.delete(gk); } else { setOp(el, 0); el.lmode = 'none'; el.lshown = false; }
     }
     this.layoutOverlay();
-    for (const c of cands) if (!c.merged) c.v.bShown = !!c.v.bubble.el.lshown && !c.v.bubble.quiet;
+    for (const c of cands) if (!c.merged && !c.muted) c.v.bShown = !!c.v.bubble.el.lshown && !c.v.bubble.quiet;
     // a worker whose line has no room (or is folded into a merged bubble) shows a pip inside their name tag: a ring
     // for a line, a soft pulse while thinking, peach-red for an error. Never a dot floating on its own
     for (const w of this.workers.values()) {
@@ -2776,8 +2922,11 @@ const ENTER_S = 0.16; // chip entrance (scale from 0.9 plus fade)
 const BUBBLE_RISE = 3; // px a new speech bubble rises into place
 const HIDE_AFTER = 0.22; // s after a chip fades to 0 before it is made visibility: hidden (the fade runs meanwhile)
 let OV_NOW = 0; // overlay clock (s), set once per frame by renderOverlay
+const FADING = new Set(); // chips fading out (opacity 0, still visible): cut at once if a chip lands on them
 const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DOT_ONLY = []; // rationed bubbles: a dot or nothing
+const BUBBLE_KEEP = 3; // s of seniority a bubble on screen gets over newer lines, so the three shown do not swap every second
+const BUBBLE_MAX = 3; // full speech bubbles on screen at once (the Foreman's counts)
 const BUBBLE_GAP = 9; // px between the head and the bubble's body (the soft nub sits in it)
 
 function setTf(el, x, y, s) {
@@ -2788,7 +2937,7 @@ function setOp(el, o) {
   const v = o >= 0.999 ? '' : o <= 0 ? '0' : o.toFixed(2);
   if (el.lop !== v) {
     el.lop = v; el.style.opacity = v;
-    if (v === '0') el.hideT = OV_NOW; else if (el.style.visibility) el.style.visibility = '';
+    if (v === '0') { el.hideT = OV_NOW; FADING.add(el); } else if (el.style.visibility) el.style.visibility = '';
   } else if (v === '0' && el.style.visibility !== 'hidden' && OV_NOW - (el.hideT || 0) > HIDE_AFTER) el.style.visibility = 'hidden';
 }
 function setLead(el, x, y, len, a) {

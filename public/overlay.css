@@ -103,11 +103,12 @@
 /* ---------- speech bubbles ---------- */
 .floor .overlay3d > .f3-bubble {
   z-index: 2;
-  display: inline-flex; align-items: center; gap: 6px;
-  max-width: none;
-  padding: 3px 10px 3px 7px;
+  display: inline-flex; align-items: center; gap: 5px;
+  /* round 8: a size under the room labels (12 px), one line, ellipsis past 180 px */
+  max-width: 180px; box-sizing: border-box;
+  padding: 2px 9px 2px 6px;
   border-radius: 999px;
-  font-size: 11.5px; font-weight: 550; line-height: 16px;
+  font-size: 11px; font-weight: 550; line-height: 15px;
   background: rgba(20, 18, 38, 0.78);
 }
 [data-theme="day"] .floor .overlay3d > .f3-bubble { background: rgba(255, 251, 244, 0.86); color: #2f2b25; }
@@ -120,8 +121,9 @@
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-.floor .overlay3d > .f3-bubble svg.ic { width: 13px; height: 13px; color: var(--c); flex: none; }
-.floor .overlay3d > .f3-bubble .tx { overflow: hidden; text-overflow: ellipsis; }
+.floor .overlay3d > .f3-bubble svg.ic { width: 12px; height: 12px; color: var(--c); flex: none; }
+.floor .overlay3d > .f3-bubble .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.floor .overlay3d > .f3-bubble.merged .tk { flex: none; margin-left: 1px; font-weight: 650; }
 .floor .overlay3d > .f3-bubble.err { color: var(--ov-text); background: rgba(20, 18, 38, 0.82); box-shadow: inset 0 0 0 1.5px var(--ov-err), 0 0 14px rgba(255, 120, 110, 0.22), var(--ov-shadow); }
 [data-theme="day"] .floor .overlay3d > .f3-bubble.err { color: #2f2b25; background: rgba(255, 251, 244, 0.9); }
 .floor .overlay3d > .f3-bubble.err svg.ic { color: var(--bad, #ff8a80); }
@@ -136,7 +138,7 @@
 [data-theme="day"] .floor .overlay3d > .f3-bubble.think .dots i { background: #6d665a; }
 [data-theme="day"] .floor .overlay3d > .f3-bubble .tk { color: #5d574c; }
 /* merged bubble: stacked initials and a count */
-.floor .overlay3d > .f3-bubble.merged { padding-left: 4px; }
+.floor .overlay3d > .f3-bubble.merged { padding-left: 6px; max-width: 200px; }
 .floor .overlay3d > .f3-bubble .avs { display: inline-flex; }
 .floor .overlay3d > .f3-bubble .av {
   width: 16px; height: 16px; border-radius: 50%; margin-left: -5px;
@@ -162,59 +164,68 @@
 .floor .overlay3d > .f3-float { font-family: var(--sans); font-weight: 750; font-size: 15px; text-shadow: 0 1px 2px rgba(0,0,0,.3), 0 2px 10px rgba(0,0,0,.35); }
 
 /* ---------- live feed ---------- */
+/* round 8: a compact glass card in the street margin at the bottom left, at most 300 px wide and three lines, off
+   the rooms at the default fit. It fades out once no line is left that is not itself fading out. */
 .floor .ticker {
-  left: 14px; bottom: 14px; z-index: 3;
-  gap: 1px;
-  max-width: min(400px, calc(100% - 300px));
-  min-width: 200px;
-  padding: 8px 12px 9px 10px;
-  border-radius: 16px;
+  left: 12px; bottom: 12px; z-index: 3;
+  gap: 0;
+  width: max-content; max-width: min(300px, calc(100% - 200px));
+  min-width: 0;
+  padding: 6px 11px 7px 9px;
+  border-radius: 14px;
   background: var(--ov-glass);
   -webkit-backdrop-filter: var(--blur, blur(12px));
   backdrop-filter: var(--blur, blur(12px));
   box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
+  transition: opacity .35s ease, visibility 0s linear 0s;
 }
 .floor .ticker:empty { display: none; }
+.floor .ticker:not(:has(> .tick:not(.fade))) { opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s; }
 .floor .ticker:not(:empty)::after {
   content: "Live feed";
-  margin: 0 0 3px 0; padding-left: 13px;
-  font-size: 11px; font-weight: 600; letter-spacing: .01em; color: var(--ov-soft);
+  margin: 0 0 2px 0; padding-left: 12px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: .01em; line-height: 15px; color: var(--ov-faint);
   text-transform: none; text-shadow: none; opacity: 1;
-  background: radial-gradient(circle at 4px 50%, var(--ok, #8ee6a8) 3px, transparent 3.6px) no-repeat;
+  background: radial-gradient(circle at 4px 50%, var(--ok, #8ee6a8) 2.6px, transparent 3.2px) no-repeat;
 }
 .floor .ticker .tick {
   display: block;
-  padding: 3px 2px 3px 13px; position: relative;
+  padding: 1px 2px 1px 12px; position: relative;
   border-radius: 0; background: none; box-shadow: none;
   -webkit-backdrop-filter: none; backdrop-filter: none;
-  font-size: 12px; line-height: 17px; color: var(--ov-soft);
+  font-size: 11.5px; line-height: 17px; color: var(--ov-soft);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-height: 24px;
+  max-height: 19px;
   animation: ov-tick-in .35s var(--ease-out, ease-out) both;
-  transition: opacity .5s ease, max-height .3s ease .2s, padding .3s ease .2s;
+  transition: opacity .3s ease, max-height .35s ease, padding .35s ease;
 }
-.floor .ticker .tick i { position: absolute; left: 2px; top: 8px; width: 7px; height: 7px; border-radius: 50%; }
+.floor .ticker .tick i { position: absolute; left: 2px; top: 7px; width: 6px; height: 6px; border-radius: 50%; }
 .floor .ticker .tick b { font-weight: 600; color: var(--ov-text); }
-.floor .ticker .tick:nth-child(2) { opacity: .82; }
-.floor .ticker .tick:nth-child(3) { opacity: .64; }
-.floor .ticker .tick:nth-child(n+4) { opacity: .48; }
+.floor .ticker .tick:nth-child(2) { opacity: .8; }
+.floor .ticker .tick:nth-child(3) { opacity: .6; }
+.floor .ticker .tick:nth-child(n+4) { display: none; }
 .floor .ticker .tick.fade { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; }
 @keyframes ov-tick-in { from { opacity: 0; translate: 0 6px; } to { translate: 0 0; } }
 .floor:has(.replay:not(.hidden)) .ticker { bottom: 68px; }
 
 /* ---------- perf readout ---------- */
-.floor #perf {
-  right: 14px !important; bottom: 14px !important; z-index: 3;
-  padding: 6px 11px !important;
-  border-radius: 12px !important;
+/* round 8: tucked under the view tools at the top right, over the street above the back wall (never on a room) */
+body:not(.view-2d) .floor #perf {
+  left: auto !important; right: 14px !important; top: 62px !important; bottom: auto !important; z-index: 3;
+  padding: 3px 9px !important;
+  border-radius: 10px !important;
   background: var(--ov-glass) !important;
-  color: var(--ov-soft) !important;
+  color: var(--ov-faint) !important;
   box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
-  font: 500 11px/1.55 var(--sans) !important;
-  font-variant-numeric: tabular-nums;
+  font: 500 10px/1.45 var(--sans) !important;
+  font-variant-numeric: tabular-nums; text-align: right;
   -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
 }
-.floor:has(.replay:not(.hidden)) #perf { bottom: 68px !important; }
+@container floor (max-width: 720px) { body:not(.view-2d) .floor #perf { top: 128px !important; } }
+body.view-2d .floor #perf {
+  padding: 6px 11px !important; border-radius: 12px !important; background: var(--ov-glass) !important; color: var(--ov-soft) !important;
+  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow); font: 500 11px/1.55 var(--sans) !important; font-variant-numeric: tabular-nums;
+}
 
 /* ---------- tooltip ---------- */
 .floor .tooltip {
@@ -222,8 +233,12 @@
   background: var(--ov-glass-hi);
   -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
   box-shadow: inset 0 0 0 1px var(--ov-ring-hi), var(--ov-shadow);
-  color: var(--ov-text); font-size: 12px; line-height: 1.45;
+  color: var(--ov-text); font-family: var(--sans); font-size: 12px; line-height: 1.45;
 }
+/* round 8: the activity line is Inter like the rest (app.js writes it with an inline mono font); only file and tool
+   names inside it are mono (scene3d.js wraps them in <code>) */
+.floor .tooltip div[style*="mono"] { font-family: var(--sans) !important; font-size: 12px !important; color: var(--ov-soft); }
+.floor .tooltip code { font-family: var(--mono); font-size: 11px; color: var(--ov-text); }
 .floor .tooltip b { font-size: 13px; font-weight: 600; }
 .floor .tooltip .muted { color: var(--ov-soft); }
 
