@@ -1,8 +1,9 @@
 // The quiet dusk town around the factory: a calm model-railway town at blue hour that frames the three factories.
 // Streets with raised curbs, zebra crossings, street trees in planters and stubby lantern lamps; cars on the ring
 // road; pocket parks with rounded trees, flower beds and a fountain; a stone embankment, an arched bridge and moored
-// boats on the river; and across it a loose, low city of soft rounded blocks that steps up gently into the haze, with
-// varied roofs (flat in five colours, pitched and hipped by the water, gardens and tanks) and six hand-placed landmarks.
+// boats on the river; and across it a loose, low city of soft rounded blocks in two depth bands that dissolve into the
+// haze (round 9), with varied roofs (flat in five colours, pitched and hipped by the water, gardens) and two landmarks.
+// A foreground of cottages along a lamp-lit lane south of the block. setView() trims it all for the floor camera.
 //
 // Look: darker and lower in contrast than the factory, so the factory stays the brightest, warmest thing in frame.
 // Every colour lives in PAL below (night and day); materials are vertex or instance coloured from it and repainted on
@@ -14,6 +15,10 @@ import * as THREE from './vendor/three.module.js';
 import { Skyline } from './skyline.js';
 
 const TAU = Math.PI * 2;
+// Round 9: the painted backdrop stands this far from the origin (it was a 62 m cylinder); the town and the far city
+// stay inside TOWN_R, and the haze reaches the full sky colour before the backdrop's foot, so the two never meet in a line.
+const BACKDROP = 40, TOWN_R = 36;
+const LOD_R = 25, LOD_BACK = 13; // the floor view keeps the town's instances within LOD_R of the lot, LOD_BACK behind it (setView)
 
 // ---------- palette: the one table to tune ----------
 // role -> colour. Vertex-coloured meshes are painted from it; see paintRoles().
@@ -30,12 +35,12 @@ export const PAL = {
     roofs: ['#6b4a48', '#414a66', '#4a5a4b', '#544c4e', '#574a5e'], garden: '#3d5a49',
     // landmarks across the river
     lmStone: '#8a8196', lmBrick: '#7a504b', lmRoofA: '#6b4a48', lmRoofB: '#4f6b66', lmSlate: '#454c66', lmIron: '#3a3848', lmDeco: '#867c96',
-    lmClock: '#ffe2b0', lmRed: '#ff5a4a', lmLight: '#ffc98a', lmWin: '#ffcf96', lmWheel: '#d8cfc0', lmGondA: '#c98f7a', lmGondB: '#8193b8',
+    lmClock: '#ffe2b0', lmRed: '#ff5a4a', lmLight: '#ffc98a', lmWin: '#ffcf96',
     win: ['#ffc98a', '#ffd6a0', '#ffb36e', '#b8c6ff'], winI: 1.05, winFrac: 0.15, glassMix: 0.42,
     cab: '#c9a55c', van: '#7f93a6', carPaint: '#d0cac0', cabDark: '#2a2934', headlight: '#ffe2b0', tail: '#ff5a4a',
     carTints: ['#8e5f5c', '#5f7187', '#7d8a78', '#b7b0a6'],
     tugHull: '#6a3f3d', tugCab: '#d8cfc0', boatWood: '#8a6248', houseboat: '#5f7183', boatRoof: '#46445a', boatWin: '#ffcf96',
-    tank: '#7d5a43', tankDk: '#5b4232', tire: '#22222c',
+    tire: '#22222c',
     ferry: '#e4ddd0', ferryDeck: '#b9876b',
   },
   day: {
@@ -47,12 +52,12 @@ export const PAL = {
     houseRoof: '#b88a7c', glass: '#8ea6c0', houseMul: '#ffffff',
     roofs: ['#c08c7c', '#8d9cb3', '#9cae95', '#b3aaa3', '#ab9db2'], garden: '#8fb07e',
     lmStone: '#e4d9c8', lmBrick: '#b07a6e', lmRoofA: '#c08c7c', lmRoofB: '#8fb0a6', lmSlate: '#8d9cb3', lmIron: '#6a6776', lmDeco: '#ddd0c2',
-    lmClock: '#f6efe2', lmRed: '#e0574a', lmLight: '#f4ead8', lmWin: '#a9bccf', lmWheel: '#f3ede2', lmGondA: '#d49aa6', lmGondB: '#8ea4bd',
+    lmClock: '#f6efe2', lmRed: '#e0574a', lmLight: '#f4ead8', lmWin: '#a9bccf',
     win: ['#ffe9c2', '#ffe0b0', '#ffd49a', '#dfe8ff'], winI: 0, winFrac: 0.15, glassMix: 0.38,
     cab: '#dcbc6e', van: '#9fb2c2', carPaint: '#f1ede6', cabDark: '#3a3946', headlight: '#fff6e0', tail: '#e0574a',
     carTints: ['#c98a84', '#8ea4bd', '#a9b79e', '#ece6dc'],
     tugHull: '#9a5a55', tugCab: '#f3ede2', boatWood: '#b98d68', houseboat: '#8ea4b8', boatRoof: '#7d7a8c', boatWin: '#f6e6c4',
-    tank: '#a9815f', tankDk: '#86644a', tire: '#2c2c36',
+    tire: '#2c2c36',
     ferry: '#f6f1e6', ferryDeck: '#d9a07e',
   },
 };
@@ -102,6 +107,9 @@ function slab(w, d, h, r = 0.2, b = 0.02, curve = 5, bevel = 2) {
 }
 const CYL = new THREE.CylinderGeometry(1, 1, 1, 14), BALL = new THREE.SphereGeometry(1, 12, 8);
 const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), CYL10 = new THREE.CylinderGeometry(1, 1, 1, 10), CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8), TAPER = new THREE.CylinderGeometry(0.62, 1, 1, 8, 1, true);
+// round 9 (triangle budget): small street parts use the cheap shapes; BOX is a plain box for parts too small to show
+// a rounded edge from any camera (bench slats and legs, shelter posts)
+const BOX = new THREE.BoxGeometry(1, 1, 1), CYL6C = new THREE.CylinderGeometry(1, 1, 1, 6), BUD = new THREE.SphereGeometry(1, 5, 3);
 const DOME = new THREE.SphereGeometry(1, 12, 6, 0, TAU, 0, Math.PI / 2), DOME8 = new THREE.SphereGeometry(1, 8, 3, 0, TAU, 0, Math.PI / 2), BALL6 = new THREE.SphereGeometry(1, 8, 6), BALL4 = new THREE.SphereGeometry(1, 6, 4);
 
 // Merge parts into one vertex-coloured geometry. Each part: [geometry, Matrix4, role, glow = 0]. A role is a PAL key
@@ -145,7 +153,7 @@ function paintRoles(geo) {
 // The haze fades everything into the sky colour with distance from the block, so the town dissolves into the dusk and
 // the world never ends in a hard edge. It uses the scene fog colour (copied every frame), so it matches the sky.
 const U = {
-  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) }, uHazeL: { value: new THREE.Vector2(40, 72) },
+  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) }, uHazeL: { value: new THREE.Vector2(40, 72) }, uHazeF: { value: new THREE.Vector2(0, -1) },
   uWinI: { value: 1 }, uGlassMix: { value: 0.75 }, uWinFrac: { value: 0.15 }, uGlass: { value: new THREE.Color('#262a40') }, uGlowI: { value: 1 },
   uWin0: { value: new THREE.Color() }, uWin1: { value: new THREE.Color() }, uWin2: { value: new THREE.Color() }, uWin3: { value: new THREE.Color() },
   uTime: { value: 0 },
@@ -154,11 +162,11 @@ const U = {
 // instanced unit prisms, windows laid out per facade in the block's own frame) or 'panes' (models whose small glass
 // panes carry an aGlow random: a few of them light up at night)
 function patch(mat, opts = {}) {
-  const { haze = true, glow = false, windows = false } = opts;
+  const { haze = true, glow = false, windows = false, hip = false } = opts;
   const blocks = windows === 'blocks', panes = windows === 'panes';
   // haze range: R (the town), B (far buildings), L (the landmarks, which keep their silhouette further out)
   const range = opts.range || (blocks || panes ? 'B' : 'R');
-  mat.customProgramCacheKey = () => `city${+haze}${+glow}${blocks ? 'b' : panes ? 'p' : ''}${range}`;
+  mat.customProgramCacheKey = () => `city${+haze}${+glow}${blocks ? 'b' : panes ? 'p' : ''}${range}${hip ? 'h' : ''}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     let v = sh.vertexShader, f = sh.fragmentShader;
@@ -166,7 +174,11 @@ function patch(mat, opts = {}) {
 varying vec3 vHzW;
 ${glow || panes ? 'attribute float aGlow; varying float vGlow;' : ''}
 ${panes ? 'attribute vec3 aTint; varying vec3 vTint; varying vec3 vHzN; varying float vSeed;' : ''}
-${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; attribute vec3 aRoof; varying vec3 vRoof;' : ''}`);
+${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; attribute vec3 aRoof; varying vec3 vRoof;' : ''}
+${hip ? 'attribute float aHip;' : ''}`);
+    // pitched roofs (one instanced set for both kinds): aHip = 1 pulls the ridge ends in, gable to hip
+    if (hip) v = v.replace('#include <begin_vertex>', `#include <begin_vertex>
+  transformed.x -= sign( transformed.x ) * 0.3 * aHip * step( 0.99, transformed.y );`);
     v = v.replace('#include <project_vertex>', `#include <project_vertex>
 {
   vec4 hzw = vec4( transformed, 1.0 );
@@ -195,7 +207,7 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
 }`);
     f = f.replace('#include <common>', `#include <common>
 varying vec3 vHzW;
-uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL;
+uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL; uniform vec2 uHazeF;
 ${glow || panes ? 'varying float vGlow; uniform float uGlowI;' : ''}
 ${panes || blocks ? `uniform float uWinI; uniform float uGlassMix; uniform float uWinFrac; uniform vec3 uGlass; uniform vec3 uWin0; uniform vec3 uWin1; uniform vec3 uWin2; uniform vec3 uWin3;
 float hzHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }` : ''}
@@ -253,8 +265,15 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
       f = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
   totalEmissiveRadiance += vColor.rgb * vGlow * uGlowI;`);
     }
+    // the haze distance is measured from the block centre, but (round 9) the half toward the camera counts for less
+    // (uHazeF is the camera's heading on the ground, set by the backdrop each frame): the town in front of the block
+    // is the photo's soft foreground, not more fog
     if (haze) f = f.replace('#include <fog_fragment>', `#include <fog_fragment>
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( uHaze${range}.x, uHaze${range}.y, length( vHzW.xz - uHazeC ) ) );`);
+  {
+    vec2 hzD = vHzW.xz - uHazeC;
+    float hzA = dot( hzD, uHazeF ), hzL = hzD.x * uHazeF.y - hzD.y * uHazeF.x;
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( uHaze${range}.x, uHaze${range}.y, length( vec2( hzL, hzA < 0.0 ? hzA * 0.4 : hzA ) ) ) );
+  }`);
     sh.vertexShader = v; sh.fragmentShader = f;
   };
   return mat;
@@ -444,16 +463,15 @@ function roofGeometry(hip) {
 }
 
 // ---------- rounded stylised trees (art bible: two or three overlapping soft blobs, gradient shaded) ----------
-const BLOB = new THREE.SphereGeometry(1, 10, 7);
+const BLOB = new THREE.SphereGeometry(1, 7, 5); // round 9: 7 x 5 (was 10 x 7): trees are the town's biggest triangle bill
 const TREES = {
   round: [['foliage', [0, 0.6, 0, 0.31, 0.27], [0.13, 0.76, -0.05, 0.22, 0.2], [-0.13, 0.71, 0.09, 0.2, 0.18]]],
-  tall: [['foliage2', [0, 0.62, 0, 0.23, 0.3], [0.03, 0.92, 0.01, 0.17, 0.22]]],
   cone: [['foliage3', [0, 0.5, 0, 0.27, 0.19], [0, 0.71, 0, 0.2, 0.16], [0, 0.88, 0, 0.12, 0.12]]],
   bush: [['foliage2', [0, 0.12, 0, 0.24, 0.16], [0.13, 0.1, 0.07, 0.16, 0.12], [-0.1, 0.09, -0.08, 0.14, 0.1]]],
 };
 function treeGeometry(kind) {
   const [[role, ...blobs]] = TREES[kind], parts = [];
-  if (kind !== 'bush') parts.push([CYL8, TM(0, 0.22, 0, 0.042, 0.44, 0.042), 'trunk']);
+  if (kind !== 'bush') parts.push([CYL6, TM(0, 0.22, 0, 0.042, 0.44, 0.042), 'trunk']); // open: the crown hides its top
   for (const [x, y, z, r, h] of blobs) parts.push([BLOB, TM(x, y, z, r, h, r), role]);
   const g = mergeParts(parts), p = g.attributes.position, n = g.attributes.normal, sh = new Float32Array(p.count), top = Math.max(...blobs.map((b) => b[1] + b[4]));
   const trunkN = kind === 'bush' ? 0 : g.userData.ranges[0].count;
@@ -467,16 +485,42 @@ function treeGeometry(kind) {
 // ---------- the town's street furniture, each a small merged part list at its spot ----------
 function lampParts(x, y, z) {
   return [
-    [CYL8, TM(x, y + 0.03, z, 0.07, 0.06, 0.07), 'pole'], [TAPER, TM(x, y + 0.27, z, 0.034, 0.44, 0.034), 'pole'], [CYL8, TM(x, y + 0.5, z, 0.052, 0.035, 0.052), 'pole'],
-    [CYL8, TM(x, y + 0.585, z, 0.06, 0.13, 0.06), 'lampHead', 1.7], [DOME8, TM(x, y + 0.648, z, 0.085, 0.05, 0.085), 'pole'], [BALL4, TM(x, y + 0.705, z, 0.018, 0.018, 0.018), 'pole'],
+    [CYL6C, TM(x, y + 0.03, z, 0.07, 0.06, 0.07), 'pole'], [TAPER, TM(x, y + 0.27, z, 0.034, 0.44, 0.034), 'pole'], [CYL6C, TM(x, y + 0.5, z, 0.052, 0.035, 0.052), 'pole'],
+    [CYL8, TM(x, y + 0.585, z, 0.06, 0.13, 0.06), 'lampHead', 1.7], [DOME8, TM(x, y + 0.648, z, 0.085, 0.05, 0.085), 'pole'],
   ];
 }
 function benchParts(x, y, z, ry) {
   const out = [], c = Math.cos(ry), s = Math.sin(ry), at = (u, w) => [x + u * c + w * s, z - u * s + w * c];
   const [sx, sz] = at(0, 0), [bx, bz] = at(0, -0.075);
-  out.push([rbox(0.5, 0.035, 0.15, 0.014), TM(sx, y + 0.14, sz, 1, 1, 1, ry), 'bench'], [rbox(0.5, 0.11, 0.03, 0.012), TM(bx, y + 0.22, bz, 1, 1, 1, ry), 'bench']);
-  for (const e of [-0.2, 0.2]) { const [lx, lz] = at(e, -0.01); out.push([rbox(0.035, 0.13, 0.15, 0.01), TM(lx, y + 0.065, lz, 1, 1, 1, ry), 'iron']); }
+  out.push([BOX, TM(sx, y + 0.14, sz, 0.5, 0.035, 0.15, ry), 'bench'], [BOX, TM(bx, y + 0.22, bz, 0.5, 0.11, 0.03, ry), 'bench']);
+  for (const e of [-0.2, 0.2]) { const [lx, lz] = at(e, -0.01); out.push([BOX, TM(lx, y + 0.065, lz, 0.035, 0.13, 0.15, ry), 'iron']); }
   return out;
+}
+
+// Compact an InstancedMesh to the instances whose position passes keep(x, z) (null = all of them), carrying their
+// matrices, instance colours and instanced attributes along. The full set is snapshotted on the first cull and is
+// the source for every later one, so nothing is lost; the caller restores (keep = null) before any repaint by index.
+function cullSet(m, keep) {
+  const u = m.userData, geo = m.geometry;
+  if (!u.full) {
+    if (!keep) return;
+    u.full = { n: m.count, mat: m.instanceMatrix.array.slice(0, m.count * 16), col: m.instanceColor ? m.instanceColor.array.slice(0, m.count * 3) : null, attrs: Object.keys(geo.attributes).filter((k) => geo.attributes[k].isInstancedBufferAttribute).map((k) => [k, geo.attributes[k].array.slice()]) };
+  }
+  const F = u.full, M = m.instanceMatrix.array, C = m.instanceColor ? m.instanceColor.array : null;
+  let n = 0;
+  for (let i = 0; i < F.n; i++) {
+    if (keep && !keep(F.mat[i * 16 + 12], F.mat[i * 16 + 14])) continue;
+    M.set(F.mat.subarray(i * 16, i * 16 + 16), n * 16);
+    if (C && F.col) C.set(F.col.subarray(i * 3, i * 3 + 3), n * 3);
+    for (const [k, arr] of F.attrs) { const a = geo.attributes[k], s = a.itemSize; a.array.set(arr.subarray(i * s, i * s + s), n * s); }
+    n++;
+  }
+  m.count = n;
+  m.instanceMatrix.needsUpdate = true;
+  if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  for (const [k] of F.attrs) geo.attributes[k].needsUpdate = true;
+  m.computeBoundingSphere();
+  if (!keep) u.full = null; // back in full: the next cull snapshots afresh (a repaint may come in between)
 }
 
 export class City {
@@ -521,6 +565,10 @@ export class City {
     this.buildSkyline();
     this.buildCabs();
     this.buildLife();
+    // bounds for every static instanced set (from its matrices), so the frustum culls them; moving ones opt out
+    this.group.traverse((o) => { if (o.isInstancedMesh && o.frustumCulled) o.computeBoundingSphere(); });
+    this.view = 'block';
+    this.cullF = new THREE.Vector2(0, -1);
     loadModels().then((m) => { if (m) this.useModels(m); });
   }
 
@@ -536,7 +584,7 @@ export class City {
     this.skyNight = this.gradient(['#141128', '#191630', '#221e42', '#2a2550']);
     this.skyDay = this.gradient(['#b9c6d8', '#c9d3e0', '#dde3ea', '#eef1f5']);
     // the far skyline is a painted backdrop all the way around (see skyline.js), wide enough for the whole block
-    this.skyline = new Skyline(this.scene, { radius: 62, height: 40, haze: U.uHaze });
+    this.skyline = new Skyline(this.scene, { radius: BACKDROP, height: 40, haze: U.uHaze, heading: U.uHazeF });
   }
   gradient(stops) {
     const c = document.createElement('canvas');
@@ -566,7 +614,7 @@ export class City {
     this.groundMesh = g;
     // the scene's own flat ground plane (scene3d.js) lies just under this one and is fully covered by it: hide it
     // (see setTheme, which runs after scene3d has finished building) so the street is not shaded twice per pixel
-    this.hideUnderlay = () => { for (const o of this.scene.children) if (o.isMesh && o !== g && o.rotation.x !== 0 && Math.abs(o.position.y + 0.02) < 0.005 && o.geometry && (o.geometry.parameters?.radius >= 50 || o.geometry.parameters?.width >= 100)) o.visible = false; };
+    this.hideUnderlay = () => { for (const o of this.scene.children) if (o.isMesh && o !== g && o.rotation.x !== 0 && Math.abs(o.position.y + 0.02) < 0.005 && o.geometry && (o.geometry.parameters?.radius >= 30 || o.geometry.parameters?.width >= 100)) o.visible = false; };
   }
 
   // True when (x, z) lies on a truck road (with a margin): nothing is planted there.
@@ -597,6 +645,9 @@ export class City {
     for (let z = ring.z0 + 3; z < ring.z1 - 1; z += 7.4) lamps.push([ox0 + 0.12, z, 0.02]);
     for (let x = ring.x0 + 2.6; x < ring.x1; x += 7.6) lamps.push([x, oz1 - 0.12, 0.02]);
     for (let z = ring.z0 + 2.6; z < ring.z1; z += 7.6) if (!this.onRoad(ox1, z, 1.2)) lamps.push([ox1 - 0.12, z, 0.02]);
+    // round 9: a lamp-lit lane through the foreground south of the block (the houses there keep clear of it)
+    this.laneZ = this.clear.z1 + 3.6;
+    for (let x = this.clear.x0 - 3.4; x < this.clear.x1 + 4; x += 5.2) lamps.push([x, this.laneZ, 0.02]);
     const lit = lamps.filter(([x, z]) => !this.onRoad(x, z));
     this.lampAt = lit;
     const lampG = mergeParts(lampParts(0, 0, 0));
@@ -616,17 +667,17 @@ export class City {
     this.group.add(this.poles, this.glows);
     // street trees in round planters, benches, a bus shelter, bollards and hydrants: sparse, all in the street mesh
     const busy = [[ring.x0 + 7.4, oz1], [ox0, ring.z0 + 9.7]];
-    const planter = (x, z, s = 1) => { if (lit.some((l) => Math.hypot(l[0] - x, l[1] - z) < 0.7) || busy.some((b) => Math.hypot(b[0] - x, b[1] - z) < 0.9) || this.onRoad(x, z, 0.9)) return; parts.push([CYL10, TM(x, 0.06, z, 0.17, 0.12, 0.17), 'planter'], [CYL10, TM(x, 0.12, z, 0.14, 0.012, 0.14), 'soil']); this.treeAt.push([x, 0.12, z, 0.75 * s, rnd(), rnd()]); };
-    const bollard = (x, z) => parts.push([CYL10, TM(x, 0.08, z, 0.035, 0.16, 0.035), 'iron'], [DOME, TM(x, 0.16, z, 0.035, 0.03, 0.035), 'iron']);
-    const hydrant = (x, z) => parts.push([CYL10, TM(x, 0.08, z, 0.04, 0.16, 0.04), 'hydrant'], [DOME, TM(x, 0.16, z, 0.045, 0.04, 0.045), 'hydrant'], [CYL10, TM(x, 0.1, z, 0.07, 0.025, 0.025, 0, 0, Math.PI / 2), 'hydrant']);
+    const planter = (x, z, s = 1) => { if (lit.some((l) => Math.hypot(l[0] - x, l[1] - z) < 0.7) || busy.some((b) => Math.hypot(b[0] - x, b[1] - z) < 0.9) || this.onRoad(x, z, 0.9)) return; parts.push([CYL8, TM(x, 0.06, z, 0.17, 0.12, 0.17), 'planter'], [CYL8, TM(x, 0.12, z, 0.14, 0.012, 0.14), 'soil']); this.treeAt.push([x, 0.12, z, 0.75 * s, rnd(), rnd()]); };
+    const bollard = (x, z) => parts.push([CYL6C, TM(x, 0.08, z, 0.035, 0.16, 0.035), 'iron'], [DOME8, TM(x, 0.16, z, 0.035, 0.03, 0.035), 'iron']);
+    const hydrant = (x, z) => parts.push([CYL8, TM(x, 0.08, z, 0.04, 0.16, 0.04), 'hydrant'], [DOME8, TM(x, 0.16, z, 0.045, 0.04, 0.045), 'hydrant'], [CYL6C, TM(x, 0.1, z, 0.07, 0.025, 0.025, 0, 0, Math.PI / 2), 'hydrant']);
     const shelter = (x, z, ry) => {
       const c = Math.cos(ry), s = Math.sin(ry), at = (u, w) => [x + u * c + w * s, z - u * s + w * c];
       const [rx, rz] = at(0, 0), [gx, gz] = at(0, -0.14);
-      parts.push([rbox(0.9, 0.035, 0.36, 0.015), TM(rx, 0.47, rz, 1, 1, 1, ry), 'shelter'], [rbox(0.86, 0.36, 0.02, 0.008), TM(gx, 0.27, gz, 1, 1, 1, ry), 'shelterGlass', 0.12]);
-      for (const e of [-0.42, 0.42]) { const [px, pz] = at(e, -0.14); parts.push([rbox(0.03, 0.46, 0.03, 0.01), TM(px, 0.23, pz, 1, 1, 1, ry), 'shelter']); }
+      parts.push([rbox(0.9, 0.035, 0.36, 0.015), TM(rx, 0.47, rz, 1, 1, 1, ry), 'shelter'], [BOX, TM(gx, 0.27, gz, 0.86, 0.36, 0.02, ry), 'shelterGlass', 0.12]);
+      for (const e of [-0.42, 0.42]) { const [px, pz] = at(e, -0.14); parts.push([BOX, TM(px, 0.23, pz, 0.03, 0.46, 0.03, ry), 'shelter']); }
       parts.push(...benchParts(...at(0, -0.04).flatMap((v, k) => (k ? [v] : [v, 0])), ry));
       const [lx, lz] = at(0, 0.05);
-      parts.push([rbox(0.8, 0.012, 0.2, 0.005), TM(lx, 0.45, lz, 1, 1, 1, ry), 'lampHead', 0.5]);
+      parts.push([BOX, TM(lx, 0.45, lz, 0.8, 0.012, 0.2, ry), 'lampHead', 0.5]);
     };
     // west and south outer walks: trees between the lamps, a bench now and then
     for (let z = ring.z0 + 0.6; z < ring.z1 + RW; z += 2.6) planter(ox0, z, 0.9 + rnd() * 0.25);
@@ -668,8 +719,19 @@ export class City {
     this.marks = dm;
     this.recolour.push([dm, marks.map((m) => m[5])]);
     this.group.add(dm);
-    this.streetMesh = this.vc(parts);
+    this.buildStreetMesh();
+  }
+
+  // The static street parts, merged into one mesh: the town on this side of the river first, then the far quay,
+  // plazas and railings across it, so the floor view can draw only the first part (round 9, see setView).
+  buildStreetMesh() {
+    const old = this.streetMesh;
+    if (old) { this.painted.splice(this.painted.indexOf(old.geometry), 1); this.group.remove(old); old.geometry.dispose(); }
+    const cut = this.river.far + 0.6, near = [], far = [];
+    for (const p of this.street) (p[1].elements[14] < cut ? far : near).push(p);
+    this.streetMesh = this.vc(near.concat(far));
     this.streetMesh.receiveShadow = true;
+    this.streetMesh.userData.nearVerts = near.reduce((n, [g]) => n + (g.index ? g.index.count : g.attributes.position.count), 0);
   }
 
   // Pocket parks on the empty corners of the block: a mown lawn, soft-edged paths with a cream edge, a fountain,
@@ -687,14 +749,14 @@ export class City {
       parts.push([slab(w - 0.42, 0.72, 0.05, 0.34, 0.02, 4, 1), TM(cx, 0.002, cz), 'path'], [slab(0.68, d - 0.42, 0.05, 0.34, 0.02, 4, 1), TM(cx, 0.002, cz), 'path']);
       // the fountain where the paths cross: paved round, stone rim, pale water that catches the light, a basin
       parts.push([CYL, TM(cx, 0.03, cz, 1.32, 0.05, 1.32), 'path'], [CYL, TM(cx, 0.06, cz, 0.98, 0.06, 0.98), 'stoneLt']);
-      parts.push([new THREE.TorusGeometry(0.92, 0.07, 8, 36), TM(cx, 0.1, cz, 1, 1, 1, 0, Math.PI / 2), 'stoneLt'], [CYL, TM(cx, 0.095, cz, 0.88, 0.02, 0.88), 'fountain', 0.45]);
+      parts.push([new THREE.TorusGeometry(0.92, 0.07, 6, 28), TM(cx, 0.1, cz, 1, 1, 1, 0, Math.PI / 2), 'stoneLt'], [CYL, TM(cx, 0.095, cz, 0.88, 0.02, 0.88), 'fountain', 0.45]);
       parts.push([CYL, TM(cx, 0.17, cz, 0.08, 0.16, 0.08), 'stoneLt'], [DOME, TM(cx, 0.26, cz, 0.3, 0.07, 0.3, 0, Math.PI), 'stoneLt'], [CYL, TM(cx, 0.262, cz, 0.26, 0.012, 0.26), 'fountain', 0.6]);
       parts.push([CYL, TM(cx, 0.32, cz, 0.04, 0.12, 0.04), 'stoneLt'], [BALL, TM(cx, 0.42, cz, 0.05, 0.09, 0.05), 'fountain', 0.9]);
       // four flower beds around the fountain, in the lawn quarters
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
         const fx = cx + sx * 1.55, fz = cz + sz * 1.05;
         parts.push([slab(0.9, 0.5, 0.06, 0.24, 0.02, 4, 1), TM(fx, 0.0, fz), 'stoneLt'], [slab(0.8, 0.4, 0.07, 0.2, 0.03, 4, 1), TM(fx, 0.0, fz), 'soil']);
-        for (let k = 0; k < 9; k++) parts.push([BALL4, TM(fx + (rnd() - 0.5) * 0.66, 0.08, fz + (rnd() - 0.5) * 0.28, 0.06, 0.045, 0.06), ['flowerA', 'flowerB', 'flowerC'][(k + pi) % 3]]);
+        for (let k = 0; k < 9; k++) parts.push([BUD, TM(fx + (rnd() - 0.5) * 0.66, 0.08, fz + (rnd() - 0.5) * 0.28, 0.06, 0.045, 0.06), ['flowerA', 'flowerB', 'flowerC'][(k + pi) % 3]]);
       }
       // benches facing the long path, planters at the path ends
       for (const u of [-0.3, 0.3]) for (const s of [-1, 1]) parts.push(...benchParts(cx + u * w, 0.04, cz + s * 0.56, s > 0 ? Math.PI : 0));
@@ -757,9 +819,9 @@ export class City {
   buildSkyline() {
     const R = this.ring, rnd = mulberry(2026), cx = this.centre.x, cz = this.centre.y, clear = this.clear;
     const { near: riverNear, far: riverFar } = this.river;
-    const front = clear.z1 + 2.4;
-    const rad = this.skyline.radius - 5;
-    this.backZ = riverFar - 33;
+    const front = clear.z1 + 1; // the flanks reach down to here; the foreground below has its own rows
+    const rad = TOWN_R;
+    this.backZ = riverFar - 19.6;
     const slots = []; // { x, z, w, d, h, kind: 'block' | 'house', tiers, r, rot, roof }
     // a building is one to three rounded prisms [y, w, d, h, ox, oz]: a base, maybe a set-back upper storey, or an L
     // (a long range along the back and a wing coming forward on one side); a soft coping or a pitched roof on top
@@ -773,57 +835,68 @@ export class City {
       else t.push([0, w, d, h, 0, 0]);
       return t;
     };
-    // across the river: blocks of 6.2 x 5 m with 1.4 m streets; the avenue off the bridge is one of the streets.
-    // Six blocks are given to hand-placed landmarks (visual round 8) so the skyline has a silhouette you can draw:
-    // the town hall's clock tower, a church spire, a round brick gas holder, a stepped art-deco tower, a radio mast with
-    // red lights and a small Ferris wheel by the water (see buildLandmarks).
+    // Across the river (visual round 9: a model town's soft far edge, not a wall of boxes), blocks of 6.2 x 5 m with
+    // 1.4 m streets in two depth bands; behind them only the painted backdrop:
+    //   near bank (rows 0 and 1): crisp, 2 to 3 storeys, pitched and hipped roofs like an old quay, lit window pairs;
+    //   middle (rows 2 and 3): fewer, larger, simpler masses a storey or two higher, washed by the haze (lower contrast).
+    // Two landmarks keep a silhouette you can draw, both off the panel's centre line: the town hall's clock tower
+    // (left) and the stepped art-deco tower (right). See buildLandmarks.
     const PX = 6.2, PZ = 5.0, ST = 1.4, z0 = riverFar - 1.0;
-    const LM = { '1,1': 'hall', '2,3': 'church', '1,6': 'gas', '3,4': 'deco', '3,7': 'mast', '1,-1': 'wheel' };
+    const LM = { '1,1': 'hall', '2,6': 'deco' };
     this.landmarks = [];
     let plaza = 0;
     for (let row = 0; z0 - row * PZ > this.backZ; row++) {
-      const bz1 = z0 - row * PZ, bz0 = bz1 - (PZ - ST);
+      const bz1 = z0 - row * PZ, bz0 = bz1 - (PZ - ST), midBand = row >= 2;
       for (let col = -12; col <= 12; col++) {
         const bx0 = this.bridgeX + ST / 2 + col * PX, bx1 = bx0 + PX - ST, mx = (bx0 + bx1) / 2, mz = (bz0 + bz1) / 2;
         const lm = LM[`${row},${col}`];
         if (lm) { this.landmarks.push({ kind: lm, x: mx, z: mz, w: bx1 - bx0, d: bz1 - bz0 }); continue; }
-        if (Math.hypot(mx, mz) > rad - 2) continue;
+        if (Math.hypot(mx, mz) > BACKDROP - 2.5) continue; // (the backdrop covers anything behind it anyway)
         const dist = Math.hypot(mx - cx, mz - cz);
-        if (rnd() < 0.06 + 0.4 * smooth(34, 56, dist)) continue; // thins out into the dusk
-        if (rnd() < 0.12 && plaza < 6) { plaza++; this.plazas = (this.plazas || []).concat([[mx, mz, bx1 - bx0, bz1 - bz0]]); continue; }
-        // the block's lots: one or two along x, one or two deep, so the shapes stay few and big; a yard now and then
-        const nx = rnd() < 0.55 ? 1 : 2, nz = rnd() < 0.35 ? 1 : 2, lw = (bx1 - bx0) / nx, ld = (bz1 - bz0) / nz;
+        if (rnd() < (midBand ? 0.22 : 0.06) + 0.45 * smooth(28, 40, dist)) continue; // thins out into the dusk
+        if (!midBand && rnd() < 0.1 && plaza < 3) { plaza++; this.plazas = (this.plazas || []).concat([[mx, mz, bx1 - bx0, bz1 - bz0]]); continue; }
+        // near bank: one or two lots along x, one or two deep; middle band: one big mass per block, now and then two
+        const nx = midBand ? (rnd() < 0.8 ? 1 : 2) : rnd() < 0.55 ? 1 : 2, nz = midBand ? 1 : rnd() < 0.35 ? 1 : 2, lw = (bx1 - bx0) / nx, ld = (bz1 - bz0) / nz;
         for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
           if (nx * nz > 1 && rnd() < 0.22) continue;
           const w = lw - 0.35 - rnd() * 0.5, d = ld - 0.3 - rnd() * 0.3, x = bx0 + (i + 0.5) * lw + (rnd() - 0.5) * 0.2, z = bz0 + (j + 0.5) * ld;
-          // storeys climb with distance from the water: 2 to 3 on the near bank, towers only far back
           const back = row + (j === 0 && nz > 1 ? 0.5 : 0);
-          const base = [0.85, 1.15, 1.6, 2.1, 2.6, 3.0][Math.min(5, Math.floor(back))];
-          let h = base + rnd() * (0.3 + back * 0.18);
-          if (back >= 3 && rnd() < 0.18) h += 1.2 + rnd() * 0.8; // the odd tower far back
-          h *= 1 - 0.2 * smooth(36, 58, dist);
+          // 2 to 3 storeys on the near bank (a storey is 0.36 m), a storey or two more in the middle band
+          let h = midBand ? 1.5 + rnd() * 0.55 : 1.08 + rnd() * 0.42;
+          h *= 1 - 0.15 * smooth(30, 40, dist);
           const r = rnd(), shape = rnd();
-          // the two rows nearest the water get pitched and hipped roofs, like an old quay
-          const roof = back < 2 && h < 2.2 && rnd() < 0.72 ? (shape < 0.5 ? 'hip' : 'gable') : null;
-          slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, r, roof ? 1 : shape), r, rot: 0, far: true, roof });
+          const roof = !midBand && h < 1.6 && rnd() < 0.72 ? (shape < 0.5 ? 'hip' : 'gable') : null;
+          slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, r, roof || midBand ? 1 : shape), r, rot: 0, far: true, roof, plain: midBand, back });
         }
       }
     }
-    // beside and in front of the block: a row of houses in front, houses and low blocks on the flanks
+    // beside and in front of the block: houses and low blocks on the flanks, and (round 9) a soft foreground south of
+    // the block, so the block view's bottom edge is front gardens and street trees, never an empty strip of asphalt
     const step = 2.6;
     for (let gz = riverNear - 0.2; gz < front; gz += step) {
       for (let gx = -rad; gx <= rad; gx += step) {
         if (Math.hypot(gx, gz) > rad) continue;
         const dist = Math.hypot(gx - cx, gz - cz);
-        if (rnd() < 0.15 + 0.5 * smooth(30, 52, dist)) continue;
+        if (rnd() < 0.15 + 0.5 * smooth(28, 40, dist)) continue;
         const w = Math.min(1.3 + rnd() * 0.7, step - 0.5), d = Math.min(1.3 + rnd() * 0.7, step - 0.5);
         const x = gx + (rnd() - 0.5) * 0.3, z = gz + (rnd() - 0.5) * 0.3;
         if (x + w / 2 > clear.x0 && x - w / 2 < clear.x1 && z + d / 2 > clear.z0 && z - d / 2 < clear.z1) continue;
         if (z - d / 2 < riverNear + 0.3) continue;
-        if (z > clear.z1 && (x < clear.x0 - 16 || x > clear.x1 + 12)) continue;
         const r = rnd();
-        if (z > clear.z1 || r < 0.55) slots.push({ x, z, w, d, h: 0.9, kind: 'house', r, rot: ((rnd() * 4) | 0) * Math.PI / 2 });
+        if (z + d / 2 > clear.z1) continue; // the foreground has its own rows, below
+        if (r < 0.55) slots.push({ x, z, w, d, h: 0.9, kind: 'house', r, rot: ((rnd() * 4) | 0) * Math.PI / 2 });
         else { const h = 1.0 + rnd() * 1.1; slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, 1), r, rot: 0 }); }
+      }
+    }
+    // the foreground: a row of cottages with front gardens either side of the lamp-lit lane, a tree now and then
+    for (const [zc, dz] of [[(clear.z1 + this.laneZ - 0.6) / 2, (this.laneZ - 0.6 - clear.z1) - 0.4], [this.laneZ + 1.75, 2.1], [this.laneZ + 4.3, 2.1]]) {
+      for (let x = -rad; x < rad; x += 2.2 + rnd() * 0.5) {
+        const z = zc + (rnd() - 0.5) * 0.2;
+        if (Math.hypot(x, z) > rad || rnd() < 0.12 + 0.5 * smooth(26, 40, Math.hypot(x - cx, z - cz))) continue;
+        const r = rnd();
+        if (r < 0.28) { this.treeAt.push([x, 0.02, z, 0.95 + rnd() * 0.35, rnd(), rnd()]); continue; }
+        const w = 1.3 + rnd() * 0.5, d = Math.min(dz, 1.3 + rnd() * 0.5);
+        slots.push({ x, z, w, d, h: 0.9, kind: 'house', r, rot: ((rnd() * 4) | 0) * Math.PI / 2 });
       }
     }
     // infill inside the ring, east of the factories: low blocks and houses in the bands between the truck roads
@@ -848,7 +921,7 @@ export class City {
     // washed every far roof out by day); its own haze, from the block centre like the backdrop's, does the fading
     this.bldMat = lam({ fog: false }, { windows: 'blocks' });
     const unit = slab(1, 1, 1, 0.16, 0.035, 2, 1).clone();
-    const rows = [], roles = [], roofRoles = [], tanks = [], pitched = { hip: [[], []], gable: [[], []] };
+    const rows = [], roles = [], roofRoles = [], pitched = [[], [], []]; // rows, roof roles, hip flags
     for (const s of slots) {
       if (s.kind !== 'block') continue;
       const tint = `bldTint${Math.floor(s.r * 97) % 6}`, roofR = `roof${Math.floor(s.r * 389) % 5}`, last = s.tiers.length - 1;
@@ -861,16 +934,15 @@ export class City {
       const [ty, tw, td, th, tox = 0, toz = 0] = s.tiers[last], top = ty + th + 0.03, tx = s.x + tox, tz = s.z + toz;
       if (s.roof) {
         const along = tw >= td, rh = Math.min(tw, td) * (s.roof === 'hip' ? 0.3 : 0.36);
-        const P2 = pitched[s.roof];
-        P2[0].push([tx, ty + th - 0.01, tz, (along ? tw : td) + 0.14, rh, (along ? td : tw) + 0.14, along ? 0 : Math.PI / 2]); P2[1].push(roofR);
+        pitched[0].push([tx, ty + th - 0.01, tz, (along ? tw : td) + 0.14, rh, (along ? td : tw) + 0.14, along ? 0 : Math.PI / 2]); pitched[1].push(roofR); pitched[2].push(s.roof === 'hip' ? 1 : 0);
         continue;
       }
-      // flat roofs: a roof garden with a bush or two, or a rounded plant box; water tanks on some
+      if (s.plain) continue; // the middle band: simple masses, no roof clutter
+      // flat roofs: a roof garden with a bush or two, or a rounded plant box
       if (s.r > 0.8 && tw > 1.2 && td > 0.9) {
         rows.push([tx - tw * 0.1, top, tz, tw * 0.42, 0.07, td * 0.45, 0]); roles.push('garden'); roofRoles.push('garden');
         this.bushAt.push([tx - tw * 0.22, top + 0.05, tz - td * 0.08, 0.55, s.r], [tx + tw * 0.02, top + 0.05, tz + td * 0.1, 0.45, 1 - s.r]);
       } else if (s.r > 0.3) { rows.push([tx + (s.r - 0.6) * tw * 0.5, top, tz - td * 0.15, Math.min(0.5, tw * 0.3), 0.16, Math.min(0.4, td * 0.25), 0]); roles.push('bldDetail'); roofRoles.push('bldDetail'); }
-      if ((s.r < 0.3 || s.r > 0.9) && th > 0.7) tanks.push([tx - tw * 0.2, top, tz + td * 0.18, 1, 1, 1, 0]);
     }
     unit.setAttribute('aRoof', new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, rows.length) * 3), 3));
     this.blocks = this.instanceSet(unit, this.bldMat, rows, roles.map((r) => this.roleColor(r)));
@@ -878,18 +950,15 @@ export class City {
     this.blocks.userData.roofRoles = roofRoles;
     this.paintRoofs();
     this.recolour.push([this.blocks, roles]);
-    // pitched and hipped roofs on the two rows by the water: one instanced mesh each, coloured like the flat roofs
-    this.roofMat = lam({ vertexColors: true, fog: false }, { range: 'B' });
-    for (const kind of ['hip', 'gable']) {
-      const [rws, rr] = pitched[kind];
-      if (!rws.length) continue;
-      const m = this.instanceSet(roofGeometry(kind === 'hip'), this.roofMat, rws, rr.map((r) => this.roleColor(r)));
-      this.recolour.push([m, rr]);
+    // pitched roofs on the two rows by the water, gabled and hipped in ONE instanced mesh (aHip, see patch), coloured
+    // like the flat roofs (round 9: one draw; the rooftop water tanks are gone, a draw for three tiny props)
+    this.roofMat = lam({ vertexColors: true, fog: false }, { range: 'B', hip: true });
+    if (pitched[0].length) {
+      const rg = roofGeometry(false);
+      rg.setAttribute('aHip', new THREE.InstancedBufferAttribute(new Float32Array(pitched[2]), 1));
+      this.roofs = this.instanceSet(rg, this.roofMat, pitched[0], pitched[1].map((r) => this.roleColor(r)));
+      this.recolour.push([this.roofs, pitched[1]]);
     }
-    const tankG = mergeParts([[CYL6, TM(0.13, 0.09, 0.13, 0.015, 0.18, 0.015), 'iron'], [CYL6, TM(-0.13, 0.09, -0.13, 0.015, 0.18, 0.015), 'iron'], [CYL6, TM(0.13, 0.09, -0.13, 0.015, 0.18, 0.015), 'iron'], [CYL6, TM(-0.13, 0.09, 0.13, 0.015, 0.18, 0.015), 'iron'],
-      [CYL10, TM(0, 0.3, 0, 0.18, 0.24, 0.18), 'tank'], [new THREE.ConeGeometry(1, 1, 10), TM(0, 0.48, 0, 0.2, 0.12, 0.2), 'tankDk']]);
-    this.painted.push(tankG);
-    this.tanks = this.instanceSet(tankG, this.vcMat, tanks);
     this.buildLandmarks();
     // houses: procedural stand-ins (a rounded box and a pitched roof) until the Kenney houses arrive
     this.houseSlots = slots.filter((s) => s.kind === 'house');
@@ -901,12 +970,12 @@ export class City {
       this.walk(this.street, mx, mz, w, d, 0.5);
       for (const [u, v] of [[-0.3, -0.25], [0.3, 0.25], [0.3, -0.25], [-0.3, 0.25]]) this.treeAt.push([mx + u * w, 0.03, mz + v * d, 1.1 + rnd() * 0.3, rnd(), rnd()]);
     }
-    if ((this.plazas || []).length) { const g = this.streetMesh.geometry; this.painted.splice(this.painted.indexOf(g), 1); this.group.remove(this.streetMesh); g.dispose(); this.streetMesh = this.vc(this.street); this.streetMesh.receiveShadow = true; }
+    if ((this.plazas || []).length) this.buildStreetMesh();
     // trees and bushes: three rounded kinds in the teal greens, a little varied in size, turn and brightness
     this.treeMat = lam({ vertexColors: true });
     this.trees = [];
-    const kinds = ['round', 'tall', 'round', 'cone'];
-    for (const kind of ['round', 'tall', 'cone']) {
+    const kinds = ['round', 'cone', 'round', 'cone']; // round 9: two crown kinds (the tall one cost a draw)
+    for (const kind of ['round', 'cone']) {
       const ts = this.treeAt.filter((t) => kinds[Math.floor(t[4] * 4) % 4] === kind);
       if (!ts.length) continue;
       const g = treeGeometry(kind);
@@ -924,45 +993,30 @@ export class City {
     a.needsUpdate = true;
   }
 
-  // Landmarks across the river (visual round 8), built in code and merged into one draw (the Ferris wheel turns, so it
-  // is a second one): the town hall with a clock tower, a church with a slim spire, a round brick gas holder in an iron
-  // frame, a stepped art-deco tower with lit set-backs, a lattice radio mast with red lights and a small Ferris wheel
-  // by the water. Colours are PAL roles (lm*), lit parts glow through aGlow; their haze starts further out.
+  // Landmarks across the river, built in code and merged into one draw. Round 9 keeps two (the far city is a soft
+  // backdrop now, not a collection): the town hall with its clock tower, and the stepped art-deco tower with lit
+  // set-backs, a little lower than before. Colours are PAL roles (lm*), lit parts glow through aGlow; their haze starts
+  // a little further out than the blocks'.
   buildLandmarks() {
     this.lmMat = lam({ vertexColors: true, fog: false }, { glow: true, range: 'L' });
-    const parts = [], wheel = [];
-    const hipG = roofGeometry(true), gabG = roofGeometry(false);
+    const parts = [];
+    const hipG = roofGeometry(true);
     const PYR = new THREE.ConeGeometry(1, 1, 4, 1).rotateY(Math.PI / 4), SPIRE = new THREE.ConeGeometry(1, 1, 10, 1), DISC = new THREE.CylinderGeometry(1, 1, 1, 20).rotateX(Math.PI / 2);
-    const BOX = new THREE.BoxGeometry(1, 1, 1), DRUM = new THREE.CylinderGeometry(1, 1, 1, 32), RING = new THREE.TorusGeometry(1, 0.025, 4, 48).rotateX(Math.PI / 2);
-    const up = new THREE.Vector3(0, 1, 0), dv = new THREE.Vector3(), q = new THREE.Quaternion();
-    const stick = (a, b, r) => { dv.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); const L = dv.length(); q.setFromUnitVectors(up, dv.normalize()); return new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, L, r)); };
+    const BOX = new THREE.BoxGeometry(1, 1, 1);
     for (const L of this.landmarks) {
       const { x, z } = L;
       if (L.kind === 'hall') {
         parts.push([rbox(3.2, 1.25, 2.0, 0.08, 1), TM(x + 0.5, 0.625, z - 0.3), 'lmStone'], [hipG, TM(x + 0.5, 1.24, z - 0.3, 3.4, 0.72, 2.2), 'lmRoofA']);
         parts.push([BOX, TM(x + 0.6, 0.82, z + 0.71, 2.7, 0.14, 0.02), 'lmWin', 0.5], [BOX, TM(x + 0.6, 0.42, z + 0.71, 2.7, 0.14, 0.02), 'lmWin', 0.35]);
-        const tx = x - 1.45, tz = z + 0.35;
-        const cy = 4.71; // the clock's centre
-        parts.push([rbox(0.9, 4.2, 0.9, 0.06, 1), TM(tx, 2.1, tz), 'lmStone'], [rbox(1.04, 0.12, 1.04, 0.04, 1), TM(tx, 4.2, tz), 'lmDeco'], [rbox(1.0, 0.9, 1.0, 0.06, 1), TM(tx, cy, tz), 'lmStone'], [rbox(1.1, 0.1, 1.1, 0.04, 1), TM(tx, cy + 0.47, tz), 'lmDeco']);
+        const tx = x - 1.45, tz = z + 0.35, th = 3.2;
+        const cy = th + 0.51; // the clock's centre
+        parts.push([rbox(0.9, th, 0.9, 0.06, 1), TM(tx, th / 2, tz), 'lmStone'], [rbox(1.04, 0.12, 1.04, 0.04, 1), TM(tx, th, tz), 'lmDeco'], [rbox(1.0, 0.9, 1.0, 0.06, 1), TM(tx, cy, tz), 'lmStone'], [rbox(1.1, 0.1, 1.1, 0.04, 1), TM(tx, cy + 0.47, tz), 'lmDeco']);
         for (const [dx, dz, ry] of [[0, 0.5, 0], [0, -0.5, 0], [0.5, 0, Math.PI / 2], [-0.5, 0, Math.PI / 2]]) parts.push([DISC, TM(tx + dx, cy, tz + dz, 0.31, 0.31, 0.04, ry), 'lmClock', 1.1]);
         parts.push([BOX, TM(tx + 0.03, cy + 0.07, tz + 0.53, 0.035, 0.22, 0.02, 0, 0, -0.4), 'lmIron'], [BOX, TM(tx - 0.05, cy - 0.02, tz + 0.53, 0.03, 0.16, 0.02, 0, 0, 1.2), 'lmIron']);
         parts.push([PYR, TM(tx, cy + 1.07, tz, 0.82, 1.1, 0.82), 'lmRoofB'], [BALL6, TM(tx, cy + 1.67, tz, 0.07, 0.07, 0.07), 'lmLight', 0.3]);
-      } else if (L.kind === 'church') {
-        parts.push([rbox(1.5, 1.5, 3.0, 0.06, 1), TM(x, 0.75, z - 0.5), 'lmStone'], [gabG, TM(x, 1.48, z - 0.5, 3.1, 0.95, 1.66, Math.PI / 2), 'lmSlate']);
-        for (const sx of [-1, 1]) parts.push([BOX, TM(x + sx * 0.76, 0.8, z - 0.55, 0.02, 0.55, 2.3), 'lmWin', 0.35]);
-        const tz = z + 1.3;
-        parts.push([rbox(1.0, 2.8, 1.0, 0.06, 1), TM(x, 1.4, tz), 'lmStone'], [rbox(1.12, 0.1, 1.12, 0.04, 1), TM(x, 2.82, tz), 'lmDeco']);
-        parts.push([DISC, TM(x, 2.15, tz + 0.51, 0.2, 0.2, 0.03), 'lmWin', 0.8], [rbox(0.3, 0.6, 0.02, 0.08), TM(x, 0.3, tz + 0.51), 'lmWin', 0.5]);
-        parts.push([SPIRE, TM(x, 2.87 + 2.1, tz, 0.6, 4.2, 0.6), 'lmSlate'], [BOX, TM(x, 7.22, tz, 0.04, 0.34, 0.04), 'lmLight', 0.5], [BOX, TM(x, 7.28, tz, 0.18, 0.04, 0.04), 'lmLight', 0.5]);
-      } else if (L.kind === 'gas') {
-        parts.push([DRUM, TM(x, 1.05, z, 1.55, 2.1, 1.55), 'lmBrick'], [DOME, TM(x, 2.09, z, 1.55, 0.3, 1.55), 'lmRoofB']);
-        for (const y of [0.55, 1.1, 1.65, 2.12]) parts.push([DRUM, TM(x, y, z, 1.58, 0.05, 1.58), 'lmIron']);
-        for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; parts.push([CYL6, TM(x + Math.cos(a) * 1.72, 1.4, z + Math.sin(a) * 1.72, 0.045, 2.8, 0.045), 'lmIron']); }
-        for (const y of [1.4, 2.8]) parts.push([RING, TM(x, y, z, 1.72, 1.72, 1.72), 'lmIron']);
-        parts.push([BALL6, TM(x, 2.86, z + 1.72, 0.06, 0.06, 0.06), 'lmLight', 1.2]);
       } else if (L.kind === 'deco') {
         let y = 0;
-        for (const [w, h] of [[2.4, 3.0], [1.8, 1.5], [1.25, 1.1], [0.8, 0.8]]) {
+        for (const [w, h] of [[2.3, 2.3], [1.7, 1.15], [1.2, 0.85], [0.78, 0.62]]) {
           parts.push([rbox(w, h, w, 0.08, 1), TM(x, y + h / 2, z), 'lmDeco']);
           const n = Math.max(2, Math.round(w / 0.42));
           for (let i = 0; i < n; i++) {
@@ -972,32 +1026,10 @@ export class City {
           y += h;
           parts.push([rbox(w + 0.08, 0.08, w + 0.08, 0.03), TM(x, y, z), 'lmLight', 0.18]);
         }
-        parts.push([SPIRE, TM(x, y + 0.75, z, 0.17, 1.5, 0.17), 'lmDeco'], [BALL6, TM(x, y + 1.55, z, 0.05, 0.05, 0.05), 'lmRed', 1.6]);
-      } else if (L.kind === 'mast') {
-        parts.push([rbox(1.3, 0.6, 0.9, 0.05, 1), TM(x - 1.3, 0.3, z + 0.7), 'lmStone'], [gabG, TM(x - 1.3, 0.6, z + 0.7, 1.4, 0.3, 1.0), 'lmRoofA']);
-        const H = 9.5, legs = [0, 1, 2].map((i) => (i / 3) * TAU + 0.5);
-        const at = (a, y) => { const r = 0.55 - 0.47 * (y / H); return [x + Math.cos(a) * r, y, z + Math.sin(a) * r]; };
-        for (const a of legs) parts.push([CYL6, stick(at(a, 0), at(a, H), 0.045), 'lmIron']);
-        for (let y = 0.8; y < H; y += 0.8) for (let i = 0; i < 3; i++) { parts.push([CYL6, stick(at(legs[i], y), at(legs[(i + 1) % 3], y), 0.025), 'lmIron'], [CYL6, stick(at(legs[i], y - 0.8), at(legs[(i + 1) % 3], y), 0.018), 'lmIron']); }
-        parts.push([BALL6, TM(x, H + 0.1, z, 0.12, 0.12, 0.12), 'lmRed', 2.2], [BALL6, TM(x + 0.3, H * 0.55, z, 0.08, 0.08, 0.08), 'lmRed', 1.6], [BALL6, TM(x - 0.3, H * 0.55, z, 0.08, 0.08, 0.08), 'lmRed', 1.6]);
-      } else if (L.kind === 'wheel') {
-        const hy = 2.25, R0 = 1.75, wz = z + 0.4;
-        parts.push([rbox(3.0, 0.14, 1.4, 0.05, 1), TM(x, 0.07, wz), 'lmStone'], [rbox(0.6, 0.5, 0.5, 0.05, 1), TM(x + 1.1, 0.35, wz + 0.4), 'lmGondA']);
-        for (const sz of [-0.32, 0.32]) for (const lx of [-0.95, 0.95]) parts.push([CYL6, stick([x + lx, 0.1, wz + sz * 1.5], [x, hy, wz + sz], 0.05), 'lmWheel']);
-        for (const sz of [-0.2, 0.2]) wheel.push([RING, TM(0, 0, sz, R0, R0, R0, 0, Math.PI / 2), 'lmWheel'], [RING, TM(0, 0, sz, R0 * 0.55, R0 * 0.55, R0 * 0.55, 0, Math.PI / 2), 'lmWheel']);
-        wheel.push([CYL8, TM(0, 0, 0, 0.12, 0.6, 0.12, 0, Math.PI / 2), 'lmIron']);
-        const n = 12;
-        for (let i = 0; i < n; i++) {
-          const a = (i / n) * TAU, ca = Math.cos(a), sa = Math.sin(a);
-          for (const sz of [-0.2, 0.2]) wheel.push([CYL6, stick([0, 0, sz], [ca * R0, sa * R0, sz], 0.018), 'lmWheel']);
-          wheel.push([rbox(0.3, 0.3, 0.34, 0.08, 1), TM(ca * R0, sa * R0 - 0.2, 0), i % 2 ? 'lmGondA' : 'lmGondB', 0.18]);
-          for (let k = 0; k < 2; k++) { const b = a + (k * Math.PI) / n; wheel.push([BALL4, TM(Math.cos(b) * R0, Math.sin(b) * R0, 0.24, 0.045, 0.045, 0.045), 'lmLight', 1.5]); }
-        }
-        this.wheelAt = [x, hy, wz];
+        parts.push([SPIRE, TM(x, y + 0.6, z, 0.15, 1.2, 0.15), 'lmDeco'], [BALL6, TM(x, y + 1.25, z, 0.045, 0.045, 0.045), 'lmRed', 1.4]);
       }
     }
     this.landmarkMesh = this.vc(parts, this.lmMat);
-    if (wheel.length) { this.wheel = this.vc(wheel, this.lmMat); this.wheel.position.set(...this.wheelAt); }
   }
 
   // An instanced set of models with per-instance tints (aTint, repainted on a theme switch) and lit window panes.
@@ -1020,7 +1052,7 @@ export class City {
   // The models arrived: swap the stand-ins for Kenney houses, trees, bushes and cars.
   useModels(M) {
     try {
-      const houses = ['houseA', 'houseC', 'houseJ', 'houseF', 'houseM'].filter((k) => M[k]);
+      const houses = ['houseA', 'houseJ', 'houseF'].filter((k) => M[k]); // three kinds, three draws (round 9; houseC and the heavy houseM dropped)
       if (houses.length && this.houseSlots.length) {
         const groups = new Map();
         for (const s of this.houseSlots) { const key = houses[Math.floor(s.r * 1000) % houses.length]; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(s); }
@@ -1069,7 +1101,7 @@ export class City {
   // promenade on the near bank, a chunky three-arch stone bridge on the west, moored boats and a little ferry.
   buildRiver() {
     const { near, far } = this.river, R = this.ring;
-    const mid = (near + far) / 2, width = near - far, wide = this.skyline.radius * 2.2;
+    const mid = (near + far) / 2, width = near - far, wide = 140;
     // deep indigo water, darker under the promenade, lifting a touch toward the far bank
     const gc = document.createElement('canvas');
     gc.width = 4; gc.height = 128;
@@ -1084,17 +1116,25 @@ export class City {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(wide, width).rotateX(-Math.PI / 2), this.waterMat);
     water.position.set(0, -0.007, mid); // just above the street ground (-0.014)
     this.group.add(water);
-    // two slowly drifting layers of soft reflections from the lit far bank
-    this.reflections = [];
-    for (let i = 0; i < 2; i++) {
-      const tex = reflectionTexture(31 + i * 17, i ? 0.6 : 0.85);
-      tex.repeat.set(i ? 3 : 4, 1);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(wide, width - 0.5).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-      m.position.set(0, -0.005 + i * 0.001, mid);
-      m.renderOrder = 1;
-      this.group.add(m);
-      this.reflections.push(m);
-    }
+    // two slowly drifting layers of soft reflections from the lit far bank, drawn by one additive quad (round 9: one
+    // draw instead of two); each layer has its own texture, drift and breathing opacity (uniforms set in update)
+    const RU = (this.reflU = { tA: { value: reflectionTexture(31, 0.85) }, tB: { value: reflectionTexture(48, 0.6) }, uOff: { value: new THREE.Vector2() }, uA: { value: new THREE.Vector2(0.46, 0.3) }, uCol: { value: new THREE.Color('#ffffff') } });
+    const reflMat = new THREE.ShaderMaterial({
+      uniforms: RU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+      fragmentShader: `uniform sampler2D tA; uniform sampler2D tB; uniform vec2 uOff; uniform vec2 uA; uniform vec3 uCol; varying vec2 vUv;
+void main() {
+  vec3 c = texture2D( tA, vec2( vUv.x * 4.0 + uOff.x, vUv.y ) ).rgb * uA.x + texture2D( tB, vec2( vUv.x * 3.0 + uOff.y, vUv.y ) ).rgb * uA.y;
+  gl_FragColor = vec4( c * uCol, 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`,
+    });
+    const refl = new THREE.Mesh(new THREE.PlaneGeometry(wide, width - 0.5).rotateX(-Math.PI / 2), reflMat);
+    refl.position.set(0, -0.005, mid);
+    refl.renderOrder = 1;
+    this.group.add(refl);
+    this.reflBase = [0.46, 0.3];
     const parts = this.street, bx = this.bridgeX, x0 = -wide / 2, x1 = wide / 2;
     // embankments: a stone quay wall down to the water and a fat rounded cream coping on top, both banks
     for (const [ez, s] of [[near, 1], [far, -1]]) {
@@ -1194,7 +1234,7 @@ export class City {
     const body = mergeParts([[rbox(0.58, 0.14, 0.28, 0.05, 2), TM(0, 0.13, 0), 'cab'], [rbox(0.3, 0.12, 0.24, 0.045, 2), TM(-0.03, 0.25, 0), 'cabDark'], ...[[0.18, 0.15], [-0.18, 0.15], [0.18, -0.15], [-0.18, -0.15]].map(([x, z]) => [CYL, TM(x, 0.06, z, 0.06, 0.04, 0.06, 0, Math.PI / 2), 'tire'])]);
     this.painted.push(body);
     // warm headlights in front, red tail lights behind (self-lit, so the bloom picks them up at night)
-    const lights = mergeParts([[BALL6, TM(0.3, 0.115, 0.09, 0.016, 0.022, 0.03), 'headlight', 2.2], [BALL6, TM(0.3, 0.115, -0.09, 0.016, 0.022, 0.03), 'headlight', 2.2], [BALL6, TM(-0.3, 0.13, 0.1, 0.012, 0.018, 0.026), 'tail', 1.8], [BALL6, TM(-0.3, 0.13, -0.1, 0.012, 0.018, 0.026), 'tail', 1.8]]);
+    const lights = mergeParts([[BALL4, TM(0.3, 0.115, 0.09, 0.016, 0.022, 0.03), 'headlight', 2.2], [BALL4, TM(0.3, 0.115, -0.09, 0.016, 0.022, 0.03), 'headlight', 2.2], [BALL4, TM(-0.3, 0.13, 0.1, 0.012, 0.018, 0.026), 'tail', 1.8], [BALL4, TM(-0.3, 0.13, -0.1, 0.012, 0.018, 0.026), 'tail', 1.8]]);
     this.painted.push(lights);
     const order = ['taxi', 'sedan', 'van', 'taxi', 'sedan', 'taxi', 'sedan', 'van', 'taxi', 'sedan', 'sedan'];
     const n = order.length;
@@ -1219,6 +1259,9 @@ export class City {
   }
 
   setTheme(name) {
+    // repaints address instances by their build index: put every culled set back in full first (see setView)
+    const view = this.view, lot = this.viewLot;
+    if (view === 'floor') { this.applyView(null); this.view = 'block'; }
     THEME = PAL[name] ? name : 'night';
     const night = THEME === 'night', T = PAL[THEME];
     this.night = night;
@@ -1242,13 +1285,46 @@ export class City {
     this.glows.visible = night;
     if (this.decals) this.decals.visible = night;
     // by day the far buildings keep more of their shape (pale blocks with soft shadows); ground and backdrop as before
-    U.uHazeB.value.set(night ? 30 : 46, night ? 60 : 80);
-    U.uHazeL.value.set(night ? 38 : 48, night ? 72 : 84);
-    U.uHazeR.value.set(night ? 30 : 36, night ? 60 : 70);
+    // round 9: every range ends before the backdrop (BACKDROP m), so ground and far city are pure haze at its foot;
+    // the middle band of the far city (30 to 40 m out) sits in the haze's middle: stepped, lower contrast
+    // (the town range R matches the blocks' B, so a tank, a roof garden or a plaza tree never outlives its building)
+    U.uHazeB.value.set(night ? 24 : 26, BACKDROP - 1);
+    U.uHazeL.value.set(night ? 26 : 28, BACKDROP + 2);
+    U.uHazeR.value.copy(U.uHazeB.value);
     this.waterMat.color.set(T.water);
     this.waterMat.roughness = night ? 0.3 : 0.7; this.waterMat.metalness = night ? 0.3 : 0; this.waterMat.normalScale.setScalar(night ? 0.35 : 0.2); this.waterMat.envMapIntensity = night ? 1 : 0.35;
     this.streaks.material.color.set(night ? '#ffcf96' : '#fff6e2');
-    this.reflections.forEach((m, i) => { m.material.color.set(night ? '#ffffff' : '#fff0d0'); m.userData.base = night ? (i ? 0.3 : 0.46) : (i ? 0.08 : 0.12); });
+    this.reflU.uCol.value.set(night ? '#ffffff' : '#fff0d0'); this.reflBase = night ? [0.46, 0.3] : [0.12, 0.08];
+    if (view === 'floor') this.setView('floor', lot);
+  }
+
+  // ---------- level of detail (visual round 9) ----------
+  // setView('floor', lotIndex): the floor camera looks down into one building; it never sees the far city, the
+  // boats or the far quay, and the town further than LOD_R from that lot is a few pixels at the panel's top edge. Those
+  // are hidden, and every instanced set of the town (houses, trees, lamps and their pools) is compacted to the
+  // instances near the lot. setView('block'): everything. Idempotent; scene3d calls it (guarded) on every view change.
+  setView(mode, lotIndex = 0) {
+    const floor = mode === 'floor';
+    const lot = Math.max(0, Math.min(this.lots.length - 1, lotIndex | 0));
+    if (this.view === (floor ? 'floor' : 'block') && (!floor || this.viewLot === lot)) return;
+    this.view = floor ? 'floor' : 'block';
+    this.viewLot = lot;
+    this.applyView(floor ? lot : null);
+  }
+  applyView(lot) {
+    const floor = lot !== null;
+    for (const m of [this.blocks, this.roofs, this.landmarkMesh, this.boats, this.ferry]) if (m) m.visible = !floor;
+    this.streetMesh.geometry.setDrawRange(0, floor ? this.streetMesh.userData.nearVerts : Infinity);
+    let keep = null;
+    if (floor) {
+      // within LOD_R of the lot, and not behind the camera: the floor camera looks steeply down from LOD_BACK metres
+      // behind the lot's centre, so the town further back than that never reaches the frame. The heading is the
+      // camera's (uHazeF, kept by the backdrop); update() re-culls when an orbit turns it far enough.
+      const l = this.lots[lot], lx = (l.x0 + l.x1) / 2, lz = (l.z0 + l.z1) / 2, r2 = LOD_R * LOD_R, f = U.uHazeF.value;
+      this.cullF.copy(f);
+      keep = (x, z) => { const dx = x - lx, dz = z - lz; return dx * dx + dz * dz < r2 && dx * f.x + dz * f.y > -LOD_BACK; };
+    }
+    for (const m of [...(this.trees || []), ...(this.bldSets || []), this.fallbackHouses, this.poles, this.glows]) if (m) cullSet(m, keep);
   }
 
   update(dt) {
@@ -1274,12 +1350,15 @@ export class City {
     for (const m of touched) m.instanceMatrix.needsUpdate = true;
     this.cabLights.instanceMatrix.needsUpdate = true;
     this.streaks.material.opacity = (this.night ? 0.2 : 0.06) + Math.sin(t * 1.7) * 0.03;
-    this.reflections.forEach((m, i) => { m.material.map.offset.x = (t * (i ? -0.004 : 0.0028)) % 1; m.material.opacity = m.userData.base * (0.88 + Math.sin(t * (0.9 + i * 0.5) + i * 2) * 0.12); });
+    const RU = this.reflU, rb = this.reflBase;
+    RU.uOff.value.set((t * 0.0028) % 1, (t * -0.004) % 1);
+    RU.uA.value.set(rb[0] * (0.88 + Math.sin(t * 0.9) * 0.12), rb[1] * (0.88 + Math.sin(t * 1.4 + 2) * 0.12));
     this.ripple.offset.set((t * 0.012) % 1, (t * 0.02) % 1);
     if (this.boats) this.boats.position.y = Math.sin(t * 1.1) * 0.008;
-    if (this.wheel) this.wheel.rotation.z = -t * 0.07;
     if (this.ferry) { this.ferry.position.x = -18 + ((t * 0.5) % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.012; }
     U.uTime.value = t;
+    // floor view: an orbit turned the camera more than about 25 degrees since the last cull, so cull again
+    if (this.view === 'floor') { const f = U.uHazeF.value; if (f.x * this.cullF.x + f.y * this.cullF.y < 0.9) this.applyView(this.viewLot); }
     if (dec) {
       const n = this.cabs.length;
       if (this.ferry) { DM.makeTranslation(this.ferry.position.x - 0.62 - 1.6, -0.004, this.ferry.position.z); DM.scale(this.wakeS); dec.setMatrixAt(n, DM); }

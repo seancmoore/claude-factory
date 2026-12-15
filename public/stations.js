@@ -89,8 +89,9 @@ function blobTex() {
 let modelPromise = null;
 function loadModels() {
   if (!modelPromise) {
-    modelPromise = import('./vendor/addons/loaders/GLTFLoader.js')
-      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(MODEL_URL))
+    // the file is EXT_meshopt_compression + KHR_mesh_quantization (round 9 diet); the decoder is vendored three r187
+    modelPromise = Promise.all([import('./vendor/addons/loaders/GLTFLoader.js'), import('./vendor/addons/libs/meshopt_decoder.module.js')])
+      .then(([{ GLTFLoader }, { MeshoptDecoder }]) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(MODEL_URL))
       .catch((e) => { console.warn('stations: models unavailable, keeping the stand-ins', e && e.message); return null; });
   }
   return modelPromise;

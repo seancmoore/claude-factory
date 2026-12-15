@@ -115,6 +115,7 @@ import { buildAxo, studioEnvironment, renderPortrait, measureAxo } from './axo3d
 import { MORPHS } from './sim.js';
 
 const Q = new URLSearchParams(location.search);
+const DETAIL = Q.get('detail') === 'floor' ? 'floor' : 'high'; // ?detail=floor shows the factory floor's mesh
 const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(2, Math.max(1.25, devicePixelRatio)));
@@ -193,13 +194,13 @@ function applyTheme() {
 const hats = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party'];
 const morphs = Object.keys(MORPHS);
 const crew = [];
-const fore = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f', cast: true });
+const fore = buildAxo('gold', 'crown', { detail: DETAIL, headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f', cast: true });
 fore.root.scale.setScalar(1.55); fore.root.position.set(0, 0, -0.55); fore.setEyes(true); scene.add(fore.root);
 fore.label = 'Foreman';
 crew.push(fore);
 hats.forEach((h, i) => {
   const morph = morphs[i % morphs.length];
-  const p = buildAxo(morph, h, { vest: i % 3 ? '#f2862e' : '#3d5a9e', accent: MORPHS[morph].ui, cast: true });
+  const p = buildAxo(morph, h, { detail: DETAIL, vest: i % 3 ? '#f2862e' : '#3d5a9e', accent: MORPHS[morph].ui, cast: true });
   const back = i < 6, n = back ? 6 : 7, k = back ? i : i - 6;
   const x = (k - (n - 1) / 2) * (back ? 0.86 : 0.8), z = (back ? 0.55 : 1.5) - 0.07 * x * x;
   p.root.position.set(x, 0, z);
@@ -308,13 +309,13 @@ const cfill = new THREE.HemisphereLight('#8f9ad8', '#3a3046', 1.1);
 cs.add(ck, cfill);
 const closeSet = [['pink', 'hardhat'], ['blue', 'explorer'], ['mint', 'beret'], ['lavender', 'beanie'], ['wild', 'cap'], ['copper', 'visor'], ['snow', 'party']];
 const closeCrew = closeSet.map(([m, h], i) => {
-  const p = buildAxo(m, h, { accent: MORPHS[m].ui });
+  const p = buildAxo(m, h, { detail: DETAIL, accent: MORPHS[m].ui });
   p.root.position.set((i - (closeSet.length - 1) / 2) * 0.62, 0, i % 2 ? 0.25 : 0);
   p.root.rotation.y = (i % 3 - 1) * 0.35;
   cs.add(p.root);
   return p;
 });
-const cf = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
+const cf = buildAxo('gold', 'crown', { detail: DETAIL, headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
 cf.root.scale.setScalar(1.25); cf.root.position.set(2.5, 0, -0.35); cf.root.rotation.y = -0.4; cs.add(cf.root); closeCrew.push(cf);
 const ccam = new THREE.PerspectiveCamera(22, 1, 0.05, 40);
 function closeTheme() {

@@ -53,7 +53,7 @@ const SHELL = { w: W * S + 0.16, d: H * S + 0.16, dock: [Z(460), Z(606)], door: 
 // panel stacks them in three rows (see `@container floor` in style.css).
 // block view: where the painted horizon sits on screen, as a fraction of the panel height below its top edge (narrow
 // panels stack their controls in two rows, so the sky starts lower there)
-const BLOCK_HORIZON = 0.18, BLOCK_HORIZON_NARROW = 0.25;
+const BLOCK_HORIZON = 0.18, BLOCK_HORIZON_NARROW = 0.22;
 // a pointer-up counts as a click only within this much movement (px) and time (ms) of its pointer-down
 const CLICK_SLOP = 5, CLICK_MS = 250;
 const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
@@ -71,6 +71,32 @@ const SPOTS_X = [84, 1660], SPOTS_Y = [124, 974], HERO_ALL = 1.2;
 const heroPhi = (aspect) => Math.max(0.44, Math.min(0.62, 0.5 + (aspect - 0.95) * 0.32));
 const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
 const FLOOR_TILT = 0.42; // tilt-shift strength on the floor view (the block view uses 1)
+// Quality tiers (visual round 9, ART_BIBLE section 9). High is the full stack; Balanced keeps the look with quarter
+// resolution AO, five glow levels, no tilt-shift on the floor, a 1024 shadow map and DPR 1; Low draws without post and
+// shadows. Auto starts on Balanced on an integrated GPU (else High), steps up once after AUTO.upAfter s over AUTO.upFps
+// and down one tier after AUTO.downAfter s under AUTO.downFps; it never steps up after a step down.
+export const TIERS = {
+  high: { post: true, shadow: 2048, dpr: 1.5, aoDiv: 2, levels: 6, floorTilt: true, label: 'High' },
+  balanced: { post: true, shadow: 1024, dpr: 1, aoDiv: 4, levels: 5, floorTilt: false, label: 'Balanced' },
+  low: { post: false, shadow: 0, dpr: 1, label: 'Low' },
+};
+const TIER_ORDER = ['low', 'balanced', 'high'];
+const AUTO = { upFps: 55, upAfter: 4, downFps: 40, downAfter: 3, grace: 1.5 };
+// Dynamic resolution (High and Balanced): the post stack renders at one of these shares of the canvas resolution,
+// chosen from a smoothed frame time: above DYN.slowMs for DYN.downAfter s steps down, under DYN.fastMs for DYN.upAfter s
+// steps back up.
+const RENDER_SCALES = [1, 0.85, 0.72];
+const DYN = { slowMs: 20, downAfter: 2, fastMs: 12, upAfter: 5 };
+// A laptop GPU (Intel UHD / Iris) or a small CPU: Auto starts on Balanced there.
+function integratedGPU(renderer) {
+  try {
+    const gl = renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+    if (/intel|uhd|iris/i.test(name)) return true;
+  } catch { /* no renderer info: judge by the CPU */ }
+  return (navigator.hardwareConcurrency || 4) <= 8;
+}
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 const AXES = ['x', 'y', 'z'];
@@ -81,7 +107,7 @@ const AXES = ['x', 'y', 'z'];
 // shadows, a pale blue-grey haze (fog) that is never the ground's cream. `post` is the high quality grade (post.js).
 const THEMES = {
   night: {
-    fog: '#262046', ground: '#24222f', base: '#2f2b3c', aisle: '#3b3548', line: '#e2bd6a', floorBase: '#d9cbb8', roomTint: 0.27,
+    fog: '#262046', ground: '#24222f', base: '#4e445a', aisle: '#675a6f', floorGlow: '#3e2e24', edgeLine: '#f3e9d6', edgeA: 0.1, line: '#e2bd6a', floorBase: '#d9cbb8', roomTint: 0.27,
     wall: '#b8b0c8', wallTop: '#e8e2f0', capTint: 0.5, furniture: '#7a7390', furnitureHi: '#918aa6', screen: '#0b0d16', metal: '#9a9cb4', wood: '#9a6e4b',
     hemiSky: '#93a0dc', hemiGround: '#2c2640', hemi: 0.88, env: 0.36, sun: '#a9b3ec', sunI: 1.1,
     lampColor: '#ffc283', lampI: 3.8, pool: 0.3, poolRest: '#ffc98a', bulb: 3.2, shade: 1.1,
@@ -90,7 +116,7 @@ const THEMES = {
     post: { bloom: [0.65, 0.45, 0.9], lift: 0.32, warm: 0.55, ao: 1.0, sat: 1.04, vignette: 0.15 },
   },
   day: {
-    fog: '#aebfd2', ground: '#c8bfae', base: '#d8cfbf', aisle: '#cbc1ae', line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
+    fog: '#aebfd2', ground: '#c8bfae', base: '#d6ccba', aisle: '#e4dccc', floorGlow: '#000000', edgeLine: '#fffaf0', edgeA: 0.1, line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
     wall: '#efe8dc', wallTop: '#fbf7ef', capTint: 0.38, furniture: '#cfc4b0', furnitureHi: '#ddd3c1', screen: '#2a2d3a', metal: '#b4b8c8', wood: '#b88d63',
     hemiSky: '#e4ecf8', hemiGround: '#b9ad96', hemi: 0.7, env: 0.34, sun: '#fff1d6', sunI: 2.7,
     lampColor: '#fff1d6', lampI: 0.35, pool: 0.06, poolRest: '#fff1cf', bulb: 0.8, shade: 0.35,
@@ -105,7 +131,7 @@ const ENV_FILES = { night: 'assets/env/night_kloppenheim_02.jpg', day: 'assets/e
 
 // Surface texture per themed material: [kind, repeats per meter, bump]. Floors and walls use meter-based UVs.
 const TM_TEX = {
-  ground: ['asphalt', 22, 1.2], base: ['concrete', 0.45, 0.6], aisle: ['concrete', 0.7, 0.5], road: ['asphalt', 0.6, 1.4],
+  ground: ['asphalt', 22, 1.2], base: ['concrete', 0.45, 0.25], aisle: ['concrete', 0.7, 0.5], road: ['asphalt', 0.6, 1.4],
   wall: ['plaster', 0.5, 0.1], wallTop: ['satin', 1.5, 0], furniture: ['satin', 1.2, 0], furnitureHi: ['satin', 1.2, 0],
   metal: ['brushed', 2, 0], wood: ['planks', 0.9, 0.8],
 };
@@ -127,6 +153,17 @@ function boxUV(w, h, d) {
   for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) { const i = f * 4 + k; uv.setXY(i, uv.getX(i) * dims[f][0], uv.getY(i) * dims[f][1]); }
   boxUVCache.set(key, g);
   return g;
+}
+
+// r187 frustum-culls an InstancedMesh by the bounding sphere of its instances, computed once: call this after its
+// matrices are set. Every instance counts, so a mesh whose `count` grows later (sticky notes) stays covered.
+function cullable(m) {
+  const n = m.count;
+  m.count = m.instanceMatrix.count;
+  m.computeBoundingSphere();
+  m.count = n;
+  m.frustumCulled = true;
+  return m;
 }
 
 // ---------- shared geometry + materials ----------
@@ -328,7 +365,14 @@ export class Scene3D {
     this.themeName = 'night';
     this.T = THEMES.night;
     this.active = true;
-    this.quality = opts.quality || 'high';
+    // opts.quality: 'auto' | 'high' | 'balanced' | 'low' (old saves: 'high' / 'low' / 'auto'). this.quality is the tier
+    // being drawn; this.auto says the tier is Auto's to change.
+    const q0 = TIERS[opts.quality] ? opts.quality : 'auto';
+    this.auto = q0 === 'auto';
+    this.quality = this.auto ? 'high' : q0; // settled below, once the renderer can say which GPU this is
+    this.renderScale = 1;
+    this.dyn = { i: 0, ema: 0, slow: 0, fast: 0, hold: 0 };
+    this.autoState = { ema: 0, up: 0, down: 0, steppedUp: false, steppedDown: false, hold: AUTO.grace };
     // view state the app reads and writes as plain properties
     this.selected = null;
     this.hover = null;
@@ -343,8 +387,15 @@ export class Scene3D {
     this.sims = LOTS.map((_, i) => new BuildingSim(this, i, opts));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.AgXToneMapping; // per theme, see applyTheme()
-    this.renderer.shadowMap.enabled = this.quality === 'high';
+    if (this.auto) this.quality = integratedGPU(this.renderer) ? 'balanced' : 'high';
+    this.renderer.shadowMap.enabled = !!TIERS[this.quality].shadow;
+    // textures.js (WS3): Balanced drops normal maps, Low roughness maps too. It applies to maps made after the call, so
+    // the starting tier decides it for this page (a later step keeps the maps it has)
+    TX.setTextureDetail?.(this.quality);
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // nothing that moves casts (the crew have blob shadows): the map is drawn only when the sun's frame changes or a
+    // lid moves (shadowDirty, see render())
+    this.renderer.shadowMap.autoUpdate = false;
     // the post stack draws several times per frame: the perf readout counts the whole frame (reset in render())
     this.renderer.info.autoReset = false;
     this.scene = new THREE.Scene();
@@ -360,7 +411,6 @@ export class Scene3D {
     this.anim = {}; // animated props
     this.floaterEls = new WeakMap();
     this.capsuleMeshes = new Map();
-    this.frameTimes = [];
 
     this.buildLights();
     this.buildWorld();
@@ -372,6 +422,7 @@ export class Scene3D {
       this.floor.add(this.sparks.points, this.bits.points);
       if (this.quality === 'low') this.sparks.keep = this.bits.keep = 0.5;
     }
+    this.sun.shadow.mapSize.setScalar(TIERS[this.quality].shadow || 1024);
     this.buildForeman();
     this.buildArcs();
     this.buildOverlay();
@@ -388,15 +439,18 @@ export class Scene3D {
       // never negative: after a long task the first frame's timestamp can lie before the moment `last` was taken
       const rawDt = Math.max(0, Math.min(0.05, (now - this.last) / 1000));
       this.last = now;
+      // all three floors keep running, looked at or not (a hidden tab gets no frames at all; when it comes back,
+      // each sim's catch-up stepping replays the missed time quietly)
+      for (const sim of this.sims) sim.update(rawDt * sim.speed);
       if (!document.hidden) {
-        // all three floors keep running, looked at or not
-        for (const sim of this.sims) sim.update(rawDt * sim.speed);
         this.updateCamera(rawDt);
         if (this.active) { this.render(rawDt); this.watchPerf(rawDt); }
       }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+    // a hidden tab is not a slow machine: restart the frame-time windows when it comes back
+    document.addEventListener('visibilitychange', () => { this.dyn.hold = 1; this.autoState.hold = AUTO.grace; });
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
   }
 
@@ -522,21 +576,18 @@ export class Scene3D {
     ground.receiveShadow = true;
     this.scene.add(ground);
     this.ground = ground;
+    // The building envelope (visual round 9): the opened building reads as one factory, a dollhouse cutaway. Its
+    // slab is a warm polished floor, clearly lighter than the street, with a low cream perimeter wall round it.
     this.B((W + 70) * S, 0.06, (H + 70) * S, this.tm('base'), W / 2, H / 2, -0.02, { r: 0.45, cast: false });
+    this.buildPerimeter();
 
-    // aisles + corridors
+    // aisles + corridors: a slightly lighter painted walkway, edged by two thin soft cream lines (never yellow)
     const aisle = this.tm('aisle');
     this.B((W - 20) * S, 0.012, 0.8, aisle, W / 2, UA, 0.04, { r: 0.3, cast: false });
     this.B((W - 20) * S, 0.012, 0.9, aisle, W / 2, LA, 0.04, { r: 0.3, cast: false });
     for (const cx of CORRIDORS) this.B(0.64, 0.012, (LA - UA) * S, aisle, cx, (UA + LA) / 2, 0.04, { cast: false });
-    // dashed center lines (instanced)
-    const dashes = [];
-    for (const y of [UA, LA]) for (let x = 50; x < W - 40; x += 34) dashes.push([x + 9, y]);
-    const dm = new THREE.InstancedMesh(G.box, this.tm('line'), dashes.length);
-    const o = new THREE.Object3D();
-    dashes.forEach(([x, y], i) => { o.position.set(X(x), 0.055, Z(y)); o.scale.set(0.18, 0.004, 0.03); o.updateMatrix(); dm.setMatrixAt(i, o.matrix); });
-    dm.receiveShadow = true;
-    world.add(dm);
+    const edge = (this.edgeMat = roomLit(new THREE.MeshStandardMaterial({ color: this.T.edgeLine, roughness: 0.8, transparent: true, opacity: this.T.edgeA, depthWrite: false })));
+    for (const [y, half] of [[UA, 40], [LA, 45]]) for (const s of [-1, 1]) this.B((W - 56) * S, 0.002, 0.03, edge, W / 2, y + s * (half - 7), 0.052, { sharp: true, cast: false });
     // entrance mat outside the lobby door
     this.B(0.7, 0.01, 0.64, mat('#8a6a58', { rough: 1, opacity: 0.6 }), 0, 520, 0.04, { r: 0.12, cast: false });
 
@@ -546,6 +597,7 @@ export class Scene3D {
     this.roomMats = {};
     this.pools = {};
     for (const key of Object.keys(ROOMS)) this.buildRoom(key);
+    this.buildPools();
     this.buildArchive();
     this.buildOffice();
     this.buildRadio();
@@ -567,6 +619,44 @@ export class Scene3D {
     this.mergeStatic(this.lampGroup);
   }
 
+  // The rooms' light pools: one instanced draw (was ten). Additive blending adds colour x opacity, so the per-room
+  // strength is folded into the instance colour every frame (renderFloor).
+  buildPools() {
+    const list = Object.values(this.pools);
+    const m = new THREE.InstancedMesh(G.disc, new THREE.MeshBasicMaterial({ map: glowTex(), color: '#ffffff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), list.length);
+    const o = new THREE.Object3D(), c = new THREE.Color('#ffc46e').multiplyScalar(0.3);
+    for (const p of list) { o.position.set(p.x, 0.076, p.z); o.scale.set(p.sx, 1, p.sz); o.updateMatrix(); m.setMatrixAt(p.i, o.matrix); m.setColorAt(p.i, c); }
+    m.renderOrder = 1;
+    cullable(m);
+    this.world.add(m);
+    this.poolMesh = m;
+    this.poolColor = new THREE.Color();
+  }
+
+  // A low cutaway wall round the whole slab (0.32 m, under the rooms' 0.42), in the rooms' cream plaster with the
+  // same rounded cap: the street door at the lobby and the dock door stay open. No shadows (it would stripe the
+  // street at block scale); the wall bodies merge into one draw, the caps into the cream trim's.
+  buildPerimeter() {
+    const x0 = -15, x1 = W + 15, y0 = -15, y1 = H + 15, h = 0.32, t = 0.08;
+    const wallM = this.tm('wall'), capM = this.tm('wallTop');
+    const seg = (ax, ay, bx, by) => {
+      const horiz = ay === by, len = Math.hypot(bx - ax, by - ay) * S;
+      if (len < 0.05) return;
+      this.B(horiz ? len + t : t, h, horiz ? t : len + t, wallM, (ax + bx) / 2, (ay + by) / 2, 0.04, { bevel: 0.036, seg: 2, cast: false });
+      const cap = new THREE.Mesh(G.cyl, capM);
+      cap.scale.set(t * 0.55, len, t * 0.55);
+      if (horiz) cap.rotation.z = Math.PI / 2; else cap.rotation.x = Math.PI / 2;
+      cap.position.set(X((ax + bx) / 2), 0.04 + h - 0.01, Z((ay + by) / 2));
+      cap.receiveShadow = true;
+      this.world.add(cap);
+      for (const [ex, ey] of [[ax, ay], [bx, by]]) add(this.world, G.knob, capM, X(ex), 0.04 + h - 0.01, Z(ey), t * 0.55).receiveShadow = true;
+    };
+    seg(x0, y0, x1, y0); // north
+    seg(x0, y1, x1, y1); // south
+    seg(x0, y0, x0, LOBBY_GAP[0]); seg(x0, LOBBY_GAP[1], x0, y1); // west, the street door into the lobby
+    seg(x1, y0, x1, 456); seg(x1, 610, x1, y1); // east, the dock door
+  }
+
   // Soft contact shadows under every piece of furniture (PROPS, the same footprints the sim walks around), one
   // instanced draw. They ground things on low quality, where there is no AO pass; on high they only deepen it a touch.
   buildContactShadows() {
@@ -583,7 +673,7 @@ export class Scene3D {
       m.setMatrixAt(i, o.matrix);
     });
     m.renderOrder = 1;
-    m.frustumCulled = false;
+    cullable(m);
     this.world.add(m);
     this.contact = m;
   }
@@ -646,7 +736,7 @@ export class Scene3D {
       for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'normalScale', 'bumpScale']) if (fx[k] != null) fm[k] = fx[k];
     } else if (kind === 'wood' || kind === 'herringbone') {
       const a = assetMaps('wood', 0.9);
-      fm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: a.map, roughnessMap: a.roughnessMap });
+      fm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: a.map || null, roughnessMap: a.roughnessMap || null });
     } else {
       const k2 = kind === 'concrete' ? 'concrete' : 'tile';
       const fs = surfaceRepeat(k2, k2 === 'tile' ? 0.75 : 0.6);
@@ -666,13 +756,8 @@ export class Scene3D {
     this.roomLamps = this.roomLamps || [];
     this.roomLamps.push({ key, x: lx, y: 1.05, z: lz, rect: [X(cx), Z(cy), (r.w * S) / 2, (r.h * S) / 2] });
     // the light cookie: a soft warm pool on the floor under the lamp, leaning to the station colour when busy
-    const pool = new THREE.Mesh(G.disc, new THREE.MeshBasicMaterial({ map: glowTex(), color: '#ffc46e', transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
-    pool.scale.set(Math.min(r.w * S * 0.5, 2.4), 1, Math.min(r.h * S * 0.55, 1.7));
-    pool.position.set(lerp(lx, X(cx), 0.2), 0.076, lerp(lz, Z(cy), 0.2));
-    pool.renderOrder = 1;
-    pool.userData.tint = new THREE.Color(st.tint);
-    this.world.add(pool);
-    this.pools[key] = pool;
+    // (all ten are one instanced draw, buildPools(); additive, so each pool's strength rides in its instance colour)
+    this.pools[key] = { x: lerp(lx, X(cx), 0.2), z: lerp(lz, Z(cy), 0.2), sx: Math.min(r.w * S * 0.5, 2.4), sz: Math.min(r.h * S * 0.55, 1.7), tint: new THREE.Color(st.tint), i: Object.keys(this.pools).length };
     // walls with door gaps: cream plaster with a fully rounded top, capped by a soft rail in the station colour
     const door = doorOf(key);
     const gaps = { n: [], s: [], w: [], e: [] };
@@ -783,6 +868,7 @@ export class Scene3D {
     this.model('office_inbox', INBOX.x, INBOX.y);
     this.inboxStack = new THREE.InstancedMesh(G.box, mat('#e6c27a'), 12);
     this.inboxStack.count = 0;
+    this.inboxStack.frustumCulled = false; // its matrices are rewritten as the pile grows: never culled by a stale sphere
     this.world.add(this.inboxStack);
     // intake receiver above the desk
     this.B(0.3, 0.12, 0.3, this.tm('metal'), 900, 62, 0.85, { r: 0.06 });
@@ -879,7 +965,7 @@ export class Scene3D {
     this.stickyMesh = new THREE.InstancedMesh(G.box, new THREE.MeshStandardMaterial({ roughness: 0.9 }), stickies.length);
     const o = new THREE.Object3D();
     stickies.forEach(([x, y, c], i) => { o.position.set(X(x), y, Z(r.y + 17)); o.rotation.set(0, 0, Math.sin(i * 7.3) * 0.12); o.scale.set(0.2, 0.18, 0.01); o.updateMatrix(); this.stickyMesh.setMatrixAt(i, o.matrix); this.stickyMesh.setColorAt(i, new THREE.Color(c)); });
-    this.stickyMesh.count = 3;
+    cullable(this.stickyMesh).count = 3;
     this.world.add(this.stickyMesh);
     const tx = r.x + 220, ty = r.y + 205;
     this.model('planning_table', tx, ty);
@@ -917,6 +1003,7 @@ export class Scene3D {
     const o = new THREE.Object3D();
     const c = new THREE.Color();
     books.forEach((b, i) => { o.position.set(b.x, b.y, b.z); o.rotation.set(0, 0, b.tilt); o.scale.set(b.w, b.h, 0.2); o.updateMatrix(); bm.setMatrixAt(i, o.matrix); bm.setColorAt(i, c.set(b.c)); });
+    cullable(bm);
     bm.castShadow = true; bm.receiveShadow = true;
     this.world.add(bm);
     // a reading rug in the middle (flat, so the way in from the door stays open) and a lamp on the east stack
@@ -973,6 +1060,7 @@ export class Scene3D {
     this.B(0.5, 0.16, 0.24, this.tm('furnitureHi'), INBOX.x, INBOX.y, 0.05, { r: 0.06 });
     this.inboxStack = new THREE.InstancedMesh(G.box, mat('#e6c27a'), 12);
     this.inboxStack.count = 0;
+    this.inboxStack.frustumCulled = false; // its matrices are rewritten as the pile grows: never culled by a stale sphere
     this.world.add(this.inboxStack);
     this.B(0.5, 0.5, 0.42, this.tm('furnitureHi'), 1132, 128, 0.05, { r: 0.08 });
     this.B(0.3, 0.04, 0.05, mat('#7fe0b0', { emissive: '#7fe0b0', ei: 0.5 }), 1132, 150, 0.4);
@@ -989,7 +1077,7 @@ export class Scene3D {
   // A woven rug (ambientCG fabric: soft weave in the normal and roughness maps, the colour from the palette).
   rugMat(color) {
     const a = assetMaps('fabric', 3);
-    return roomLit(new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(1.15), roughness: 1, map: a.map, normalMap: a.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: a.roughnessMap }));
+    return roomLit(new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(1.15), roughness: 1, map: a.map || null, normalMap: a.normalMap || null, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: a.roughnessMap || null }));
   }
 
   screenTex(seed) {
@@ -1142,6 +1230,7 @@ export class Scene3D {
     this.switchLamps = new THREE.InstancedMesh(G.ball, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.9 }), lamps.length);
     const o = new THREE.Object3D();
     lamps.forEach(([x, y], i) => { o.position.set(X(x), y, Z(r.y + 31)); o.scale.setScalar(0.022); o.updateMatrix(); this.switchLamps.setMatrixAt(i, o.matrix); this.switchLamps.setColorAt(i, new THREE.Color('#1a2a33')); });
+    cullable(this.switchLamps);
     this.world.add(this.switchLamps);
     this.switchLampCount = lamps.length;
     // operator stools tucked under the panels, clear of the doorway and the standing spots
@@ -1214,7 +1303,7 @@ export class Scene3D {
     this.stickyMesh = new THREE.InstancedMesh(G.box, new THREE.MeshStandardMaterial({ roughness: 0.9 }), stickies.length);
     const o = new THREE.Object3D();
     stickies.forEach(([x, y, c], i) => { o.position.set(X(x), y, Z(r.y + 17)); o.rotation.set(0, 0, Math.sin(i * 7.3) * 0.12); o.scale.set(0.2, 0.18, 0.01); o.updateMatrix(); this.stickyMesh.setMatrixAt(i, o.matrix); this.stickyMesh.setColorAt(i, new THREE.Color(c)); });
-    this.stickyMesh.count = 3;
+    cullable(this.stickyMesh).count = 3;
     this.world.add(this.stickyMesh);
     // round table + chairs
     this.C(0.75, 0.05, this.tm('wood'), r.x + 220, r.y + 205, 0.38);
@@ -1300,6 +1389,7 @@ export class Scene3D {
     this.leds = new THREE.InstancedMesh(G.ball, new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: 1 }), leds.length);
     const o = new THREE.Object3D();
     leds.forEach(([x, y, z], i) => { o.position.set(X(x), y, Z(z) + 0.01); o.scale.setScalar(0.016); o.updateMatrix(); this.leds.setMatrixAt(i, o.matrix); this.leds.setColorAt(i, new THREE.Color('#123322')); });
+    cullable(this.leds);
     this.world.add(this.leds);
     this.ledCount = leds.length;
     // terminals near the slots
@@ -1648,7 +1738,8 @@ export class Scene3D {
     // AgX keeps dusk purples and lamp ambers apart at night; by day it greys the cream, so day uses Neutral
     if (this.renderer.toneMapping !== T.tone) { this.renderer.toneMapping = T.tone; this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); }
     const set = (k, c, o = {}) => { const m = this.tm(k); m.color.set(c); if (o.rough != null) m.roughness = o.rough; if (o.metal != null) m.metalness = o.metal; if (o.emissive) { m.emissive.set(o.emissive); m.emissiveIntensity = o.ei ?? 1; } };
-    set('ground', T.ground); set('base', T.base); set('aisle', T.aisle);
+    set('ground', T.ground); set('base', T.base, { rough: 0.6, emissive: T.floorGlow }); set('aisle', T.aisle, { rough: 0.7, emissive: T.floorGlow });
+    if (this.edgeMat) { this.edgeMat.color.set(T.edgeLine); this.edgeMat.opacity = T.edgeA; }
     // the asphalt speckle is fine in the dark but reads as noise in daylight: day gets smooth paving
     for (const k of ['ground', 'road']) { const m = this.tm(k); if (m.userData.map === undefined) m.userData.map = m.map; const want = night ? m.userData.map : null; if (m.map !== want) { m.map = want; m.needsUpdate = true; } m.bumpScale = night ? TM_TEX[k][2] : 0.25; }
     set('line', T.line, { emissive: T.line, ei: night ? 0.35 : 0.05 });
@@ -1676,35 +1767,86 @@ export class Scene3D {
     if (this.imats) this.imats.sync(T);
     this.decor?.applyTheme?.(this.themeName, this.T);
   }
+  // q: 'auto' | 'high' | 'balanced' | 'low'. Auto picks its starting tier again (and may step once more).
   setQuality(q) {
-    this.quality = q;
-    if (this.sparks) this.sparks.keep = this.bits.keep = q === 'low' ? 0.5 : 1; // low quality: half the particles
-    this.renderer.shadowMap.enabled = q === 'high';
-    this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    if (q === 'auto') {
+      this.auto = true;
+      this.autoState = { ema: 0, up: 0, down: 0, steppedUp: false, steppedDown: false, hold: AUTO.grace };
+      q = integratedGPU(this.renderer) ? 'balanced' : 'high';
+    } else this.auto = false;
+    this.setTier(TIERS[q] ? q : 'high');
+  }
+  // Draw tier t. Shadows only recompile the materials when they switch on or off (Low <-> the others).
+  setTier(t) {
+    const was = this.quality, cfg = TIERS[t];
+    this.quality = t;
+    if (this.sparks) this.sparks.keep = this.bits.keep = t === 'low' ? 0.5 : 1; // low quality: half the particles
+    const shadows = !!cfg.shadow;
+    if (shadows !== this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.enabled = shadows;
+      this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+    }
+    if (shadows && this.sun.shadow.mapSize.x !== cfg.shadow) {
+      this.sun.shadow.mapSize.setScalar(cfg.shadow);
+      if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    }
     this.shadowDirty = 3;
+    this.dyn = { i: cfg.post ? this.dyn.i : 0, ema: 0, slow: 0, fast: 0, hold: 1 };
+    this.renderScale = cfg.post ? RENDER_SCALES[this.dyn.i] : 1;
     this.setupPost();
-    this.applyTheme();
+    if (was !== t || !this.post) this.applyTheme();
     this.resize();
   }
-  // High quality gets the post stack (AO, bloom, grade); low renders straight to the canvas. Auto quality's drop to
-  // low goes through setQuality(), so it drops the post stack too.
+  // High and Balanced get the post stack (AO, bloom, grade, tilt-shift); Low renders straight to the canvas.
   setupPost() {
-    const want = this.quality === 'high';
-    if (want && !this.post) {
+    const cfg = TIERS[this.quality];
+    if (cfg.post && !this.post) {
       try { this.post = new Post(this.renderer, this.scene, this.camera); } catch (e) { console.warn('post stack unavailable', e); this.post = null; }
-    } else if (!want && this.post) { this.post.dispose(); this.post = null; }
+    } else if (!cfg.post && this.post) { this.post.dispose(); this.post = null; }
+    if (this.post) { this.post.setTier(cfg); this.post.setScale(this.renderScale); }
   }
-  // Auto quality is a rolling check: whenever the last 180 frames average under 26 fps, drop to low (and stay there:
-  // flipping back and forth would be worse than either). perfChecked is set when the owner picked a quality by hand.
+  // Every drawn frame: dynamic resolution (High and Balanced), then Auto's tier steps. Frame times over 0.25 s are
+  // stalls (a screenshot, a hidden tab, a shader compile), not a slow machine, and restart both windows.
   watchPerf(dt) {
-    if (this.quality !== 'high' || this.perfChecked) return;
-    if (dt > 0.25) return; // a hidden or stalled tab, not a slow frame
-    this.frameTimes.push(dt);
-    if (this.frameTimes.length < 180) return;
-    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
-    this.frameTimes.length = 0;
-    if (avg > 1 / 26) { this.setQuality('low'); this.opts.onQuality && this.opts.onQuality('low'); }
+    const d = this.dyn, a = this.autoState;
+    if (dt > 0.25 || dt <= 0) { d.slow = d.fast = 0; a.up = a.down = 0; return; }
+    if (this.post) {
+      d.ema = d.ema ? d.ema + (dt * 1000 - d.ema) * 0.08 : dt * 1000;
+      if (d.hold > 0) d.hold -= dt;
+      else {
+        d.slow = d.ema > DYN.slowMs ? d.slow + dt : 0;
+        d.fast = d.ema < DYN.fastMs ? d.fast + dt : 0;
+        let i = d.i;
+        if (d.slow >= DYN.downAfter && i < RENDER_SCALES.length - 1) i++;
+        else if (d.fast >= DYN.upAfter && i > 0) i--;
+        if (i !== d.i) {
+          d.i = i; d.slow = d.fast = 0; d.hold = 0.75; d.ema = 0;
+          this.renderScale = RENDER_SCALES[i];
+          this.post.setScale(this.renderScale);
+        }
+      }
+    }
+    if (!this.auto) return;
+    a.ema = a.ema ? a.ema + (dt - a.ema) * 0.08 : dt;
+    if (a.hold > 0) { a.hold -= dt; return; }
+    const fps = 1 / a.ema, k = TIER_ORDER.indexOf(this.quality);
+    a.up = fps > AUTO.upFps ? a.up + dt : 0;
+    a.down = fps < AUTO.downFps ? a.down + dt : 0;
+    // never oscillate: one step up per session at most, and none after a step down
+    if (a.up >= AUTO.upAfter && !a.steppedUp && !a.steppedDown && k < TIER_ORDER.length - 1) {
+      a.steppedUp = true; this.autoStep(TIER_ORDER[k + 1]);
+    } else if (a.down >= AUTO.downAfter && k > 0) {
+      a.steppedDown = true; this.autoStep(TIER_ORDER[k - 1]);
+    }
   }
+  autoStep(t) {
+    const a = this.autoState;
+    a.up = a.down = 0; a.ema = 0; a.hold = AUTO.grace;
+    this.setTier(t);
+    this.opts.onQuality && this.opts.onQuality(t);
+  }
+  // For the perf readout: "Balanced · 85 %"
+  qualityLabel() { return `${TIERS[this.quality].label} · ${Math.round(this.renderScale * 100)} %`; }
   setActive(on) {
     this.active = on;
     this.canvas.style.display = on ? '' : 'none';
@@ -1721,9 +1863,9 @@ export class Scene3D {
     const el = this.canvas.parentElement;
     this.cw = el.clientWidth; this.ch = el.clientHeight;
     if (!this.cw || !this.ch) return;
-    // high quality renders slightly above screen resolution on 1x displays for crisper edges
-    // high quality renders through the post stack with 4x MSAA at device resolution (capped at 1.5x); low at 1x
-    const dpr = this.quality === 'high' ? Math.min(1.5, Math.max(1, window.devicePixelRatio || 1)) : Math.min(1, window.devicePixelRatio || 1);
+    // High renders through the post stack with 4x MSAA at device resolution (capped at 1.5x); Balanced and Low at
+    // most 1x. Dynamic resolution scales only the post stack's passes (post.setScale), never the canvas or overlay.
+    const dpr = Math.min(TIERS[this.quality].dpr, this.quality === 'high' ? Math.max(1, window.devicePixelRatio || 1) : window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.cw, this.ch, false);
     if (this.post) this.post.setSize(this.cw, this.ch, dpr);
@@ -1908,6 +2050,8 @@ export class Scene3D {
     const fl = c.fl || (c.fl = { target: new THREE.Vector3() });
     fl.target.copy(c.target);
     Object.assign(fl, { u: 0, dur: Math.max(0.8, Math.min(1.7, 0.85 + far)), r: c.r, theta: c.theta, phi: c.phi, lift: dist > 5 ? Math.min(0.3, dist * 0.012) : 0 });
+    // a long flight (between buildings, into or out of the block) sees the whole town on the way (updateView)
+    fl.wide = dist > 5 || Math.abs(Math.log(c.r / pose.r)) > 0.5;
     c.flight = fl;
   }
 
@@ -2204,19 +2348,46 @@ export class Scene3D {
   // ---------- per-frame ----------
   render(rawDt) {
     this.updateShells(rawDt);
+    this.updateView();
     this.city.update(rawDt);
     if (this.floor.visible) this.renderFloor(rawDt);
     // the haze starts further off as the camera pulls back, so the block view stays clear
     const back = Math.max(0, this.cam.r - 20);
     this.scene.fog.near = this.T.fogNear + back * 0.9; this.scene.fog.far = this.T.fogFar + back * 1.4;
-    if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; }
+    if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true; }
     this.updateTilt(rawDt);
+    if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
     this.renderer.info.reset();
     if (this.post) this.post.render(); else this.renderer.render(this.scene, this.camera);
     this.renderOverlay();
   }
 
-  // Tilt-shift (high quality only, see post.js). Block view: it rises with the flight into the block and fades out
+  // View culling (visual round 9). The city is told which view it is drawn for: 'floor' with the shown building (it
+  // may drop what that camera never sees) or 'block' (the block view, and any camera flight, in or out, so nothing
+  // pops while the camera travels); city.js decides what that means (setView is optional, hence the guard). Closed
+  // shells whose box (walls, roof, mast and truck run) is outside the camera frustum are hidden whole.
+  updateView() {
+    const key = this.blockView || (this.cam.flight && this.cam.flight.wide) ? 'block' : 'floor';
+    if (key !== this.viewKey || this.shown !== this.viewShown || this.focus !== this.viewFocus) {
+      this.viewKey = key; this.viewShown = this.shown; this.viewFocus = this.focus;
+      if (key === 'block') this.city.setView?.('block'); else this.city.setView?.('floor', this.shown);
+      if (this.city.setView) this.shadowDirty = Math.max(this.shadowDirty, 1); // its casters may have come or gone
+    }
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const fr = this.frustum || (this.frustum = new THREE.Frustum()), m = this.tmpM || (this.tmpM = new THREE.Matrix4());
+    fr.setFromProjectionMatrix(m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const box = this.tmpBox2 || (this.tmpBox2 = new THREE.Box3());
+    LOTS.forEach((l, i) => {
+      const sh = this.shells[i];
+      box.min.set(l.x - SHELL.w / 2 - 1, -0.1, l.z - SHELL.d / 2 - 1);
+      box.max.set(l.x + SHELL.w / 2 + TRUCK_REACH + 1, sh.height + 1.5, l.z + SHELL.d / 2 + 1);
+      const vis = fr.intersectsBox(box);
+      if (vis !== sh.group.visible) { sh.group.visible = vis; if (this.blockView) this.shadowDirty = Math.max(this.shadowDirty, 1); }
+    });
+  }
+
+  // Tilt-shift (High: block and floor views; Balanced: block view only; see post.js). Block view: it rises with the flight into the block and fades out
   // fast when leaving it; the focus band is the screen extent of the three factories. Floor view (visual round 7): a
   // gentler FLOOR_TILT whose sharp band is the open slab, so the park, river and street go soft and the floor reads
   // as a miniature. Both bands are recomputed every frame, so they follow orbit and zoom.
@@ -2225,7 +2396,7 @@ export class Scene3D {
     const cur = this.tiltAmt || 0;
     this.tiltAmt = this.blockView && this.post ? Math.min(fl ? smoother(fl.u) : 1, cur + rawDt / 0.6) : Math.max(0, cur - rawDt / 0.35);
     const fcur = this.floorTilt || 0;
-    const fwant = !this.blockView && this.post && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT : 0;
+    const fwant = !this.blockView && this.post && TIERS[this.quality].floorTilt && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT : 0;
     this.floorTilt = fwant > fcur ? Math.min(fwant, fcur + (rawDt / 0.8) * FLOOR_TILT) : Math.max(fwant, fcur - rawDt / 0.35);
     if (!this.post) return;
     const block = this.tiltAmt >= this.floorTilt;
@@ -2278,10 +2449,11 @@ export class Scene3D {
     // light pools + wall trims
     for (const [k, pool] of Object.entries(this.pools)) {
       const v = L[k] || 0;
-      pool.material.opacity = this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.position.x * 3) * 0.06) + v * 0.3;
-      pool.material.color.copy(this.poolRest).lerp(pool.userData.tint, Math.min(0.85, v));
+      const a = this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.x * 3) * 0.06) + v * 0.3;
+      this.poolMesh.setColorAt(pool.i, this.poolColor.copy(this.poolRest).lerp(pool.tint, Math.min(0.85, v)).multiplyScalar(a));
       if (this.wallTops[k]) this.wallTops[k].emissiveIntensity = 0.15 + v * 0.6; // a busy room's wall caps glow, softly (1.2 read as a neon frame)
     }
+    this.poolMesh.instanceColor.needsUpdate = true;
     // archive
     this.anim.archiveLamp.material.emissiveIntensity = 0.4 + L.archive * 2.5;
     // radio: dish spins faster with web work, waves pulse out

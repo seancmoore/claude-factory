@@ -17,3 +17,7 @@ The only edits: every bare `from 'three'` import is rewritten to the relative pa
 from there (`'../shaders/SimplexNoise.js'` instead of `'../math/SimplexNoise.js'`).
 
 Other folders here (`loaders/`, `utils/`) are vendored the same way by other workstreams.
+
+- `libs/meshopt_decoder.module.js` (visual round 9): three r187 `examples/jsm/libs/meshopt_decoder.module.js`, MIT,
+  unchanged (it has no `'three'` import). `interior.js` and `stations.js` pass it to `GLTFLoader.setMeshoptDecoder()`
+  because both GLBs now use `EXT_meshopt_compression`.

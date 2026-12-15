@@ -61,13 +61,13 @@ one canvas atlas; its text uses the Inter woff2 above.
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `assets/models/interior.glb` (about 1 MB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. 37 props modelled in code (three.js geometry) by a local cf-tools script, AO and palette baked into vertex colours, quantised with glTF-Transform (MIT). At runtime it uses the CC0 fabric and woodfine maps listed above. |
+| `assets/models/interior.glb` (about 480 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. 37 props modelled in code (three.js geometry) by a local cf-tools script, AO and palette baked into vertex colours, quantised with glTF-Transform (MIT); since round 9 simplified and meshopt-compressed (glTF-Transform and meshoptimizer, both MIT). At runtime it uses the CC0 fabric and woodfine maps listed above. |
 
 ## Machine rooms (visual round 3)
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `assets/models/stations.glb` (about 1.6 MB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. The Engine, Radio, Switchboard, Assembly and Dock machines modelled in code with three.js r187 by a local cf-tools script, moving parts as separate nodes, 8 material roles, compressed with glTF-Transform (MIT). |
+| `assets/models/stations.glb` (about 320 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. The Engine, Radio, Switchboard, Assembly and Dock machines modelled in code with three.js r187 by a local cf-tools script, moving parts as separate nodes, 8 material roles, compressed with glTF-Transform (MIT); since round 9 simplified and meshopt-compressed (meshoptimizer, MIT). The page decodes it with `vendor/addons/libs/meshopt_decoder.module.js` (meshoptimizer 1.1, MIT, Arseny Kapoulkine, from three.js r187). |
 
 Visual round 4 removed the City Kit (Commercial) buildings and the Nature Kit trees from `city.glb`: the far city,
 trees, street furniture, bridge and boats are built in code (`city.js`), and the closed factory shells (`shell.js`)
@@ -92,3 +92,13 @@ and not shipped: Poly Haven `qwantani_dusk_2_puresky` and `belfast_sunset_puresk
 | `assets/fx/fx-atlas.webp` (256 x 256, 4 x 4 cells of 64 px, 13 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. Soft glow, four-point star, paper page, steam puff, spark streak, ring, confetti rectangle, storm cloud, check mark, dot, confetti disc, eight-ray sparkle, door-glow sweep, drawn in code in a headless Chrome canvas by a local cf-tools script. Used by `fx.js`. |
 
 Visual round 7 block view beacons, smoke and window life, and the new bloom are drawn in code, with no asset files.
+
+## Meshopt decoder (visual round 9)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `vendor/addons/libs/meshopt_decoder.module.js` (29 KB) | https://unpkg.com/three@0.187.0/examples/jsm/libs/meshopt_decoder.module.js | Arseny Kapoulkine (meshoptimizer), shipped with three.js r187 | MIT | copied unchanged; `interior.js` and `stations.js` hand it to GLTFLoader to decode the `EXT_meshopt_compression` GLBs |
+
+Visual round 9 re-encoded `interior.glb` and `stations.glb` with gltf-transform 4.5.1 and meshoptimizer 1.2 (both MIT,
+tools only, not shipped): weld, attribute-aware simplify (normals and baked AO colour, parts under 5 cm locked),
+quantize, `EXT_meshopt_compression`. The far city, sky seam, moon and LOD changes are drawn in code, with no asset files.

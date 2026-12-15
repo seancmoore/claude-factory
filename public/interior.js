@@ -14,7 +14,8 @@
 //   screen                          small device screens (printer, kiosk), a soft cool glow
 //
 // loadInterior() lazy-imports GLTFLoader (like city.js), loads the file once and returns a library:
-// Map(name -> [{ geometry, mat }]) with plain float attributes (KHR_mesh_quantization undone, node transforms baked,
+// Map(name -> [{ geometry, mat }]) with plain float attributes (EXT_meshopt_compression decoded by the vendored
+// meshopt_decoder, KHR_mesh_quantization undone, node transforms baked,
 // UVs back in meters),
 // so scene3d.js can place copies and mergeStatic() can bake them. If the file fails to load it resolves to null and
 // scene3d.js keeps its built-in furniture.
@@ -28,8 +29,8 @@ let libPromise = null;
 
 export function loadInterior() {
   if (!libPromise) {
-    libPromise = import('./vendor/addons/loaders/GLTFLoader.js')
-      .then(({ GLTFLoader }) => new GLTFLoader().loadAsync(MODEL_URL))
+    libPromise = Promise.all([import('./vendor/addons/loaders/GLTFLoader.js'), import('./vendor/addons/libs/meshopt_decoder.module.js')])
+      .then(([{ GLTFLoader }, { MeshoptDecoder }]) => new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(MODEL_URL))
       .then((gltf) => {
         gltf.scene.updateMatrixWorld(true);
         const lib = new Map();

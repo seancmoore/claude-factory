@@ -130,9 +130,24 @@ const HALFDISC = new THREE.CircleGeometry(1, 14, 0, Math.PI);
 // the face, 3 corrugation along world x), ao (function (x, y, z) -> multiplier, false = none, default = kit AO) }
 // lidY: parts whose middle stands above it belong to the lid (roof, parapet, roof kit): aLid = 1, so the shader can
 // lift them off as one piece while the walls dissolve from the top down (see shellMat's lid option)
+// Round 9 (level of detail): with a lidY, the small roof parts (every part on the lid under SMALL_PART m across: AC
+// units, vents, hatches, parapet studs, roof kit) are moved to the end of the buffer and userData.farCount is the
+// vertex count before them, so a far shell draws drawRange(0, farCount) and skips its clutter (Shell.setDetail).
+const SMALL_PART = 0.45;
 function mergeKit(list, aoFn, lidY = Infinity) {
   let n = 0;
-  const gs = list.map((p) => { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); g.applyMatrix4(p.m); n += g.attributes.position.count; return [g, p]; });
+  let gs = list.map((p) => { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); g.applyMatrix4(p.m); n += g.attributes.position.count; return [g, p]; });
+  let farCount = n;
+  if (lidY < Infinity) {
+    const big = [], small = [];
+    for (const e of gs) {
+      e[0].computeBoundingBox();
+      const b = e[0].boundingBox, size = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+      ((b.min.y + b.max.y) / 2 > lidY && size < SMALL_PART ? small : big).push(e);
+    }
+    gs = big.concat(small);
+    farCount = big.reduce((k, e) => k + e[0].attributes.position.count, 0);
+  }
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), glo = new Float32Array(n), pat = new Float32Array(n), ao = new Float32Array(n), lid = new Float32Array(n);
   const ranges = [];
   let o = 0;
@@ -158,6 +173,7 @@ function mergeKit(list, aoFn, lidY = Infinity) {
   out.setAttribute('aLid', new THREE.BufferAttribute(lid, 1));
   out.userData.ranges = ranges;
   out.userData.ao = ao;
+  out.userData.farCount = farCount;
   paintRoles(out);
   out.computeBoundingSphere();
   return out;
@@ -895,6 +911,7 @@ const FXC = {
 
 // ---------- the shell ----------
 let shellCount = 0;
+const FAR_PX = 120; // below this many screen pixels across, a shell drops its small roof clutter
 export class Shell {
   // dims (meters, relative to the lot centre): { w, d, dock: [z0, z1], door: [z0, z1], truckX, truckZ }
   // The style follows the lot: west = building 1 (brick, sawtooth), north-east = 2 (stucco, monitor), south-east = 3
@@ -948,6 +965,10 @@ export class Shell {
     this.shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.shade = new THREE.Mesh(g.drop, this.shadeMat);
     this.lid.add(this.body, this.metal, this.windows, this.pool, this.shade);
+    // level of detail (round 9): under about FAR_PX on screen the small roof clutter is skipped (see setDetail);
+    // decided per render from the camera, so no caller has to do anything
+    this.detail = 'full'; this.detailPin = null;
+    this.body.onBeforeRender = (renderer, scene, cam) => this.autoDetail(renderer, cam);
     // base opacities of the blended parts (the lid fade multiplies them): light pools, drop shadow
     this.poolBase = 0.2; this.shadeBase = 0.36;
     this.truck = new THREE.Mesh(g.truck, Shell.truckMat || (Shell.truckMat = shellMat(new THREE.MeshLambertMaterial({ vertexColors: true }), { pattern: false })));
@@ -1029,6 +1050,26 @@ export class Shell {
     this.status = s;
   }
   setHover(on) { this.bodyMat.emissiveIntensity = this.metalMat.emissiveIntensity = on ? 0.16 : 0; }
+
+  // 'full' | 'far' pins the level; 'auto' (or nothing) hands it back to the camera check in autoDetail().
+  setDetail(level) {
+    this.detailPin = level === 'full' || level === 'far' ? level : null;
+    if (this.detailPin) this.applyDetail(this.detailPin);
+  }
+  applyDetail(level) {
+    if (level === this.detail) return;
+    this.detail = level;
+    for (const g of [this.g.body, this.g.metal]) g.setDrawRange(0, level === 'far' ? g.userData.farCount : Infinity);
+  }
+  // The shell's footprint diagonal in screen pixels from this camera; under FAR_PX it goes 'far' (with a little
+  // hysteresis so it never flickers at the edge). Shadow cameras are orthographic and are ignored.
+  autoDetail(renderer, cam) {
+    if (this.detailPin || !cam.isPerspectiveCamera) return;
+    const g = this.g, p = this.group.position, e = cam.matrixWorld.elements;
+    const dist = Math.max(0.1, Math.hypot(e[12] - p.x, e[13] - g.top * 0.5, e[14] - p.z));
+    const px = (2 * Math.hypot(g.hw, g.hd) / dist) * (renderer.domElement.clientHeight || 600) / (2 * Math.tan((cam.fov * Math.PI) / 360));
+    if (px < FAR_PX) this.applyDetail('far'); else if (px > FAR_PX * 1.2) this.applyDetail('full');
+  }
 
   // crew: workers on this floor; busy: a shift is running. Windows are relit only when the lit count changes.
   // A free building is dark and still: no lit windows, low glass, no smoke; the contrast with a busy one is the point.

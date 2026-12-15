@@ -156,15 +156,25 @@ const SURFACES = {
 // pour) and woodfine (furniture tops: straight fine grain, no planks). 'woodFine' is an alias of 'woodfine'.
 const ASSET_MAPS = { wood: 'cr', plaster: 'n', fabric: 'cnr', herringbone: 'cnr', terrazzo: 'cnr', tile: 'cnr', concrete: 'cnr', woodfine: 'cnr' };
 const ASSET_ALIAS = { woodFine: 'woodfine' };
+// Texture detail per quality tier (visual round 9). From the default floor camera a texel of these maps is a few
+// millimetres on a 0.25 m tile, so the normal maps (and on Low the roughness maps too) cost bandwidth and shader time
+// without a visible difference: 'high' keeps every map, 'balanced' drops the normal maps, 'low' keeps colour only.
+// setTextureDetail(level) applies to maps asked for after the call (call it before the floor is built; switching
+// back to 'high' hands out the full maps again, cached separately). Default 'high', so nothing changes unless called.
+const DETAIL_DROP = { high: '', balanced: 'n', low: 'nr' };
+let detail = 'high';
+export function setTextureDetail(level) { if (DETAIL_DROP[level] != null) detail = level; return detail; }
+export function textureDetail() { return detail; }
 const assetCache = new Map();
 const pendingClones = new Map(); // loading texture -> clones made before its image arrived (floorMaps)
 let loader = null;
 export function assetMaps(name, rx, ry = rx) {
   name = ASSET_ALIAS[name] || name;
-  const key = `${name}@${rx}x${ry}`;
+  const drop = DETAIL_DROP[detail];
+  const key = `${name}@${rx}x${ry}:${detail}`;
   if (assetCache.has(key)) return assetCache.get(key);
   loader = loader || new THREE.TextureLoader();
-  const out = {}, has = ASSET_MAPS[name] || '';
+  const out = {}, has = (ASSET_MAPS[name] || '').replace(new RegExp(`[${drop || ' '}]`, 'g'), '');
   const one = (suffix, srgb) => {
     const t = loader.load(`assets/tex/${name}_${suffix}.webp`, (tt) => { for (const c of pendingClones.get(tt) || []) c.needsUpdate = true; pendingClones.delete(tt); });
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -197,7 +207,7 @@ const FLOOR = {
 const floorCache = new Map();
 export function floorMaps(kind, w = 4, h = 3, o = {}) {
   const F = FLOOR[kind] || FLOOR.concrete;
-  const key = `${kind}:${w.toFixed(2)}x${h.toFixed(2)}${o.unitUV ? 'u' : 'm'}`;
+  const key = `${kind}:${w.toFixed(2)}x${h.toFixed(2)}${o.unitUV ? 'u' : 'm'}:${detail}`;
   if (floorCache.has(key)) return floorCache.get(key);
   const base = assetMaps(F.asset, 1);
   const rep = 1 / F.span, cell = 1 / F.cells;

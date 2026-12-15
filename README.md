@@ -215,7 +215,7 @@ your order ─▶ server (Node, zero deps) ─▶ claude -p --input-format strea
   - `PROPS` lists the footprint of every solid piece of furniture as each view draws it. Standing spots and walking routes are tested against it, so if you move furniture in a renderer, update its row.
   - `SLOTS`, `OVERFLOW`, `POOLS` and `BREAK_SPOTS` are the places workers may stand. `npm test` checks every one of them against `FOOT`, `PROPS` and the walls, and plays whole seeded demos to check that nobody ever comes within `CLEAR` (40 px) of anybody else.
 - `public/sound.js` is the synthesized sound layer. All of its tuning lives in three tables at the top (`MIX`, `HUM`, `CUES`).
-- `public/scene3d.js` renders the block in 3D: the building you are looking at in full, the other two as closed buildings. `public/shell.js` draws those closed buildings (each factory has its own look), `public/city.js` the city around the block (sidewalks, the ring road with its cars, the river and bridge, the far city), `public/skyline.js` the sky and horizon, and `public/post.js` the high quality finish (ambient occlusion, bloom, the colour grade and the block view's tilt-shift). `public/scene2d.js` renders the flat blueprint view.
+- `public/scene3d.js` renders the block in 3D: the building you are looking at in full, the other two as closed buildings. `public/shell.js` draws those closed buildings (each factory has its own look), `public/city.js` the city around the block (sidewalks, the ring road with its cars, the river and bridge, the far city), `public/skyline.js` the sky and horizon, and `public/post.js` the High and Balanced finish (ambient occlusion, bloom, the colour grade and the block view's tilt-shift). `public/scene2d.js` renders the flat blueprint view.
 - `public/app.js` keeps one record per shift, sends each shift's events to its own building whether or not you are looking at it, and fills the log, roster and stats for the shift you are viewing.
 - Shifts are saved as JSONL in `data/jobs/` and replayed through the same code path.
 
@@ -225,7 +225,7 @@ Run the tests with `npm test`.
 
 - **"claude" is not found.** Install Claude Code and check that `claude` runs in the same terminal. If it lives somewhere unusual, set `CLAUDE_BIN` to its full path.
 - **The port is taken.** Run `npm start -- --port 9000` or set `FACTORY_PORT`.
-- **The 3D floor is slow.** Switch to **Blueprint**, or set 3D quality in Hiring hall, Settings. On Auto, shadows turn off by themselves when frames drop. Press **P** to see the numbers.
+- **The 3D floor is slow.** Switch to **Blueprint**, or set 3D quality in Hiring hall, Settings. There are four choices: High, Balanced (nearly the same look for less work), Low (no shadows or effects) and Auto, which starts on Balanced on laptop graphics, steps up to High if the floor stays smooth and down if it struggles. High and Balanced also lower the render resolution a little by themselves while frames are slow. Press **P** to see the numbers, the tier and the render scale.
 - **A shift stopped with a usage limit message.** Leave the page running. With auto-resume on (Hiring hall, Settings) the shift picks itself back up when your limit resets.
 - **Nothing happens when a shift tries to edit or run commands.** The shift is on Read only. Start it again with a higher access level.
 

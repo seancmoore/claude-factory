@@ -114,7 +114,13 @@ const sceneOpts = {
   onGone: () => markDirty(),
   onBuilding: (b) => openBuilding(b),
   onBlock: () => showBlock(),
-  onQuality: (q) => { if (store.get('quality', 'auto') === 'auto') logSys(`3D quality lowered to keep things smooth (${q}). Change it in the Hiring hall under Settings.`); },
+  // Auto stepped a tier (up at most once a session, then only down): say so once per step, and keep Settings in sync
+  onQuality: (q) => {
+    if (store.get('quality', 'auto') !== 'auto') return;
+    const name = QUALITY_NAMES[q] || q;
+    logSys(q === 'high' ? `3D quality raised to ${name}: this computer has room for it.` : `3D quality lowered to ${name} to keep things smooth. Change it in the Hiring hall under Settings.`);
+    paintQuality();
+  },
 };
 const scenes = [];
 let scene3d = null;
@@ -124,11 +130,9 @@ async function load3D() {
   try {
     const mod = await import('./scene3d.js');
     if (!mod.webglAvailable()) throw new Error('WebGL is not available');
-    const q = store.get('quality', 'auto');
-    const s3 = new mod.Scene3D($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: q === 'low' ? 'low' : 'high' });
+    const s3 = new mod.Scene3D($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: savedQuality() });
     if (!Array.isArray(s3.sims) || s3.sims.length < BUILDINGS) { s3.setActive && s3.setActive(false); throw new Error('this 3D floor has no buildings to feed (scene.sims)'); }
     scene3d = s3;
-    if (q !== 'auto') scene3d.perfChecked = true;
     scenes.unshift(scene3d);
     return true;
   } catch (e) {
@@ -2134,9 +2138,28 @@ function bindHireEditor(h) {
   };
 }
 
+// 3D quality (visual round 9): High / Balanced / Low / Auto, saved under factory.quality (old saves were
+// high / low / auto and still load). The scene owns the tiers (scene3d.js TIERS).
+const QUALITY = [
+  ['high', 'sparkle', 'High', 'The full look: soft shadows, ambient occlusion, glow and the miniature blur on every view.'],
+  ['balanced', 'star', 'Balanced', 'Nearly the same look for less work: lighter shading passes, no floor blur, smaller shadows.'],
+  ['low', 'lightning', 'Low', 'No shadows or post effects. For older computers.'],
+  ['auto', 'gear', 'Auto', 'Starts on Balanced on laptop graphics, steps up to High if the floor stays smooth, and down if it struggles.'],
+];
+const QUALITY_NAMES = Object.fromEntries(QUALITY.map(([k, , n]) => [k, n]));
+function savedQuality() { const q = store.get('quality', 'auto'); return QUALITY_NAMES[q] ? q : 'auto'; }
+// The segmented control in Settings: the saved choice is on; under Auto the hint says which tier it is drawing.
+function paintQuality() {
+  const seg = $('setQuality');
+  if (!seg) return;
+  const q = savedQuality();
+  for (const b of seg.querySelectorAll('button')) { const on = b.dataset.q === q; b.classList.toggle('on', on); b.setAttribute('aria-checked', on ? 'true' : 'false'); }
+  placeSegPill(seg);
+  const hint = $('setQualityNow');
+  if (hint) hint.textContent = q === 'auto' && scene3d ? `Drawing on ${QUALITY_NAMES[scene3d.quality] || scene3d.quality} right now.` : '';
+}
 function renderSettings(body) {
   const s = S.settings;
-  const q = store.get('quality', 'auto');
   body.innerHTML = `
     <div class="settings">
       <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
@@ -2146,13 +2169,14 @@ function renderSettings(body) {
         <div class="set-row"><div><b>Claude Code</b><span>The command every real shift runs.</span></div><span class="ctl"><button type="button" class="code-chip" id="setClaude" title="Copy the path">${icon('terminal')}<code>${esc(shortPath(S.claude || 'not found'))}</code>${icon('copy')}</button></span></div>
       </div></section>
       <section class="set-sec"><h3>${icon('eye')}Look and sound</h3><div class="set-group">
-        <div class="set-row"><div><b>3D quality</b><span>Auto turns shadows off if the floor runs slowly on this computer.</span></div><span class="ctl"><select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Low</option></select></span></div>
+        <div class="set-row set-quality"><div><b>3D quality</b><span>How much the 3D floor draws. Balanced looks nearly the same as High for less work. <i id="setQualityNow"></i></span></div><span class="ctl"><div class="seg qseg" id="setQuality" role="radiogroup" aria-label="3D quality">${QUALITY.map(([k, ic, n, tip]) => `<button type="button" role="radio" data-q="${k}" title="${esc(tip)}">${icon(ic)}${n}</button>`).join('')}</div></span></div>
         <div class="set-row"><div><b>Sound</b><span>A soft factory hum that rises as the floor gets busy, plus a short cue for each station, hire, report and the final answer. Off until you turn it on.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setSound" ${sound.on ? 'checked' : ''}><i></i></label></span></div>
         <div class="set-row"><div><b>Volume</b><span>How loud the hum and cues play.</span></div><span class="ctl vol"><input id="setVolume" type="range" min="0" max="100" step="1" value="${Math.round(sound.volume * 100)}" aria-label="Sound volume"><em id="setVolLabel">${Math.round(sound.volume * 100)}%</em></span></div>
       </div></section>
       <div class="hall-actions"><span class="spacer"></span><span class="hall-msg" id="setMsg"></span></div>
     </div>`;
-  $('setQuality').value = q;
+  paintQuality();
+  requestAnimationFrame(paintQuality); // the pill needs the laid-out buttons
   $('setClaude').onclick = async () => { try { await navigator.clipboard.writeText(S.claude || ''); flashMsg('Path copied'); } catch { /* clipboard blocked */ } };
   $('setClaude').title = S.claude ? `Copy ${S.claude}` : 'Claude Code was not found';
   const saveSettings = async () => {
@@ -2164,7 +2188,14 @@ function renderSettings(body) {
   };
   $('setIdle').onchange = saveSettings;
   $('setResume').onchange = saveSettings;
-  $('setQuality').onchange = () => { const v = $('setQuality').value; store.set('quality', v); if (scene3d) { scene3d.perfChecked = v !== 'auto'; scene3d.setQuality(v === 'low' ? 'low' : 'high'); } flashMsg('Saved'); };
+  $('setQuality').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-q]');
+    if (!b || b.dataset.q === savedQuality()) return;
+    store.set('quality', b.dataset.q);
+    if (scene3d) scene3d.setQuality(b.dataset.q);
+    paintQuality();
+    flashMsg('Saved');
+  });
   $('setSound').onchange = () => { setSound($('setSound').checked); cue('toggle'); };
   $('setVolume').oninput = () => { sound.setVolume(+$('setVolume').value / 100); store.set('volume', sound.volume); $('setVolLabel').textContent = Math.round(sound.volume * 100) + '%'; };
   $('setVolume').onchange = () => cue('report'); // a sample at the new level once the slider is let go
@@ -2204,7 +2235,7 @@ for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, (
 const perf = { on: false, frames: 0, since: 0, worst: 0, last: 0, sample: null };
 function perfLine(s) {
   const head = `${s.fps.toFixed(0)} fps · worst frame ${s.worstMs.toFixed(0)} ms · ${s.workers} on floor`;
-  return s.calls == null ? `${head}\n${s.view}` : `${head}\n${s.view} · ${s.calls} draw calls · ${fmtNum(s.triangles)} triangles`;
+  return s.calls == null ? `${head}\n${s.view}` : `${head}\n${s.view} · ${s.quality ? s.quality + ' · ' : ''}${s.calls} draw calls · ${fmtNum(s.triangles)} triangles`;
 }
 function perfTick(now) {
   if (!perf.on) return;
@@ -2218,6 +2249,8 @@ function perfTick(now) {
     perf.sample = {
       fps: (perf.frames * 1000) / (now - perf.since), worstMs: perf.worst, workers: onFloor, view: view === '3d' ? '3D' : 'Blueprint',
       calls: info ? info.calls : null, triangles: info ? info.triangles : null,
+      // "Balanced · 85 %": the tier being drawn and the dynamic render scale
+      quality: info && scene3d.qualityLabel ? scene3d.qualityLabel() : null, tier: info ? scene3d.quality : null, scale: info ? scene3d.renderScale : null,
     };
     $('perf').textContent = perfLine(perf.sample);
     perf.frames = 0; perf.worst = 0; perf.since = now;

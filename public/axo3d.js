@@ -110,6 +110,8 @@ const headAt = (yaw, pitch, off = 0) => surfAt(headF, HC, dirYP(yaw, pitch), off
 // wraps the same way. o.keep(ixc, iy, yc) filters cells (for cut cloth); o.offset pushes the surface out along the
 // normal. Returns the geometry and a per-vertex `edge` flag (on the border of a cut).
 function sculpt(F, c, ws, hs, o = {}) {
+  if (!o.fixedW) ws = lq(ws, 12);
+  hs = lq(hs, 8);
   const off = o.offset || 0, n = (ws + 1) * (hs + 1);
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
   const nn = new THREE.Vector3();
@@ -148,7 +150,7 @@ function sculpt(F, c, ws, hs, o = {}) {
 // ---------- geometry helpers ----------
 // A tube along a curve whose radius tapers from r0 to r1 (flat < 1 squashes it into a ribbon).
 function taperTube(points, r0, r1, o = {}) {
-  const segs = o.segs || 14, radial = o.radial || 8, flat = o.flat ?? 1, prof = o.profile || ((t) => r0 + (r1 - r0) * t);
+  const segs = lq(o.segs || 14, 4), radial = lq(o.radial || 8, 4), flat = o.flat ?? 1, prof = o.profile || ((t) => r0 + (r1 - r0) * t);
   const curve = new THREE.CatmullRomCurve3(points);
   const fr = curve.computeFrenetFrames(segs, false);
   const pos = [], nor = [], uv = [], idx = [];
@@ -209,7 +211,7 @@ function finRibbon(points, up, down, segs = 12) {
 
 // A lathe from a profile listed top to bottom as [radius, y] pairs (LatheGeometry wants bottom to top).
 function lathe(prof, seg = 10) {
-  return new THREE.LatheGeometry(prof.slice().reverse().map(([r, y]) => new THREE.Vector2(r, y)), seg);
+  return new THREE.LatheGeometry(prof.slice().reverse().map(([r, y]) => new THREE.Vector2(r, y)), lq(seg, 6));
 }
 
 // Merge indexed geometries (each optionally transformed) into one. Every merged geometry carries an RGBA vertex
@@ -294,32 +296,45 @@ function roundedCyl(r, h, b, seg = 20) {
     for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, -h / 2 + b + Math.sin(a) * b)); }
     for (let i = 0; i <= steps; i++) { const a = (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, h / 2 - b + Math.sin(a) * b)); }
     pts.push(new THREE.Vector2(0, h / 2));
-    return new THREE.LatheGeometry(pts, seg);
+    return new THREE.LatheGeometry(pts, lq(seg, 8));
   });
 }
+
+// ---------- level of detail (visual round 9) ----------
+// buildAxo(morph, hat, { detail }) builds one of two meshes with the same joints, groups and materials:
+//   'floor' (default; what the factory floor gets): every sculpt grid, lathe, tube and small sphere cut by LOD_K
+//            (rings keep their full round); a worker at most 5.5k triangles, the Foreman about 7.5k
+//   'high'  (portraits, lab.html, animlab.html): the full mesh
+// LOD is the detail of the build in progress; every shared geometry cache is keyed by it, so both sets live side by side.
+let LOD = 'high';
+const LOD_K = 0.62;
+const lq = (n, lo = 3) => (LOD === 'high' ? n : Math.max(lo, Math.round(n * LOD_K)));
+function withLod(d, fn) { const prev = LOD; LOD = d; try { return fn(); } finally { LOD = prev; } }
 
 // ---------- shared geometry (built once) ----------
 // The crew is drawn many times a frame: about 10k triangles and 7 to 8 draw calls a worker. Body, limbs, tail and
 // fins are one skinned mesh; small differently coloured details share meshes through vertex colours.
-const GEO = {};
+const GEOS = {};
 const GC = new Map();
-function geoOnce(key, make) { let g = GC.get(key); if (!g) { g = make(); GC.set(key, g); } return g; }
+function geoOnce(key, make) { if (LOD !== 'high') key = LOD + ':' + key; let g = GC.get(key); if (!g) { g = make(); GC.set(key, g); } return g; }
 function geo() {
+  const GEO = GEOS[LOD] || (GEOS[LOD] = {});
   if (GEO.ready) return GEO;
-  GEO.sphere = new THREE.SphereGeometry(1, 24, 16);
-  GEO.mid = new THREE.SphereGeometry(1, 16, 10);
-  GEO.ball = new THREE.SphereGeometry(1, 12, 8);
-  GEO.tip = new THREE.SphereGeometry(1, 6, 4);
-  GEO.fil = new THREE.SphereGeometry(1, 5, 4); // gill filaments
-  GEO.nub = new THREE.SphereGeometry(1, 5, 3); // toes and fingers
-  GEO.hi = new THREE.SphereGeometry(1, 7, 5); // eye catch-lights, gill tips
-  GEO.cyl = new THREE.CylinderGeometry(1, 1, 1, 16);
-  GEO.dome = new THREE.SphereGeometry(1, 20, 9, 0, TAU, 0, Math.PI / 2);
+  const hi = LOD === 'high';
+  GEO.sphere = new THREE.SphereGeometry(1, lq(24), lq(16));
+  GEO.mid = new THREE.SphereGeometry(1, lq(16), lq(10));
+  GEO.ball = new THREE.SphereGeometry(1, lq(12), lq(8));
+  GEO.tip = new THREE.SphereGeometry(1, hi ? 6 : 5, hi ? 4 : 3);
+  GEO.fil = new THREE.SphereGeometry(1, hi ? 5 : 4, hi ? 4 : 3); // gill filaments
+  GEO.nub = new THREE.SphereGeometry(1, hi ? 5 : 4, 3); // toes and fingers
+  GEO.hi = new THREE.SphereGeometry(1, hi ? 7 : 6, hi ? 5 : 4); // eye catch-lights, gill tips
+  GEO.cyl = new THREE.CylinderGeometry(1, 1, 1, lq(16));
+  GEO.dome = new THREE.SphereGeometry(1, lq(20), lq(9), 0, TAU, 0, Math.PI / 2);
   GEO.box = new THREE.BoxGeometry(1, 1, 1);
   GEO.ring = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
   GEO.disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
-  GEO.blush = new THREE.CircleGeometry(1, 16);
-  GEO.eye = new THREE.SphereGeometry(1, 14, 9).rotateX(Math.PI / 2); // pole forward: iris rings are latitude rings
+  GEO.blush = new THREE.CircleGeometry(1, lq(16));
+  GEO.eye = new THREE.SphereGeometry(1, lq(14), lq(9)).rotateX(Math.PI / 2); // pole forward: iris rings are latitude rings
   // head: one sculpted form, 1.38:1 wide to tall
   GEO.head = sculpt(headF, HC, 36, 22);
   // arm: shoulder, slim wrist and a soft mitten in one lathe, with three tiny nub fingers; hangs along -y
@@ -330,7 +345,7 @@ function geo() {
   // leg: a short thigh into a rounded mitten foot with four nub toes; the hip pivot is at the origin
   GEO.leg = merge([
     { geo: lathe([[0, 0.02], [0.027, 0.015], [0.035, -0.004], [0.033, -0.034], [0.028, -0.052], [0, -0.058]], 7) },
-    { geo: new THREE.SphereGeometry(1, 10, 6), m: M4(0, -0.055, 0.016, 0, 0, 0, 0.042, 0.023, 0.054) },
+    { geo: new THREE.SphereGeometry(1, lq(10), lq(6, 4)), m: M4(0, -0.055, 0.016, 0, 0, 0, 0.042, 0.023, 0.054) },
     ...[-1.5, -0.5, 0.5, 1.5].map((k) => ({ geo: GEO.nub, m: M4(k * 0.0175, -0.063, 0.062 - Math.abs(k) * 0.006, 0, 0, 0, 0.0105, 0.009, 0.011) })),
   ]);
   // tail: a laterally flat paddle that curls up behind the body (inside 0.26 m of the centre), with a fin ridge
@@ -493,7 +508,7 @@ function add(parent, geometry, material, x, y, z, s, r) {
 // edge so it reads from above. The hat group is scaled 0.9 and tilted back 12 degrees so the eyes stay visible from
 // the floor camera; every hat stays within 0.23 m of the head's centre line sideways and 0.26 m forward.
 const S3 = (x, y, z, sx, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) => M4(x, y, z, rx, ry, rz, sx, sy, sz);
-const torus = (r, t, a, b, arc) => geoOnce(`torus:${r}:${t}:${a}:${b}:${arc || 0}`, () => new THREE.TorusGeometry(r, t, a, b, arc || TAU));
+const torus = (r, t, a, b, arc) => geoOnce(`torus:${r}:${t}:${a}:${b}:${arc || 0}`, () => new THREE.TorusGeometry(r, t, lq(a, 4), b, arc || TAU)); // rings keep their full round on the floor (a coarser ring dips into the head)
 const HATS = {
   hardhat: (G) => [[VC.matte, [
     { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125, 0.158), c: '#f4c65a' },
@@ -608,8 +623,8 @@ const HATS = {
 const HATC = new Map();
 function buildHat(group, hat) {
   const name = HATS[hat] ? hat : 'hardhat';
-  let list = HATC.get(name);
-  if (!list) { list = HATS[name](geo()).map(([mat, items]) => ({ mat, geo: merge(items) })); HATC.set(name, list); }
+  let list = HATC.get(name + ':' + LOD);
+  if (!list) { list = HATS[name](geo()).map(([mat, items]) => ({ mat, geo: merge(items) })); HATC.set(name + ':' + LOD, list); }
   for (const h of list) group.add(new THREE.Mesh(h.geo, h.mat));
   if (name === 'antenna') group.userData.blink = add(group, geo().ball, std({ color: '#b59cff', emissive: '#b59cff', emissiveIntensity: 2 }), 0, 0.2, 0, 0.028);
   return name;
@@ -671,7 +686,7 @@ function outfitGeo(L, cloth, tie) {
         if (Math.abs(db - 2.5) < 0.1) return true; // straps down the back
         return false;
       };
-      const shell = sculpt(F, C, ws, 20, { offset: 0.0065, keep });
+      const shell = sculpt(F, C, ws, 20, { offset: 0.0065, keep, fixedW: true }); // fixed columns: the cut counts them
       const edge = shell.userData.edge;
       items.push({ geo: shell, c: (i) => (edge[i] ? hem : cl) });
       // pocket patch with stitching, and the strap buttons
@@ -681,7 +696,7 @@ function outfitGeo(L, cloth, tie) {
       items.push({ geo: st, m: onSurface(pk.p.clone().addScaledVector(pk.n, 0.0035), pk.n, 1, 0.9, 1), c: (i) => ((i % 33) % 4 < 2 ? lin('#fff6e4') : lin(mix(cloth, '#ffffff', 0.22))) });
       for (const s of [-1, 1]) {
         const b = surfAt(F, C, dirYP(s * 0.47, 0.64), 0.008);
-        items.push({ geo: GEO.hi, m: onSurface(b.p, b.n, 0.011, 0.011, 0.006), c: '#f4ecda' });
+        items.push({ geo: G.hi, m: onSurface(b.p, b.n, 0.011, 0.011, 0.006), c: '#f4ecda' });
       }
     } else {
       // waistcoat to the chest, a V opening showing the shirt
@@ -855,6 +870,10 @@ function gillGeo(L, headset, base, tip) {
 
 // ---------- the axolotl ----------
 export function buildAxo(morphKey, hat, opts = {}) {
+  return withLod(opts.detail === 'high' ? 'high' : 'floor', () => buildAxoAt(morphKey, hat, opts));
+}
+function buildAxoAt(morphKey, hat, opts) {
+  const lod = LOD; // expressions swap geometry later, outside this build: they use the same detail
   const G = geo();
   const boss = opts.boss ?? !!opts.headset;
   const L = LAY[boss ? 1 : 0];
@@ -995,7 +1014,7 @@ export function buildAxo(morphKey, hat, opts = {}) {
   if (parts.cast) root.traverse((o) => { if (o.isMesh && o !== sel && o !== blob && !o.userData.noShadow && !o.material.transparent && !o.material.isMeshBasicMaterial) o.castShadow = true; });
   skinMesh.receiveShadow = true;
   // expressions
-  const show = () => { const g = faceGeo(ring, sad ? 'sad' : faceName, open); face.geometry = g.eyes; ink.geometry = g.ink; };
+  const show = () => { const g = withLod(lod, () => faceGeo(ring, sad ? 'sad' : faceName, open)); face.geometry = g.eyes; ink.geometry = g.ink; };
   parts.setEyes = (o) => { if (!!o !== open) { open = !!o; show(); } };
   parts.setMood = (f) => { if (!!f !== sad) { sad = !!f; show(); } };
   parts.setFace = (name) => { const n = FACES.includes(name) ? name : 'neutral'; if (n !== faceName) { faceName = n; show(); } };
@@ -1163,7 +1182,7 @@ export function renderPortrait(canvas, morphKey, hat, opts = {}) {
     const pw = Math.round(w * dpr * 1.5), ph = Math.round(h * dpr * 1.5); // render a bit larger, then downsample: crisper edges
     st.renderer.setSize(pw, ph, false);
     st.camera.aspect = pw / ph;
-    const parts = buildAxo(morphKey, hat, { vest: opts.vest });
+    const parts = buildAxo(morphKey, hat, { vest: opts.vest, detail: 'high' });
     parts.blob.visible = false;
     parts.setEyes(true);
     if (opts.face) parts.setFace(opts.face);

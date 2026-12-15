@@ -42,9 +42,9 @@ const signTint = (key) => SIGN_TINT[key] || mix(STATIONS[key].tint, '#8e8aa0', 0
 
 const THEME = {
   night: { plaque: '#f4ecdc', ink: '#1f1b33', paint: 0.5, paintMul: '#ffffff', base: '#c6bed6', wainscot: '#d6d0e2', mat: 1, frame: '#3a3550', emissive: 0.5,
-    clutter: '#f2eef6', shadeE: 0.55, rim: '#ffcf96', pool: 0.32, winOut: ['#2a2440', 1.15, 0.35, 0], winIn: ['#2c3658', '#55669c', 0.35] },
+    clutter: '#f2eef6', shadeE: 0.55, rim: '#ffcf96', pool: 0.45, winPane: ['#53639a', '#3a4672'], winOut: ['#2a2440', 1.15, 0.35, 0] },
   day: { plaque: '#fdfaf3', ink: '#24212f', paint: 0.42, paintMul: '#bdb2a6', base: '#e0d6c4', wainscot: '#fbf6ee', mat: 1.08, frame: '#4a4458', emissive: 0.06,
-    clutter: '#ffffff', shadeE: 0.08, rim: '#f3e6cf', pool: 0.05, winOut: ['#b9cadb', 0.04, 0.25, 0.15], winIn: ['#dbe7f2', '#dbe7f2', 0.45] },
+    clutter: '#ffffff', shadeE: 0.08, rim: '#f3e6cf', pool: 0.06, winPane: ['#e9f1f8', '#d4e2ef'], winOut: ['#b9cadb', 0.04, 0.25, 0.15] },
 };
 
 // ---------- the atlas ----------
@@ -64,6 +64,8 @@ Object.assign(CELL, {
   calendar: [528, 1248, 176, 224], chart: [704, 1248, 176, 224], flip: [880, 1248, 144, 224],
   wboard: [0, 1472, 352, 224], cork2: [352, 1472, 304, 224], menu: [656, 1472, 176, 224], schedule: [832, 1472, 192, 224],
   gauges: [0, 1696, 352, 160], pegWide: [352, 1696, 400, 192], fuse: [752, 1696, 160, 224],
+  // visual round 9: the inside window pane (sky seen from inside) is a print now, so it shares the prints' draw
+  winIn: [0, 1928, 128, 64],
 });
 const PLAQUE_W = 0.42, PLAQUE_H = 0.105, PLAQUE_R = 0.03, PLAQUE_D = 0.01;
 
@@ -469,6 +471,14 @@ function drawArt2(g, th) {
     g.strokeStyle = '#2a2540'; line(4); g.beginPath(); g.moveTo(w / 2 + 2, 156); g.lineTo(w / 2 - 4, 170); g.lineTo(w / 2 + 4, 170); g.lineTo(w / 2 - 2, 180); g.stroke();
     g.restore();
   }
+  // --- the inside window pane: the theme's sky, a touch lighter at the top
+  {
+    const [, h] = cell('winIn', th.winPane[1]);
+    const v = g.createLinearGradient(0, 0, 0, h);
+    v.addColorStop(0, th.winPane[0]); v.addColorStop(1, th.winPane[1]);
+    g.fillStyle = v; g.fillRect(0, 0, 128, h);
+    g.restore();
+  }
 }
 
 function mulberry(seed) {
@@ -484,6 +494,7 @@ function M(x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
 }
 class Batch {
   constructor() { this.parts = []; }
+  get count() { let n = 0; for (const p of this.parts) n += p.g.attributes.position.count; return n; }
   // geo: any BufferGeometry with position, normal, uv; color '#rrggbb' or null; alpha 0..1; uvFn(u, v, x, y, z) -> [u, v]
   // ao (visual round 8): bake a soft contact shade into the vertex colour, darker toward the floor and on faces
   // that point down, like interior.glb's COLOR_0 AO (needs { colors: true } on mesh())
@@ -530,11 +541,11 @@ const GEO = {
   box: new THREE.BoxGeometry(1, 1, 1),
   plane: new THREE.PlaneGeometry(1, 1), // faces +z
   flat: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), // lies on the floor, faces up
-  disc: new THREE.CircleGeometry(1, 32), // faces +z
+  disc: new THREE.CircleGeometry(1, 24), // faces +z
   rod: new THREE.CylinderGeometry(1, 1, 1, 8, 1, true),
-  cyl: new THREE.CylinderGeometry(1, 1, 1, 12),
-  ball: new THREE.SphereGeometry(1, 10, 8),
-  rim: new THREE.TorusGeometry(1, 0.11, 6, 28),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 10),
+  ball: new THREE.SphereGeometry(1, 8, 6),
+  rim: new THREE.TorusGeometry(1, 0.11, 5, 24),
 };
 // A flat rounded rectangle (mats, runner) w x d, corner radius r, thickness t; bottom at y 0, faces up.
 const slabCache = new Map();
@@ -546,10 +557,30 @@ function roundSlab(w, d, r, t) {
   s.moveTo(-w / 2 + r, -d / 2); s.lineTo(w / 2 - r, -d / 2); s.quadraticCurveTo(w / 2, -d / 2, w / 2, -d / 2 + r);
   s.lineTo(w / 2, d / 2 - r); s.quadraticCurveTo(w / 2, d / 2, w / 2 - r, d / 2); s.lineTo(-w / 2 + r, d / 2);
   s.quadraticCurveTo(-w / 2, d / 2, -w / 2, d / 2 - r); s.lineTo(-w / 2, -d / 2 + r); s.quadraticCurveTo(-w / 2, -d / 2, -w / 2 + r, -d / 2);
-  const g = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false, curveSegments: 4 });
+  const g = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false, curveSegments: 3 });
   g.rotateX(-Math.PI / 2); // extrusion (z) becomes up (y), shape y becomes -z
   slabCache.set(key, g);
   return g;
+}
+// A painted walkway arrow lying on the floor, pointing +x: a short shaft into a broad head, every corner rounded
+// (visual round 9; the lane marks are soft cream paint, not road strokes). About 0.2 m long, 0.15 m wide.
+let arrowG = null;
+function arrowGeo() {
+  if (arrowG) return arrowG;
+  const s = new THREE.Shape(), r = 0.012;
+  const pts = [[-0.11, -0.024], [-0.005, -0.024], [-0.005, -0.072], [0.09, 0], [-0.005, 0.072], [-0.005, 0.024], [-0.11, 0.024]];
+  // rounded polygon: cut each corner by r and bend through it
+  const n = pts.length, P = pts.map(([x, y]) => new THREE.Vector2(x, y));
+  for (let i = 0; i < n; i++) {
+    const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n];
+    const ka = Math.min(r, a.distanceTo(b) / 2), kc = Math.min(r, c.distanceTo(b) / 2);
+    const p0 = b.clone().add(a.clone().sub(b).setLength(ka)), p1 = b.clone().add(c.clone().sub(b).setLength(kc));
+    if (i === 0) s.moveTo(p0.x, p0.y); else s.lineTo(p0.x, p0.y);
+    s.quadraticCurveTo(b.x, b.y, p1.x, p1.y);
+  }
+  s.closePath();
+  arrowG = new THREE.ShapeGeometry(s, 3).rotateX(-Math.PI / 2); // shape y becomes -z; the arrow lies face up
+  return arrowG;
 }
 // Plaque: an enamel tile with rounded corners, a little bevel, front face mapped to its atlas cell.
 function plaqueGeo() {
@@ -557,7 +588,7 @@ function plaqueGeo() {
   s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
   s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); s.lineTo(-w / 2 + r, h / 2);
   s.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); s.lineTo(-w / 2, -h / 2 + r); s.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
-  const g = new THREE.ExtrudeGeometry(s, { depth: PLAQUE_D - 0.004, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.0025, bevelSegments: 2, curveSegments: 6 });
+  const g = new THREE.ExtrudeGeometry(s, { depth: PLAQUE_D - 0.004, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.0025, bevelSegments: 2, curveSegments: 4 });
   g.translate(0, 0, -(PLAQUE_D - 0.004) / 2);
   return g;
 }
@@ -634,11 +665,11 @@ class Kit {
   at(base) { this.base = base; return this; }
   m(x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) { const mm = M(x, y, z, sx, sy, sz, rx, ry, rz); return this.base ? this.base.clone().multiply(mm) : mm; }
   box(x, y, z, w, h, d, c, o = {}) {
-    if (o.r) this.b.add(rbox(w, h, d, o.r), this.m(x, y, z, 1, 1, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao);
+    if (o.r && Math.min(w, h, d) >= 0.08) this.b.add(rbox(w, h, d, o.r), this.m(x, y, z, 1, 1, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao);
     else this.b.add(GEO.box, this.m(x, y, z, w, h, d, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao);
   }
-  cyl(x, y, z, r, h, c, o = {}) { this.b.add(cylG(o.top ?? 1, o.seg || 12, !!o.open), this.m(x, y, z, r, h, o.rz2 ?? r, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao); }
-  ball(x, y, z, sx, sy, sz, c, o = {}) { this.b.add(ballG(o.seg || 8), this.m(x, y, z, sx, sy, sz, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao); }
+  cyl(x, y, z, r, h, c, o = {}) { this.b.add(cylG(o.top ?? 1, Math.max(6, Math.round((o.seg || 12) * (r < 0.03 ? 0.6 : 0.75))), !!o.open), this.m(x, y, z, r, h, o.rz2 ?? r, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao); }
+  ball(x, y, z, sx, sy, sz, c, o = {}) { this.b.add(ballG(Math.max(6, Math.round((o.seg || 8) * 0.75))), this.m(x, y, z, sx, sy, sz, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao); }
   geo(g, mm, c, alpha = 1, uv = null) { this.b.add(g, this.base ? this.base.clone().multiply(mm) : mm, c, alpha, uv, this.ao); }
 }
 
@@ -918,8 +949,9 @@ function bunting(k, x0, x1, y, sag, seed = 1) {
 // soft warm pool for under a pendant (additive, white; vertex colour tints it)
 function poolTex() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
+  // visual round 9: a soft, nearly gaussian falloff with a full-strength centre (the material's opacity sets the peak)
   const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(0.45, 'rgba(255,255,255,0.35)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  [[0, 1], [0.18, 0.9], [0.36, 0.64], [0.55, 0.34], [0.74, 0.12], [0.9, 0.03], [1, 0]].forEach(([o, a]) => r.addColorStop(o, `rgba(255,255,255,${a})`));
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
@@ -954,8 +986,6 @@ export function buildDecor(scene) {
   loadFont().then((ok) => { if (ok) paint(theme); });
 
   const printMat = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.55, metalness: 0, emissive: '#ffffff', emissiveMap: atlas, emissiveIntensity: th0.emissive });
-  const frameMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-  const baseMat = new THREE.MeshStandardMaterial({ color: th0.base, roughness: 0.75 });
   const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: th0.paint, roughness: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const fab = assetMaps('fabric', 1);
   const matMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: fab.map, normalMap: fab.normalMap, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: fab.roughnessMap, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
@@ -965,21 +995,22 @@ export function buildDecor(scene) {
   // lit, so the room lamp never blows them out), cords that fade out upward, warm floor pools, window panes
   const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.clutter, roughness: 0.74 });
   const shadeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, emissive: '#ffc98a', emissiveIntensity: th0.shadeE, side: THREE.DoubleSide });
-  const rimMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(th0.rim).multiplyScalar(1.6) });
+  // lit shade lips and the cords share one unlit material: the lips' colour (over 1, for the glow) is in their vertex
+  // colours, rewritten on a theme change; the cords fade out upward through vertex alpha
   const cordMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
   const poolMat = new THREE.MeshBasicMaterial({ map: poolTex(), vertexColors: true, transparent: true, opacity: th0.pool, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const winTex = windowTex();
   const winOutMat = new THREE.MeshStandardMaterial({ color: th0.winOut[0], emissive: '#ffffff', emissiveMap: winTex, emissiveIntensity: th0.winOut[1], roughness: th0.winOut[2], metalness: th0.winOut[3], polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const winInMat = new THREE.MeshStandardMaterial({ color: th0.winIn[0], emissive: th0.winIn[1], emissiveIntensity: th0.winIn[2], roughness: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  for (const m of [shadeMat, winOutMat, winInMat]) m.userData.roomLit = true; // keep scene3d's room light off them
+  for (const m of [shadeMat, winOutMat]) m.userData.roomLit = true; // keep scene3d's room light off them
 
   // Take each room's lamp like everything else on the floor. scene3d.js patches every material in the world with its
   // room light (roomLit) before merging; when decor is built after that pass (or from the console), borrow the same
   // shader patch from a floor material that already has it.
   const lit = Object.values(scene.roomMats || {}).find((m) => m && m.userData && m.userData.roomLit);
-  if (lit) for (const m of [printMat, frameMat, baseMat, paintMat, matMat, handMat, wallMat, clutterMat]) { if (m.userData.roomLit) continue; m.onBeforeCompile = lit.onBeforeCompile; m.customProgramCacheKey = lit.customProgramCacheKey; m.userData.roomLit = true; m.needsUpdate = true; }
+  if (lit) for (const m of [printMat, paintMat, matMat, handMat, wallMat, clutterMat]) { if (m.userData.roomLit) continue; m.onBeforeCompile = lit.onBeforeCompile; m.customProgramCacheKey = lit.customProgramCacheKey; m.userData.roomLit = true; m.needsUpdate = true; }
 
-  const prints = new Batch(), frames = new Batch(), base = new Batch(), decals = new Batch(), mats = new Batch();
+  // round 9: 10 meshes. Frames are drawn with the clutter, the skirting with the wainscot (wallp)
+  const prints = new Batch(), frames = new Batch(), decals = new Batch(), mats = new Batch();
   const PG = plaqueGeo();
 
   // --- plaques
@@ -1039,8 +1070,8 @@ export function buildDecor(scene) {
       wallp.add(GEO.plane, base.clone().multiply(M(0, from + h / 2, 0.0012, len, h, 1)), color);
       // panel joints every ~0.32 m: thin darker uprights, a hairline below the rail
       const n = Math.max(1, Math.round(len / 0.32));
-      for (let i = 1; i < n; i++) wallp.add(GEO.box, base.clone().multiply(M(-len / 2 + (i / n) * len, from + h / 2 + 0.006, 0.0022, 0.005, h - 0.03, 0.002)), line);
-      wallp.add(GEO.box, base.clone().multiply(M(0, yb + DADO - 0.014, 0.0022, len, 0.004, 0.002)), line);
+      for (let i = 1; i < n; i++) wallp.add(GEO.plane, base.clone().multiply(M(-len / 2 + (i / n) * len, from + h / 2 + 0.006, 0.0024, 0.005, h - 0.03, 1)), line);
+      wallp.add(GEO.plane, base.clone().multiply(M(0, yb + DADO - 0.014, 0.0024, len, 0.004, 1)), line);
       wallp.add(GEO.rod, base.clone().multiply(M(0, yb + DADO + RAIL / 2, 0.004, RAIL / 2, len, RAIL * 0.75, 0, 0, Math.PI / 2)), rail);
     };
     const face = (side, along) => wallFrame(key, side, along);
@@ -1055,8 +1086,9 @@ export function buildDecor(scene) {
     void ym;
   }
 
-  // --- skirting: a slim strip with a rounded top along the inside of every wall run
-  const BH = 0.028, BD = 0.012;
+  // --- skirting: a slim strip with a rounded top along the inside of every wall run (drawn with the wainscot; its
+  // vertex colour is the theme's skirting colour over the wainscot colour, rewritten by applyTheme)
+  const BH = 0.028, BD = 0.012, base = wallp, skirt0 = wallp.count;
   const runBase = (x0, y0, x1, y1, nx, nz) => {
     // (x0, y0) -> (x1, y1) along the wall's inner face in floor px; (nx, nz) points into the room
     const horiz = y0 === y1, len = (horiz ? x1 - x0 : y1 - y0) * S;
@@ -1073,6 +1105,7 @@ export function buildDecor(scene) {
     for (const [a, b] of spans(r.y + i0, r.y + r.h - i0, gp.w)) runBase(r.x + 4, a, r.x + 4, b, 1, 0);
     for (const [a, b] of spans(r.y + i0, r.y + r.h - i0, gp.e)) runBase(r.x + r.w - 4, a, r.x + r.w - 4, b, -1, 0);
   }
+  const skirt1 = wallp.count;
 
   // --- floor paint: a border band inside each room, corner marks around each station's working area
   const DY = FLOOR_TOP + 0.0008;
@@ -1109,16 +1142,13 @@ export function buildDecor(scene) {
     const r = ROOMS.dock, x1 = r.x + r.w - 22, x0 = x1 - 30;
     for (let y = DOCK_GAP[0] + 8; y < DOCK_GAP[1] - 8; y += 14) decals.add(GEO.flat, M(X((x0 + x1) / 2), DY, Z(y), 0.3, 1, 0.03, 0, -0.6, 0), '#c9c3b5', 0.75);
   }
-  // keep-right lane arrows on the aisles and corridors (eastbound walks the south lane, southbound the west lane)
+  // keep-right lane arrows on the aisles and corridors (eastbound walks the south lane, southbound the west lane):
+  // soft cream painted walkway arrows with rounded corners, about 35 % opaque (vertex alpha 0.7 x paint 0.5), never
+  // yellow and never thin road strokes
   const doorsOn = (aisle) => Object.keys(ROOMS).filter((k) => ROOMS[k].aisle === aisle).map((k) => doorOf(k).x);
+  const AG = arrowGeo();
   const chevron = (x, y, dirx, diry) => {
-    const ang = Math.atan2(diry, dirx), len = 0.07, wd = 0.016;
-    for (const s of [-1, 1]) {
-      const a = ang + s * 0.75;
-      // each stroke runs back from the tip
-      const mx = x - Math.cos(a) * (len / 2) / S, my = y - Math.sin(a) * (len / 2) / S;
-      decals.add(GEO.flat, M(X(mx), AISLE_TOP + 0.0008, Z(my), len, 1, wd, 0, -a, 0), '#f3ece0', 0.5);
-    }
+    decals.add(AG, M(X(x), AISLE_TOP + 0.0008, Z(y), 1, 1, 1, 0, -Math.atan2(diry, dirx), 0), '#efe7da', 0.7);
   };
   for (const [aisle, ay] of [['U', UA], ['L', LA]]) {
     const avoid = [...doorsOn(aisle), ...CORRIDORS];
@@ -1152,15 +1182,30 @@ export function buildDecor(scene) {
     mats.add(roundSlab(w - 0.07, d - 0.07, Math.max(0.02, rr - 0.03), MT), M(X(x), y0 - MT / 2 + 0.001, Z(y)), field, 1, fabUV);
     if (o.band) mats.add(roundSlab(w - 0.14, d - 0.14, Math.max(0.02, rr - 0.06), MT), M(X(x), y0 - MT / 2 + 0.002, Z(y)), o.band, 1, fabUV);
     if (o.band) mats.add(roundSlab(w - 0.17, d - 0.17, Math.max(0.02, rr - 0.07), MT), M(X(x), y0 - MT / 2 + 0.003, Z(y)), field, 1, fabUV);
-    if (o.fringe) for (const s of [-1, 1]) for (let i = 0; i < Math.floor((d - 0.04) / 0.025); i++) mats.add(GEO.box, M(X(x) + s * (w / 2 + 0.012), y0 - 0.0015, Z(y) - d / 2 + 0.03 + i * 0.025, 0.026, 0.0016, 0.008), o.fringe, 1, fabUV);
+    if (o.fringe) for (const s of [-1, 1]) for (let i = 0; i < Math.floor((d - 0.04) / 0.025); i++) mats.add(GEO.flat, M(X(x) + s * (w / 2 + 0.012), y0 - MT / 2 + 0.0004, Z(y) - d / 2 + 0.03 + i * 0.025, 0.026, 1, 0.008), o.fringe, 1, fabUV);
   };
   const ovalRug = (x, y, rx, rz, cols) => {
     // a flat cylinder per ring, each a hair above the last (outer border, field, inner band, field, centre)
-    cols.forEach(([k, c], i) => mats.add(cylG(1, 48), M(X(x), MY - MT / 2 + i * 0.001, Z(y), rx * k, MT, rz * k), c, 1, fabUV));
+    cols.forEach(([k, c], i) => mats.add(cylG(1, 36), M(X(x), MY - MT / 2 + i * 0.001, Z(y), rx * k, MT, rz * k), c, 1, fabUV));
   };
   {
-    const pr = ROOMS.pods, x0 = pr.x + 30, x1 = pr.x + pr.w - 40;
-    rug((x0 + x1) / 2, DESK_AISLE_Y, (x1 - x0) * S, 0.62, '#b9b0c6', '#8a809f', { band: '#e2d6c6', r: 0.1, fringe: '#e6dccb' });
+    // visual round 9: the Crew Desks runner is 60 % of its old width, with a woven border (cream and plum ticks
+    // like a selvedge) and a field of small diamonds, so the walkway reads as a rug, not a lavender wash
+    const pr = ROOMS.pods, x0 = pr.x + 40, x1 = pr.x + pr.w - 50, cx = (x0 + x1) / 2, L = (x1 - x0) * S, D = 0.38;
+    rug(cx, DESK_AISLE_Y, L, D, '#b3a9c2', '#7d7396', { r: 0.06, fringe: '#e6dccb' });
+    const top = MY + MT / 2 + 0.0012, bw = 0.035, zc = Z(DESK_AISLE_Y);
+    // woven border: short ticks across both long border bands, alternating cream and dusty plum
+    for (const sz of [-1, 1]) for (let i = 0, n = Math.floor((L - 0.1) / 0.045); i < n; i++) {
+      const xx = X(x0) + 0.05 + (i + 0.5) * ((L - 0.1) / n);
+      mats.add(GEO.flat, M(xx, top, zc + sz * (D / 2 - bw / 2), 0.022, 1, bw * 0.62), i % 2 ? '#e7dccb' : '#9a8eae', 1, fabUV);
+    }
+    // a cream inner line just inside the border, then the diamond field
+    for (const sz of [-1, 1]) mats.add(GEO.flat, M(X(cx), top, zc + sz * (D / 2 - bw - 0.012), L - 0.16, 1, 0.008), '#e2d6c6', 1, fabUV);
+    for (let i = 0, n = Math.floor((L - 0.3) / 0.24); i <= n; i++) {
+      const xx = X(cx) + (i - n / 2) * 0.24;
+      mats.add(GEO.flat, M(xx, top, zc, 0.085, 1, 0.085, 0, Math.PI / 4, 0), i % 2 ? '#8f86a8' : '#d8cab6', 1, fabUV);
+      if (i < n) for (const sz of [-1, 1]) mats.add(GEO.flat, M(xx + 0.12, top, zc + sz * 0.05, 0.022, 1, 0.022, 0, Math.PI / 4, 0), '#cbbfd6', 1, fabUV);
+    }
   }
   rug(198, 527, 2.62, 0.52, '#c6b6a8', '#8f7f8f', { band: '#ead9c4', r: 0.12 });
   for (const x of [1396, 1664]) rug(x, 202, 1.12, 1.56, '#a49bbd', '#7e76a0', { band: '#c6bfd6', r: 0.1 });
@@ -1186,6 +1231,33 @@ export function buildDecor(scene) {
   // --- visual round 8: painted floor in the machine rooms (work zones, hazard chevrons, pallet bays, walkway
   // dashes, drains), so their big slabs read as a working floor
   const fill = (x0, y0, x1, y1, color, alpha) => decals.add(GEO.flat, M(X((x0 + x1) / 2), DY - 0.0002, Z((y0 + y1) / 2), (x1 - x0) * S, 1, (y1 - y0) * S), color, alpha);
+  // visual round 9 floor pattern: a painted zone laid as tiles about 0.4 m, alternate tiles fainter, hairline joints
+  const tiles = (x0, y0, x1, y1, color, alpha, size = 40) => {
+    const nx = Math.max(1, Math.round((x1 - x0) / size)), ny = Math.max(1, Math.round((y1 - y0) / size));
+    const tw = (x1 - x0) / nx, td = (y1 - y0) / ny;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const a = alpha * ((i + j) % 2 ? 0.55 : 0.85) * (0.92 + 0.08 * Math.sin(i * 1.7 + j * 2.3));
+      decals.add(GEO.flat, M(X(x0 + (i + 0.5) * tw), DY - 0.0002, Z(y0 + (j + 0.5) * td), tw * S - 0.012, 1, td * S - 0.012), color, a);
+    }
+  };
+  // worn edges on a rubber work mat: broken lighter scuffs along its border band and rubbed corners
+  const worn = (x, y, w, d, edge, seed, lift = -0.004) => {
+    const r = mulberry(seed), top = MY + lift + MT / 2 + 0.0006, c = mix(edge, '#efe6d8', 0.45);
+    const run = (along, len, fixed, horiz) => {
+      let t = 0.06;
+      while (t < len - 0.08) {
+        const l = 0.05 + r() * 0.22, gap = 0.04 + r() * 0.2;
+        if (r() < 0.65) {
+          const p = -len / 2 + t + l / 2, wd = 0.006 + r() * 0.01;
+          mats.add(GEO.flat, horiz ? M(X(x) + p, top, Z(y) + fixed, l, 1, wd) : M(X(x) + fixed, top, Z(y) + p, wd, 1, l), c, 1, fabUV);
+        }
+        t += l + gap;
+      }
+      void along;
+    };
+    for (const s of [-1, 1]) { run('x', w, s * (d / 2 - 0.016), true); run('z', d, s * (w / 2 - 0.016), false); }
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) mats.add(GEO.flat, M(X(x) + sx * (w / 2 - 0.05), top, Z(y) + sz * (d / 2 - 0.04), 0.07, 1, 0.03, 0, sx * sz * 0.7, 0), c, 1, fabUV);
+  };
   const hazard = (x0, x1, y, depth, a = 0.95) => { // a band of 45 degree stripes, x0..x1 along x at row y (px)
     fill(x0, y - depth / S / 2, x1, y + depth / S / 2, '#ece3d2', a * 0.85);
     const sh = new THREE.Matrix4().makeShear(0, 1, 0, 0, 0, 0), sw = 0.045;
@@ -1202,10 +1274,11 @@ export function buildDecor(scene) {
   };
   {
     const tA = mix(desat(STATIONS.workbench.tint, 0.5), '#efe6d8', 0.45);
-    fill(642, 838, 1158, 996, tA, 0.9);
+    tiles(642, 838, 1158, 996, tA, 0.9);
     // rubber work mats either side of the middle aisle (the standing mats of the middle column stay on top)
     rug(726, 919, 1.8, 1.5, '#6f6680', '#9d93ac', { r: 0.06, lift: -0.004, band: '#5f5772' });
     rug(1074, 919, 1.8, 1.5, '#6f6680', '#9d93ac', { r: 0.06, lift: -0.004, band: '#5f5772' });
+    worn(726, 919, 1.8, 1.5, '#9d93ac', 61); worn(1074, 919, 1.8, 1.5, '#9d93ac', 62);
     bay(642, 838, 1158, 996, mix(tA, '#ffffff', 0.4), 0.8);
     hazard(655, 858, 836, 0.085); hazard(942, 1145, 836, 0.085);
     dashes(884, 738, 830, '#efe6d8'); dashes(916, 738, 830, '#efe6d8');
@@ -1214,8 +1287,9 @@ export function buildDecor(scene) {
   }
   {
     const tE = mix(desat(STATIONS.engine.tint, 0.5), '#e8efe8', 0.5);
-    fill(1330, 858, 1730, 1000, tE, 0.8);
+    tiles(1330, 858, 1730, 1000, tE, 0.8);
     rug(1530, 932, 3.6, 1.36, '#748a85', '#a3b6b0', { r: 0.06, lift: -0.004, band: '#667b76' });
+    worn(1530, 932, 3.6, 1.36, '#a3b6b0', 63);
     hazard(1332, 1482, 826, 0.08); hazard(1604, 1736, 790, 0.08);
     bay(1690, 940, 1746, 1004, '#efe6d8'); bay(1314, 950, 1378, 1004, '#efe6d8');
     dashes(1515, 734, 850, '#efe6d8'); dashes(1545, 734, 850, '#efe6d8');
@@ -1224,6 +1298,7 @@ export function buildDecor(scene) {
   {
     const tS = mix(desat(STATIONS.switchboard.tint, 0.5), '#e3ecef', 0.45);
     rug(1260, 548, 2.3, 1.12, '#71839a', '#a2b3c0', { r: 0.06, lift: -0.004, band: '#64758b' });
+    worn(1260, 548, 2.3, 1.12, '#a2b3c0', 64);
     void tS;
     hazard(1124, 1190, 491, 0.06); hazard(1330, 1396, 491, 0.06);
   }
@@ -1236,7 +1311,7 @@ export function buildDecor(scene) {
   }
 
   // --- visual round 8: clutter, wall-hung things, windows, pendants
-  const clutter = new Batch(), shades = new Batch(), rims = new Batch(), cords = new Batch(), pools = new Batch(), winOut = new Batch(), winIn = new Batch();
+  const clutter = new Batch(), shades = new Batch(), cords = new Batch(), pools = new Batch(), winOut = new Batch(), rims = cords;
   const kC = new Kit(clutter), kF = new Kit(frames, false), kP = new Kit(prints, false);
   buildClutter(kC, prints);
   // cable covers: low rounded ramps over the floor (radio: dish to consoles, engine: racks to the engine)
@@ -1335,7 +1410,7 @@ export function buildDecor(scene) {
     k.box(0, WIN_Y, mid, 0.009, WIN_H, WT + 0.006, fc); k.box(0, WIN_Y, mid, WIN_W, 0.009, WT + 0.006, fc);
     k.box(0, WIN_Y - WIN_H / 2 - bar - 0.004, mid, WIN_W + 0.06, 0.012, WT + 0.05, '#e4dccd', { r: 0.004 }); // sills
     winOut.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, 0.0015, WIN_W, WIN_H, 1)), null, 1, null);
-    winIn.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, -WT - 0.0015, WIN_W, WIN_H, 1, 0, Math.PI, 0)), null, 1, null);
+    prints.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, -WT - 0.003, WIN_W, WIN_H, 1, 0, Math.PI, 0)), null, 1, intoCell('winIn'));
   };
   for (const x of [125, 190, 350, 415]) windowAt('planning', 's', x);
   for (const x of [690, 780, 1020, 1110]) windowAt('workbench', 's', x);
@@ -1353,7 +1428,11 @@ export function buildDecor(scene) {
     ['dock', 1600, 520, 'cage'],
   ];
   const PH = 0.92, shadeCol = { planning: '#e9c9b4', workbench: '#e6c4bc', engine: '#b9d2c6', switchboard: '#bcd6de', lobby: '#ece4d6', pods: '#cfcadb', dock: '#d6dccf' };
-  const kS = new Kit(shades, false), kR = new Kit(rims, false);
+  const kS = new Kit(shades, false), kR = new Kit(rims, false), rim0 = rims.count;
+  // the warm pool under a lamp: an additive cookie about 2 to 2.6 m across for pendants, peak about 0.45 linear at
+  // night (amber, tinted a little toward the shade), lifted above the rugs so no rug hides it
+  const PY = FLOOR_TOP + 0.011;
+  const pool = (x, z, w, d, tint) => pools.add(GEO.flat, M(x, PY, z, w, 1, d), mix('#ffc98a', tint, 0.22));
   for (const [room, px, py, kind] of PEND) {
     const x = X(px), z = Z(py), c = shadeCol[room];
     if (kind === 'drum') { kS.geo(latheG('drum', [[0.07, 0], [0.07, 0.07], [0.012, 0.074], [0, 0.074]], 24), M(x, PH, z), c); kR.geo(torusG(0.07, 24), M(x, PH, z, 0.07, 0.07, 0.07, Math.PI / 2, 0, 0), '#ffffff'); }
@@ -1361,27 +1440,46 @@ export function buildDecor(scene) {
     else if (kind === 'cage') { kS.geo(latheG('cage', [[0.055, 0], [0.058, 0.04], [0.035, 0.07], [0.01, 0.075], [0, 0.076]], 16), M(x, PH, z), c); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; kS.box(x + Math.cos(a) * 0.058, PH - 0.02, z + Math.sin(a) * 0.058, 0.005, 0.05, 0.005, '#5f5c74'); } kR.geo(torusG(0.1, 16), M(x, PH, z, 0.056, 0.056, 0.056, Math.PI / 2, 0, 0), '#ffffff'); }
     else { kS.geo(latheG('dome', [[0.08, 0], [0.074, 0.018], [0.058, 0.042], [0.034, 0.058], [0.012, 0.066], [0, 0.067]], 22), M(x, PH, z), c); kR.geo(torusG(0.07, 22), M(x, PH, z, 0.079, 0.079, 0.079, Math.PI / 2, 0, 0), '#ffffff'); }
     kS.cyl(x, PH + 0.085, z, 0.012, 0.025, '#5f5c74', { seg: 8 });
-    const top = 1.75;
-    cords.add(cylG(1, 5, true), M(x, (PH + 0.09 + top) / 2, z, 0.0035, top - PH - 0.09, 0.0035), '#3d3852', (xx, yy) => Math.max(0, Math.min(1, (top - yy) / 0.55)));
-    pools.add(GEO.flat, M(x, FLOOR_TOP + 0.003, z + 0.02, 0.9, 1, 0.75), shadeCol[room]);
+    pool(x, z + 0.04, 2.4, 2.1, shadeCol[room]);
   }
+  const rim1 = rims.count;
+  for (const [, px, py] of PEND) {
+    const x = X(px), z = Z(py), top = 1.75;
+    cords.add(cylG(1, 5, true), M(x, (PH + 0.09 + top) / 2, z, 0.0035, top - PH - 0.09, 0.0035), '#3d3852', (xx, yy) => Math.max(0, Math.min(1, (top - yy) / 0.55)));
+  }
+  // the warm rooms without a pendant get their pool under the lamp they already have (interior.glb props): the
+  // Foreman's desk lamp, the Archive reading lamp, and the three desk lamps in Crew Desks
+  pool(X(872), Z(214), 1.9, 1.4, '#ffd9b0');
+  pool(X(160), Z(286), 1.7, 1.3, '#ffd9b0');
+  for (const px of [569, 789, 978]) pool(X(px), Z(484), 1.35, 1.0, '#ffd9b0');
 
   // --- meshes
   const out = [];
   const put = (m, o = {}) => { if (!m) return null; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; if (o.order) m.renderOrder = o.order; m.userData.decor = true; world.add(m); out.push(m); return m; };
   const plaques = put(prints.mesh(printMat));
-  put(frames.mesh(frameMat, { colors: true }));
-  put(base.mesh(baseMat));
-  put(wallp.mesh(wallMat, { colors: true }));
+  const wallMesh = put(wallp.mesh(wallMat, { colors: true }));
   const decalMesh = put(decals.mesh(paintMat, { colors: true, alpha: true }), { order: 1 });
   put(mats.mesh(matMat, { colors: true }));
+  clutter.parts.push(...frames.parts); frames.parts = []; // frames (prints, clocks, shelves, windows) draw with the clutter
   put(clutter.mesh(clutterMat, { colors: true }), { cast: true });
   put(shades.mesh(shadeMat, { colors: true }));
-  put(rims.mesh(rimMat), { receive: false });
-  put(cords.mesh(cordMat, { colors: true, alpha: true }), { receive: false, order: 2 });
+  const cordMesh = put(cords.mesh(cordMat, { colors: true, alpha: true }), { receive: false, order: 2 });
   put(pools.mesh(poolMat, { colors: true }), { receive: false, order: 2 });
   put(winOut.mesh(winOutMat), { receive: false });
-  put(winIn.mesh(winInMat), { receive: false });
+  // theme colours baked into vertex runs: the skirting (over the wainscot colour) and the lit shade lips
+  const tmpC = new THREE.Color(), tmpD = new THREE.Color();
+  const paintRun = (mesh, a, b, c) => {
+    const col = mesh && mesh.geometry.attributes.color;
+    if (!col) return;
+    for (let i = a; i < b; i++) { col.setX(i, c.r); col.setY(i, c.g); col.setZ(i, c.b); }
+    col.needsUpdate = true;
+  };
+  const themeRuns = (th) => {
+    tmpC.set(th.base); tmpD.set(th.wainscot);
+    paintRun(wallMesh, skirt0, skirt1, tmpC.setRGB(tmpC.r / Math.max(1e-3, tmpD.r), tmpC.g / Math.max(1e-3, tmpD.g), tmpC.b / Math.max(1e-3, tmpD.b)));
+    paintRun(cordMesh, rim0, rim1, tmpC.set(th.rim).multiplyScalar(1.6));
+  };
+  themeRuns(th0);
   // clock hands (move every second, so they stay out of the static merge)
   const hands = new THREE.InstancedMesh(GEO.box, handMat, Math.max(1, clocks.length * 2));
   hands.count = clocks.length * 2;
@@ -1425,18 +1523,16 @@ export function buildDecor(scene) {
       theme = th;
       paint(th);
       printMat.emissiveIntensity = th.emissive;
-      baseMat.color.set(th.base);
       wallMat.color.set(th.wainscot);
+      themeRuns(th);
       handMat.color.set(th.ink);
       paintMat.opacity = th.paint;
       paintMat.color.set(th.paintMul);
       matMat.color.setScalar(th.mat);
       clutterMat.color.set(th.clutter);
       shadeMat.emissiveIntensity = th.shadeE;
-      rimMat.color.set(th.rim).multiplyScalar(1.6);
       poolMat.opacity = th.pool;
       winOutMat.color.set(th.winOut[0]); winOutMat.emissiveIntensity = th.winOut[1]; winOutMat.roughness = th.winOut[2]; winOutMat.metalness = th.winOut[3];
-      winInMat.color.set(th.winIn[0]); winInMat.emissive.set(th.winIn[1]); winInMat.emissiveIntensity = th.winIn[2];
       if (decalMesh) decalMesh.visible = true;
     },
   };

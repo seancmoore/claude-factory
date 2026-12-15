@@ -111,8 +111,8 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
 - Assets: `public/assets/<area>/` (`env/` HDRI-derived environment maps, `tex/` webp textures, `models/` GLB,
   `fonts/` Inter woff2 + OFL, `fx/` the particle sprite atlas, `icons/` Phosphor sprite). Three.js addons are vendored unchanged at r187 in `public/vendor/addons/<folder>/` with
   their bare `'three'` import rewritten to a relative path to `public/vendor/three.module.js` (no import map, no build
-  step; see its README). Post-processing (`public/post.js`: AO, bloom, grade, block-view tilt-shift) runs on high
-  quality only; low quality renders without post and must look the same palette-wise. Add every new file to `docs/ASSETS.md` and to the merged
+  step; see its README). Post-processing (`public/post.js`: AO, bloom, grade, block-view tilt-shift) runs on the High
+  and Balanced tiers; Low renders without post and must look the same palette-wise. Add every new file to `docs/ASSETS.md` and to the merged
   `public/assets/CREDITS.md` (one section per area; builders must not leave per-workstream `CREDITS-*.md` behind).
   Loaders: `city.js` lazy-imports `GLTFLoader` + `BufferGeometryUtils` and loads `assets/models/city.glb` once (Kenney
   CC0, baked to vertex colours, smooth normals at load); `interior.js` and `stations.js` lazy-import `GLTFLoader` the
@@ -124,6 +124,17 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   scripts live outside the repo in a local `cf-tools` folder. Keep shipped assets small (round 1 total about 1 MB).
   After visual round 3 (interior.glb, stations.glb, decor): rush hour 01 shot reads about 306 draws, 580k triangles
   (the readout counts the AO normal pass too), 28 to 34 fps headless.
+  Visual round 9 (WS3) GLB diet: stations.glb 1.68 MB / 84k triangles -> 317 KB / 34.7k (rebuilt with fewer segments,
+  then simplified), interior.glb 1.04 MB / 45k -> 484 KB / 25.9k (36.7k placed): weld, attribute-aware simplify (normal
+  and COLOR_0 weights, AO kept), parts under 5 cm locked, meshopt compression, no dedup (it would merge material
+  roles). Node transforms are untouched, so every footprint and position is the same. Both GLBs need the meshopt
+  decoder: `interior.js` and `stations.js` call `loader.setMeshoptDecoder` with the vendored
+  `vendor/addons/libs/meshopt_decoder.module.js` (unchanged from three.js r187); any new loader for these files must
+  do the same or the load fails. Integrated round 9 tour: floor 01 shot about 236 draws / 259k triangles, block 74 /
+  192k, 0 console errors. The prep scripts live in the
+  local cf-tools folder. `textures.js` `setTextureDetail('high' | 'balanced' | 'low')` (Balanced drops normal maps,
+  Low roughness maps too) applies to maps made after the call; scene3d.js calls it with the starting tier before
+  the floor is built.
   Known perf gap after visual round 1: rush hour on the 3D floor reads about 9 to 16 fps headless at ~490k triangles
   and ~373 draws (block view 62 draws, 15 to 29 fps); the post stack costs the most, re-measure on a quiet machine.
 - `public/axo3d.js`: the crew model, a vinyl-collectible axolotl built entirely in code (no asset files; `axoReady` is an
@@ -141,7 +152,11 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   flat tie bent onto the body, gold buttons, a clipboard in his left hand and a crown with five soft points, pearl
   tips, gem studs and a velvet cap (gold only on him). Hats: shared merged meshes, matte, each with a contrasting band
   or brim edge, scaled 0.9 and tilted back 12 degrees; visor, flower crown and bucket hat wrap the head and are built
-  to fit it in head space. Cost: 8.5k to 10.5k triangles and 7 to 9 draws a worker, Foreman 15.3k and 11 draws (budget
+  to fit it in head space. Visual round 9 (WS3): `buildAxo(..., { detail: 'floor' | 'high' })`, default 'floor':
+  segment counts x 0.62 (`LOD_K`; torus radial segments, outfit columns and the four gill pairs kept, so nothing pokes
+  through), about 5.4k triangles a worker and 7.7k for the Foreman (12 crew + Foreman about 66k in rush hour);
+  portrait.js, lab.html and animlab.html ask for 'high' (unchanged; `?detail=floor` on the lab pages shows the floor
+  mesh). Full detail cost: 8.5k to 10.5k triangles and 7 to 9 draws a worker, Foreman 15.3k and 11 draws (budget
   about 10.3k and 12, +15 % max per round, Foreman 1.5x). Footprint at scale 1: half 27.6, front up to 22.4, back
   24.1 px (FOOT allows 30/30/26); head top 0.552 m, 0.616 m with gills (`measureAxo`).
   Joint contract (scene3d.js, axoanim.js and portrait.js animate against it; also the header of axo3d.js):
@@ -193,7 +208,26 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   `heroPortrait()`/`stopHero()` for the Saved crew turntable card. Faces follow status via `portraitFace()`.
   Falls back to `drawAxoPreview` without WebGL. The blueprint (scene2d.js) draws crew as small top-down tokens.
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
-  tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
+  tags, bubbles. `window.factory.scene3d` is exposed for console debugging.
+  - Quality (visual round 9, WS1; ART_BIBLE 9a): `TIERS` high / balanced / low (post, AO divisor, glow levels, floor
+    tilt-shift, shadow map size, DPR cap). `opts.quality` / `setQuality(q)` take a tier or 'auto'; `this.quality` is
+    the tier drawn, `this.auto` says Auto may change it (`integratedGPU()` picks Balanced or High to start; `watchPerf`
+    steps up once after 4 s over 55 fps, never after a step down, and down after 3 s under 40 fps; `opts.onQuality(t)`
+    reports each step). `setTier(t)` only recompiles materials when shadows switch on or off. Dynamic resolution, also
+    in `watchPerf`: `renderScale` is one of `RENDER_SCALES` (1, 0.85, 0.72) from a smoothed frame time (`DYN`), passed
+    to `post.setScale()`; `qualityLabel()` feeds the P readout. Frames over 0.25 s never count.
+  - Culling (round 9): `updateView()` each drawn frame tells the city its view, guarded (`city.setView?.('floor',
+    shown)`, or `'block'` in the block view and during long flights, `flight.wide`), and hides a closed shell's
+    `group` when its box (walls, mast, truck run) is outside the frustum. `cullable(m)` computes an InstancedMesh's
+    bounding sphere after its matrices are set (r187 culls instanced meshes by it; the inbox pile, rewritten every
+    frame, is never culled). `renderer.shadowMap.autoUpdate` is false: `shadowDirty` sets `needsUpdate` only when the
+    sun's frame, a lid, the city view or the tier changes. Sims tick every rAF; a hidden tab draws nothing and catches
+    up on return. The block view skips AO (`post.ao`).
+  - Envelope (round 9): `buildWorld()` lays a warm polished slab (`base`, with `floorGlow` at night), lighter walkway
+    bands (`aisle`) with two soft cream edge lines (`edgeMat`, `edgeLine`/`edgeA` per theme) and `buildPerimeter()`, a
+    0.32 m cream plaster wall with the wall-top cap round the slab (open at `LOBBY_GAP` and the dock, cast false). The
+    yellow road dashes are gone. The ten room light pools are one instanced draw (`buildPools()`, `poolMesh`; the
+    additive strength rides in the instance colour).
   - Hero framing (visual round 8, WS1): the default fit makes the building the hero (`ROOMS_X0/X1`, `FIT_TOP`,
     `FIT_TOP_NARROW`, `HERO_TOP`, `HERO_KEEP`). A pose is solved by bisecting the camera distance so the room span
     fits side to side and the back wall to front edge fits top to bottom. On narrow floor panels (about 872 px wide
@@ -225,7 +259,8 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
     `mulberry` rng so sim randomness is untouched; 2 draws, 1600 max, low quality halves spawns), `Arcs` (comet
     ribbons for reports and sub-hires, one draw for all) and the story moments (`popConfetti` on spawn,
     `finishFlourish`, `errorCloud`, `doorGlow` on clock-out, `confettiShower` over the office when the crew is gone).
-    No allocation per frame.
+    No allocation per frame. Round 9 (WS3): a particle system is invisible while empty (`clear()` hides it too) and the
+    arc meshes only draw while they have instances.
   - Clicks: a pointer-up picks a worker, the Foreman or a closed building only if the pointer never moved more than
     `CLICK_SLOP` (5 px) from where it went down and the press lasted at most `CLICK_MS` (250 ms); orbit/pan drags and
     long presses never pick. Zooming far into the block (below 0.32 x the block distance) asks for the nearest
@@ -279,6 +314,13 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   `wallFrame(room, side, along)` (n / w / e / si inner faces, s / wo / eo outer), `Batch.add(..., ao)` bakes a
   soft contact shade into vertex colours. Cost: 14 meshes, about 54k triangles for all decor (headless 01 shot reads
   about 255 to 265 draws).
+  Visual round 9 (WS3): 10 meshes, about 33.9k triangles. Frames draw with the clutter, skirting with the wainscot
+  (vertex run recoloured in applyTheme), shade lips with the cords (unlit, vertex run recoloured), the inside window
+  pane is an atlas cell in the prints; rounded boxes only when the smallest side is 8 cm or more. Pendant pools are
+  2.4 x 2.1 m amber cookies just above the rugs (peak 0.45 at night, 0.06 by day), plus pools under the Foreman's desk
+  lamp, the Archive reading lamp and the three Crew Desks lamps. Crew Desks runner 0.38 m deep with a woven tick
+  border and diamond field; Assembly and Engine zones are two-tone tiles; worn scuffs on the work mats; lane chevrons
+  are rounded cream arrows (`#efe7da`, about 35 % alpha), never yellow.
 - `public/city.js` (visual round 4, WS2): `City`, everything outside the buildings, laid out from
   `{ lots, truckReach, streets, parks }`. `Shell` and `STATUS_COLORS` live in `shell.js`; city.js only re-exports
   them (`export { Shell, STATUS_COLORS } from './shell.js'`) so scene3d.js keeps one import.
@@ -298,10 +340,17 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
     ends stop short of the ring road so cars never touch it. Moored boats (tug, houseboat with lit windows and string
     lights, rowboat) are one mesh that bobs; the ferry crosses between x -18 and 30 (never under the bridge).
   - Far city: procedural, no models. `buildSkyline()` lays blocks of 6.2 x 5 m with 1.4 m streets (the avenue off
-    the bridge is one of them) and a few plazas; each block holds one to four buildings of one or two tiers. Storeys
-    climb away from the water (2 to 3 on the near bank, towers only from the fourth row) and the haze takes the back.
+    the bridge is one of them) and a few plazas. Visual round 9 (WS2): two bands only, the near bank (rows 0 and 1,
+    2 to 3 storeys, pitched or hipped roofs, lit pairs) and a middle band (rows 2 to 3, one mass per block, 1.5 to 2 m,
+    no roof clutter, mid haze); nothing behind it but the backdrop. About 100 block instances (8k triangles, was 45k).
+    Two landmarks, off the centre line: a town hall with a 3.2 m clock tower (left) and a small stepped deco tower
+    (right); no rooftop water tanks. `BACKDROP` 40 m, `TOWN_R` 36 m; haze ranges end at BACKDROP - 1, the town and
+    the far blocks share one range, and the half toward the camera counts at 40 % (`uHazeF`, the camera heading set
+    by the backdrop), so the foreground is never fog. A lamp-lit lane (`laneZ`) with cottages and garden trees runs
+    south of the block, so the block view's bottom edge is never an empty strip.
     All blocks, copings and roof boxes are ONE InstancedMesh of a rounded unit prism (`slab(1,1,1)`), coloured by
-    instance colour (roles in PAL incl. `bldTints`, `bldCap`, `bldDetail`), plus one instanced mesh of water tanks.
+    instance colour (roles in PAL incl. `bldTints`, `bldCap`, `bldDetail`); hip and gable roofs share one instanced
+    mesh (`aHip`).
     Windows are drawn by `patch(mat, { windows: 'blocks' })`: per facade in the building's own frame (instance scale),
     centred columns of 0.46 m and 0.36 m storeys, soft rounded rectangles with an fwidth edge, lit in pairs at
     `winFrac` (15 %) in three warm tints and one cool; where a window is under a few pixels it fades to its average,
@@ -319,6 +368,16 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
     saturation, water `#7393b0` (renders blue under the day light).
   Cost after round 4 WS2 (block view, headless): about 59 draws and 216k triangles (was 62 and 267k); city alone
   about 180k triangles (was 234k).
+  - LOD (visual round 9, WS2): `setView('floor', lot)` hides the far blocks, roofs, landmarks, boats and ferry, draws
+    only the near part of the street mesh (one merged mesh, near parts first, `drawRange`), and compacts houses,
+    trees, bushes, lamps and lamp pools (`cullSet`) to those within `LOD_R` (25 m) of the lot and at most 13 m behind
+    it along the camera heading; `update()` re-culls when an orbit turns the heading by more than about 25 degrees.
+    `setView('block')` restores everything; `setTheme` restores in full before repainting by index, then re-culls.
+    Every static InstancedMesh computes its bounding sphere after its matrices are set (and after every cull).
+    Cheaper parts: 7 x 5 tree blobs, open 6-sided trunks, simpler lamps, plain-box bench and shelter parts, three
+    Kenney house kinds, two tree crown kinds, the two river reflection layers in one quad.
+  Cost after round 9 (headless): block view 72 draws at night, 67 by day, 192k triangles (city 113k, was 241k); floor
+  view city 45k to 56k triangles depending on the lot (was 241k).
 - `public/shell.js` (visual round 4, WS1): `Shell`, a closed factory (the buildings not being looked into), and
   `STATUS_COLORS` (running gold, waiting green, done blue, failed red; the same colours as the DOM chips
   `.bc > i.<status>` and `STATUS_TINT` in scene2d.js). Self-contained: nothing may import back from city.js.
@@ -337,12 +396,21 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   plus smoke, free unlit); building 1's mast is on its south-west corner. Smoke, steam, exhaust and dust share one
   camera-facing particle layer (amount follows crew size); lit windows flicker at night with passing silhouettes;
   the truck blinks amber hazards while reversing. Block view reads about 77 draws at night, 72 by day (budget 92).
-- `public/skyline.js` (visual round 4, WS3): the sky and the far horizon, a painted backdrop on the inside of a tall
-  open cylinder (`SKY`: 96 m high from y -2, so no camera sees its top; radius from city.js, 62). Below the painted
-  horizon (`SKY.horizon`, 1.6 m) it is all haze; above it three layers of rounded silhouettes that dissolve into the
-  haze toward their feet, then the sky (night: indigo gradient, peach horizon glow, a cloud band lit warm from below,
-  sparse stars, a moon low in the north-west; day: the CC0 sky photo `assets/env/sky_day_kloofendal_48d.jpg`, which
-  also gives the night clouds their shapes). The texture is a 2048 x 1024 `DataTexture` built from two canvases:
+  Visual round 9 (WS2): `mergeKit` moves small roof parts (under 0.45 m, on the lid) to the end of the lid buffers
+  and records `userData.farCount`; `setDetail('full' | 'far' | 'auto')`, and on auto the body's `onBeforeRender`
+  measures the shell on screen and draws only up to `farCount` under 120 px (back to full over 144 px). scene3d.js
+  hides a whole shell's `group` when its box is outside the frustum.
+- `public/skyline.js` (visual round 4, WS3; round 9, WS2): the sky and the far horizon. Round 9: the backdrop is one
+  flat that always faces the camera's heading, `radius` m (city.js `BACKDROP`, 40) beyond the origin, placed in
+  `mesh.onBeforeRender` from the camera (`face(cam)`; optional `opts.heading` gets the heading), so the painted
+  horizon is a straight line at every tilt and orbit (the old cylinder drew a dome over the block camera, which stood
+  outside it). u follows the heading at the old metres per texel, so the painting still turns with an orbit. Below
+  the painted horizon (`SKY.horizon`, 0.4 m) it is all haze; above it three layers of lower rounded silhouettes (far
+  0.9 to 2.6 m, mid 0.8 to 2.4, near 0.5 to 1.5) that dissolve into the haze, with no painted landmarks in the block
+  view's slice of sky, then the sky (night: indigo gradient, peach horizon glow, a cloud band lit warm from below,
+  sparse stars, a crisp mid-bright moon with a small faint halo that stays under the bloom knee; day: the CC0 sky
+  photo `assets/env/sky_day_kloofendal_48d.jpg`, laid out from a fixed `PHOTO_R` of 62 m so it never runs past its
+  strip, a cool blue-grey glow, silhouettes 62 % blue-grey; the photo also gives the night clouds their shapes). The texture is a 2048 x 1024 `DataTexture` built from two canvases:
   colour in RGB and the haze amount in alpha (1 - haze), and the shader mixes toward `uHaze` after the fog chunk,
   exactly like city.js's haze, so the 3D town and the backdrop meet with no seam in both qualities. Only the theme on
   screen keeps its texture; the photo arrives a moment later and triggers one repaint.
@@ -360,10 +428,17 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   night / 1.7 day), optional `glowKnee`, `glowWarmth`. `pulse(hex, strength, seconds)` is the event glow (a
   screen-blended edge wash plus a bloom boost, 0.2 s rise, quadratic decay; bad input is ignored, never thrown).
   Bloom targets and the pulse colours are in ART_BIBLE section 4c.
-  Visual round 8 (WS3): once `SKY.radius` is set, the grade pass traces each pixel's view ray to the sky cylinder;
+  Visual round 8 (WS3): once `SKY.radius` is set, the grade pass traces each pixel's view ray to a cylinder of that
+  radius (round 9: the backdrop is now a flat that matches it at the panel centre; at the edges the error is a few
+  pixels of blur);
   above `SKY.horizon` it keeps only `skyBlur` (15 %) of the tilt-shift blur, so the night sky no longer smears.
   skyline.js now draws the moon, clouds and halo in metres (texels are about 2:1 on the cylinder) and the night cloud
   band is about 11 separate dim puffs with a muted peach underside.
+  Visual round 9 (WS1): runs on the High and Balanced tiers. `setTier({ aoDiv, levels })` (AO at 1/2 or 1/4
+  resolution, 6 or 5 glow levels), `setScale(s)` renders the scene, AO, glow and tilt-shift at that share of the canvas
+  resolution (dynamic resolution); the grade pass draws at full canvas resolution, so it upsamples bilinearly and the
+  dither lands on screen pixels. `setSize(w, h, dpr)` remembers the CSS size, so tier and scale changes resize in
+  place. `ao = false` skips both AO passes (scene3d does this in the block view).
 - `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` (portrait.js's no-WebGL fallback; signature and
   output unchanged, it lives at the end of the file with `drawHat`/`drawAxoFigure`). Draws building `focus` (drawing
   code reads the focused sim through getters) as an architectural sheet (visual round 6, ART_BIBLE 4b). The canvas
@@ -424,6 +499,11 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   (a demo re-arms as a demo, never a real shift), `?seed=` for repeatable demos, roster DOM diffing (`setHTML`), the
   P perf readout (`window.factory.perf`), hats incl. bucket/flower/party, and unsaved-edit warnings on every way out of
   a Hiring hall editor (close, tab, list row).
+  - Quality (visual round 9): Settings has a High / Balanced / Low / Auto segmented control (`QUALITY`, `#setQuality`,
+    sliding pill, gold icon on the chosen one; `paintQuality()` also says which tier Auto is drawing), saved as
+    `factory.quality` (`savedQuality()` accepts old saves). Auto's steps are logged once each in the terminal. The P
+    readout's second line adds the tier and render scale ("3D · Balanced · 85 % · ..."); `window.factory.perf` also
+    carries `quality`, `tier` and `scale`.
 
 ## Raw shapes (claude 2.1.296)
 `parent_tool_use_id` on subagent lines; system `task_started|task_progress|task_updated|task_notification`;

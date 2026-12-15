@@ -107,9 +107,10 @@ export class Particles {
     this.points = new THREE.Points(geo, this.material);
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 6 : 5;
+    this.points.visible = false; // nothing is drawn (no draw call, no program bind) while the pool is empty
   }
   get count() { return this.n; }
-  clear() { this.n = 0; this.geo.setDrawRange(0, 0); }
+  clear() { this.n = 0; this.geo.setDrawRange(0, 0); this.points.visible = false; }
   // frame, position (floor-local m), velocity (m/s), size (m), life (s), colour (Color or css string), alpha
   spawn(frame, x, y, z, vx, vy, vz, size, life, color, alpha = 1) {
     if (this.keep < 1 && rnd() > this.keep) return this.max;
@@ -157,6 +158,7 @@ export class Particles {
       i++;
     }
     this.geo.setDrawRange(0, this.n);
+    this.points.visible = this.n > 0;
     const at = this.geo.attributes;
     if (this.n) { at.position.needsUpdate = true; at.rgba.needsUpdate = true; at.aux.needsUpdate = true; at.vel.needsUpdate = true; }
   }
@@ -164,7 +166,7 @@ export class Particles {
   kill(i) {
     const j = --this.n;
     if (i === j) return;
-    for (const k of FIELDS) this[k][i] = this[k][j];
+    for (let f = 0; f < FIELDS.length; f++) { const a = this[FIELDS[f]]; a[i] = a[j]; } // indexed: no iterator per kill
   }
 }
 const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 'size', 'alpha', 'r', 'g', 'b', 'rot', 'spin', 'frame', 'curve', 'grav', 'drag', 'wob', 'wobF', 'ph', 'align', 'floorY'];
@@ -291,7 +293,7 @@ export class Arcs {
     const paper = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, emissive: '#3a3226', emissiveIntensity: 1 });
     this.env = new THREE.InstancedMesh(new RoundedBoxGeometry(0.23, 0.05, 0.16, 2, 0.018), paper, n);
     this.plane = new THREE.InstancedMesh(planeGeometry(), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, side: THREE.DoubleSide, emissive: '#3a3446', emissiveIntensity: 1 }), n);
-    for (const m of [this.env, this.plane]) { m.count = 0; m.frustumCulled = false; m.renderOrder = 4; m.castShadow = false; parent.add(m); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color()); }
+    for (const m of [this.env, this.plane]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.renderOrder = 4; m.castShadow = false; parent.add(m); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color()); }
     for (let i = 0; i < n; i++) this.list.push({ on: false, age: 0, life: 1, fx: 0, fz: 0, tx: 0, tz: 0, y0: 0, y1: 0, peak: 0, kind: 'report', color: new THREE.Color(), parcel: new THREE.Color(), landed: false, trail: 0, dirty: false, ref: null });
     this.o = new THREE.Object3D();
     this.v = new THREE.Vector3(); this.tg = new THREE.Vector3(); this.sd = new THREE.Vector3(); this.vd = new THREE.Vector3();
@@ -390,6 +392,7 @@ export class Arcs {
     if (any || this.zeroed) { this.geo.attributes.position.needsUpdate = true; this.geo.attributes.rgba.needsUpdate = true; }
     this.zeroed = false;
     this.env.count = ne; this.plane.count = np;
+    this.env.visible = ne > 0; this.plane.visible = np > 0; // empty pools draw nothing
     if (ne) { this.env.instanceMatrix.needsUpdate = true; this.env.instanceColor.needsUpdate = true; }
     if (np) { this.plane.instanceMatrix.needsUpdate = true; this.plane.instanceColor.needsUpdate = true; }
   }

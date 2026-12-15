@@ -14,6 +14,11 @@
 // The painted sky is kept out of it (visual round 8): the grade traces each pixel's view ray to skyline.js's backdrop
 // cylinder (`SKY.radius`, `SKY.horizon`) and keeps only `skyBlur` (15 %) of the blur above the painted horizon, so the
 // moon and the clouds stay legible instead of smearing into a bright band.
+// Tiers and dynamic resolution (visual round 9): `setTier({ aoDiv, levels })` picks the AO resolution (2 = half, the
+// High tier; 4 = quarter, Balanced) and the number of glow levels (6 High, 5 Balanced). `setScale(s)` (1, 0.85 or
+// 0.72, chosen by scene3d.js from the smoothed frame time) renders the scene, AO, glow and tilt-shift at that share of
+// the canvas resolution; the grade pass draws at full canvas resolution, so it upsamples (bilinear) and its dither
+// lands on real screen pixels. The canvas and the overlay never change size. `ao` = false skips the AO passes.
 
 import * as THREE from './vendor/three.module.js';
 import { GTAOPass } from './vendor/addons/postprocessing/GTAOPass.js';
@@ -144,7 +149,8 @@ const GradeShader = {
 // GTAO at half resolution that stops at its denoised AO texture: the grade pass multiplies it in, which saves the
 // pass's own full-resolution copy and blend.
 class HalfGTAO extends GTAOPass {
-  setSize(w, h) { super.setSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2))); }
+  // div: 2 = half resolution (High), 4 = quarter (Balanced)
+  setSize(w, h) { const d = this.div || 2; super.setSize(Math.max(1, Math.round(w / d)), Math.max(1, Math.round(h / d))); }
   renderAO(renderer) {
     const u = this.gtaoMaterial.uniforms, c = this.camera;
     u.cameraNear.value = c.near; u.cameraFar.value = c.far;
@@ -217,6 +223,7 @@ class Glow {
     this.threshold = 0.9; this.knee = 0.2; this.gain = 1.6; this.radius = 0.5; this.warmth = 0.55;
     this.tints = Array.from({ length: LEVELS }, () => new THREE.Vector3(1, 1, 1));
     this.norm = 1;
+    this.levels = LEVELS; // 5 on the Balanced tier: one fewer wide level, two passes less
     this.sizes = [];
     this.setShape();
   }
@@ -226,7 +233,7 @@ class Glow {
     const warm = HALATION.map((v) => Math.pow(v, 2.2));
     const wl = 0.2126 * warm[0] + 0.7152 * warm[1] + 0.0722 * warm[2];
     let total = 1, chain = 1;
-    for (let i = 1; i < LEVELS; i++) {
+    for (let i = 1; i < this.levels; i++) {
       const w = 0.55 + 0.5 * radius - 0.04 * i; // each wider level a little fainter: core plus a long soft tail
       const k = warmth * Math.min(1, Math.max(0, (i - 1) / 3)); // tight levels keep the source colour
       this.tints[i].set(...warm.map((v) => w * (1 - k + k * v / wl)));
@@ -248,13 +255,13 @@ class Glow {
     b.uKnee.value.set(this.threshold, this.knee, 48, this.gain);
     q.material = this.bright; r.setRenderTarget(this.rts[0]); q.render(r);
     q.material = this.down;
-    for (let i = 1; i < LEVELS; i++) {
+    for (let i = 1; i < this.levels; i++) {
       const [sw, sh] = this.sizes[i - 1];
       this.down.uniforms.tSrc.value = this.rts[i - 1].texture; this.down.uniforms.uTexel.value.set(1 / sw, 1 / sh);
       r.setRenderTarget(this.rts[i]); q.render(r);
     }
     q.material = this.up;
-    for (let i = LEVELS - 1; i > 0; i--) {
+    for (let i = this.levels - 1; i > 0; i--) {
       const [sw, sh] = this.sizes[i];
       this.up.uniforms.tSrc.value = this.rts[i].texture; this.up.uniforms.uTexel.value.set(1 / sw, 1 / sh);
       this.up.uniforms.uTint.value.copy(this.tints[i]);
@@ -302,12 +309,32 @@ export class Post {
     this.toneMapping = -1;
     this.ao = true;
     this.aoLook = 1;
+    this.scale = 1; // render scale (dynamic resolution): share of the canvas resolution the passes draw at
+    this.css = [1, 1, 1];
+  }
+  // { aoDiv: 2 | 4, levels: 5 | 6 }
+  setTier(o = {}) {
+    const div = o.aoDiv === 4 ? 4 : 2, levels = Math.max(3, Math.min(LEVELS, o.levels || LEVELS));
+    if (div === this.gtao.div && levels === this.bloom.levels) return;
+    this.gtao.div = div;
+    this.bloom.levels = levels;
+    this.bloom.setShape();
+    this.setSize(...this.css);
+  }
+  setScale(s) {
+    s = Math.max(0.5, Math.min(1, +s || 1));
+    if (s === this.scale) return;
+    this.scale = s;
+    this.setSize(...this.css);
   }
   setSize(w, h, dpr) {
-    const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
+    this.css = [w, h, dpr];
+    const k = dpr * this.scale;
+    const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
     this.sceneRT.setSize(W, H);
     this.gtao.setSize(W, H);
-    this.grade.uniforms.uAOTexel.value.set(1 / Math.max(1, Math.round(W / 2)), 1 / Math.max(1, Math.round(H / 2)));
+    const d = this.gtao.div || 2;
+    this.grade.uniforms.uAOTexel.value.set(1 / Math.max(1, Math.round(W / d)), 1 / Math.max(1, Math.round(H / d)));
     this.bloom.setSize(W, H);
     const hw = Math.max(1, Math.round(W / 2)), hh = Math.max(1, Math.round(H / 2));
     this.tiltA.setSize(hw, hh); this.tiltB.setSize(hw, hh);

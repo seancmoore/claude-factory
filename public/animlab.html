@@ -51,6 +51,7 @@ import { CLIPS, clipPlayer, poseClip, dressCrew } from './axoanim.js';
 import { MORPHS } from './sim.js';
 
 const Q = new URLSearchParams(location.search);
+const DETAIL = Q.get('detail') === 'floor' ? 'floor' : 'high'; // ?detail=floor shows the factory floor's mesh
 const solo = Q.get('clip');
 const frozen = Q.has('t') ? Number(Q.get('t')) : null;
 const strip = solo ? Math.max(0, Number(Q.get('strip') || 0)) : 0;
@@ -112,8 +113,8 @@ for (let i = 0; i < count; i++) {
   const C = CLIPS[name] || {};
   const fm = !!C.foreman;
   const morph = morphs[(i * 5) % morphs.length];
-  const P = fm ? buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' })
-    : buildAxo(strip ? 'pink' : morph, strip ? 'hardhat' : hats[i % hats.length], { accent: MORPHS[strip ? 'pink' : morph].ui });
+  const P = fm ? buildAxo('gold', 'crown', { detail: DETAIL, headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' })
+    : buildAxo(strip ? 'pink' : morph, strip ? 'hardhat' : hats[i % hats.length], { detail: DETAIL, accent: MORPHS[strip ? 'pink' : morph].ui });
   dressCrew(P, THREE);
   if (Q.get('old') === '1') { delete P.body; delete P.tailTip; delete P.setFace; }
   P.ring.visible = Q.get('sel') === '1';

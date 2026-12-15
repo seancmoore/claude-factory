@@ -336,6 +336,40 @@ animation and transition down to 1 ms and removes hover lifts.
   block view, 380 draw calls, 290k triangles). Do not raise draw calls more than 25 % in a round.
 - Every post effect and every heavy asset has a low-quality fallback; the auto quality drop must still work.
 
+### 9a. Tiers, budgets and culling (visual round 9)
+
+Four choices in the Hiring hall Settings (a segmented control, sprite icons, saved as `factory.quality`; old saves
+`high` / `low` / `auto` still load):
+
+| tier | post | AO | glow | tilt-shift | shadow map | DPR cap |
+|---|---|---|---|---|---|---|
+| High | yes | half resolution | 6 levels | block and floor | 2048 | 1.5 |
+| Balanced | yes | quarter resolution | 5 levels | block only | 1024 | 1 |
+| Low | no | baked contact shadows only | none | none | off | 1 |
+
+- Auto starts on Balanced on an integrated GPU (renderer name contains Intel, UHD or Iris, or 8 or fewer CPU threads),
+  else High. It steps up one tier after 4 s over 55 fps, at most once a session and never after a step down, and down
+  one tier after 3 s under 40 fps. Stalls over 0.25 s (screenshots, shader compiles, a hidden tab) do not count.
+- Dynamic resolution (High and Balanced): the post stack renders the scene, AO, glow and blur at 100, 85 or 72 % of
+  the canvas resolution, chosen from a smoothed frame time (over 20 ms for 2 s steps down, under 12 ms for 5 s steps
+  up); the grade pass upsamples at full resolution and dithers on real screen pixels. The canvas and the HTML overlay
+  never change size. The P readout shows the tier and scale ("Balanced · 85 %").
+- The block view skips AO (the shells carry baked shading and drop shadows; at that distance AO only added passes).
+- Culling: the city is told its view (`setView('floor', lot)` / `setView('block')`, also during long camera flights so
+  nothing pops); closed shells whose box (walls, mast, truck run) leaves the frustum are hidden; every instanced mesh
+  computes its bounding sphere after its matrices are set (three r187 culls instanced meshes by it); the shadow map is
+  drawn only when the sun's frame changes, a lid moves or the tier changes; a hidden tab draws nothing (the sims catch
+  up when it returns).
+- Budgets, headless harness at 1600 x 1000 on the Iris Xe, rush hour, High: 01 shot at least 45 fps, at most 210 draw
+  calls and 330k triangles (the readout counts the post passes: 16 on the floor view, 14 on the block); day floor at
+  least 35 fps; block view at least 58 fps and at most 75 draws. Headless fps swings a lot when other headless browsers
+  share the GPU: compare runs made back to back on a quiet machine.
+- The opened building is one factory (a dollhouse cutaway), not rooms parked on asphalt: a warm polished slab (night
+  `#4e445a` with a faint warm floor glow `#3e2e24`, day `#d6ccba`, roughness 0.6) that reads clearly lighter than the
+  street (at least 15 % mean luminance), painted walkway bands a step lighter with two soft cream edge lines at about
+  10 % alpha (never yellow, no road dashes), and a 0.32 m cream plaster perimeter wall with the rooms' rounded cap, open
+  at the lobby's street door and the dock door, casting no shadow.
+
 ## 10. How we judge
 
 On rendered pixels from `cf-tools/shoot.mjs` at 1600 x 1000, night first, then day. A round is done
@@ -377,3 +411,7 @@ harder to read, and tests are green.
   cable reel), always inside its own `PROPS` row, never gold, no surface over 55 % saturation; (5) small pendant
   lamps over hero props only: a matte shade opening downward with a softly lit lip, a cord that fades out above
   (there is no ceiling), and a faint amber pool under it.
+- 2026-12-15 round 9 (WS1): new section 9a (quality tiers High / Balanced / Low / Auto, dynamic resolution, view
+  culling, budgets) because the floor ran at 17 to 33 fps headless with about 290 draws, and the building envelope rule
+  (warm light slab, lighter walkways with cream edge lines, low perimeter wall), because the opened building read as
+  rooms parked on asphalt with yellow road dashes.
