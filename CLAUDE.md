@@ -82,13 +82,68 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   scripts live outside the repo in a local `cf-tools` folder. Keep shipped assets small (round 1 total about 1 MB).
   Known perf gap after visual round 1: rush hour on the 3D floor reads about 9 to 16 fps headless at ~490k triangles
   and ~373 draws (block view 62 draws, 15 to 29 fps); the post stack costs the most, re-measure on a quiet machine.
-- `public/axo3d.js`: the crew model (`buildAxo`, `setCarry`, `studioEnvironment`, `renderPortrait`, `measureAxo`;
-  keep these signatures, `parts.blob` and `{ cast }`, scene3d and the Hiring hall depend on them). Skin is a code-made
-  clay gradient with faint freckles plus a fresnel rim and warm lift injected as emissive (`addRim`, works in both
-  themes); gills carry a base-to-tip vertex-colour gradient; hats use `roundedCyl`/nub lathes (no sharp tips); the
-  Foreman's headset is one merged mesh. Budget: about 9k triangles and 12 draws a worker, +15 % max per round.
-  `public/lab.html` is the character art reference (cyclorama turntable, portraits, per-hat size and cost table;
-  `?focus=foreman`, `?spin=1`, `?theme=day`, `?tm=aces|agx|neutral`).
+- `public/axo3d.js`: the crew model, a vinyl-collectible axolotl built entirely in code (no asset files; `axoReady` is an
+  already-resolved promise kept for callers that wait on a model). Forms are implicit surfaces (`headF`, `bodyF`)
+  sculpted by `sculpt()` (a sphere grid ray-bisected onto the surface, gradient normals, so no seams and no stacked
+  spheres): a wide flat-topped head (1.38:1), a soft pear body. Body, arms, four legs, tail and fins are ONE
+  `SkinnedMesh` with rigid/blended weights (bones live inside the joint Groups below), the gills a second one on the
+  same skeleton; head skin, eyes, face ink, outfit and hat are plain meshes. Skin: a 512 px canvas clay gradient
+  with a light belly patch at the front (u 0.25), fine speckles on spotted morphs only (wild, copper, melanoid), baked
+  occlusion in vertex colours, `addRim` fresnel + warm subsurface lift; copper and wild are lifted toward clean
+  pastels in `morphColors()` (MORPHS in sim.js is untouched). Eyes: glossy bead, dark-brown iris ring, two
+  catch-lights; the face ink (smile, closed-eye arcs, brows, nostrils, blush) is a separate matte mesh, so lines never
+  show clearcoat streaks. Crew wear soft overalls in the role colour (bib, straps, hem, stitched pocket, two buttons);
+  the Foreman (`{ headset: true }` or `{ boss: true }`) gets a 1.3x volume body, waistcoat with satin lapels, shirt,
+  flat tie bent onto the body, gold buttons, a clipboard in his left hand and a crown with five soft points, pearl
+  tips, gem studs and a velvet cap (gold only on him). Hats: shared merged meshes, matte, each with a contrasting band
+  or brim edge, scaled 0.9 and tilted back 12 degrees; visor, flower crown and bucket hat wrap the head and are built
+  to fit it in head space. Cost: 8.5k to 10.5k triangles and 7 to 9 draws a worker, Foreman 15.3k and 11 draws (budget
+  about 10.3k and 12, +15 % max per round, Foreman 1.5x). Footprint at scale 1: half 27.6, front up to 22.4, back
+  24.1 px (FOOT allows 30/30/26); head top 0.552 m, 0.616 m with gills (`measureAxo`).
+  Joint contract (scene3d.js, axoanim.js and portrait.js animate against it; also the header of axo3d.js):
+
+  ```
+  root            Group: floor position and facing; origin on the floor between the feet
+  bob             Group under root: bounce and lean (position.y, rotation.x/z)
+  body            Group under bob, origin at the feet: squash and stretch through scale; holds the outfit, and
+                  head, arms and tail hang under it
+  head            Group under body (rest y 0.40, Foreman 0.412): looks and nods; holds the head skin mesh, face,
+                  ink, gills, hat, headset
+  face / ink      Meshes under head (glossy eyes / matte lines + blush), geometry swapped from a cache
+  arms[i]         { piv, hand, side }, side -1 then +1; piv = shoulder (x swings, z raises); hand = Group at the mitten
+  carry           Group on the right hand (setCarry)
+  legs            4 hip pivot Groups under root: [frontLeft, frontRight, backLeft, backRight]; rotate x to step
+                  (positive swings the foot forward); the feet are skinned to them (no child meshes)
+  tail, tailTip   Groups: tail root under body (rotation.y wags, x lifts), tailTip at its middle (second segment)
+  gills           [left, right] pivot Groups under head, userData { base, i, side }; z flares, x ripples
+  hat             Group under head; userData.blink = antenna light. blob, ring (floor), beam (explorer lamp)
+  skeleton        THREE.Skeleton of the skin (dispose() it when dropping a throwaway model)
+  setEyes(open)   false = happy closed arcs (^ ^)
+  setMood(sad)    true forces the sad face; false returns to the setFace face
+  setFace(name)   neutral | happy (closed arcs, wide smile) | focus (narrowed, small mouth) | sad (droopy brows,
+                  frown) | surprised (round mouth); cached geometries, nothing allocated per call after the first
+  setGills(t, a)  ripple helper. Exports: buildAxo(morph, hat, opts { vest, accent, tie, headset, boss, clipboard,
+                  cast }), setCarry, measureAxo, studioEnvironment, renderPortrait(canvas, morph, hat, { mode, wave,
+                  vest, face }), CARRY_BUILDERS, axoReady
+  ```
+  `public/lab.html` is the character art reference (cyclorama turntable, expression and step buttons, a close-up strip
+  seen from the floor camera's 50 degree angle, portraits, per-hat size and cost table; `?focus=foreman`, `?spin=1`,
+  `?theme=day`, `?tm=aces|agx|neutral`, `?pose=neutral|happy|focus|sad|surprised|blink|step`; `window.lab.measure()`,
+  `lab.set({ theta, phi, r, t, theme })`, `lab.setPose(name)`).
+- `public/axoanim.js` (visual round 2): every crew and Foreman pose as a pure function over the joint contract.
+  `createAnim(id, P)` per model, `animateWorker(P, A, w, t, dt, k)` / `animateForeman(...)` each frame from
+  scene3d.js. Walk stride phase comes from distance actually moved (feet keep pace on catch-up and hurry), diagonal
+  leg pairs, roll, bob, footfall squash, start lean and stop settle; springs trail tail, gills and head. Idle life
+  (breathing, weight shift, look-arounds, blinks), one gesture per station plus a fallback, story beats (spawn pop,
+  report carry, thinking, break, error droop, hop, exit wave). Variation from `hashId(id)`, never `Math.random`, and
+  nothing reads the camera. Optional joints are guarded. `CLIPS` / `clipPlayer` / `poseClip` drive
+  `public/animlab.html`, the motion reference page (each clip side by side, scrubbable).
+- `public/portrait.js` (visual round 2): UI avatars. One shared offscreen WebGLRenderer renders each look once at
+  256 px (head and shoulders, 3/4 turn, art-bible key and rim lights, framed from the head bounds so hats stay in
+  view); sizes, themes and status pips are 2D finishes on top. `paintPortrait(canvas, spec)` (app.js `paintAvatars`
+  uses it; canvases carry `data-st`, Foreman `data-fm`/`data-face`), `repaintPortraits()` on theme switch,
+  `heroPortrait()`/`stopHero()` for the Saved crew turntable card. Faces follow status via `portraitFace()`.
+  Falls back to `drawAxoPreview` without WebGL. The blueprint (scene2d.js) draws crew as small top-down tokens.
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
   - `LOTS` is where the three floors sit, in meters: building 1 west (a park north and south of it), 2 north-east,

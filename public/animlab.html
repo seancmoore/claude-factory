@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animation Lab</title>
+<link rel="icon" href="claude-factory.ico">
+<style>
+  @font-face { font-family: 'Inter'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(assets/fonts/inter-latin-var.woff2) format('woff2'); }
+  :root { --fg: #ece9f6; --mute: #a9a4c8; --gold: #e2bd6a; --glass: rgba(20, 18, 38, 0.72); }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; color: var(--fg); font: 13px/1.5 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: #191630; overflow: hidden; }
+  .stage { position: fixed; inset: 0; }
+  canvas#c { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  .hud { position: absolute; left: 24px; top: 18px; pointer-events: none; }
+  .hud h1 { margin: 0; font: 600 19px/1.2 Inter, "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -0.01em; }
+  .hud p { margin: 2px 0 0; color: var(--mute); font-size: 12px; }
+  .bar { position: absolute; left: 24px; right: 24px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+  .pill { font: 500 12px Inter, "Segoe UI", sans-serif; color: var(--fg); background: var(--glass); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px; padding: 6px 12px; cursor: pointer; transition: border-color 0.2s, color 0.2s; }
+  .pill:hover { border-color: rgba(226, 189, 106, 0.55); }
+  .pill[aria-pressed="true"] { color: #1b1730; background: var(--gold); border-color: var(--gold); }
+  .tags { position: absolute; inset: 0; pointer-events: none; }
+  .tag { position: absolute; transform: translate(-50%, 0); white-space: nowrap; font: 500 11px Inter, "Segoe UI", sans-serif; color: #d9d5ec;
+    background: var(--glass); backdrop-filter: blur(8px); border-radius: 999px; padding: 1px 9px; }
+  .tag.fm { color: #1b1730; background: var(--gold); }
+  .clock { position: absolute; right: 24px; top: 20px; font: 500 12px ui-monospace, Consolas, monospace; color: var(--mute); }
+  body.bare .bar, body.bare .hud, body.bare .clock { display: none; }
+  body.day { background: #eef1f5; --fg: #2c2840; --mute: #6c6788; --glass: rgba(255, 252, 246, 0.78); }
+  body.day .tag { color: #3a3550; }
+</style>
+</head>
+<body>
+<!-- Animation lab: every crew and Foreman clip from axoanim.js on a cyclorama, seen from 50 degrees above like the floor.
+     ?clip=walk solos a clip, &t=0.25 freezes it at that time (replayed from 0 at 1/60 s, so frames are exact),
+     &strip=6 shows that many copies side by side across one cycle (&span= seconds, default one walk stride),
+     &face= turns them (radians), &theme=day, &sel=1 shows the selection ring, &bare=1 hides the chrome,
+     &old=1 hides the newer joints to check the fallback. -->
+<div class="stage">
+  <canvas id="c"></canvas>
+  <div class="tags" id="tags"></div>
+  <div class="hud"><h1>Animation lab</h1><p id="sub">Every clip, live. Click a clip to solo it, drag to orbit, scroll to zoom.</p></div>
+  <div class="clock" id="clock"></div>
+  <div class="bar" id="bar"></div>
+</div>
+<script type="module">
+import * as THREE from './vendor/three.module.js';
+import { buildAxo, studioEnvironment, setCarry } from './axo3d.js';
+import { CLIPS, clipPlayer, poseClip, dressCrew } from './axoanim.js';
+import { MORPHS } from './sim.js';
+
+const Q = new URLSearchParams(location.search);
+const solo = Q.get('clip');
+const frozen = Q.has('t') ? Number(Q.get('t')) : null;
+const strip = solo ? Math.max(0, Number(Q.get('strip') || 0)) : 0;
+const span = Number(Q.get('span') || 52 / 235);
+const theme = Q.get('theme') === 'day' ? 'day' : 'night';
+if (Q.get('bare') === '1') document.body.classList.add('bare');
+document.body.classList.toggle('day', theme === 'day');
+
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, Math.max(1, devicePixelRatio)));
+renderer.toneMapping = THREE.NeutralToneMapping;
+const scene = new THREE.Scene();
+scene.environment = studioEnvironment(renderer);
+scene.environmentIntensity = 0.4;
+
+// ---- cyclorama: floor sweeping up into a back wall, vertex-painted dusk gradient
+const T = theme === 'day'
+  ? { top: '#c9d3e0', wall: '#dfe4ec', floor: '#e9ecf1', pool: '#ffffff', key: ['#fff6e8', 2.6], rim: ['#ffd9b0', 1.6], fill: ['#c8d4ff', 1.0], hemi: ['#f4f7ff', '#b8ad9c', 0.9] }
+  : { top: '#120f26', wall: '#191630', floor: '#2f2a58', pool: '#4a427e', key: ['#fff0dc', 2.4], rim: ['#ffb98a', 2.2], fill: ['#8f9ad8', 0.9], hemi: ['#8f9ad8', '#1a1630', 0.6] };
+{
+  const prof = [], W = 40, NX = 48;
+  for (let i = 0; i <= 30; i++) prof.push([14 - (i / 30) * 18, 0]);
+  for (let i = 1; i <= 12; i++) { const a = (i / 12) * (Math.PI / 2); prof.push([-4 - Math.sin(a) * 3.5, 3.5 - Math.cos(a) * 3.5]); }
+  for (let i = 1; i <= 6; i++) prof.push([-7.5, 3.5 + (i / 6) * 14]);
+  const pos = [], col = [], idx = [];
+  const top = new THREE.Color(T.top), wall = new THREE.Color(T.wall), fl = new THREE.Color(T.floor), pool = new THREE.Color(T.pool), k = new THREE.Color();
+  for (let j = 0; j < prof.length; j++) for (let i = 0; i <= NX; i++) {
+    const x = -W / 2 + (i / NX) * W, z = prof[j][0], y = prof[j][1];
+    pos.push(x, y, z);
+    k.copy(fl).lerp(wall, THREE.MathUtils.smoothstep(y + Math.max(0, -z - 4) * 0.3, 0, 4.5)).lerp(top, THREE.MathUtils.smoothstep(y, 4, 15));
+    const d = Math.hypot(x / 6, (z - 1) / 4.5, y / 3);
+    k.lerp(pool, 0.5 * Math.exp(-d * d * 1.3));
+    col.push(k.r, k.g, k.b);
+  }
+  for (let j = 0; j < prof.length - 1; j++) for (let i = 0; i < NX; i++) { const a = j * (NX + 1) + i, b = a + NX + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, dithering: true })));
+}
+const key = new THREE.DirectionalLight(T.key[0], T.key[1]); key.position.set(-3.2, 6.5, 5.5);
+const rim = new THREE.DirectionalLight(T.rim[0], T.rim[1]); rim.position.set(3, 4, -6);
+const fill = new THREE.DirectionalLight(T.fill[0], T.fill[1]); fill.position.set(6, 2.5, 3);
+scene.add(key, rim, fill, new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemi[2]));
+
+// ---- the cast: one axolotl per clip (or one clip, or a strip of one clip over time)
+const morphs = Object.keys(MORPHS);
+const hats = ['hardhat', 'beanie', 'explorer', 'cap', 'beret', 'visor', 'antenna', 'chef', 'bucket', 'flower', 'party', 'none', 'tophat'];
+const names = solo ? [solo] : Q.get('clips') ? Q.get('clips').split(',').filter((n) => CLIPS[n]) : Object.keys(CLIPS);
+const cast = [];
+const count = strip || names.length;
+const cols = strip ? strip : solo ? 1 : Number(Q.get('cols')) || (names.length > 12 ? 5 : 4);
+const gap = strip ? 0.62 : 1.1;
+const faceY = Q.has('face') ? Number(Q.get('face')) : null;
+for (let i = 0; i < count; i++) {
+  const name = strip ? solo : names[i];
+  const C = CLIPS[name] || {};
+  const fm = !!C.foreman;
+  const morph = morphs[(i * 5) % morphs.length];
+  const P = fm ? buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' })
+    : buildAxo(strip ? 'pink' : morph, strip ? 'hardhat' : hats[i % hats.length], { accent: MORPHS[strip ? 'pink' : morph].ui });
+  dressCrew(P, THREE);
+  if (Q.get('old') === '1') { delete P.body; delete P.tailTip; delete P.setFace; }
+  P.ring.visible = Q.get('sel') === '1';
+  const col = i % cols, row = Math.floor(i / cols), rows = Math.ceil(count / cols);
+  P.root.position.set((col - (cols - 1) / 2) * gap, 0, (row - (rows - 1) / 2) * gap * 1.15);
+  const walky = /walk|hurry|carry|startstop/.test(name);
+  P.root.rotation.y = faceY != null ? faceY : walky ? 0.75 : 0;
+  scene.add(P.root);
+  const tag = document.createElement('div');
+  tag.className = 'tag' + (fm ? ' fm' : '');
+  tag.textContent = strip ? `t ${((frozen || 0) + (i * span) / strip).toFixed(3)} s` : C.label || name;
+  document.getElementById('tags').appendChild(tag);
+  const scale = fm ? (solo ? 1.55 : 1.15) : 1;
+  cast.push({ P, name, tag, scale, player: clipPlayer(P, name, 'lab' + i), t0: strip ? (i * span) / strip : 0 });
+}
+
+// ---- camera: 50 degrees above the floor, framing the whole cast
+const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 80);
+let theta = 0, phi = (40 * Math.PI) / 180;
+const target = new THREE.Vector3(0, solo && !strip ? 0.28 : 0.15, solo ? 0 : 0.35);
+let r = 6;
+function frame() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const width = cols * gap + 0.4, depth = Math.ceil(count / cols) * gap * 1.15 + 0.6;
+  const tanH = Math.tan((camera.fov * Math.PI) / 360);
+  r = Math.max(width / (2 * tanH * camera.aspect), (depth * Math.sin(phi) + 0.9) / (2 * tanH)) * 1.12;
+  if (solo && !strip) r = 2.0;
+  r *= Number(Q.get('zoom')) || 1;
+}
+if (Q.has('r')) r = Number(Q.get('r'));
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', (e) => { if (!drag) return; theta -= (e.clientX - drag.x) * 0.008; phi = Math.max(0.2, Math.min(1.5, phi - (e.clientY - drag.y) * 0.006)); drag = { x: e.clientX, y: e.clientY }; });
+for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { drag = null; });
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); r = Math.max(0.6, Math.min(20, r * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+addEventListener('resize', () => { const keep = r; frame(); if (Q.has('r')) r = keep; });
+frame();
+if (Q.has('r')) r = Number(Q.get('r'));
+
+// ---- clip buttons
+const bar = document.getElementById('bar');
+const mk = (label, href, on) => { const b = document.createElement('button'); b.className = 'pill'; b.textContent = label; b.setAttribute('aria-pressed', String(on)); b.onclick = () => { location.search = href; }; bar.appendChild(b); };
+mk('All clips', '', !solo);
+for (const [n, C] of Object.entries(CLIPS)) mk(C.label, '?clip=' + n + (theme === 'day' ? '&theme=day' : ''), n === solo);
+if (solo) document.getElementById('sub').textContent = (CLIPS[solo] || {}).label + (frozen != null ? ` frozen at ${frozen} s` : ', live') + (strip ? `, ${strip} frames over ${span.toFixed(3)} s` : '');
+
+// ---- run
+const v3 = new THREE.Vector3();
+const tagBox = document.getElementById('tags');
+function placeTags() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  for (const c of cast) {
+    v3.set(0, -0.02, 0.26).applyMatrix4(c.P.root.matrixWorld).project(camera);
+    c.tag.style.left = ((v3.x + 1) / 2) * w + 'px'; c.tag.style.top = ((1 - v3.y) / 2) * h + 6 + 'px';
+  }
+}
+function place() {
+  camera.position.set(target.x + r * Math.sin(phi) * Math.sin(theta), target.y + r * Math.cos(phi), target.z + r * Math.sin(phi) * Math.cos(theta));
+  camera.lookAt(target);
+}
+if (frozen != null) {
+  for (const c of cast) {
+    const pl = poseClip(c.P, c.name, frozen + c.t0, 'lab' + cast.indexOf(c));
+    c.player = pl;
+  }
+}
+// carried props: the scene calls setCarry from w.carry; the lab reads it off the player's fake worker
+const syncCarry = (c) => { const w = c.player.w; if (w) setCarry(c.P, w.carry || null); };
+let last = null, clock = 0;
+const clockEl = document.getElementById('clock');
+renderer.setAnimationLoop((ms) => {
+  const now = ms / 1000, dt = last == null ? 1 / 60 : Math.min(0.05, now - last); last = now;
+  if (frozen == null) { clock += dt; for (const c of cast) c.player.step(clock + c.t0, dt); }
+  for (const c of cast) { if (c.scale !== 1) c.P.root.scale.setScalar(c.scale); syncCarry(c); }
+  clockEl.textContent = (frozen != null ? frozen : clock).toFixed(2) + ' s';
+  place();
+  renderer.render(scene, camera);
+  placeTags();
+});
+window.animlab = { cast, camera, scene };
+</script>
+</body>
+</html>

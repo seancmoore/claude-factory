@@ -38,13 +38,20 @@
   .row { display: flex; flex-wrap: wrap; gap: 12px; }
   .row canvas { width: 76px; height: 76px; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #3a3466, #241f45 70%); }
   .row canvas.full { width: 124px; height: 156px; border-radius: 18px; background: radial-gradient(ellipse at 50% 35%, #3a3466, #221d42 75%); }
+  .poses { position: absolute; left: 24px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .poses .pill { padding: 5px 12px; }
+  .close { position: relative; height: 300px; border-radius: 18px; overflow: hidden; }
+  .close canvas { display: block; width: 100%; height: 100%; }
+  .close span { position: absolute; left: 16px; top: 12px; font-size: 11.5px; color: #5a4a3c; }
   pre#box { margin: 0; padding: 14px 18px; border-radius: 16px; background: rgba(255, 255, 255, 0.035); color: var(--mute); font: 11.5px/1.65 ui-monospace, Consolas, monospace; display: inline-block; }
 </style>
 </head>
 <body>
 <!-- Character art reference: the 3D crew on a studio cyclorama (turntable + line-up), the Hiring hall portraits, and the
      size and draw cost of every hat. Open /lab.html; ?focus=foreman frames the Foreman; ?spin=1 starts the turntable;
-     ?theme=day uses the day lighting; ?tm=aces|agx|neutral picks the tone mapping. -->
+     ?theme=day uses the day lighting; ?tm=aces|agx|neutral picks the tone mapping; ?pose=neutral|happy|focus|sad|
+     surprised|blink|step sets every face (setFace / setEyes) or walks the four leg pivots. The close-up strip shows
+     the crew from the floor camera's angle (about 50 degrees down). -->
 <div class="stage">
   <canvas id="c"></canvas>
   <div class="tags off" id="tags"></div>
@@ -54,8 +61,11 @@
     <button class="pill" id="bTheme" aria-pressed="false">Day light</button>
     <button class="pill" id="bTags" aria-pressed="false">Names</button>
   </div>
+  <div class="poses" id="poses"></div>
 </div>
 <main>
+  <h2>Floor camera close-up</h2>
+  <div class="close"><canvas id="cc"></canvas><span>About 50 degrees down, as the factory floor sees them</span></div>
   <h2>Portraits</h2>
   <div class="row" id="heads"></div>
   <div class="row" id="fulls" style="margin-top:12px"></div>
@@ -165,6 +175,7 @@ hats.forEach((h, i) => {
 
 // Footprint and cost of each hat at scale 1, in floor pixels (100 px = 1 m). The floor allows half 30, front 30, back 26.
 const px = (v) => String(Math.round(Math.abs(v) * 1000) / 10).padStart(5);
+// budget (CLAUDE.md): about 10.3k triangles and 12 draws a worker (+15 % per round), the Foreman 1.5x
 window.lab = { crew, measure: () => [{ hat: 'foreman', ...measureAxo(fore) }, ...hats.map((h, i) => ({ hat: h, ...measureAxo(crew[i + 1]) }))] };
 document.getElementById('box').textContent = 'hat        half  front   back  draws  triangles\n' + window.lab.measure().map((m) =>
   `${m.hat.padEnd(9)} ${px(Math.max(-m.x[0], m.x[1]))} ${px(m.z[1])} ${px(m.z[0])} ${String(m.meshes).padStart(6)} ${String(m.tris).padStart(10)}`).join('\n');
@@ -216,12 +227,70 @@ let last = 0;
 renderer.setAnimationLoop((ms) => {
   const t = ms / 1000, dt = Math.min(0.1, t - last); last = t;
   if (spin && !drag) theta += dt * 0.18;
-  for (const p of crew) { p.setGills(t * 3, 0.15); p.tail.rotation.y = Math.sin(t * 2) * 0.25; }
+  for (const p of crew) { p.setGills(t * 3, 0.15); p.tail.rotation.y = Math.sin(t * 2) * 0.25; p.tailTip.rotation.y = Math.sin(t * 2 - 0.8) * 0.3; }
+  for (const p of closeCrew) { p.setGills(t * 3, 0.12); p.tail.rotation.y = Math.sin(t * 2 + 1) * 0.25; }
+  stepLegs(crew, t); stepLegs(closeCrew, t);
   camera.position.set(cam.t.x + cam.r * Math.sin(phi) * Math.sin(theta), cam.t.y + cam.r * Math.cos(phi), cam.t.z + cam.r * Math.sin(phi) * Math.cos(theta));
   camera.lookAt(cam.t);
   renderer.render(scene, camera);
+  cr.render(cs, ccam);
   placeTags();
 });
+
+// ---- poses: expressions through setFace / setEyes, and a walk cycle on the four leg pivots
+const POSES = ['neutral', 'happy', 'focus', 'sad', 'surprised', 'blink', 'step'];
+let pose = POSES.includes(Q.get('pose')) ? Q.get('pose') : 'neutral';
+const poseBox = document.getElementById('poses');
+for (const p of POSES) { const b = document.createElement('button'); b.className = 'pill'; b.dataset.p = p; b.textContent = p[0].toUpperCase() + p.slice(1); b.onclick = () => setPose(p); poseBox.appendChild(b); }
+function applyPose(list) {
+  for (const p of list) {
+    p.setFace(pose === 'blink' || pose === 'step' ? 'neutral' : pose);
+    p.setEyes(pose !== 'blink');
+    if (pose !== 'step') for (const l of p.legs) l.rotation.x = 0;
+  }
+}
+function setPose(p) { pose = p; applyPose(crew); applyPose(closeCrew); for (const b of poseBox.children) b.setAttribute('aria-pressed', String(b.dataset.p === pose)); }
+// diagonal pairs step together: front-left with back-right, front-right with back-left
+const STEP = [0, Math.PI, Math.PI, 0];
+function stepLegs(list, t) { if (pose !== 'step') return; for (const p of list) p.legs.forEach((l, i) => { l.rotation.x = Math.sin(t * 7 + STEP[i]) * 0.55; }); }
+window.lab.setPose = setPose;
+
+// ---- close-up strip: a second small renderer, the crew on a dusk floor seen from about 50 degrees down
+const cc = document.getElementById('cc');
+const cr = new THREE.WebGLRenderer({ canvas: cc, antialias: true });
+cr.setPixelRatio(Math.min(2, Math.max(1.25, devicePixelRatio)));
+cr.toneMapping = renderer.toneMapping;
+const cs = new THREE.Scene();
+cs.environment = studioEnvironment(cr); // its own copy: a PMREM texture cannot cross WebGL contexts
+cs.environmentIntensity = 0.4;
+const cfloor = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ color: '#d9cbb8', roughness: 0.85 }));
+cfloor.rotation.x = -Math.PI / 2; cs.add(cfloor);
+const ck = new THREE.DirectionalLight('#ffe2bf', 2.2); ck.position.set(-2, 5, 3);
+const cfill = new THREE.HemisphereLight('#8f9ad8', '#3a3046', 1.1);
+cs.add(ck, cfill);
+const closeSet = [['pink', 'hardhat'], ['blue', 'explorer'], ['mint', 'beret'], ['lavender', 'beanie'], ['wild', 'cap'], ['copper', 'visor'], ['snow', 'party']];
+const closeCrew = closeSet.map(([m, h], i) => {
+  const p = buildAxo(m, h, { accent: MORPHS[m].ui });
+  p.root.position.set((i - (closeSet.length - 1) / 2) * 0.62, 0, i % 2 ? 0.25 : 0);
+  p.root.rotation.y = (i % 3 - 1) * 0.35;
+  cs.add(p.root);
+  return p;
+});
+const cf = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
+cf.root.scale.setScalar(1.25); cf.root.position.set(2.5, 0, -0.35); cf.root.rotation.y = -0.4; cs.add(cf.root); closeCrew.push(cf);
+const ccam = new THREE.PerspectiveCamera(22, 1, 0.05, 40);
+function closeTheme() {
+  const day = theme === 'day';
+  cfloor.material.color.set(day ? '#e7dccb' : '#cdbda8');
+  cs.background = new THREE.Color(day ? '#dfe4ec' : '#211d3d');
+  ck.intensity = day ? 2.6 : 2.0; cfill.color.set(day ? '#f4f7ff' : '#8f9ad8'); cfill.intensity = day ? 1.4 : 0.9;
+}
+function closeSize() { const w = cc.clientWidth, h = cc.clientHeight; cr.setSize(w, h, false); ccam.aspect = w / h; ccam.updateProjectionMatrix(); }
+const EL50 = (50 * Math.PI) / 180;
+ccam.position.set(0, 0.3 + Math.sin(EL50) * 3.4, 0.1 + Math.cos(EL50) * 3.4); ccam.lookAt(0, 0.3, 0.1);
+addEventListener('resize', closeSize); closeSize();
+document.getElementById('bTheme').addEventListener('click', closeTheme); closeTheme();
+setPose(pose);
 
 // ---- the Hiring hall portraits (same renderer the app uses)
 for (const m of morphs) {

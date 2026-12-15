@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
-import { Scene2D, drawAxoPreview } from './scene2d.js';
-import { renderPortrait } from './axo3d.js';
+import { Scene2D } from './scene2d.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint } from './portrait.js';
 import { md, esc } from './md.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
@@ -504,7 +504,7 @@ function panelApply(tr, ev) {
       S.order.push(w.id);
       const parent = w.parent && S.workers.get(w.parent);
       const role = hire ? `${esc(hire.title || 'saved worker')} <span class="star" title="Saved worker">★</span>` : esc(w.type);
-      logEntry('hire', `${avatarHtml(w)}<div class="line"><b>${parent ? esc(parent.name) + ' hired' : hire ? 'Rehired' : 'Hired'} ${esc(w.name)}</b> <span class="muted">· ${role}</span><span class="sub">${esc(w.description)}</span></div>`, () => selectWorker(w.id));
+      logEntry('hire', `${avatarHtml(w, 'working')}<div class="line"><b>${parent ? esc(parent.name) + ' hired' : hire ? 'Rehired' : 'Hired'} ${esc(w.name)}</b> <span class="muted">· ${role}</span><span class="sub">${esc(w.description)}</span></div>`, () => selectWorker(w.id));
       if (!w.parent) S.foreman.items.push({ kind: 'hire', workerId: w.id, t: ev.t });
       ticker(`${hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
       cue('hire');
@@ -838,7 +838,7 @@ function renderRoster(working, st) {
     }
     const cls = `wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}`;
     if (c.cls !== cls) { c.el.className = cls; c.cls = cls; }
-    const head = `<div class="row1"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? ' <span class="star" title="Saved worker">★</span>' : ''}</div><div class="ty">${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}</div></div><span class="st ${esc(w.status)}">${w.status === 'working' ? 'working' : w.status === 'completed' ? 'done' : esc(w.status)}</span></div>`;
+    const head = `<div class="row1"><canvas class="av" ${avAttrs(w)}></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? ' <span class="star" title="Saved worker">★</span>' : ''}</div><div class="ty">${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}</div></div><span class="st ${esc(w.status)}">${w.status === 'working' ? 'working' : w.status === 'completed' ? 'done' : esc(w.status)}</span></div>`;
     if (setHTML(c.headEl, head)) paintAvatars(c.headEl);
     const tools = w.tools.filter((t) => t.kind === 'tool');
     const mini = tools.slice(-24).map((t) => `<i style="flex:1;background:${(STATIONS[t.station] || STATIONS.switchboard).tint};opacity:${t.status === 'error' ? 0.35 : 0.9}"></i>`).join('');
@@ -856,20 +856,25 @@ function renderRoster(working, st) {
   }
 }
 
-// Crew pictures are renders of the 3D model (axo3d.js); the 2D drawing is the fallback without WebGL.
-function portrait(c, morph, hat, o = {}) {
-  if (renderPortrait(c, morph, hat || 'hardhat', o)) return;
-  drawAxoPreview(c, morph, hat || 'hardhat', o.mode === 'head' ? { zoom: 1.45 } : { zoom: 1, wave: o.wave });
+// Crew pictures are trading-card portraits of the 3D model (portrait.js: one shared renderer, cached, queued);
+// it falls back to the 2D drawing without WebGL. A canvas.av carries its look in data attributes: morph, hat,
+// st (worker status: picks the face and the done/failed pip) and fm (the Foreman's suit and headset).
+const AV_SIZE = { big: 56, log: 30, stack: 26, tpl: 72 };
+function avSize(c) {
+  if (c.clientWidth) return c.clientWidth;
+  for (const k in AV_SIZE) if (c.classList.contains(k)) return AV_SIZE[k];
+  return 32;
 }
 function paintAvatars(root) {
   for (const c of root.querySelectorAll('canvas.av')) {
-    if (c.dataset.painted === c.dataset.morph + '|' + c.dataset.hat) continue;
-    portrait(c, c.dataset.morph, c.dataset.hat, { mode: 'head' });
-    c.dataset.painted = c.dataset.morph + '|' + c.dataset.hat;
+    const d = c.dataset;
+    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', size: avSize(c) });
   }
 }
 const hatOf = (w) => w.hat || HAT_OF_TYPE[w.type] || 'hardhat';
-const avatarHtml = (w) => `<canvas class="av log" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas>`;
+const avAttrs = (w, status = w.status) => `data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"`;
+const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
+const FOREMAN_AV = 'class="av big fm" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"';
 
 function renderStatus() {
   const pill = $('statusPill');
@@ -991,7 +996,7 @@ function renderWorkerDetail(box, w, openIds) {
   const report = w.report || w.summary;
   const cost = !S.meta?.demo && w.usage.length ? workerCost(w) : null;
   const html = `
-    <div class="dh"><canvas class="av big" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas>
+    <div class="dh"><canvas class="av big" ${avAttrs(w)}></canvas>
       <div style="flex:1;min-width:0"><h2>${esc(w.name)}${w.hire ? ' <span class="star">★</span>' : ''}</h2><span class="muted">${esc(w.hire ? (w.title || w.type) + ' · saved worker' : w.type)} · ${w.status === 'working' ? 'on the floor' : w.status === 'completed' ? 'clocked out' : esc(w.status)}</span></div>
       <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
     <div class="dbody">
@@ -1028,12 +1033,12 @@ function renderForemanDetail(box, openIds) {
   const tl = timelineHtml(S.foreman.items, openIds);
   const costText = f.cost == null ? '–' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ' · ' + Math.round(f.share * 100) + '%' : ''}`;
   const html = `
-    <div class="dh"><canvas class="av big" data-morph="gold" data-hat="crown"></canvas>
+    <div class="dh"><canvas ${FOREMAN_AV}></canvas>
       <div style="flex:1;min-width:0"><h2>Foreman</h2><span class="muted">Main agent${f.model ? ' · ' + esc(f.model) : ''} · ${esc(f.status)}</span></div>
       <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
     <div class="dbody">
       <div class="kv"><div><span>Turns</span><b>${f.turns || 0}</b></div><div><span>Tools</span><b>${f.tools.length}</b></div><div><span>Tokens</span><b>${f.tokens ? fmtNum(f.tokens) : '…'}</b></div><div title="His own share of the shift cost; the rest went to the crew"><span>Cost share</span><b>${costText}</b></div></div>
-      <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="sv-row">${f.hired.map((w) => `<div class="sv-h" data-w="${esc(w.id)}" style="cursor:pointer" title="Open ${esc(w.name)}"><canvas class="av" data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}"></canvas><span><b>${esc(w.name)}</b><small>${esc(w.status === 'working' ? w.description : w.status === 'completed' ? 'done · ' + w.description : w.status + ' · ' + w.description)}</small></span></div>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
+      <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="sv-row">${f.hired.map((w) => `<div class="sv-h" data-w="${esc(w.id)}" style="cursor:pointer" title="Open ${esc(w.name)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b><small>${esc(w.status === 'working' ? w.description : w.status === 'completed' ? 'done · ' + w.description : w.status + ' · ' + w.description)}</small></span></div>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
       <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
     </div>`;
@@ -1491,8 +1496,33 @@ function renderHall() {
   paintPreviews(body);
 }
 function paintPreviews(root) {
-  for (const c of root.querySelectorAll('canvas.pv')) portrait(c, c.dataset.morph, c.dataset.hat, { mode: c.clientWidth >= 90 ? 'full' : 'head', wave: c.dataset.wave === '1' });
+  const hc = root.querySelector('canvas.hero-cv');
+  if (hc) heroPortrait(hc, { morph: hc.dataset.morph, hat: hc.dataset.hat, face: 'happy', wave: hc.dataset.wave === '1' });
+  paintHeroTint();
   paintAvatars(root);
+}
+// The hero card behind the live figure takes a soft tint of the worker's colour (re-tinted on a theme switch).
+function paintHeroTint() {
+  const card = document.querySelector('#hallBody .hero-card');
+  if (!card) return;
+  const T = portraitTint(card.dataset.morph);
+  card.style.setProperty('--h-hi', T.hi); card.style.setProperty('--h-mid', T.mid); card.style.setProperty('--h-lo', T.lo);
+}
+// Point the hero at another look (colour or hat picked, a template hovered) without rebuilding the hall.
+function setHero(morph, hat, name, role) {
+  const card = document.querySelector('#hallBody .hero-card'), hc = card && card.querySelector('canvas.hero-cv');
+  if (!hc) return;
+  card.dataset.morph = hc.dataset.morph = morph; hc.dataset.hat = hat;
+  heroPortrait(hc, { morph, hat, face: 'happy', wave: hc.dataset.wave === '1' });
+  paintHeroTint();
+  if (name != null) card.querySelector('.hero-name').textContent = name;
+  if (role != null) card.querySelector('.hero-role').textContent = role;
+}
+// A factory's crew as an overlapping row of portraits (five at most, then a count).
+function crewStack(ids) {
+  const hires = ids.map((id) => S.crew.hires.find((h) => h.id === id)).filter(Boolean);
+  if (!hires.length) return '';
+  return `<span class="stack" aria-hidden="true">${hires.slice(0, 5).map((h) => `<canvas class="av stack" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas>`).join('')}${hires.length > 5 ? `<em>+${hires.length - 5}</em>` : ''}</span>`;
 }
 
 function renderFactories(body) {
@@ -1503,7 +1533,7 @@ function renderFactories(body) {
   body.innerHTML = `
     <div class="hall-split">
       <div class="hall-list">
-        ${C.profiles.map((x) => `<button class="hl-item ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic">${esc(x.icon)}</span><span><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved workers` : 'Built-in workers only'}${x.id === opt.profile.value ? ' · in use' : ''}</small></span></button>`).join('')}
+        ${C.profiles.map((x) => `<button class="hl-item ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic">${esc(x.icon)}</span><span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved workers` : 'Built-in workers only'}${x.id === opt.profile.value ? ' · in use' : ''}</small></span>${crewStack(x.crew)}</button>`).join('')}
         <button class="hl-item add" data-p="__new"><span class="ic">＋</span><span><b>New factory</b><small>e.g. Personal shopping, Research desk</small></span></button>
         <button class="hl-item add ask" data-ask="factory"><span class="ic">✨</span><span><b>Ask the foreman to build one</b><small>Describe the job, it designs the crew</small></span></button>
         <div class="hall-note">With <b>✨ Auto</b> selected in the terminal, every saved worker is on call and the foreman picks the right factory for each order.</div>
@@ -1598,29 +1628,36 @@ function renderCrewTab(body) {
     hall.dirty = false;
     renderHall();
   }));
+  body.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('mouseenter', () => { const t = TEMPLATES[+b.dataset.tpl]; setHero(t.color, t.hat, t.name, t.title); }));
   body.querySelectorAll('[data-tpl]').forEach((b) => (b.onclick = () => { if (hall.dirty && !confirmDiscard('row')) return; hall.warned = false; hall.hireId = '__new'; hall.draft = blankHire(TEMPLATES[+b.dataset.tpl]); hall.dirty = false; renderHall(); }));
   if (editing) bindHireEditor(editing);
 }
 function crewIntro() {
+  const t = TEMPLATES[0];
   return `<div class="crew-intro">
-    <canvas class="pv" data-morph="blue" data-hat="hardhat" data-zoom="1" data-wave="1" style="width:120px;height:120px"></canvas>
-    <h3>Workers for rehire</h3>
-    <p>A saved worker keeps their name, look and working style between shifts. Add them to a factory and the foreman rehires them whenever their specialty fits. For example, a personal shopping factory can always send <b>Penny the stingy shopper</b> to find the lowest price.</p>
-    <div class="tpl-row">${TEMPLATES.map((t, i) => `<button class="tpl" data-tpl="${i}"><canvas class="pv" data-morph="${t.color}" data-hat="${t.hat}" style="width:44px;height:44px"></canvas><span><b>${esc(t.name)}</b><small>${esc(t.title)}</small></span></button>`).join('')}</div>
+    ${heroCard(t.color, t.hat, `<span class="hero-kicker">Workers for rehire</span>
+      <div class="hero-name">${esc(t.name)}</div><div class="hero-role">${esc(t.title)}</div>
+      <p>A saved worker keeps their name, look and working style between shifts. Add them to a factory and the foreman rehires them whenever their specialty fits. For example, a personal shopping factory can always send <b>Penny the stingy shopper</b> to find the lowest price.</p>`)}
+    <div class="tpl-h">Start from a template</div>
+    <div class="tpl-row">${TEMPLATES.map((t, i) => `<button class="tpl" data-tpl="${i}"><canvas class="av tpl" data-morph="${t.color}" data-hat="${t.hat}" data-face="happy"></canvas><span><b>${esc(t.name)}</b><small>${esc(t.title)}</small></span></button>`).join('')}</div>
+  </div>`;
+}
+// The Hiring hall's trading card: a live figure on the left, the worker's name, role and look on the right.
+function heroCard(morph, hat, info, id = '') {
+  return `<div class="hero-card" data-morph="${esc(morph)}">
+    <div class="hero-stage"><canvas class="hero-cv" ${id ? `id="${id}"` : ''} data-morph="${esc(morph)}" data-hat="${esc(hat)}" data-wave="1"></canvas></div>
+    <div class="hero-info">${info}</div>
   </div>`;
 }
 function hireEditor(h, factories) {
   const morphs = Object.keys(MORPHS);
   const isNew = hall.hireId === '__new';
   return `
-    <div class="hire-top">
-      <canvas class="pv" id="hePreview" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}" data-zoom="1" data-wave="1" style="width:120px;height:120px"></canvas>
-      <div class="grow">
-        <div class="frow"><label class="field grow"><span>Name</span><input id="heName" value="${esc(h.name)}" maxlength="30"></label><label class="field grow"><span>Role</span><input id="heTitle" value="${esc(h.title)}" maxlength="60" placeholder="e.g. Stingy shopper"></label></div>
+    ${heroCard(h.color, h.hat, `<span class="hero-kicker">${isNew ? 'New hire' : 'Saved worker'}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires}×` : ''}</span>
+        <div class="hero-name">${esc(h.name || 'New worker')}</div><div class="hero-role">${esc(h.title || 'No role yet')}</div>
         <div class="field"><span>Color</span><div class="swatches">${morphs.map((m) => `<button class="sw ${h.color === m ? 'on' : ''}" data-m="${m}" title="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
-        <div class="field"><span>Hat</span><div class="chips">${Object.entries(HAT_LABEL).map(([k, v]) => `<button class="chipb ${h.hat === k ? 'on' : ''}" data-hat="${k}">${v}</button>`).join('')}</div></div>
-      </div>
-    </div>
+        <div class="field"><span>Hat</span><div class="chips">${Object.entries(HAT_LABEL).map(([k, v]) => `<button class="chipb ${h.hat === k ? 'on' : ''}" data-hat="${k}">${v}</button>`).join('')}</div></div>`, 'hePreview')}
+    <div class="frow"><label class="field grow"><span>Name</span><input id="heName" value="${esc(h.name)}" maxlength="30"></label><label class="field grow"><span>Role</span><input id="heTitle" value="${esc(h.title)}" maxlength="60" placeholder="e.g. Stingy shopper"></label></div>
     <label class="field"><span>Hire them for <em class="muted">· the foreman reads this to decide when to rehire</em></span><textarea id="heWhen" rows="2" placeholder="e.g. Finding the lowest real price for something.">${esc(h.when)}</textarea></label>
     <label class="field"><span>Working style <em class="muted">· their personality and rules</em></span><textarea id="heStyle" rows="5" placeholder="e.g. You are extremely frugal. Always check coupon codes and refurbished options. Report the price with shipping and tax.">${esc(h.style)}</textarea></label>
     <div class="frow">
@@ -1639,10 +1676,12 @@ function hireEditor(h, factories) {
 }
 function bindHireEditor(h) {
   const isNew = hall.hireId === '__new';
-  const repaint = () => { const c = $('hePreview'); c.dataset.morph = h.color; c.dataset.hat = h.hat; portrait(c, h.color, h.hat, { mode: 'full', wave: true }); };
+  const repaint = () => setHero(h.color, h.hat);
+  const card = document.querySelector('#hallBody .hero-card');
+  const showName = () => { card.querySelector('.hero-name').textContent = h.name.trim() || 'New worker'; card.querySelector('.hero-role').textContent = h.title.trim() || 'No role yet'; };
   const mark = markHallDirty;
-  $('heName').oninput = () => { h.name = $('heName').value; if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify($('heTitle').value || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
-  $('heTitle').oninput = () => { h.title = $('heTitle').value; if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify(h.title || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
+  $('heName').oninput = () => { h.name = $('heName').value; showName(); if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify($('heTitle').value || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
+  $('heTitle').oninput = () => { h.title = $('heTitle').value; showName(); if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify(h.title || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
   $('heId').oninput = () => { $('heId').dataset.touched = '1'; h.id = slugify($('heId').value); mark(); };
   $('heWhen').oninput = () => { h.when = $('heWhen').value; mark(); };
   $('heStyle').oninput = () => { h.style = $('heStyle').value; mark(); };
@@ -1720,7 +1759,9 @@ $('rotL').onclick = () => scene3d && scene3d.rotateBy(Math.PI / 4);
 $('rotR').onclick = () => scene3d && scene3d.rotateBy(-Math.PI / 4);
 $('viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) setView(b.dataset.v); });
 function setTheme(t) {
+  const was = document.documentElement.dataset.theme;
   document.documentElement.dataset.theme = t;
+  if (was && was !== t) { repaintPortraits(); paintHeroTint(); }
   views.call('setTheme', t);
   $('btnTheme').textContent = t === 'night' ? '☾' : '☀';
   store.set('theme', t);

@@ -85,10 +85,36 @@ Saturation ceiling: no surface (excluding status lights, screens and axolotl ski
 
 ## 6. Characters
 
-- Axolotls are the stars: soft subsurface-looking skin (MeshPhysical sheen + slight transmission look via emissive
-  rim), big glossy eyes, blush, gills with a gradient. Each worker has a distinct silhouette via hat.
+- **Target:** a vinyl collectible (Pop Mart / Tokidoki line-up, Animal Crossing villager finish) of a leucistic
+  axolotl. Original characters only.
+- **Head:** wide and flat-topped, about 1.35:1 width to height, a slightly flattened face, a wide gentle smile. Never
+  a ball. **Eyes** set wide toward the sides: glossy dark bead, subtle dark-brown iris ring, two catch-lights (upper
+  left large, lower right small) so they read at 20 px. Face lines (smile, brows, closed-eye arcs) are matte ink with
+  round caps, never glossy.
+- **Expressions:** neutral, happy (closed ^ ^ arcs and a wide smile), focus (narrowed eyes, small mouth), sad (inner
+  brow ends raised, frown; never angry slits), surprised (round mouth). A blink is the happy arc.
+- **Gills:** three thick rounded stalks a side, fanned up and back so they read as a crown from above, each with a
+  plump feathery fringe of rounded filaments; body colour at the base to the gill colour at the tips, faint emissive
+  glow. No spiky combs.
+- **Body:** soft pear, belly lighter than the back; short stubby arms with mitten hands resting forward; four short
+  legs with rounded mitten feet and four nub toes (no rakes); a laterally flat tail with a pale fin ridge that shows
+  behind the body.
+- **Skin:** clean clay with a faint warm subsurface tint and the fresnel rim. Speckles only on spotted morphs (wild,
+  copper, melanoid), fine and on the back only. Every other morph is clean pastel; copper and wild are lifted toward
+  pastel too (no muddy browns).
+- **Uniform:** crew wear soft overalls in the role colour (bib, straps, darker hem, a stitched pocket patch, two cream
+  buttons). No badges.
+- **Hats:** about 10 % smaller than the head would suggest, matte (roughness 0.6 or more), each with a contrasting
+  band or brim edge so it reads from above, tilted back about 12 degrees so the eyes stay visible from the floor
+  camera. Hats that wrap the head (visor, flower crown, bucket) are built to fit it.
+- **Foreman:** clearly the boss: about 1.3x the body volume, waistcoat with satin lapels over a white shirt, flat
+  shaped tie, gold buttons, clipboard, headset, and a crown with five soft rounded points, pearl tips, gem studs and a
+  velvet cap filling the inside (never an empty ring from above), worn at a slight angle. Gold is his alone (rule 5).
 - Every axolotl gets a soft contact shadow and a faint rim light so it pops off any floor colour.
 - Scale: at the default camera an axolotl is at least 22 px tall at 1600 x 1000.
+- Cost: about 10.3k triangles and 12 draws a worker at most (the model uses 7 to 9 draws: one skinned mesh for body,
+  limbs and tail), the Foreman 1.5x. Judge every change in `lab.html` at night and in day light, and in its close-up
+  strip from the floor camera's angle.
 
 ## 7. UI chrome (HTML overlay)
 
@@ -124,3 +150,6 @@ harder to read, and tests are green.
 ## Changes
 
 - 2026-12-14 round 1: first version.
+- 2026-12-14 round 2: section 6 rewritten for the collectible re-model (head, eyes, expressions, gills, body, skin,
+  overalls, hat rules, Foreman). Hats may be satin gold only on the Foreman's crown (roughness 0.42, below rule 4's
+  0.55): matte gold reads brown under the dusk light.

@@ -5,7 +5,9 @@ adding more are in `docs/ART_BIBLE.md` section 8 (CC0, MIT, OFL, or CC-BY with a
 `public/assets/<area>/`; addons under `public/vendor/addons/`). Everything else in `public/` (the axolotls, their skin,
 hats and portraits, the canvas textures in `textures.js`, the sounds, the lab cyclorama) is generated in code.
 
-Last updated: visual round 1 (2026-12-14).
+Last updated: visual round 2 (2026-12-14). The round 2 crew re-model (`public/axo3d.js`, `public/lab.html`) added no
+files: head, body, limbs, gills, outfits, hats, skin texture and face are all generated in code, and no third-party
+model, texture or reference image was downloaded for it.
 
 ## Fonts
 

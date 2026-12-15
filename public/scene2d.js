@@ -219,7 +219,7 @@ export class Scene2D {
     let best = null, bd = 26 * (this.sk || 1);
     for (const w of this.workers.values()) {
       if (w.gone || w.state === 'hidden') continue;
-      const d = Math.hypot(w.x - p.x, w.y - 18 * (this.sk || 1) - p.y);
+      const d = Math.hypot(w.x - p.x, w.y - TOKEN.lift * (this.sk || 1) - p.y);
       if (d < bd) { bd = d; best = w.id; }
     }
     if (!best && Math.hypot(FOREMAN_POS.x - p.x, FOREMAN_POS.y - 20 - p.y) < 34) best = 'foreman';
@@ -369,7 +369,7 @@ export class Scene2D {
   // bubble that would cover a room title is lifted clear of it.
   drawBubbles(ctx, ents) {
     const k = this.k, t = this.time, kf = Math.max(1, k * 0.8);
-    const up = (50 * this.sk + 8 * k) / k; // bubble height above the feet, in bubble units: just over the sprite's head
+    const up = (42 * this.sk + 8 * k) / k; // bubble height above the feet, in bubble units: just over the sprite's head
     const placed = [];
     const hit = (a, b, pad = 0) => a[0] < b[2] + pad && a[2] > b[0] - pad && a[1] < b[3] + pad && a[3] > b[1] - pad;
     const titles = Object.values(this.titleRects || {});
@@ -1084,26 +1084,59 @@ export class Scene2D {
   // the floor only pays for one image per worker. willReadFrequently keeps those bitmaps on the CPU, where a few
   // dozen tiny paths cost next to nothing.
   drawWorker(ctx, w) {
-    const T = this.T, sk = this.sk;
+    const sk = this.sk;
     const sel = w.id === this.selected, hov = w.id === this.hover;
+    // heading follows the walk; standing still keeps the last one (they face what they walked up to)
+    if (w.hd === undefined) { w.hd = Math.PI / 2; w.hx = w.x; w.hy = w.y; }
+    const dx = w.x - w.hx, dy = w.y - w.hy;
+    if (dx * dx + dy * dy > 0.04) { const want = Math.atan2(dy, dx); let d = want - w.hd; d = Math.atan2(Math.sin(d), Math.cos(d)); w.hd += d * 0.22; }
+    w.hx = w.x; w.hy = w.y;
+    const cx = w.x, cy = w.y - TOKEN.lift * sk;
     ctx.globalAlpha = w.alpha;
     if (sel || hov) {
-      ctx.strokeStyle = alpha(w.color, sel ? 0.95 : 0.6); ctx.lineWidth = 2.5 * sk;
-      ctx.beginPath(); ctx.ellipse(w.x, w.y + 2 * sk, 22 * sk, 8 * sk, 0, 0, 7); ctx.stroke();
+      ctx.strokeStyle = sel ? alpha('#e2bd6a', 0.95) : alpha(w.color, 0.7); ctx.lineWidth = 2.2 * sk;
+      ctx.beginPath(); ctx.arc(cx, cy, 25 * sk, 0, 7); ctx.stroke();
     }
     const working = w.state === 'work' && !w.path.length;
-    const bmp = this.axoBitmap(w, sk, {
-      morph: morphOf(w.morph), dir: w.dir, phase: w.phase, walking: w.path.length > 0, blink: w.blink, T,
-      hat: w.hat, arms: working ? 'work' : w.state === 'think' ? 'chin' : w.state === 'break' && !w.path.length ? 'sip' : 'rest', t: this.time, lane: w.lane || 0,
-      carry: w.carry, faceMode: w.state === 'think' ? 'think' : w.cur && w.cur.result === 'error' ? 'oops' : 'normal',
+    const bmp = this.tokenBitmap(w, sk, {
+      morph: morphOf(w.morph), hat: w.hat, t: this.time, phase: w.phase, walking: w.path.length > 0, blink: w.blink,
+      working, think: w.state === 'think', oops: !!(w.cur && w.cur.result === 'error'), lane: w.lane || 0,
     });
-    ctx.drawImage(bmp, w.x - SPRITE.ox * sk, w.y - SPRITE.oy * sk, SPRITE.w * sk, SPRITE.h * sk);
+    // a soft contact shadow, then the token turned to its heading
+    ctx.fillStyle = this.themeName === 'night' ? 'rgba(0,0,0,0.32)' : 'rgba(60,45,20,0.16)';
+    ctx.beginPath(); ctx.ellipse(cx + 2 * sk, cy + 3.5 * sk, 21 * sk, 17 * sk, 0, 0, 7); ctx.fill();
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(w.hd);
+    const R = TOKEN.r * TOKEN.k * sk;
+    ctx.drawImage(bmp, -R, -R, R * 2, R * 2);
+    ctx.restore();
     if (w.type === 'Explore' && working) {
-      // the explorer's lamp beam reaches past the sprite's bitmap, so it is drawn straight onto the floor
-      ctx.fillStyle = 'rgba(255,240,180,0.18)';
-      ctx.beginPath(); ctx.moveTo(w.x + 4 * sk * w.dir, w.y - 47 * sk); ctx.lineTo(w.x + 44 * sk * w.dir, w.y - 70 * sk); ctx.lineTo(w.x + 50 * sk * w.dir, w.y - 30 * sk); ctx.closePath(); ctx.fill();
+      // the explorer's lamp: a soft cone ahead of the token
+      const a = w.hd, ux = Math.cos(a), uy = Math.sin(a), px = -uy, py = ux;
+      ctx.fillStyle = 'rgba(255,240,180,0.16)';
+      ctx.beginPath(); ctx.moveTo(cx + ux * 14 * sk, cy + uy * 14 * sk);
+      ctx.lineTo(cx + (ux * 52 + px * 16) * sk, cy + (uy * 52 + py * 16) * sk); ctx.lineTo(cx + (ux * 52 - px * 16) * sk, cy + (uy * 52 - py * 16) * sk); ctx.closePath(); ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  // A top-down token drawn through its own bitmap like the side sprites (refreshed every other frame, staggered).
+  tokenBitmap(holder, scale, o) {
+    const res = Math.min(4, Math.ceil(scale * this.cam.z * this.dpr * 1.25 * 8) / 8);
+    let sp = holder.token;
+    if (!sp) { const c = document.createElement('canvas'); sp = holder.token = { c, g: c.getContext('2d', { willReadFrequently: true }), n: (this.spriteSeq = (this.spriteSeq || 0) + 1), res: 0 }; }
+    if (sp.res !== res || (this.frame + sp.n) % 2 === 0) {
+      const q = res * TOKEN.k, b = Math.ceil(TOKEN.r * 2 * q);
+      if (sp.c.width !== b || sp.c.height !== b) { sp.c.width = b; sp.c.height = b; }
+      const g = sp.g;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, b, b);
+      g.setTransform(q, 0, 0, q, TOKEN.r * q, TOKEN.r * q);
+      drawToken(g, o);
+      sp.res = res;
+    }
+    return sp.c;
   }
 
   drawNameTag(ctx, w) {
@@ -1338,16 +1371,172 @@ function drawCarry(ctx, kind, hx, hy, t) {
   ctx.restore();
 }
 
-// Portrait used by the Hiring hall cards and the roster.
+// ---------- blueprint crew tokens (top-down) ----------
+// Token units: the token faces +x and is centred on (0, 0); r is the bitmap's half size, lift how far above the
+// feet point the centre sits (so the name pill below and the bubble above both clear it).
+const TOKEN = { r: 30, k: 1.28, lift: 15 }; // k: drawn size over token units
+// One colour per hat, the same hues the 3D hats and the side sprites use: the token shows it as a dot on the head.
+const HAT_DOT = {
+  hardhat: ['#f2c14e', '#d9a536'], explorer: ['#9bbf7a', '#86a868'], beret: ['#d96c6c', '#b84f50'], antenna: ['#c7cbe0', '#b59cff'],
+  beanie: ['#e46a6a', '#f3efe6'], cap: ['#5b8def', '#3f6fcf'], tophat: ['#2b2d3a', '#d9b25f'], chef: ['#ffffff', '#e6e2da'],
+  visor: ['#7fd6a0', '#5fb985'], bucket: ['#8fb8d8', '#7aa5c8'], flower: ['#ff9fb8', '#ffd27a'], party: ['#ff8fb8', '#ffd27a'],
+  crown: ['#ffe08a', '#e2bd6a'],
+};
+
+function drawToken(g, o) {
+  const M = o.morph, t = o.t, ph = o.phase || 0;
+  const step = o.walking ? Math.sin(ph) : 0;
+  const sway = Math.sin(t * 3 + ph) * (o.walking ? 0.35 : 0.16);
+  // tail: a soft tapering paddle behind, with a fin line in the gill colour
+  g.save(); g.translate(-9, 0); g.rotate(sway);
+  g.fillStyle = M.body;
+  g.beginPath(); g.moveTo(2, -5.2); g.quadraticCurveTo(-12, -4.6, -20, 0); g.quadraticCurveTo(-12, 4.6, 2, 5.2); g.closePath(); g.fill();
+  g.strokeStyle = alpha(M.gill, 0.7); g.lineWidth = 1.3; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(-1, 0); g.lineTo(-17.5, 0); g.stroke();
+  g.restore();
+  // four stubby legs
+  g.fillStyle = shade(M.body, -0.14);
+  for (const [lx, ly, k] of [[5, -1, 1], [5, 1, -1], [-6, -1, -1], [-6, 1, 1]]) {
+    g.beginPath(); g.ellipse(lx + step * k * 1.6, ly * 9.2, 3.1, 2.4, ly * 0.5, 0, 7); g.fill();
+  }
+  // body in overalls: the morph's own ui colour with two straps
+  g.fillStyle = shade(M.ui, -0.05); g.beginPath(); g.ellipse(-2, 0, 10.5, 8.6, 0, 0, 7); g.fill();
+  g.strokeStyle = alpha('#ffffff', 0.35); g.lineWidth = 1.2;
+  g.beginPath(); g.moveTo(-8, -4); g.lineTo(4, -4.6); g.moveTo(-8, 4); g.lineTo(4, 4.6); g.stroke();
+  // gills: three feathery fronds a side, swept back from the back corners of the head
+  const wig = Math.sin(t * 4 + ph) * 0.12;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const a = side * (1.85 + i * 0.42 + wig * side), len = 7.6 - Math.abs(i - 1) * 1.1;
+      const bx = 6.5 - i * 2.4, by = side * 9.4;
+      const ex = bx + Math.cos(a) * len, ey = by + Math.sin(a) * len;
+      g.strokeStyle = M.gill; g.lineWidth = 2.1; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(bx, by); g.lineTo(ex, ey); g.stroke();
+      // the feathery filaments
+      g.lineWidth = 0.9; g.strokeStyle = alpha(M.gill, 0.8);
+      g.beginPath();
+      for (let f = 0.35; f < 0.95; f += 0.2) {
+        const fx = bx + (ex - bx) * f, fy = by + (ey - by) * f, nx = -Math.sin(a), ny = Math.cos(a);
+        g.moveTo(fx - nx * 1.8, fy - ny * 1.8); g.lineTo(fx + nx * 1.8, fy + ny * 1.8);
+      }
+      g.stroke();
+      g.fillStyle = mix(M.gill, '#ffffff', 0.25); g.beginPath(); g.arc(ex, ey, 1.6, 0, 7); g.fill();
+    }
+  }
+  // head: wide and flat, a little wider than long, with a soft top light
+  g.fillStyle = M.body; g.beginPath(); g.ellipse(8.5, 0, 9.2, 11.6, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.22)'; g.beginPath(); g.ellipse(6.5, -3.5, 4.6, 5.6, -0.3, 0, 7); g.fill();
+  g.strokeStyle = shade(M.body, -0.22); g.lineWidth = 0.8; g.beginPath(); g.ellipse(8.5, 0, 9.2, 11.6, 0, 0, 7); g.stroke();
+  // hat seen from above: a crown in the hat's colour covering the back of the head, a darker brim, a soft top light
+  const hd = HAT_DOT[o.hat] || HAT_DOT.hardhat;
+  if (o.hat !== 'none') {
+    g.fillStyle = 'rgba(0,0,0,0.18)'; g.beginPath(); g.ellipse(4.6, 0.8, 6.6, 8.4, 0, 0, 7); g.fill();
+    g.fillStyle = hd[1]; g.beginPath(); g.ellipse(5.4, 0, 6.6, 8.4, 0, 0, 7); g.fill();
+    g.fillStyle = hd[0]; g.beginPath(); g.ellipse(5, 0, 5, 6.6, 0, 0, 7); g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.ellipse(4, -2.4, 2.2, 2.8, -0.4, 0, 7); g.fill();
+  }
+  // big eyes set wide at the front corners of the head, looking ahead
+  const shut = o.blink < 0 || o.think;
+  for (const side of [-1, 1]) {
+    if (shut) { g.strokeStyle = '#1d1b26'; g.lineWidth = 1.4; g.beginPath(); g.moveTo(13, side * 6.6 - 2); g.lineTo(13, side * 6.6 + 2); g.stroke(); continue; }
+    g.fillStyle = '#1d1b26'; g.beginPath(); g.ellipse(13, side * 6.6, 2.5, 2.9, 0, 0, 7); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(13.8, side * 6.6 - 1, 0.95, 0, 7); g.fill();
+  }
+  // a smile line at the snout
+  g.strokeStyle = shade(M.body, -0.35); g.lineWidth = 0.9; g.beginPath(); g.arc(13.5, 0, 3.2, -0.9, 0.9); g.stroke();
+  if (o.oops) { g.strokeStyle = '#ff8a80'; g.lineWidth = 1.4; g.beginPath(); g.arc(8.5, 0, 13.4, -0.6, 0.6); g.stroke(); }
+  if (o.working) { // a busy worker's hands go: two little paws at the front
+    const k = Math.sin(t * 14) * 1.2;
+    g.fillStyle = shade(M.body, -0.08);
+    g.beginPath(); g.arc(17.5 + k, -6.5, 2.2, 0, 7); g.arc(17.5 - k, 6.5, 2.2, 0, 7); g.fill();
+  }
+}
+
+// ---------- 2D portrait fallback (no WebGL) ----------
+// A front view in figure units: head centre at (0, 0), feet at about y 80. Wide flat head, feathery gills,
+// overalls in the morph's ui colour (the Foreman: dark suit and red tie).
+function drawAxoFigure(g, M, hat, o = {}) {
+  const t = o.t || 0.4, face = o.face || 'neutral';
+  const suit = o.foreman ? '#2b3150' : M.ui;
+  g.lineCap = 'round'; g.lineJoin = 'round';
+  // tail peeking out to the right
+  g.fillStyle = M.body; g.beginPath(); g.moveTo(12, 56); g.quadraticCurveTo(34, 52, 40, 64); g.quadraticCurveTo(28, 66, 12, 66); g.fill();
+  // legs
+  g.fillStyle = shade(M.body, -0.12); rr(g, -14, 64, 10, 16, 5); g.fill(); rr(g, 4, 64, 10, 16, 5); g.fill();
+  // body
+  g.fillStyle = M.body; g.beginPath(); g.ellipse(0, 50, 21, 24, 0, 0, 7); g.fill();
+  // overalls: shorts and bib clipped to the body, two straps and buttons
+  g.save(); g.beginPath(); g.ellipse(0, 50, 21, 24, 0, 0, 7); g.clip();
+  g.fillStyle = suit; g.fillRect(-22, 52, 44, 30); rr(g, -12, 33, 24, 24, 5); g.fill();
+  g.restore();
+  g.strokeStyle = suit; g.lineWidth = 3.4; g.beginPath(); g.moveTo(-10, 36); g.lineTo(-15, 29); g.moveTo(10, 36); g.lineTo(15, 29); g.stroke();
+  if (o.foreman) { g.fillStyle = '#b8323f'; g.beginPath(); g.moveTo(-3, 32); g.lineTo(3, 32); g.lineTo(2, 48); g.lineTo(0, 51); g.lineTo(-2, 48); g.closePath(); g.fill(); }
+  else { g.fillStyle = 'rgba(255,255,255,0.75)'; g.beginPath(); g.arc(-7, 38, 1.6, 0, 7); g.arc(7, 38, 1.6, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(255,255,255,0.16)'; rr(g, -8, 42, 16, 7, 3); g.fill();
+  // arms
+  g.strokeStyle = shade(M.body, -0.06); g.lineWidth = 7;
+  g.beginPath(); g.moveTo(-18, 36); g.quadraticCurveTo(-25, 46, -23, 56); g.stroke();
+  g.beginPath();
+  if (o.wave) { g.moveTo(18, 36); g.quadraticCurveTo(28, 26, 30, 12 + Math.sin(t * 6) * 2); } else { g.moveTo(18, 36); g.quadraticCurveTo(25, 46, 23, 56); }
+  g.stroke();
+  // gills: three feathery fronds a side
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 3; i++) {
+      const a = -0.95 + i * 0.55, len = [17, 19, 15][i];
+      const bx = side * 25, by = -6 + i * 5;
+      const ex = bx + side * Math.cos(a) * len, ey = by + Math.sin(a) * len;
+      const cx = bx + side * Math.cos(a - 0.35) * len * 0.55, cy = by + Math.sin(a - 0.35) * len * 0.55;
+      g.strokeStyle = M.gill; g.lineWidth = 3.6;
+      g.beginPath(); g.moveTo(bx, by); g.quadraticCurveTo(cx, cy, ex, ey); g.stroke();
+      g.lineWidth = 1.5; g.strokeStyle = mix(M.gill, '#ffffff', 0.18);
+      g.beginPath();
+      for (let f = 0.3; f < 0.95; f += 0.16) {
+        const fx = bx + (ex - bx) * f, fy = by + (ey - by) * f, nx = -Math.sin(a) * side, ny = Math.cos(a);
+        g.moveTo(fx - nx * 3, fy - ny * 3); g.lineTo(fx + nx * 3, fy + ny * 3);
+      }
+      g.stroke();
+      g.fillStyle = mix(M.gill, '#ffffff', 0.3); g.beginPath(); g.arc(ex, ey, 2.8, 0, 7); g.fill();
+    }
+  }
+  // head: broad and flat with a soft jaw
+  g.fillStyle = M.body;
+  g.beginPath(); g.ellipse(0, 0, 28, 19, 0, 0, 7); g.fill();
+  g.beginPath(); g.ellipse(0, 6, 23, 14, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.24)'; g.beginPath(); g.ellipse(-9, -9, 11, 4.5, -0.15, 0, 7); g.fill();
+  // face
+  g.fillStyle = '#1d1b26';
+  if (face === 'happy') { g.strokeStyle = '#1d1b26'; g.lineWidth = 2.4; g.beginPath(); g.arc(-13, 1, 3.6, Math.PI * 1.1, Math.PI * 1.9); g.moveTo(16.4, 0); g.arc(13, 1, 3.6, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }
+  else {
+    const ry = face === 'focus' ? 2.6 : 3.8;
+    g.beginPath(); g.ellipse(-13, -1, 3.4, ry, 0, 0, 7); g.ellipse(13, -1, 3.4, ry, 0, 0, 7); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(-12, -2.4, 1.2, 0, 7); g.arc(14, -2.4, 1.2, 0, 7); g.fill();
+  }
+  g.strokeStyle = '#1d1b26'; g.lineWidth = 1.8; g.beginPath();
+  if (face === 'sad') { g.moveTo(-6, 11); g.quadraticCurveTo(0, 7, 6, 11); }
+  else if (face === 'focus') { g.moveTo(-4, 9); g.lineTo(4, 9); }
+  else { g.moveTo(-7, 7.5); g.quadraticCurveTo(0, face === 'happy' ? 13.5 : 11.5, 7, 7.5); }
+  g.stroke();
+  g.fillStyle = 'rgba(255,120,150,0.38)'; g.beginPath(); g.ellipse(-20, 6, 4, 2.4, 0, 0, 7); g.ellipse(20, 6, 4, 2.4, 0, 0, 7); g.fill();
+  // hat: the side-sprite hats, scaled from their 15-wide head to this 28-wide one
+  g.save(); g.scale(1.85, 1.65); g.translate(0, 35); drawHat(g, hat, t); g.restore();
+}
+
+// Portrait for crew pictures when WebGL is not available (portrait.js uses it as its fallback).
+// opts: size (CSS px, default the canvas's width), dpr, mode 'head' | 'full', face, wave, foreman.
 export function drawAxoPreview(canvas, morphKey, hat, opts = {}) {
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const w = canvas.clientWidth || canvas.width, h = canvas.clientHeight || canvas.height;
+  const dpr = opts.dpr || Math.min(2, window.devicePixelRatio || 1);
+  const w = opts.size || canvas.clientWidth || canvas.width, h = opts.size && opts.mode !== 'full' ? opts.size : canvas.clientHeight || canvas.height;
   canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const s = (h / 62) * (opts.zoom || 1);
-  drawAxo(ctx, { x: w / 2, y: h - 6 * s, morph: morphOf(morphKey), scale: s, dir: 1, phase: 0, walking: false, blink: 1, t: opts.t || 0.4, hat, arms: opts.wave ? 'wave' : 'rest', faceMode: 'normal' });
+  const full = opts.mode === 'full' || (opts.zoom && opts.zoom < 1.2);
+  // view box in figure units: head and shoulders, or the whole figure with its hat
+  const box = full ? { cx: 0, cy: 16, half: 68 } : { cx: 0, cy: 6, half: 40 };
+  const s = Math.min(w, h) / (box.half * 2);
+  ctx.translate(w / 2 - box.cx * s, h / 2 - box.cy * s);
+  ctx.scale(s, s);
+  drawAxoFigure(ctx, morphOf(morphKey), hat, opts);
 }
 
 function roomOf(x, y) {

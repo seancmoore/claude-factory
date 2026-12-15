@@ -1,6 +1,41 @@
-// The axolotl crew in 3D: a detailed, textured model shared by the factory floor and the crew portraits.
-// buildAxo() returns a parts object the scene animates (root, bob, head, arms, legs, gills, tail, face, hat,
-// carry slot, selection ring; setEyes and setMood change the face). renderPortrait() draws the same model into a 2D canvas for the roster and Hiring hall.
+// The axolotl crew in 3D: a vinyl-collectible axolotl (wide flat-topped head, wide-set glossy eyes, three feathery
+// gill stalks a side, soft pear body in overalls, mitten feet) shared by the factory floor and the crew portraits.
+// Everything is generated in code from smooth implicit forms (no stacked spheres, no asset files); renderPortrait()
+// draws the same model into a 2D canvas.
+//
+// ---------- JOINT CONTRACT (scene3d.js, axoanim.js and portrait.js animate against this; keep it exact) ----------
+//   parts.root           Group. Floor position and facing. Origin on the floor between the feet.
+//   parts.bob            Group under root. Bounce and lean (position.y, rotation.x/z).
+//   parts.body           Group under bob, origin at the feet: squash and stretch through scale. Holds the overalls,
+//                        and head, arms and tail hang under it (so a squash carries them).
+//   parts.head           Group under body (rest y = HEAD_Y, about 0.40). Rotate for looks and nods. Holds face, gills,
+//                        hat, headset. The head skin is a plain mesh child (portrait framing boxes this subtree).
+//   parts.face           Mesh under head (one draw). Swapped between cached geometries, never rebuilt per frame.
+//   parts.arms[i]        { piv, hand, side } for side -1 (left, i = 0) and +1 (right, i = 1). piv is the shoulder
+//                        pivot (rotate x to swing, z to raise); hand is a Group at the mitten.
+//   parts.carry          Group on the right hand (setCarry fills it).
+//   parts.legs           4 hip pivot Groups under root, in order [frontLeft, frontRight, backLeft, backRight]. Rotate x
+//                        for a step (positive = foot swings forward). The feet are skinned to them (no child meshes).
+//   parts.tail           Group under body at the tail root: rotation.y wags, rotation.x lifts.
+//   parts.tailTip        Group under tail at the tail's middle: a second wag segment (skin blends across the joint).
+//   parts.gills          [left, right] pivot Groups under head; each has userData { base, i, side }. Rotate z to
+//                        flare (scene: base + sin * side), x to ripple (setGills).
+//   parts.hat            Group under head (tilted back 12 degrees); userData.blink is the antenna light, if any.
+//   parts.blob, ring     Contact shadow and selection ring on the floor (under root). parts.beam: explorer lamp.
+//   parts.cast           true when built with { cast: true } (real shadow maps, the lab).
+//   parts.setEyes(open)  false = happy closed arcs (^ ^), true = open eyes.
+//   parts.setMood(sad)   true = the sad face whatever setFace says; false = back to the setFace face.
+//   parts.setFace(name)  'neutral' | 'happy' (closed arcs, wide smile) | 'focus' (narrowed eyes, small mouth) |
+//                        'sad' (droopy brows, frown) | 'surprised' (round mouth). Cached geometries, no allocation.
+//   parts.setGills(t, a) gill ripple helper.
+//   parts.skeleton       the skin's THREE.Skeleton (dispose() it when a throwaway model is dropped).
+//   Exports: buildAxo(morph, hat, opts), setCarry(parts, kind), measureAxo(parts), studioEnvironment(renderer, warm,
+//   cool), renderPortrait(canvas, morph, hat, opts), axoReady (a resolved promise: the model is code-built, ready at
+//   import), CARRY_BUILDERS. opts: { vest, accent, tie, headset, boss, clipboard, cast }. The Foreman is built with
+//   { headset: true } (or boss: true): a 1.3x volume body, waistcoat, shirt and flat tie, clipboard, velvet crown.
+//   Rest sizes at scale 1: about 0.56 m to the head top (0.62 with gills, more with a hat); floor footprint within
+//   FOOT in sim.js (half 30, front 30, back 26 px at 100 px a metre); see measureAxo / lab.html.
+// -----------------------------------------------------------------------------------------------------------------
 
 import * as THREE from './vendor/three.module.js';
 import { morphOf, mix } from './sim.js';
@@ -8,6 +43,107 @@ import { surface } from './textures.js';
 
 const TAU = Math.PI * 2;
 const SPOTTED = new Set(['wild', 'copper', 'melanoid']);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+export const axoReady = Promise.resolve(true);
+
+// ---------- layout (metres, at scale 1) ----------
+// Two builds: the crew, and the Foreman ("boss": about 1.3x the body volume, same head).
+function layout(boss) {
+  const k = boss ? 1.13 : 1;
+  return {
+    boss,
+    body: { cy: boss ? 0.178 : 0.172, h: boss ? 0.146 : 0.138, rb: 0.146 * k, rt: 0.106 * k },
+    headY: boss ? 0.412 : 0.4,
+    arm: [0.112 * k, boss ? 0.252 : 0.244, 0.028],
+    legs: [[-0.078 * k, 0.052], [0.078 * k, 0.052], [-0.084 * k, -0.058], [0.084 * k, -0.058]],
+    hipY: 0.078,
+    tail: [0, 0.1, boss ? -0.108 : -0.098],
+  };
+}
+const LAY = { 0: layout(false), 1: layout(true) };
+
+// ---------- implicit forms ----------
+// Each form is F(x, y, z) <= 1 inside. sculpt() shoots a ray from the centre for every vertex of a sphere grid and
+// bisects to the surface, so every form is one smooth closed mesh with exact, seamless (gradient) normals.
+function headF(x, y, z) {
+  const a = 0.218;
+  const b = lerp(0.168, 0.152, sstep(-0.03, 0.03, y)); // a deeper jaw, a flatter crown
+  const c = lerp(0.184, 0.166, sstep(-0.05, 0.05, z)); // a flatter face
+  const pe = 2.6, py = lerp(2.4, 3.3, sstep(-0.02, 0.07, y)); // flat top
+  const h = Math.pow(Math.pow(Math.abs(x / a), pe) + Math.pow(Math.abs(z / c), pe), 1 / pe);
+  return Math.pow(h, py) + Math.pow(Math.abs(y / b), py);
+}
+function bodyF(B) {
+  return (x, y, z) => {
+    const t = (y - B.cy) / B.h;
+    const rx = lerp(B.rb, B.rt, sstep(-1.1, 1.1, t)); // a pear: full at the bottom, narrow at the shoulders
+    const rz = rx * lerp(0.86, 0.96, sstep(-0.03, 0.03, z)); // a rounder belly than back
+    return (x / rx) ** 2 + (z / rz) ** 2 + Math.pow(Math.abs(t), 2.7);
+  };
+}
+function solve(F, cx, cy, cz, dx, dy, dz) {
+  let lo = 0, hi = 0.6;
+  for (let i = 0; i < 28; i++) { const m = (lo + hi) / 2; if (F(cx + dx * m, cy + dy * m, cz + dz * m) <= 1) lo = m; else hi = m; }
+  return lo;
+}
+function gradN(F, x, y, z, out) {
+  const e = 1e-4;
+  out.set(F(x + e, y, z) - F(x - e, y, z), F(x, y + e, z) - F(x, y - e, z), F(x, y, z + e) - F(x, y, z - e));
+  if (out.lengthSq() < 1e-20) out.set(0, 1, 0);
+  return out.normalize();
+}
+// A point on a form along a direction from its centre, with its outward normal.
+function surfAt(F, c, d, off = 0) {
+  const r = solve(F, c.x, c.y, c.z, d.x, d.y, d.z);
+  const p = c.clone().addScaledVector(d, r), n = gradN(F, p.x, p.y, p.z, new THREE.Vector3());
+  return { p: p.addScaledVector(n, off), n };
+}
+const dirYP = (yaw, pitch) => V(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+const HC = V(0, 0, 0);
+const headAt = (yaw, pitch, off = 0) => surfAt(headF, HC, dirYP(yaw, pitch), off);
+
+// Sphere-grid sculpt. UVs follow THREE.SphereGeometry (u = 0.25 faces +z, v = 1 at the top), so the skin texture
+// wraps the same way. o.keep(ixc, iy, yc) filters cells (for cut cloth); o.offset pushes the surface out along the
+// normal. Returns the geometry and a per-vertex `edge` flag (on the border of a cut).
+function sculpt(F, c, ws, hs, o = {}) {
+  const off = o.offset || 0, n = (ws + 1) * (hs + 1);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+  const nn = new THREE.Vector3();
+  for (let iy = 0; iy <= hs; iy++) {
+    const th = (iy / hs) * Math.PI;
+    for (let ix = 0; ix <= ws; ix++) {
+      const ph = (ix / ws) * TAU, k = iy * (ws + 1) + ix;
+      const dx = -Math.cos(ph) * Math.sin(th), dy = Math.cos(th), dz = Math.sin(ph) * Math.sin(th);
+      const r = solve(F, c.x, c.y, c.z, dx, dy, dz);
+      const x = c.x + dx * r, y = c.y + dy * r, z = c.z + dz * r;
+      gradN(F, x, y, z, nn);
+      pos[k * 3] = x + nn.x * off; pos[k * 3 + 1] = y + nn.y * off; pos[k * 3 + 2] = z + nn.z * off;
+      nor[k * 3] = nn.x; nor[k * 3 + 1] = nn.y; nor[k * 3 + 2] = nn.z;
+      uv[k * 2] = ix / ws; uv[k * 2 + 1] = 1 - iy / hs;
+    }
+  }
+  const idx = [], kept = new Uint8Array(n), cut = new Uint8Array(n);
+  for (let iy = 0; iy < hs; iy++) for (let ix = 0; ix < ws; ix++) {
+    const a = iy * (ws + 1) + ix + 1, b = iy * (ws + 1) + ix, cc = (iy + 1) * (ws + 1) + ix, d = (iy + 1) * (ws + 1) + ix + 1;
+    const yc = (pos[a * 3 + 1] + pos[b * 3 + 1] + pos[cc * 3 + 1] + pos[d * 3 + 1]) / 4;
+    const keep = !o.keep || o.keep(ix + 0.5, iy, yc);
+    for (const v of [a, b, cc, d]) (keep ? kept : cut)[v] = 1;
+    if (!keep) continue;
+    if (iy !== 0) idx.push(a, b, d);
+    if (iy !== hs - 1) idx.push(b, cc, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.userData.edge = kept.map((v, i) => (v && cut[i] ? 1 : 0));
+  return g;
+}
 
 // ---------- geometry helpers ----------
 // A tube along a curve whose radius tapers from r0 to r1 (flat < 1 squashes it into a ribbon).
@@ -42,136 +178,11 @@ function taperTube(points, r0, r1, o = {}) {
   return g;
 }
 
-// Merge indexed geometries (each optionally transformed) into one. Every merged geometry carries an RGBA vertex
-// color (linear), so many differently colored pieces can share one mesh and one material. An item's `c` is a hex
-// string, an [r,g,b,a] array, or a function (vertexIndex) => [r,g,b,a]; without it the source color (or white) is kept.
-const lin = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b, 1]; };
-function merge(list) {
-  const pos = [], nor = [], uv = [], col = [], idx = [];
-  let base = 0;
-  for (const item of list) {
-    let g = item.geo || item;
-    if (item.m) { g = g.clone(); g.applyMatrix4(item.m); }
-    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, C = g.attributes.color;
-    const fn = typeof item.c === 'function' ? item.c : null;
-    const flat = fn || !item.c ? null : Array.isArray(item.c) ? item.c : lin(item.c);
-    for (let i = 0; i < P.count; i++) {
-      pos.push(P.getX(i), P.getY(i), P.getZ(i)); nor.push(N.getX(i), N.getY(i), N.getZ(i)); uv.push(U ? U.getX(i) : 0, U ? U.getY(i) : 0);
-      const k = fn ? fn(i) : flat || (C ? [C.getX(i), C.getY(i), C.getZ(i), C.itemSize > 3 ? C.getW(i) : 1] : null);
-      if (k) col.push(k[0], k[1], k[2], k[3] ?? 1); else col.push(1, 1, 1, 1);
-    }
-    for (let i = 0; i < g.index.count; i++) idx.push(g.index.getX(i) + base);
-    base += P.count;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
-  out.setIndex(idx);
-  return out;
-}
-const M4 = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
-  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
-
-const V = (x, y, z) => new THREE.Vector3(x, y, z);
-
-// A closed cylinder with rounded (bevelled) top and bottom edges, centred on the origin, in real units (no scaling,
-// so the bevel stays round). b is the edge radius; b = h / 2 gives a fully rounded puck.
-function roundedCyl(r, h, b, seg = 20) {
-  return geoOnce(`rcyl:${r}:${h}:${b}:${seg}`, () => {
-    const pts = [new THREE.Vector2(0, -h / 2)], steps = 3;
-    for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, -h / 2 + b + Math.sin(a) * b)); }
-    for (let i = 0; i <= steps; i++) { const a = (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, h / 2 - b + Math.sin(a) * b)); }
-    pts.push(new THREE.Vector2(0, h / 2));
-    return new THREE.LatheGeometry(pts, seg);
-  });
-}
-// A rounded nub (a crown point with a soft dome instead of a sharp tip), unit radius at its base, unit height.
-function nubGeo() {
-  return geoOnce('nub', () => {
-    const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(1, 0), new THREE.Vector2(0.94, 0.2), new THREE.Vector2(0.82, 0.4)];
-    for (let i = 0; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2); pts.push(new THREE.Vector2(0.72 * Math.cos(a), 0.52 + 0.48 * Math.sin(a))); }
-    return new THREE.LatheGeometry(pts, 10);
-  });
-}
-
-// ---------- shared geometry (built once) ----------
-// The crew is drawn many times a frame, so the model is kept lean: about 10k triangles and 12 draw calls a worker.
-// Parts that never move against each other are merged into one mesh, and small differently colored details share a
-// mesh through vertex colors.
-const GEO = {};
-const GC = new Map();
-function geoOnce(key, make) { let g = GC.get(key); if (!g) { g = make(); GC.set(key, g); } return g; }
-function geo() {
-  if (GEO.ready) return GEO;
-  GEO.sphere = new THREE.SphereGeometry(1, 24, 16);
-  GEO.mid = new THREE.SphereGeometry(1, 16, 10);
-  GEO.ball = new THREE.SphereGeometry(1, 12, 8);
-  GEO.tip = new THREE.SphereGeometry(1, 6, 4); // tiny details (filament tips, toes)
-  GEO.cyl = new THREE.CylinderGeometry(1, 1, 1, 16);
-  GEO.dome = new THREE.SphereGeometry(1, 24, 12, 0, TAU, 0, Math.PI / 2);
-  GEO.box = new THREE.BoxGeometry(1, 1, 1);
-  GEO.ring = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
-  GEO.disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
-  GEO.plane = new THREE.PlaneGeometry(1, 1);
-  // gill frond: a curved stalk with a feathery fringe of filaments, pointing along +x from its pivot
-  const stalkPts = [V(0, 0, 0), V(0.04, 0.006, -0.004), V(0.078, 0.015, -0.011), V(0.112, 0.028, -0.02)];
-  const stalk = new THREE.CatmullRomCurve3(stalkPts);
-  const parts = [taperTube(stalkPts, 0.019, 0.009, { segs: 6, radial: 6 })];
-  const p = new THREE.Vector3();
-  for (let i = 0; i < 6; i++) {
-    const t = 0.16 + (i / 5) * 0.8;
-    stalk.getPointAt(t, p);
-    const len = 0.04 * (1 - Math.abs(t - 0.55) * 0.8);
-    for (const s of [1, -1]) {
-      const a = V(p.x, p.y, p.z), b = V(p.x + 0.008, p.y + s * len * 0.6, p.z - 0.006), c = V(p.x + 0.015, p.y + s * len, p.z - 0.013);
-      parts.push(taperTube([a, b, c], 0.0095, 0.0035, { segs: 2, radial: 4 }));
-    }
-  }
-  parts.push({ geo: GEO.tip, m: M4(0.114, 0.029, -0.021, 0, 0, 0, 0.013) });
-  GEO.frond = merge(parts);
-  // tail: a flattened paddle that curls up behind the body (it stays within 0.14 m of its pivot, so the whole
-  // character fits the floor footprint), with a fin ribbon along it
-  GEO.tailPts = [V(0, 0, 0), V(0, 0.004, -0.062), V(0, 0.045, -0.112), V(0, 0.118, -0.122)];
-  GEO.tail = taperTube(GEO.tailPts, 0.07, 0.006, { segs: 10, radial: 10, flat: 0.45, profile: (t) => 0.07 * Math.pow(1 - t, 0.8) + 0.004 });
-  GEO.tailFin = finRibbon(GEO.tailPts, (t) => 0.03 + Math.sin(t * Math.PI) * 0.028, (t) => 0.024 * (1 - t));
-  // dorsal ridge along the back
-  GEO.dorsal = finRibbon([V(0, 0.27, -0.02), V(0, 0.29, -0.08), V(0, 0.25, -0.14), V(0, 0.17, -0.165)], (t) => 0.004 + Math.sin(t * Math.PI) * 0.028, () => 0);
-  // arm: upper limb plus a hand with four stubby fingers
-  const limb = [0.9, 0.9, 0.9, 1];
-  GEO.arm = merge([
-    taperTube([V(0, 0, 0), V(0, -0.04, 0.004), V(0, -0.085, 0.01)], 0.034, 0.026, { segs: 6, radial: 8 }),
-    { geo: GEO.ball, m: M4(0, -0.092, 0.012, 0, 0, 0, 0.03, 0.022, 0.03) },
-    ...[-1.5, -0.5, 0.5, 1.5].map((k) => taperTube([V(k * 0.011, -0.1, 0.018), V(k * 0.016, -0.118, 0.03), V(k * 0.02, -0.128, 0.04)], 0.0075, 0.005, { segs: 2, radial: 5 })),
-    ...[-1.5, -0.5, 0.5, 1.5].map((k) => ({ geo: GEO.tip, m: M4(k * 0.02, -0.128, 0.04, 0, 0, 0, 0.0065) })),
-  ].map((it) => ({ geo: it.geo || it, m: it.m, c: limb })));
-  // legs: four soft stumps with toes splayed forward, one mesh (the walk swings the set a little)
-  const leg = merge([
-    { geo: GEO.ball, m: M4(0, 0, 0, 0, 0, 0, 0.042, 0.04, 0.05) },
-    ...[-1.5, -0.5, 0.5, 1.5].map((k) => taperTube([V(k * 0.013, -0.02, 0.03), V(k * 0.019, -0.028, 0.05), V(k * 0.024, -0.03, 0.064)], 0.0085, 0.006, { segs: 2, radial: 5 })),
-    ...[-1.5, -0.5, 0.5, 1.5].map((k) => ({ geo: GEO.tip, m: M4(k * 0.024, -0.03, 0.064, 0, 0, 0, 0.0075) })),
-  ]);
-  GEO.legs = merge([[-0.085, 0.06], [0.085, 0.06], [-0.085, -0.06], [0.085, -0.06]].map(([lx, lz]) => ({ geo: leg, m: M4(lx, 0.04, lz, 0, lx < 0 ? 0.25 : -0.25, 0), c: limb })));
-  // head: broad and flat, with a soft jaw
-  // the jaw's skin UVs are squeezed into the lighter lower band of the skin gradient, so it blends into the chin
-  // instead of showing the darker back tone as a patch under the mouth
-  const jaw = GEO.mid.clone(), ju = jaw.attributes.uv;
-  for (let i = 0; i < ju.count; i++) ju.setY(i, 0.2 + ju.getY(i) * 0.22);
-  GEO.head = merge([{ geo: GEO.sphere, m: M4(0, 0, 0, 0, 0, 0, 0.218, 0.162, 0.182) }, { geo: jaw, m: M4(0, -0.05, 0.028, 0, 0, 0, 0.175, 0.095, 0.135) }]);
-  // wide axolotl smile
-  GEO.mouth = taperTube([V(-0.105, 0.012, 0.0), V(-0.05, -0.008, 0.03), V(0, -0.013, 0.038), V(0.05, -0.008, 0.03), V(0.105, 0.012, 0.0)], 0.0055, 0.0055, { segs: 12, radial: 5, profile: (t) => 0.0035 + Math.sin(t * Math.PI) * 0.0025 });
-  GEO.eyeRing = new THREE.TorusGeometry(1, 0.12, 5, 16);
-  GEO.blush = new THREE.CircleGeometry(1, 14);
-  GEO.ready = true;
-  return GEO;
-}
-
-// A thin two-sided ribbon standing out from a spine curve that lies in the y-z plane: used for tail and dorsal fins.
+// A thin two-sided ribbon standing out from a spine curve that lies in the y-z plane: tail and dorsal fins.
 // up(t) is the width on the outer side of the curve, down(t) on the inner side.
-function finRibbon(points, up, down) {
+function finRibbon(points, up, down, segs = 12) {
   const curve = new THREE.CatmullRomCurve3(points);
-  const segs = 12, pos = [], nor = [], uv = [], idx = [];
+  const pos = [], nor = [], uv = [], idx = [];
   const p = new THREE.Vector3(), tg = new THREE.Vector3();
   for (const face of [1, -1]) {
     for (let i = 0; i <= segs; i++) {
@@ -196,39 +207,185 @@ function finRibbon(points, up, down) {
   return g;
 }
 
+// A lathe from a profile listed top to bottom as [radius, y] pairs (LatheGeometry wants bottom to top).
+function lathe(prof, seg = 10) {
+  return new THREE.LatheGeometry(prof.slice().reverse().map(([r, y]) => new THREE.Vector2(r, y)), seg);
+}
+
+// Merge indexed geometries (each optionally transformed) into one. Every merged geometry carries an RGBA vertex
+// color (linear). An item's `c` is a hex string, an [r,g,b,a] array, or a function (i, P, N) => [r,g,b,a] over the
+// source position and normal attributes. `uv: [u, v]` pins every vertex to one texel of the skin. For skinned
+// meshes `b` binds the whole item to one bone, or `w: (i, g) => [boneA, boneB, weightB]` blends two.
+const lin = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b, 1]; };
+function merge(list) {
+  const pos = [], nor = [], uv = [], col = [], idx = [], si = [], sw = [];
+  let base = 0, skinned = false;
+  for (const item of list) if (item.b != null || item.w) skinned = true;
+  for (const item of list) {
+    let g = item.geo || item;
+    const src = g;
+    if (item.m) { g = g.clone(); g.applyMatrix4(item.m); }
+    const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, C = g.attributes.color;
+    const fn = typeof item.c === 'function' ? item.c : null;
+    const flat = fn || !item.c ? null : Array.isArray(item.c) ? item.c : lin(item.c);
+    for (let i = 0; i < P.count; i++) {
+      pos.push(P.getX(i), P.getY(i), P.getZ(i)); nor.push(N.getX(i), N.getY(i), N.getZ(i));
+      if (item.uv) uv.push(item.uv[0], item.uv[1]); else uv.push(U ? U.getX(i) : 0, U ? U.getY(i) : 0);
+      const k = fn ? fn(i, src.attributes.position, N) : flat || (C ? [C.getX(i), C.getY(i), C.getZ(i), C.itemSize > 3 ? C.getW(i) : 1] : null);
+      if (k) col.push(k[0], k[1], k[2], k[3] ?? 1); else col.push(1, 1, 1, 1);
+      if (skinned) {
+        if (item.w) { const [a, b, t] = item.w(i, src); si.push(a, b, 0, 0); sw.push(1 - t, t, 0, 0); }
+        else { si.push(item.b || 0, 0, 0, 0); sw.push(1, 0, 0, 0); }
+      }
+    }
+    if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(g.index.getX(i) + base);
+    else for (let i = 0; i < P.count; i++) idx.push(i + base);
+    base += P.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  if (skinned) {
+    out.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    out.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+  }
+  out.setIndex(idx);
+  return out;
+}
+// Split every triangle of a non-indexed geometry into n * n (positions only), so a flat piece can be bent onto a
+// curved surface without its long edges cutting through it.
+function subdivide(g, n) {
+  const P = g.attributes.position, out = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  const pt = (i, j) => { const u = i / n, v = j / n; return [a.x + (b.x - a.x) * u + (c.x - a.x) * v, a.y + (b.y - a.y) * u + (c.y - a.y) * v, a.z + (b.z - a.z) * u + (c.z - a.z) * v]; };
+  for (let t = 0; t < P.count; t += 3) {
+    a.fromBufferAttribute(P, t); b.fromBufferAttribute(P, t + 1); c.fromBufferAttribute(P, t + 2);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) {
+      out.push(...pt(i, j), ...pt(i + 1, j), ...pt(i, j + 1));
+      if (j < n - i - 1) out.push(...pt(i + 1, j), ...pt(i + 1, j + 1), ...pt(i, j + 1));
+    }
+  }
+  const r = new THREE.BufferGeometry();
+  r.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  return r;
+}
+// Mirror a geometry across x (and keep its faces pointing out).
+function mirrorX(g) {
+  const m = g.clone();
+  m.applyMatrix4(new THREE.Matrix4().makeScale(-1, 1, 1));
+  const I = m.index;
+  for (let i = 0; i < I.count; i += 3) { const b = I.getX(i + 1); I.setX(i + 1, I.getX(i + 2)); I.setX(i + 2, b); }
+  return m;
+}
+const M4 = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = sx) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+// A matrix that puts local +z along a surface normal n at point p (local +y stays as close to world up as it can).
+function onSurface(p, n, sx, sy = sx, sz = sx, up = V(0, 1, 0)) {
+  const z = n.clone().normalize(), y = up.clone().addScaledVector(z, -up.dot(z)).normalize(), x = new THREE.Vector3().crossVectors(y, z);
+  return new THREE.Matrix4().makeBasis(x, y, z).scale(V(sx, sy, sz)).setPosition(p);
+}
+
+// A closed cylinder with rounded (bevelled) top and bottom edges, centred on the origin, in real units (no scaling,
+// so the bevel stays round). b is the edge radius; b = h / 2 gives a fully rounded puck.
+function roundedCyl(r, h, b, seg = 20) {
+  return geoOnce(`rcyl:${r}:${h}:${b}:${seg}`, () => {
+    const pts = [new THREE.Vector2(0, -h / 2)], steps = 3;
+    for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, -h / 2 + b + Math.sin(a) * b)); }
+    for (let i = 0; i <= steps; i++) { const a = (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, h / 2 - b + Math.sin(a) * b)); }
+    pts.push(new THREE.Vector2(0, h / 2));
+    return new THREE.LatheGeometry(pts, seg);
+  });
+}
+
+// ---------- shared geometry (built once) ----------
+// The crew is drawn many times a frame: about 10k triangles and 7 to 8 draw calls a worker. Body, limbs, tail and
+// fins are one skinned mesh; small differently coloured details share meshes through vertex colours.
+const GEO = {};
+const GC = new Map();
+function geoOnce(key, make) { let g = GC.get(key); if (!g) { g = make(); GC.set(key, g); } return g; }
+function geo() {
+  if (GEO.ready) return GEO;
+  GEO.sphere = new THREE.SphereGeometry(1, 24, 16);
+  GEO.mid = new THREE.SphereGeometry(1, 16, 10);
+  GEO.ball = new THREE.SphereGeometry(1, 12, 8);
+  GEO.tip = new THREE.SphereGeometry(1, 6, 4);
+  GEO.fil = new THREE.SphereGeometry(1, 5, 4); // gill filaments
+  GEO.nub = new THREE.SphereGeometry(1, 5, 3); // toes and fingers
+  GEO.hi = new THREE.SphereGeometry(1, 7, 5); // eye catch-lights, gill tips
+  GEO.cyl = new THREE.CylinderGeometry(1, 1, 1, 16);
+  GEO.dome = new THREE.SphereGeometry(1, 20, 9, 0, TAU, 0, Math.PI / 2);
+  GEO.box = new THREE.BoxGeometry(1, 1, 1);
+  GEO.ring = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
+  GEO.disc = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+  GEO.blush = new THREE.CircleGeometry(1, 16);
+  GEO.eye = new THREE.SphereGeometry(1, 14, 9).rotateX(Math.PI / 2); // pole forward: iris rings are latitude rings
+  // head: one sculpted form, 1.38:1 wide to tall
+  GEO.head = sculpt(headF, HC, 36, 22);
+  // arm: shoulder, slim wrist and a soft mitten in one lathe, with three tiny nub fingers; hangs along -y
+  GEO.arm = merge([
+    { geo: lathe([[0, 0.022], [0.022, 0.018], [0.03, 0.004], [0.029, -0.024], [0.026, -0.044], [0.03, -0.062], [0.033, -0.078], [0.029, -0.094], [0.018, -0.104], [0, -0.107]], 10) },
+    ...[-1, 0, 1].map((k) => ({ geo: GEO.nub, m: M4(k * 0.014, -0.098, 0.018, 0, 0, 0, 0.0095, 0.0085, 0.0105) })),
+  ]);
+  // leg: a short thigh into a rounded mitten foot with four nub toes; the hip pivot is at the origin
+  GEO.leg = merge([
+    { geo: lathe([[0, 0.02], [0.027, 0.015], [0.035, -0.004], [0.033, -0.034], [0.028, -0.052], [0, -0.058]], 7) },
+    { geo: new THREE.SphereGeometry(1, 10, 6), m: M4(0, -0.055, 0.016, 0, 0, 0, 0.042, 0.023, 0.054) },
+    ...[-1.5, -0.5, 0.5, 1.5].map((k) => ({ geo: GEO.nub, m: M4(k * 0.0175, -0.063, 0.062 - Math.abs(k) * 0.006, 0, 0, 0, 0.0105, 0.009, 0.011) })),
+  ]);
+  // tail: a laterally flat paddle that curls up behind the body (inside 0.26 m of the centre), with a fin ridge
+  GEO.tailPts = [V(0, 0, 0.03), V(0, -0.004, -0.04), V(0, 0.018, -0.095), V(0, 0.07, -0.13), V(0, 0.13, -0.122)];
+  GEO.tailMid = new THREE.CatmullRomCurve3(GEO.tailPts).getPointAt(0.5);
+  GEO.tail = taperTube(GEO.tailPts, 0.07, 0.006, { segs: 12, radial: 8, flat: 0.48, profile: (t) => 0.066 * Math.pow(1 - t, 0.75) + 0.006 });
+  GEO.tailFin = finRibbon(GEO.tailPts, (t) => 0.014 + Math.sin(Math.min(1, t * 1.15) * Math.PI) * 0.04, (t) => 0.026 * Math.sin(t * Math.PI) * (1 - t), 14);
+  GEO.ready = true;
+  return GEO;
+}
+
 // ---------- materials ----------
 const MC = new Map();
 function cached(key, make) { let m = MC.get(key); if (!m) { m = make(); MC.set(key, m); } return m; }
 const phys = (o) => new THREE.MeshPhysicalMaterial(o);
 const std = (o) => new THREE.MeshStandardMaterial(o);
 
-// Soft clay skin: a smooth back-to-belly gradient with a few big, faint freckles (spotted morphs get more and darker
-// ones). No fine noise, so nothing reads as blotches at portrait size. Wraps a sphere: the top of the canvas is the
-// top of the head and back, the bottom the chin and belly.
+// Clean clay skin: a soft back-to-belly gradient with a light belly patch across the front (u = 0.25). Spotted morphs
+// get fine speckles on the back half only; every other morph is clean pastel. The top of the canvas is the top of the
+// head and back. Limbs sample fixed texels (see SKIN_UV), so they never pick up a speckle.
 const SKIN = new Map();
+const SKIN_UV = { arm: [0.5, 0.42], leg: [0.25, 0.24], fin: [0.25, 0.2] };
 function clayTexture(body, belly, gill, spots) {
   const key = `${body}:${belly}:${spots}`;
   let t = SKIN.get(key);
   if (t) return t;
-  const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+  const n = 512, c = document.createElement('canvas'); c.width = c.height = n;
   const g = c.getContext('2d');
-  const back = mix(mix(body, gill, 0.12), '#000000', 0.06);
+  const back = mix(mix(body, gill, 0.08), '#000000', 0.04);
   const gr = g.createLinearGradient(0, 0, 0, n);
-  gr.addColorStop(0, back); gr.addColorStop(0.3, mix(back, body, 0.6)); gr.addColorStop(0.56, body);
-  gr.addColorStop(0.78, mix(body, belly, 0.55)); gr.addColorStop(1, mix(body, belly, 0.8));
+  gr.addColorStop(0, back); gr.addColorStop(0.35, mix(back, body, 0.7)); gr.addColorStop(0.55, body);
+  gr.addColorStop(0.8, mix(body, belly, 0.45)); gr.addColorStop(1, mix(body, belly, 0.7));
   g.fillStyle = gr; g.fillRect(0, 0, n, n);
-  // freckles: large soft dots on the back half only, 10 to 20 percent strength (seeded, so every build matches)
-  let s = 1234 + (spots ? 77 : 0);
-  const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  const dk = new THREE.Color(mix(body, spots ? '#1e1a24' : gill, spots ? 0.55 : 0.4));
-  const rgba = (a) => `rgba(${(dk.r * 255) | 0},${(dk.g * 255) | 0},${(dk.b * 255) | 0},${a})`;
-  const count = spots ? 46 : 22;
-  for (let i = 0; i < count; i++) {
-    const x = r() * n, y = n * (0.06 + r() * 0.46), rad = (spots ? 5 + r() * 9 : 4 + r() * 6), a = spots ? 0.12 + r() * 0.07 : 0.1 + r() * 0.06;
-    for (const ox of [-n, 0, n]) {
-      const rg = g.createRadialGradient(x + ox, y, 0, x + ox, y, rad);
-      rg.addColorStop(0, rgba(a)); rg.addColorStop(0.6, rgba(a * 0.6)); rg.addColorStop(1, rgba(0));
-      g.fillStyle = rg; g.fillRect(x + ox - rad, y - rad, rad * 2, rad * 2);
+  // the belly: a soft lighter oval over the front, lower half
+  for (const ox of [-n, 0, n]) {
+    g.save(); g.translate(n * 0.25 + ox, n * 0.8); g.scale(1, 1.7);
+    const rg = g.createRadialGradient(0, 0, 0, 0, 0, n * 0.2);
+    const bl = new THREE.Color(belly), rgba = (a) => `rgba(${(bl.r * 255) | 0},${(bl.g * 255) | 0},${(bl.b * 255) | 0},${a})`;
+    rg.addColorStop(0, rgba(0.95)); rg.addColorStop(0.55, rgba(0.7)); rg.addColorStop(1, rgba(0));
+    g.fillStyle = rg; g.fillRect(-n * 0.2, -n * 0.2, n * 0.4, n * 0.4);
+    g.restore();
+  }
+  if (spots) {
+    // fine speckles: small, soft, sparse, back half only (seeded, so every build matches)
+    let s = 4321;
+    const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const dk = new THREE.Color(mix(body, '#2a2026', 0.5));
+    const rgba = (a) => `rgba(${(dk.r * 255) | 0},${(dk.g * 255) | 0},${(dk.b * 255) | 0},${a})`;
+    for (let i = 0; i < 120; i++) {
+      const x = r() * n, y = n * (0.04 + r() * 0.46), rad = 1.3 + r() * 2.2, a = 0.16 + r() * 0.16;
+      for (const ox of [-n, 0, n]) {
+        const rg = g.createRadialGradient(x + ox, y, 0, x + ox, y, rad);
+        rg.addColorStop(0, rgba(a)); rg.addColorStop(0.6, rgba(a * 0.7)); rg.addColorStop(1, rgba(0));
+        g.fillStyle = rg; g.fillRect(x + ox - rad, y - rad, rad * 2, rad * 2);
+      }
     }
   }
   t = new THREE.CanvasTexture(c);
@@ -239,65 +396,78 @@ function clayTexture(body, belly, gill, spots) {
   return t;
 }
 
-// A fresnel rim (colour tinted from the skin) plus a faint warm self-lift, added as emissive so it shows under any
-// light and in both themes: every worker keeps a soft bright outline against the floor, and the shadow side reads
-// as soft translucent clay instead of flat plastic.
-function addRim(mat, color, strength = 0.25, lift = 0.05) {
-  const rimColor = new THREE.Color(color);
+// A fresnel rim (tinted from the skin), a faint warm self-lift and a warm subsurface tint on the shadow side, added
+// as emissive so they show under any light and in both themes: every worker keeps a soft bright outline against the
+// floor, and the shadow side reads as soft translucent clay instead of flat plastic.
+function addRim(mat, color, strength = 0.25, lift = 0.05, warm = '#ff9a8a') {
+  const rimColor = new THREE.Color(color), warmColor = new THREE.Color(warm);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.rimColor = { value: rimColor };
+    sh.uniforms.warmColor = { value: warmColor };
     sh.uniforms.rimK = { value: new THREE.Vector2(strength, lift) };
     sh.fragmentShader = sh.fragmentShader
-      .replace('void main() {', 'uniform vec3 rimColor;\nuniform vec2 rimK;\nvoid main() {')
+      .replace('void main() {', 'uniform vec3 rimColor;\nuniform vec3 warmColor;\nuniform vec2 rimK;\nvoid main() {')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       {
         vec3 rn = normalize( normal );
         float fr = pow( 1.0 - saturate( dot( rn, normalize( vViewPosition ) ) ), 2.2 );
         float up = 0.55 + 0.45 * saturate( rn.y * 0.5 + 0.5 );
-        totalEmissiveRadiance += rimColor * fr * up * rimK.x + diffuseColor.rgb * rimK.y;
+        totalEmissiveRadiance += rimColor * fr * up * rimK.x + diffuseColor.rgb * rimK.y + warmColor * diffuseColor.rgb * ( 0.035 * ( 1.0 - up ) + 0.02 * fr );
       }`);
   };
-  mat.customProgramCacheKey = () => 'axoRim';
+  mat.customProgramCacheKey = () => 'axoRim2';
   return mat;
 }
 
-function morphMats(key) {
+// Skin colours per morph. Copper and wild are lifted toward clean pastels (they read as muddy brown otherwise);
+// melanoid is lifted a touch so the face still reads.
+function morphColors(key) {
   const M = morphOf(key);
+  let body = M.body, belly = M.belly, gill = M.gill;
+  if (key === 'melanoid') body = mix(M.body, '#aab4dc', 0.2);
+  if (key === 'copper') { body = mix(M.body, '#f7d6bd', 0.5); belly = mix(M.belly, '#fff1e4', 0.5); gill = mix(M.gill, '#e2785a', 0.55); }
+  if (key === 'wild') { body = mix(M.body, '#cfe0b0', 0.42); belly = mix(M.belly, '#eef5dc', 0.45); gill = mix(M.gill, '#8fb07a', 0.4); }
+  return { M, body, belly, gill };
+}
+
+function morphMats(key) {
   return cached('morph:' + key, () => {
+    const { M, body, belly, gill } = morphColors(key);
     const spots = SPOTTED.has(key) ? 1 : 0;
-    const body = key === 'melanoid' ? mix(M.body, '#aab4dc', 0.2) : M.body; // lifted a touch so the face still reads
-    // one skin material for body, head, tail and limbs; vertex colors darken the limbs and tint the fins
+    // one skin material for head, body, tail and limbs; vertex colours carry baked occlusion and the fin tint
     const skin = addRim(phys({
-      map: clayTexture(body, M.belly, M.gill, spots), vertexColors: true, roughness: 0.56,
-      clearcoat: 0.15, clearcoatRoughness: 0.42, sheen: 0.5, sheenColor: new THREE.Color(mix(M.belly, '#ff9fb4', 0.35)), sheenRoughness: 0.45,
-    }), mix(M.belly, '#ffffff', 0.35), key === 'melanoid' ? 0.34 : 0.25, 0.05);
-    const gill = addRim(phys({ color: '#ffffff', vertexColors: true, roughness: 0.45, emissive: M.gill, emissiveIntensity: 0.16, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.6, sheenColor: new THREE.Color(mix(M.gill, '#ffffff', 0.5)) }), mix(M.gill, '#ffffff', 0.5), 0.2, 0.04);
-    const fin = lin(mix('#ffffff', M.gill, 0.45));
-    const G = geo();
-    const bodyGeo = merge([{ geo: G.sphere, m: M4(0, 0.17, 0, 0, 0, 0, 0.15, 0.138, 0.158) }, { geo: G.dorsal, c: fin }]);
-    const tailGeo = merge([{ geo: G.tail }, { geo: G.tailFin, c: fin }]);
-    return { M, skin, gill, bodyGeo, tailGeo, gillBase: mix(M.gill, body, 0.5), gillTip: mix(M.gill, '#ffffff', 0.1) };
+      map: clayTexture(body, belly, gill, spots), vertexColors: true, roughness: 0.58,
+      clearcoat: 0.12, clearcoatRoughness: 0.5, sheen: 0.45, sheenColor: new THREE.Color(mix(belly, '#ff9fb4', 0.35)), sheenRoughness: 0.5,
+    }), mix(belly, '#ffffff', 0.35), key === 'melanoid' ? 0.34 : 0.24, 0.05);
+    // gills: the base-to-tip gradient lives in vertex colours; a faint emissive glow in the tip colour
+    const tip = key === 'melanoid' ? mix(gill, '#8d96b8', 0.35) : mix(gill, '#ff8fa3', 0.12);
+    const gillMat = addRim(phys({ color: '#ffffff', vertexColors: true, roughness: 0.5, emissive: tip, emissiveIntensity: 0.32, sheen: 0.7, sheenColor: new THREE.Color(mix(tip, '#ffffff', 0.5)), sheenRoughness: 0.4 }), mix(tip, '#ffffff', 0.5), 0.22, 0.05);
+    return { M, body, belly, gill, skin, gillMat, gillBase: mix(body, tip, 0.3), gillTip: tip, fin: mix('#ffffff', tip, 0.32) };
   });
 }
-// Shared vertex-colored materials: the torso (vest, belly, badge, tie), the face (eyes, mouth, blush) and carried items.
+
+// Shared vertex-coloured materials.
 const VC = {
-  get torso() { return cached('vc:torso', () => phys({ vertexColors: true, bumpMap: surface('fabric').bumpMap, bumpScale: 0.4, roughness: 0.72, sheen: 0.2, sheenColor: new THREE.Color('#ffffff') })); },
-  // the face is one mesh; it is transparent only so the blush can fade out at its edge
-  get face() { return cached('vc:face', () => phys({ vertexColors: true, transparent: true, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.06 })); },
-  get carry() { return cached('vc:carry', () => std({ vertexColors: true, roughness: 0.55, metalness: 0.05 })); },
-  get gloss() { return cached('vc:gloss', () => phys({ vertexColors: true, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12 })); },
-  // warm polished gold that still reads light against a dusk sky (fully metallic gold mirrors the dark env and goes brown)
-  get metal() { return cached('vc:metal', () => phys({ vertexColors: true, metalness: 0.7, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide })); },
-  get silk() { return cached('vc:silk', () => phys({ vertexColors: true, roughness: 0.35, sheen: 1, sheenColor: new THREE.Color('#6a6f88'), sheenRoughness: 0.3, clearcoat: 0.4 })); },
+  get torso() { return cached('vc:torso', () => phys({ vertexColors: true, bumpMap: surface('fabric').bumpMap, bumpScale: 0.35, roughness: 0.78, sheen: 0.35, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6 })); },
+  // glossy eye beads; the ink (mouth, arcs, brows, blush) is matte and transparent only so the blush fades at its edge
+  get face() { return cached('vc:face', () => phys({ vertexColors: true, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08 })); },
+  get ink() { return cached('vc:ink', () => std({ vertexColors: true, transparent: true, roughness: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); },
+  get carry() { return cached('vc:carry', () => std({ vertexColors: true, roughness: 0.6, metalness: 0.05 })); },
+  // hats are matte (no hot specular dot from above)
+  get matte() { return cached('vc:matte', () => phys({ vertexColors: true, roughness: 0.64, sheen: 0.3, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6 })); },
+  // the Foreman's gold: warm, satin, never mirror-dark (gold belongs to him alone, ART_BIBLE rule 5)
+  get gold() { return cached('vc:gold', () => phys({ vertexColors: true, metalness: 0.45, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide })); },
+  get velvet() { return cached('vc:velvet', () => phys({ vertexColors: true, roughness: 0.92, sheen: 1, sheenColor: new THREE.Color('#ff9fb0'), sheenRoughness: 0.35 })); },
+  get silk() { return cached('vc:silk', () => phys({ vertexColors: true, roughness: 0.6, sheen: 0.9, sheenColor: new THREE.Color('#7a7f98'), sheenRoughness: 0.4 })); },
   fabric(kind = 'fabric', o = {}) { return fabricMat('#ffffff', kind, { ...o, extra: { vertexColors: true, ...(o.extra || {}) } }); },
 };
 function partyTex() {
   const c = document.createElement('canvas'); c.width = 128; c.height = 128;
   const g = c.getContext('2d');
-  g.fillStyle = '#ff8fb8'; g.fillRect(0, 0, 128, 128);
-  g.strokeStyle = '#fff1b0'; g.lineWidth = 11;
+  g.fillStyle = '#ff9fbf'; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = '#fff1c4'; g.lineWidth = 11;
   for (let i = -2; i < 6; i++) { g.beginPath(); g.moveTo(i * 32, 128); g.lineTo(i * 32 + 64, 0); g.stroke(); }
-  g.fillStyle = '#7ad3e8';
+  g.fillStyle = '#86d6e8';
   for (let i = 0; i < 8; i++) { g.beginPath(); g.arc(8 + i * 32 % 128, 30 + (i % 3) * 36, 4.5, 0, 7); g.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 1); return t;
 }
@@ -319,110 +489,119 @@ function add(parent, geometry, material, x, y, z, s, r) {
 
 // ---------- hats ----------
 // Each hat is a list of [material, pieces]: the pieces of one material are merged into a single mesh (built once and
-// shared by every wearer), with vertex colors for the different cloths and trims. Every hat stays within 0.23 m of
-// the head's center line sideways and 0.26 m forward, so a worker fits the floor footprint whatever they wear.
+// shared by every wearer), with vertex colours for the cloths and trims. Every hat has a contrasting band or brim
+// edge so it reads from above. The hat group is scaled 0.9 and tilted back 12 degrees so the eyes stay visible from
+// the floor camera; every hat stays within 0.23 m of the head's centre line sideways and 0.26 m forward.
 const S3 = (x, y, z, sx, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) => M4(x, y, z, rx, ry, rz, sx, sy, sz);
+const torus = (r, t, a, b, arc) => geoOnce(`torus:${r}:${t}:${a}:${b}:${arc || 0}`, () => new THREE.TorusGeometry(r, t, a, b, arc || TAU));
 const HATS = {
-  hardhat: (G) => [[VC.gloss, [
-    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125, 0.158), c: '#f2c14e' },
-    { geo: G.cyl, m: S3(0, 0.004, 0.018, 0.19, 0.01, 0.2), c: '#f2c14e' },
-    // a rolled lip around the brim so its edge reads soft
-    { geo: geoOnce('brimLip', () => new THREE.TorusGeometry(1, 0.055, 6, 32)), m: S3(0, 0.005, 0.018, 0.19, 0.2, 0.2, Math.PI / 2), c: '#e8b544' },
-    { geo: geoOnce('ridge', () => new THREE.TorusGeometry(1, 0.12, 6, 16, Math.PI)), m: S3(0, 0, 0, 0.158, 0.127, 0.158, 0, Math.PI / 2, 0), c: '#e2ad3a' },
-    { geo: G.cyl, m: S3(0, 0.06, 0.138, 0.022, 0.006, 0.022, Math.PI / 2 - 0.55), c: '#ff8a3d' },
+  hardhat: (G) => [[VC.matte, [
+    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125, 0.158), c: '#f4c65a' },
+    { geo: roundedCyl(0.19, 0.012, 0.006, 20), m: S3(0, 0.004, 0.018, 1, 1, 1.05), c: '#f4c65a' },
+    { geo: torus(1, 0.06, 6, 24), m: S3(0, 0.005, 0.018, 0.192, 0.2, 0.2, Math.PI / 2), c: '#fff2cf' }, // cream brim edge
+    { geo: torus(1, 0.07, 6, 16, Math.PI), m: S3(0, 0, 0, 0.158, 0.126, 0.158, 0, Math.PI / 2, 0), c: '#f0b54a' },
+    { geo: roundedCyl(0.024, 0.008, 0.003, 14), m: S3(0, 0.07, 0.132, 1, 1, 1, Math.PI / 2 - 0.62), c: '#ff9152' },
   ]]],
-  explorer: (G) => [[VC.fabric('fabric', { bump: 0.5 }), [
-    { geo: G.dome, m: S3(0, 0, 0, 0.142, 0.12, 0.142), c: '#a8c286' },
-    { geo: roundedCyl(0.225, 0.012, 0.006, 24), m: S3(0, 0.008, 0, 1), c: '#a8c286' },
-    { geo: roundedCyl(0.146, 0.028, 0.009), m: S3(0, 0.028, 0, 1), c: '#6f8a55' },
-    { geo: G.cyl, m: S3(0, 0.06, 0.128, 0.03, 0.028, 0.03, Math.PI / 2 - 0.3), c: '#8f96ab' },
-    { geo: G.cyl, m: S3(0, 0.064, 0.143, 0.022, 0.004, 0.022, Math.PI / 2 - 0.3), c: [3, 2.8, 2, 1] },
+  explorer: (G) => [[VC.fabric('fabric', { bump: 0.5, rough: 0.85 }), [
+    { geo: G.dome, m: S3(0, 0, 0, 0.142, 0.12, 0.142), c: '#b2cc92' },
+    { geo: roundedCyl(0.225, 0.012, 0.006, 20), m: S3(0, 0.008, 0, 1), c: '#b2cc92' },
+    { geo: torus(1, 0.04, 5, 24), m: S3(0, 0.008, 0, 0.222, 0.222, 0.3, Math.PI / 2), c: '#eef3dd' },
+    { geo: roundedCyl(0.146, 0.03, 0.01), m: S3(0, 0.03, 0, 1), c: '#5f7a48' },
+    { geo: G.cyl, m: S3(0, 0.062, 0.128, 0.03, 0.028, 0.03, Math.PI / 2 - 0.3), c: '#8f96ab' },
+    { geo: G.cyl, m: S3(0, 0.066, 0.143, 0.022, 0.004, 0.022, Math.PI / 2 - 0.3), c: [3, 2.8, 2, 1] },
   ]]],
   beret: (G) => [[VC.fabric('fabric', { bump: 0.35, sheen: 0.8 }), [
-    { geo: G.sphere, m: S3(-0.02, 0.03, -0.01, 0.172, 0.05, 0.162, 0, 0, 0.18), c: '#d45f66' },
-    { geo: G.cyl, m: S3(0, -0.005, 0, 0.15, 0.018, 0.14), c: '#b24a52' },
-    { geo: G.cyl, m: S3(0.02, 0.083, 0, 0.008, 0.03, 0.008), c: '#d45f66' },
+    { geo: G.sphere, m: S3(-0.02, 0.032, -0.01, 0.172, 0.05, 0.162, 0, 0, 0.18), c: '#de6f76' },
+    { geo: roundedCyl(0.152, 0.022, 0.009), m: S3(0, -0.004, 0, 1, 1, 0.93), c: '#9c3d48' },
+    { geo: G.cyl, m: S3(0.02, 0.085, 0, 0.008, 0.03, 0.008), c: '#de6f76' },
   ]]],
-  antenna: (G) => [[VC.gloss, [
-    { geo: roundedCyl(0.12, 0.022, 0.01), m: S3(0, 0, 0, 1), c: '#3a3f5c' },
+  antenna: (G) => [[VC.matte, [
+    { geo: roundedCyl(0.12, 0.024, 0.011), m: S3(0, 0, 0, 1), c: '#3d4364' },
+    { geo: torus(1, 0.08, 6, 22), m: S3(0, 0.002, 0, 0.12, 0.12, 0.15, Math.PI / 2), c: '#d9ddef' },
     { geo: G.cyl, m: S3(0, 0.1, 0, 0.006, 0.19, 0.006), c: '#c7cbe0' },
-    { geo: G.ball, m: S3(0, 0.01, 0, 0.022), c: '#c7cbe0' },
+    { geo: G.ball, m: S3(0, 0.014, 0, 0.024), c: '#c7cbe0' },
   ]]],
   beanie: (G) => [[VC.fabric('knit', { bump: 1.2, rough: 0.95, sheen: 0.7 }), [
-    { geo: G.dome, m: S3(0, -0.03, 0, 0.178, 0.155, 0.168), c: '#e46a6a' },
-    { geo: geoOnce('cuff', () => new THREE.TorusGeometry(1, 0.2, 8, 24)), m: S3(0, -0.025, 0, 0.168, 0.16, 0.12, Math.PI / 2), c: '#f3efe6' },
-    { geo: G.mid, m: S3(0, 0.135, 0, 0.042), c: '#f3efe6' },
+    { geo: G.dome, m: S3(0, -0.03, 0, 0.178, 0.155, 0.168), c: '#e87373' },
+    { geo: torus(1, 0.2, 8, 24), m: S3(0, -0.025, 0, 0.168, 0.16, 0.12, Math.PI / 2), c: '#f6f1e6' },
+    { geo: G.mid, m: S3(0, 0.135, 0, 0.042), c: '#f6f1e6' },
   ]]],
   cap: (G) => [[VC.fabric('fabric'), [
-    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.115, 0.158), c: '#4f84e8' },
-    { geo: G.mid, m: S3(0, 0.008, 0.15, 0.105, 0.012, 0.085, 0.08), c: '#3f6fcc' },
-    { geo: G.ball, m: S3(0, 0.115, 0, 0.016), c: '#4f84e8' },
+    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.115, 0.158), c: '#5a8eea' },
+    { geo: G.mid, m: S3(0, 0.008, 0.15, 0.105, 0.012, 0.085, 0.08), c: '#2f4f9a' },
+    { geo: torus(1, 0.05, 5, 22), m: S3(0, 0.006, 0, 0.158, 0.158, 0.2, Math.PI / 2), c: '#f4f1ea' },
+    { geo: G.ball, m: S3(0, 0.115, 0, 0.017), c: '#f4f1ea' },
   ]]],
   tophat: (G) => [[VC.silk, [
-    { geo: roundedCyl(0.1, 0.18, 0.02), m: S3(0, 0.095, 0, 1), c: '#24262f' },
-    { geo: roundedCyl(0.17, 0.014, 0.007, 24), m: S3(0, 0.005, 0, 1), c: '#24262f' },
-    // a soft, slightly puffed ribbon band
-    { geo: roundedCyl(0.106, 0.034, 0.014), m: S3(0, 0.036, 0, 1), c: '#a8303f' },
+    { geo: roundedCyl(0.1, 0.18, 0.02), m: S3(0, 0.095, 0, 1), c: '#2a2c36' },
+    { geo: roundedCyl(0.17, 0.014, 0.007, 20), m: S3(0, 0.005, 0, 1), c: '#2a2c36' },
+    { geo: roundedCyl(0.106, 0.036, 0.014), m: S3(0, 0.036, 0, 1), c: '#c23a4c' },
   ]]],
   chef: (G) => [[VC.fabric('fabric', { bump: 0.4, sheen: 0.3 }), [
-    { geo: roundedCyl(0.115, 0.085, 0.014), m: S3(0, 0.04, 0, 1) },
-    ...[0, 1, 2, 3, 4, 5].map((i) => ({ geo: G.ball, m: S3(Math.cos(i * 1.047) * 0.065, 0.11, Math.sin(i * 1.047) * 0.065, 0.07, 0.06, 0.07) })),
-    { geo: G.mid, m: S3(0, 0.14, 0, 0.08, 0.065, 0.08) },
+    { geo: roundedCyl(0.115, 0.085, 0.014), m: S3(0, 0.04, 0, 1), c: '#fbfaf6' },
+    { geo: roundedCyl(0.118, 0.024, 0.01), m: S3(0, 0.012, 0, 1), c: '#a9bde0' },
+    ...[0, 1, 2, 3, 4, 5].map((i) => ({ geo: G.ball, m: S3(Math.cos(i * 1.047) * 0.065, 0.11, Math.sin(i * 1.047) * 0.065, 0.07, 0.06, 0.07), c: '#fbfaf6' })),
+    { geo: G.mid, m: S3(0, 0.14, 0, 0.08, 0.065, 0.08), c: '#fbfaf6' },
   ]]],
-  // a sun visor: a slim band and a flat peak tipped down over the eyes, so the open top of the head shows and it
-  // cannot be mistaken for a bowl
+  // a sun visor: a slim white band and a flat green peak tipped down over the eyes; the open top of the head shows
   visor: (G) => [[VC.fabric('fabric', { bump: 0.4, extra: { side: THREE.DoubleSide } }), [
-    { geo: geoOnce('visorBand', () => new THREE.TorusGeometry(1, 0.04, 6, 24)), m: S3(0, -0.05, 0, 0.188, 0.158, 0.2, Math.PI / 2 + 0.07), c: '#4fae7a' },
-    { geo: geoOnce('visorPeak', () => new THREE.CylinderGeometry(1, 1, 1, 16, 1, false, -Math.PI / 2, Math.PI)), m: S3(0, -0.058, 0.108, 0.15, 0.006, 0.148, 0.24), c: '#6fd39a' },
+    { geo: torus(1, 0.05, 6, 24), m: S3(0, 0.08, -0.006, 0.226, 0.184, 0.24, Math.PI / 2 + 0.05), c: '#f4f1ea' },
+    { geo: geoOnce('visorPeak', () => new THREE.CylinderGeometry(1, 1, 1, 16, 1, false, -Math.PI / 2, Math.PI)), m: S3(0, 0.074, 0.12, 0.17, 0.008, 0.1, 0.14), c: '#62c48e' },
   ]]],
   // soft denim bucket hat: a tapered crown, a drooping brim, a cream band
+  // (it wraps the head, so it is built to fit it: head space, not shrunk)
   bucket: (G) => [[VC.fabric('fabric', { bump: 0.5, extra: { side: THREE.DoubleSide } }), [
-    { geo: geoOnce('bucketCrown', () => new THREE.CylinderGeometry(0.116, 0.152, 0.1, 24)), m: S3(0, 0.045, 0, 1), c: '#8fb8d8' },
-    { geo: G.mid, m: S3(0, 0.093, 0, 0.116, 0.022, 0.116), c: '#8fb8d8' },
-    { geo: geoOnce('bucketBrim', () => new THREE.CylinderGeometry(0.15, 0.225, 0.06, 24, 1, true)), m: S3(0, -0.03, 0, 1), c: '#7ea9cc' },
-    { geo: G.cyl, m: S3(0, 0.012, 0, 0.151, 0.022, 0.151), c: '#f4f1ea' },
+    { geo: geoOnce('bucketCrown', () => new THREE.CylinderGeometry(0.15, 0.205, 0.1, 24)), m: S3(0, 0.16, -0.008, 1, 1, 0.86), c: '#93bbdb' },
+    { geo: G.mid, m: S3(0, 0.208, -0.008, 0.15, 0.03, 0.129), c: '#93bbdb' },
+    { geo: geoOnce('bucketBrim', () => new THREE.CylinderGeometry(0.205, 0.262, 0.045, 28, 1, true)), m: S3(0, 0.095, -0.008, 1, 1, 0.86), c: '#7aa5c9' },
+    { geo: geoOnce('bucketBand', () => new THREE.CylinderGeometry(0.192, 0.2, 0.026, 24)), m: S3(0, 0.128, -0.008, 1, 1, 0.86), c: '#f6f2ea' },
   ]]],
   // a flower crown: a green vine around the head with five blooms across the front
   flower: (G) => {
-    const items = [{ geo: geoOnce('vine', () => new THREE.TorusGeometry(1, 0.045, 6, 24)), m: S3(0, -0.04, 0, 0.19, 0.162, 0.2, Math.PI / 2 + 0.07), c: '#6cae78' }];
+    const items = [{ geo: torus(1, 0.05, 6, 24), m: S3(0, 0.084, -0.006, 0.226, 0.184, 0.24, Math.PI / 2 + 0.05), c: '#6cae78' }];
     [-1.5, -0.75, 0, 0.75, 1.5].forEach((a, i) => {
-      const cx = Math.sin(a) * 0.196, cz = Math.cos(a) * 0.168 + 0.012, cy = -0.03 + Math.cos(a) * 0.016;
+      const cx = Math.sin(a) * 0.232, cz = Math.cos(a) * 0.19 - 0.006, cy = 0.09 + Math.cos(a) * 0.008;
       items.push({ geo: G.tip, m: S3(cx + Math.sin(a) * 0.014, cy, cz + Math.cos(a) * 0.014, 0.013), c: '#fff3c4' });
       for (let p = 0; p < 5; p++) {
-        const b = (p / 5) * TAU + i, u = Math.cos(b) * 0.024, v = Math.sin(b) * 0.024; // u along the tangent, v up
-        items.push({ geo: G.tip, m: S3(cx + Math.cos(a) * u, cy + v, cz - Math.sin(a) * u, 0.017, 0.017, 0.009, 0, a, 0), c: ['#ff9fb8', '#ffd27a', '#b59cff'][i % 3] });
+        const b = (p / 5) * TAU + i, u = Math.cos(b) * 0.024, v = Math.sin(b) * 0.024;
+        items.push({ geo: G.tip, m: S3(cx + Math.cos(a) * u, cy + v, cz - Math.sin(a) * u, 0.018, 0.018, 0.009, 0, a, 0), c: ['#ffa3bb', '#ffd585', '#bba3ff'][i % 3] });
       }
     });
-    return [[VC.fabric('fabric', { bump: 0.3, rough: 0.6 }), items]];
+    return [[VC.fabric('fabric', { bump: 0.3, rough: 0.7 }), items]];
   },
   // a paper party cone with a pompom, worn at a jaunty tilt
   party: (G) => {
     const tilt = M4(-0.012, 0, 0, -0.08, 0, 0.16);
     const at = (m) => tilt.clone().multiply(m);
     return [
-      [cached('partyPaper', () => phys({ map: partyTex(), roughness: 0.45, clearcoat: 0.5, clearcoatRoughness: 0.3 })), [{ geo: geoOnce('partyCone', () => new THREE.ConeGeometry(0.088, 0.21, 20)), m: at(S3(0, 0.118, 0, 1)) }]],
+      [cached('partyPaper', () => phys({ map: partyTex(), roughness: 0.66, sheen: 0.3 })), [{ geo: geoOnce('partyCone', () => new THREE.ConeGeometry(0.088, 0.21, 20)), m: at(S3(0, 0.118, 0, 1)) }]],
       [VC.fabric('knit', { bump: 0.8 }), [
-        { geo: geoOnce('partyBand', () => new THREE.TorusGeometry(0.088, 0.012, 6, 20)), m: at(S3(0, 0.016, 0, 1, 1, 1, Math.PI / 2)), c: '#7ad3e8' },
+        { geo: torus(0.088, 0.013, 6, 20), m: at(S3(0, 0.016, 0, 1, 1, 1, Math.PI / 2)), c: '#7ad3e8' },
         { geo: G.ball, m: at(S3(0, 0.232, 0, 0.026)), c: '#ffd27a' },
       ]],
     ];
   },
+  // the Foreman's crown: a flared gold band with rolled rims, five soft rounded points with pearl tips, gem studs,
+  // and a ruby velvet cap filling the inside, so from above it is never an empty ring
   crown: (G) => {
-    const gold = '#ffcf5c';
+    const gold = '#ffd36a', deep = '#e8ae45';
+    const point = geoOnce('crownPoint', () => lathe([[0, 0.056], [0.014, 0.053], [0.022, 0.044], [0.024, 0.032], [0.025, 0.019], [0.031, 0.007], [0.035, 0]], 12));
     const items = [
-      { geo: geoOnce('crownBand', () => new THREE.CylinderGeometry(1, 1, 1, 24, 1, true)), m: S3(0, 0.035, 0, 0.125, 0.07, 0.125), c: gold },
-      { geo: geoOnce('crownRim', () => new THREE.TorusGeometry(1, 0.06, 6, 24)), m: S3(0, 0.002, 0, 0.126, 0.126, 0.2, Math.PI / 2), c: gold },
-      // a rolled top edge too, so the band has no razor rim
-      { geo: geoOnce('crownTop', () => new THREE.TorusGeometry(1, 0.05, 5, 20)), m: S3(0, 0.07, 0, 0.125, 0.125, 0.14, Math.PI / 2), c: gold },
+      { geo: geoOnce('crownBand', () => lathe([[0.128, 0.074], [0.124, 0.05], [0.118, 0.02], [0.114, 0]], 32)), c: gold },
+      { geo: torus(1, 0.075, 6, 24), m: S3(0, 0.002, 0, 0.116, 0.116, 0.13, Math.PI / 2), c: deep },
+      { geo: torus(1, 0.06, 6, 24), m: S3(0, 0.074, 0, 0.128, 0.128, 0.13, Math.PI / 2), c: deep },
     ];
-    // rounded nubs, each topped with a pearl, instead of sharp cones
     for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU, gx = Math.cos(a + 0.63) * 0.127, gz = Math.sin(a + 0.63) * 0.127;
-      items.push({ geo: nubGeo(), m: S3(Math.cos(a) * 0.112, 0.064, Math.sin(a) * 0.112, 0.027, 0.05, 0.027), c: gold });
-      items.push({ geo: G.tip, m: S3(Math.cos(a) * 0.112, 0.118, Math.sin(a) * 0.112, 0.012), c: '#ffe7a8' });
-      items.push({ geo: G.ball, m: S3(gx, 0.035, gz, 0.016, 0.016, 0.01, 0, Math.atan2(gx, gz), 0), c: i % 2 ? '#3f7bff' : '#ff3d6e' });
+      const a = (i / 5) * TAU + Math.PI / 2, x = Math.cos(a), z = Math.sin(a);
+      items.push({ geo: point, m: M4(x * 0.124, 0.07, z * 0.124, z * 0.18, 0, -x * 0.18), c: gold });
+      items.push({ geo: G.hi, m: S3(x * 0.134, 0.128, z * 0.134, 0.0135), c: '#fff4dc' });
+      const b = a + Math.PI / 5, gx = Math.cos(b) * 0.124, gz = Math.sin(b) * 0.124;
+      items.push({ geo: G.ball, m: S3(gx, 0.038, gz, 0.017, 0.017, 0.009, 0, Math.atan2(gx, gz), 0), c: i % 2 ? '#4f86ff' : '#ff4f78' });
     }
-    return [[VC.metal, items]];
+    return [
+      [VC.gold, items],
+      [VC.velvet, [{ geo: G.sphere, m: S3(0, 0.05, 0, 0.116, 0.07, 0.116), c: '#b8283f' }, { geo: G.tip, m: S3(0, 0.12, 0, 0.016), c: '#fff4dc' }]],
+    ];
   },
   none: () => [],
 };
@@ -433,126 +612,366 @@ function buildHat(group, hat) {
   if (!list) { list = HATS[name](geo()).map(([mat, items]) => ({ mat, geo: merge(items) })); HATC.set(name, list); }
   for (const h of list) group.add(new THREE.Mesh(h.geo, h.mat));
   if (name === 'antenna') group.userData.blink = add(group, geo().ball, std({ color: '#b59cff', emissive: '#b59cff', emissiveIntensity: 2 }), 0, 0.2, 0, 0.028);
+  return name;
 }
 
-// ---------- torso, face, gills ----------
-// vest band (with its reflective stripe), belly, ID badge and tie as one vertex-colored mesh
-function torsoGeo(vest, accent, belly, tie) {
-  return geoOnce(`torso:${vest}:${accent}:${belly}:${tie}`, () => {
-    const G = geo(), items = [{ geo: G.mid, m: M4(0, 0.152, 0.07, 0, 0, 0, 0.11, 0.1, 0.09), c: belly }];
-    if (vest) {
-      const band = (f0, f1, n, c) => items.push({ geo: geoOnce(`band:${f0}:${f1}`, () => new THREE.SphereGeometry(1, 24, n, 0, TAU, Math.PI * (0.3 + 0.42 * f0), Math.PI * 0.42 * (f1 - f0))), m: M4(0, 0.17, 0, 0, 0, 0, 0.157, 0.145, 0.166), c });
-      const cloth = mix(vest, '#000000', 0.12);
-      band(0, 0.52, 4, cloth); band(0.52, 0.61, 1, '#e9edf5'); band(0.61, 1, 3, cloth);
-      const a = lin(accent);
-      items.push({ geo: G.cyl, m: S3(0.055, 0.205, 0.16, 0.026, 0.004, 0.034, Math.PI / 2 - 0.35, 0, 0.25), c: '#f4f1ea' });
-      items.push({ geo: G.cyl, m: S3(0.055, 0.215, 0.164, 0.02, 0.0045, 0.008, Math.PI / 2 - 0.35, 0, 0.25), c: [a[0] * 1.5, a[1] * 1.5, a[2] * 1.5, 1] });
-    }
-    if (tie) {
-      items.push({ geo: geoOnce('tie', () => new THREE.ConeGeometry(1, 1, 4)), m: S3(0, 0.2, 0.166, 0.024, 0.085, 0.008, Math.PI - 0.22, Math.PI / 4, 0), c: tie });
-      items.push({ geo: G.tip, m: S3(0, 0.25, 0.156, 0.017, 0.014, 0.012), c: tie });
-    }
-    return merge(items);
-  });
-}
-// eyes (glossy beads with two catch-lights, wide-set like a real axolotl), nostrils, smile and blush as one mesh.
-// Blinking and frowning swap between four prebuilt geometries, so the face never costs more than one draw call.
-function faceGeo(ring, open, frown) {
-  return geoOnce(`face:${ring}:${open ? 1 : 0}:${frown ? 1 : 0}`, () => {
-    const G = geo(), items = [];
-    const pink = lin('#ff7896');
+// ---------- the skinned body (body, arms, legs, tail and fins in one draw) ----------
+// Bone order: 0 body, 1 left arm, 2 right arm, 3-6 legs FL FR BL BR, 7 tail, 8 tail tip.
+function skinGeo(L, fin) {
+  return geoOnce(`skin:${L.boss ? 1 : 0}:${fin}`, () => {
+    const G = geo(), B = L.body, F = bodyF(B);
+    const ao = (base) => (i, P, N) => {
+      const ny = N.getY(i), y = P.getY(i);
+      const k = 1 - 0.2 * sstep(0.45, 1, ny) * sstep(B.cy, B.cy + B.h, y) - 0.24 * sstep(0.2, 1, -ny);
+      return [base * k, base * k, base * k, 1];
+    };
+    const body = sculpt(F, V(0, B.cy, 0), 28, 16);
+    const items = [{ geo: body, b: 0, c: ao(1) }];
+    // dorsal ridge down the back into the tail
+    const back = [];
+    for (let i = 0; i <= 6; i++) { const s = surfAt(F, V(0, B.cy, 0), dirYP(Math.PI, 0.95 - i * 0.2)); back.push(s.p); }
+    items.push({ geo: finRibbon(back, (t) => 0.004 + Math.sin(t * Math.PI) * 0.018, () => 0.002, 10), b: 0, c: lin(fin), uv: SKIN_UV.fin });
+    // arms (pivot at the shoulder, swung out a little and forward)
     for (const side of [-1, 1]) {
-      const E = M4(side * 0.098, 0.035, 0.148, 0, side * 0.38, 0, 1, open ? 1 : 0.12, 1);
-      const at = (m) => E.clone().multiply(m);
-      items.push({ geo: G.ball, m: at(S3(0, 0, 0, 0.035, 0.037, 0.025)), c: '#14121c' });
-      if (ring === 'gold') items.push({ geo: G.eyeRing, m: at(S3(0, 0, 0.012, 0.028, 0.03, 0.02)), c: '#c9a24a' });
-      if (ring === 'pale') items.push({ geo: G.eyeRing, m: at(S3(0, 0, 0.011, 0.031, 0.033, 0.02)), c: '#aeb7dc' }); // soft eye ring: dark eyes on dark skin
-      items.push({ geo: G.tip, m: at(S3(-side * 0.009, 0.012, 0.021, 0.0085)), c: [4, 4, 4, 1] });
-      items.push({ geo: G.tip, m: at(S3(side * 0.01, -0.01, 0.022, 0.0042)), c: [4, 4, 4, 1] });
-      items.push({ geo: G.blush, m: S3(side * 0.142, -0.045, 0.134, 0.036, 0.036, 0.036, 0, side * 0.62, 0), c: (i) => [pink[0], pink[1], pink[2], i === 0 ? 0.62 : 0] });
-      items.push({ geo: G.tip, m: S3(side * 0.03, 0.006, 0.178, 0.006, 0.004, 0.004), c: '#3a2228' });
+      const g = side < 0 ? mirrorX(G.arm) : G.arm;
+      items.push({ geo: g, m: M4(side * L.arm[0], L.arm[1], L.arm[2], 0, 0, 0).multiply(M4(0, 0, 0, -0.72, 0, side * 0.26)), b: side < 0 ? 1 : 2, uv: SKIN_UV.arm, c: [0.93, 0.93, 0.93, 1] });
     }
-    items.push({ geo: G.mouth, m: M4(0, frown ? -0.05 : -0.04, 0.146, 0, 0, frown ? Math.PI : 0), c: '#4a2430' });
+    // legs (feet turned out a little)
+    L.legs.forEach(([lx, lz], i) => {
+      const side = Math.sign(lx), g = side < 0 ? mirrorX(G.leg) : G.leg;
+      items.push({ geo: g, m: M4(lx, L.hipY, lz, 0, side * (i < 2 ? 0.2 : 0.42), 0), b: 3 + i, uv: SKIN_UV.leg, c: (j, P) => { const k = 0.9 + 0.1 * sstep(-0.075, -0.04, P.getY(j)); return [k, k, k, 1]; } });
+    });
+    // tail and its fin: weights blend from the tail bone to the tip bone across the middle
+    const T = L.tail, tw = (i, g) => [7, 8, sstep(0.3, 0.7, g.attributes.uv.getX(i))];
+    items.push({ geo: G.tail, m: M4(T[0], T[1], T[2]), w: tw, uv: [0.75, 0.6], c: [0.97, 0.97, 0.97, 1] });
+    items.push({ geo: G.tailFin, m: M4(T[0], T[1], T[2]), w: tw, uv: SKIN_UV.fin, c: lin(fin) });
+    const g = merge(items);
+    g.boundingSphere = new THREE.Sphere(V(0, 0.28, -0.02), 0.62); // generous: the bones move it
+    return g;
+  });
+}
+
+// ---------- outfits ----------
+// Crew: soft overalls in the role colour (shorts all round, a bib with two straps, a stitched pocket patch and two
+// buttons), cut from a shell that hugs the body; the cut edges get a darker hem. Foreman: a waistcoat over a white
+// shirt with a flat shaped tie and gold buttons. One mesh, one draw, attached to parts.body.
+function outfitGeo(L, cloth, tie) {
+  return geoOnce(`outfit:${L.boss ? 1 : 0}:${cloth}:${tie}`, () => {
+    const G = geo(), B = L.body, F = bodyF(B), C = V(0, B.cy, 0);
+    const ws = L.boss ? 48 : 36, front = ws / 4, backc = (ws * 3) / 4;
+    const items = [];
+    const cl = lin(cloth), hem = lin(mix(cloth, '#1b1530', 0.28));
+    if (!L.boss) {
+      const waist = B.cy - 0.012, bibTop = B.cy + 0.088;
+      const keep = (ixc, iy, yc) => {
+        if (yc < waist) return true;
+        const df = Math.abs(ixc - front), db = Math.abs(ixc - backc);
+        if (df < 3.1 && yc < bibTop) return true; // bib
+        if (yc >= bibTop - 0.01 && Math.abs(df - 2.5) < 0.1) return true; // straps over the shoulders
+        if (Math.abs(db - 2.5) < 0.1) return true; // straps down the back
+        return false;
+      };
+      const shell = sculpt(F, C, ws, 20, { offset: 0.0065, keep });
+      const edge = shell.userData.edge;
+      items.push({ geo: shell, c: (i) => (edge[i] ? hem : cl) });
+      // pocket patch with stitching, and the strap buttons
+      const pk = surfAt(F, C, dirYP(0, 0.32), 0.009);
+      items.push({ geo: roundedCyl(0.026, 0.006, 0.0028, 12), m: onSurface(pk.p, pk.n, 1, 0.9, 1).multiply(M4(0, 0, 0, Math.PI / 2)), c: mix(cloth, '#ffffff', 0.22) });
+      const st = geoOnce('stitch', () => new THREE.TorusGeometry(0.0205, 0.0016, 3, 32));
+      items.push({ geo: st, m: onSurface(pk.p.clone().addScaledVector(pk.n, 0.0035), pk.n, 1, 0.9, 1), c: (i) => ((i % 33) % 4 < 2 ? lin('#fff6e4') : lin(mix(cloth, '#ffffff', 0.22))) });
+      for (const s of [-1, 1]) {
+        const b = surfAt(F, C, dirYP(s * 0.47, 0.64), 0.008);
+        items.push({ geo: GEO.hi, m: onSurface(b.p, b.n, 0.011, 0.011, 0.006), c: '#f4ecda' });
+      }
+    } else {
+      // waistcoat to the chest, a V opening showing the shirt
+      const top = B.cy + 0.118, vTip = B.cy + 0.02;
+      const keep = (ixc, iy, yc) => yc < top;
+      const shell = sculpt(F, C, ws, 24, { offset: 0.006, keep });
+      const P = shell.attributes.position, edge = shell.userData.edge, shirt = lin('#f7f4ee'), vest = lin(cloth), vhem = lin(mix(cloth, '#000000', 0.3));
+      items.push({ geo: shell, c: (i) => {
+        const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+        const half = Math.max(0, (y - vTip) / (top - vTip)) * 0.075 + 0.01;
+        if (z > 0 && Math.abs(x) < half && y > vTip - 0.012) return shirt;
+        return edge[i] ? vhem : vest;
+      } });
+      // satin lapels along the V (crisp edges over the shirt line), bent onto the body like the tie
+      const bend = (g, off) => {
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); p.setXYZ(i, x, y, solve(F, x, y, 0, 0, 0, 1) + off + z); }
+        g.computeVertexNormals();
+        return g;
+      };
+      for (const s of [-1, 1]) {
+        const sh = new THREE.Shape(), xt = 0.075, w = 0.026;
+        sh.moveTo(-s * 0.004, vTip - top - 0.012); sh.lineTo(s * (xt - 0.004), 0); sh.lineTo(s * (xt + w), 0); sh.lineTo(s * w * 0.7, vTip - top - 0.018); sh.closePath();
+        const lg = new THREE.ExtrudeGeometry(sh, { depth: 0.0025, bevelEnabled: false, curveSegments: 1 });
+        lg.translate(0, top, 0);
+        items.push({ geo: bend(subdivide(lg, 4), 0.0066), c: mix(cloth, '#000000', 0.32) });
+      }
+      // flat shaped tie: knot and blade, bent onto the shirt
+      if (tie) {
+        const sh = new THREE.Shape();
+        sh.moveTo(-0.011, 0.0); sh.lineTo(0.011, 0.0); sh.lineTo(0.008, -0.017); sh.lineTo(0.017, -0.075); sh.lineTo(0, -0.093); sh.lineTo(-0.017, -0.075); sh.lineTo(-0.008, -0.017); sh.closePath();
+        const tg = new THREE.ExtrudeGeometry(sh, { depth: 0.003, bevelEnabled: true, bevelThickness: 0.0015, bevelSize: 0.0015, bevelSegments: 2 });
+        const p = tg.attributes.position, y0 = top - 0.006;
+        for (let i = 0; i < p.count; i++) {
+          const x = p.getX(i), y = p.getY(i) + y0, z = p.getZ(i);
+          const zs = solve(F, x, y, 0, 0, 0, 1);
+          p.setXYZ(i, x, y, zs + 0.006 + z);
+        }
+        tg.computeVertexNormals();
+        items.push({ geo: tg, c: tie });
+        // shirt collar points either side of the knot
+        for (const s of [-1, 1]) {
+          const q = surfAt(F, C, dirYP(s * 0.2, 0.78), 0.008);
+          items.push({ geo: G.tip, m: onSurface(q.p, q.n, 0.022, 0.012, 0.006).multiply(M4(0, 0, 0, 0, 0, s * 0.7)), c: '#fbf9f4' });
+        }
+      }
+      for (let i = 0; i < 3; i++) {
+        const b = surfAt(F, C, dirYP(0, -0.05 - i * 0.24), 0.008);
+        items.push({ geo: G.ball, m: onSurface(b.p, b.n, 0.0085, 0.0085, 0.005), c: '#ffd36a' });
+      }
+    }
     return merge(items);
   });
 }
-// three feathery fronds a side, merged; they sweep back and stay inside 0.29 m of the center line.
-// With a headset they sit further back so they come out behind the ear cups.
-// Each frond fades from a skin-blended base to the full gill colour at the filament tips (vertex colours, per morph).
-function gillGeo(headset, base, tip) {
-  return geoOnce(`gills:${headset ? 1 : 0}:${base}:${tip}`, () => {
-    const F = geo().frond, P = F.attributes.position, a = new THREE.Color(base), b = new THREE.Color(tip), k = new THREE.Color();
-    const col = (i) => { const t = Math.min(1, Math.hypot(P.getX(i), P.getY(i), P.getZ(i)) / 0.12); k.copy(a).lerp(b, Math.pow(t, 0.7)); return [k.r, k.g, k.b, 1]; };
-    return merge([0, 1, 2].map((i) => ({ geo: F, c: col, m: M4(0, 0.048 - i * 0.048, 0, 0, headset ? 1.0 : 0.6, 0.7 - i * 0.5, 1.16 - i * 0.07) })));
+
+// ---------- face ----------
+// Wide-set glossy eyes (a black bead with a dark-brown iris ring and two catch-lights) in one glossy mesh, and the
+// "ink" (smile, closed-eye arcs, brows, nostrils, blush) in one matte mesh, all placed on the head's surface (two
+// draws). Expressions and blinks swap between cached geometry pairs.
+const EYE = { yaw: 0.64, pitch: 0.07 };
+const FACES = ['neutral', 'happy', 'focus', 'sad', 'surprised'];
+function faceGeo(ring, name, open) {
+  return geoOnce(`face:${ring}:${name}:${open ? 1 : 0}`, () => {
+    const G = geo(), eyes = [], ink = [];
+    const dark = lin('#4a2430'), line = lin('#2e1c24');
+    const closed = !open || name === 'happy';
+    const tube = (pts, r0, prof) => taperTube(pts, r0, r0, { segs: 12, radial: 5, profile: prof });
+    // a stroke drawn on the head: rounded caps at both ends
+    const stroke = (pts, r, c) => {
+      ink.push({ geo: tube(pts, r, (t) => r * (0.8 + 0.2 * Math.sin(t * Math.PI))), c });
+      for (const q of [pts[0], pts[pts.length - 1]]) ink.push({ geo: G.nub, m: M4(q.x, q.y, q.z, 0, 0, 0, r * 0.82), c });
+    };
+    const onHead = (w, off) => surfAt(headF, HC, w.clone().normalize(), off).p;
+    for (const side of [-1, 1]) {
+      const yaw = side * EYE.yaw, e = headAt(yaw, EYE.pitch);
+      const axis = e.n.clone().multiplyScalar(0.55).add(V(0, 0, 0.45)).normalize();
+      const E = onSurface(e.p.clone().addScaledVector(e.n, -0.013), axis, 1);
+      const at = (m) => E.clone().multiply(m);
+      if (!closed) {
+        const sy = name === 'focus' ? 0.66 : name === 'surprised' ? 1.12 : name === 'sad' ? 0.92 : 1, sx = name === 'surprised' ? 1.08 : 1;
+        eyes.push({ geo: G.eye, m: at(S3(0, 0, 0, 0.037 * sx, 0.041 * sy, 0.027)), c: (i, P) => {
+          const z = P.getZ(i), k = sstep(0.66, 0.78, z) * (1 - sstep(0.9, 0.96, z));
+          return [lerp(0.012, 0.16, k), lerp(0.009, 0.075, k), lerp(0.014, 0.045, k), 1];
+        } });
+        if (ring === 'pale') eyes.push({ geo: torus(1, 0.1, 5, 20), m: at(S3(0, 0, 0.012, 0.036 * sx, 0.04 * sy, 0.02)), c: '#b9c2e6' });
+        eyes.push({ geo: G.hi, m: at(S3(-0.012, 0.015 * sy, 0.024, 0.009, 0.009 * Math.max(0.75, sy), 0.006)), c: [4, 4, 4, 1] });
+        eyes.push({ geo: G.nub, m: at(S3(0.012, -0.012 * sy, 0.024, 0.0048)), c: [3.2, 3.2, 3.2, 1] });
+      } else {
+        // happy closed eyes: a round upward arc (^), symmetric in the eye's own frame, laid on the skin
+        const pts = [];
+        for (let k = 0; k <= 8; k++) { const u = k / 4 - 1; pts.push(onHead(V(u * 0.033, 0.018 * (1 - u * u) - 0.006, 0.011).applyMatrix4(E), 0.0035)); }
+        stroke(pts, 0.0058, line);
+      }
+      if (name === 'sad') {
+        // droopy brows: the inner end raised
+        const pts = [];
+        for (let k = 0; k <= 4; k++) { const u = k / 2 - 1; pts.push(onHead(V(u * 0.026, 0.058 - u * side * 0.013 + 0.004 * (1 - u * u), 0.011).applyMatrix4(E), 0.003)); } // eye-local +x is screen right, so the inner end is -side
+        stroke(pts, 0.0038, line);
+      }
+      // blush and nostrils
+      const bl = headAt(side * 0.82, -0.13, 0.003), pink = lin('#ff7f9b');
+      ink.push({ geo: G.blush, m: onSurface(bl.p, bl.n, 0.033, 0.026, 1), c: (i) => [pink[0], pink[1], pink[2], i === 0 ? 0.55 : 0] });
+      const ns = headAt(side * 0.1, -0.06, 0.001);
+      ink.push({ geo: G.tip, m: onSurface(ns.p, ns.n, 0.0055, 0.004, 0.003), c: '#4a2c33' });
+    }
+    // mouth
+    if (name === 'surprised') {
+      const m = headAt(0, -0.29, 0.003);
+      ink.push({ geo: torus(1, 0.32, 6, 18), m: onSurface(m.p, m.n, 0.016, 0.019, 0.012), c: dark });
+      ink.push({ geo: G.blush, m: onSurface(m.p.clone().addScaledVector(m.n, -0.001), m.n, 0.013, 0.016, 1), c: '#7a3444' });
+    } else {
+      const W = { neutral: 0.56, happy: 0.64, focus: 0.22, sad: 0.3 }[name] || 0.56;
+      const depth = { neutral: 0.065, happy: 0.11, focus: 0.025, sad: -0.06 }[name] ?? 0.065;
+      const pts = [];
+      // the ends sit `depth` higher than the middle: a smile when depth > 0, a frown when it is negative
+      for (let k = 0; k <= 8; k++) { const u = k / 4 - 1; pts.push(headAt(u * W, -0.27 + depth * u * u, 0.002).p); }
+      stroke(pts, 0.0042, dark);
+    }
+    return { eyes: merge(eyes), ink: merge(ink) };
+  });
+}
+
+// ---------- gills ----------
+// Three thick rounded stalks a side, each with a soft fringe of short rounded filaments and a round tip, fanned up and
+// back so they read as a crown from above. Vertex colours fade from the body colour at the base to the gill colour
+// at the tips. Built for the right side (+x) in its pivot's space; the left side is a mirror. Stays inside 0.29 m of
+// the centre line.
+const STALKS = [
+  { y: 0.048, z: 0.0, el: 0.92, sw: 0.5, len: 0.13 },
+  { y: 0.004, z: -0.012, el: 0.36, sw: 0.66, len: 0.128 },
+  { y: -0.038, z: -0.024, el: -0.2, sw: 0.8, len: 0.106 },
+];
+function frondSet() {
+  return geoOnce('frondSet', () => {
+    const G = geo(), parts = [], p = new THREE.Vector3(), tg = new THREE.Vector3(), q = new THREE.Quaternion(), Y = V(0, 1, 0);
+    for (const s of STALKS) {
+      const dir = V(Math.cos(s.el) * Math.cos(s.sw), Math.sin(s.el), -Math.cos(s.el) * Math.sin(s.sw));
+      const base = V(-0.012, s.y, s.z);
+      const pts = [base, base.clone().addScaledVector(dir, s.len * 0.5).add(V(0, 0.006, 0)), base.clone().addScaledVector(dir, s.len).add(V(0, 0.016, -0.006))];
+      const curve = new THREE.CatmullRomCurve3(pts);
+      parts.push(taperTube(pts, 0.019, 0.013, { segs: 5, radial: 7, profile: (t) => 0.019 - 0.005 * t }));
+      const end = curve.getPointAt(1);
+      parts.push({ geo: G.hi, m: M4(end.x, end.y, end.z, 0, 0, 0, 0.0155) });
+      // the fringe: two rows of plump rounded filaments, laid back toward the tip like a feather boa, sizes alternating
+      const side = V().crossVectors(dir, V(0.2, 0, 1).normalize()).normalize();
+      for (let i = 0; i < 4; i++) {
+        const t = 0.3 + i * 0.2;
+        curve.getPointAt(t, p); curve.getTangentAt(t, tg);
+        for (const k of [1, -1]) {
+          const len = (0.03 - (i % 2) * 0.005 + (k > 0 ? 0.002 : 0)) * (1 - Math.abs(t - 0.6) * 0.5);
+          const fd = side.clone().multiplyScalar(k).addScaledVector(tg, 1.3).normalize();
+          q.setFromUnitVectors(Y, fd);
+          const c = p.clone().addScaledVector(fd, len * 0.48 + 0.008);
+          parts.push({ geo: G.fil, m: new THREE.Matrix4().compose(c, q, V(0.0096, len * 0.62, 0.0078)) });
+        }
+      }
+    }
+    return merge(parts);
+  });
+}
+function gillPivotPos(headset) { return headset ? V(0.162, 0.03, -0.11) : V(0.176, 0.03, -0.062); }
+function gillGeo(L, headset, base, tip) {
+  return geoOnce(`gills:${L.boss ? 1 : 0}:${headset ? 1 : 0}:${base}:${tip}`, () => {
+    const F = frondSet(), P = F.attributes.position, a = new THREE.Color(base), b = new THREE.Color(tip), k = new THREE.Color();
+    const col = (i) => { const t = Math.min(1, Math.hypot(P.getX(i), P.getY(i), P.getZ(i)) / 0.1); k.copy(a).lerp(b, Math.pow(t, 0.6)); return [k.r, k.g, k.b, 1]; };
+    const pv = gillPivotPos(headset), yaw = headset ? 0.25 : 0;
+    const right = merge([{ geo: F, c: col, m: M4(pv.x, pv.y, pv.z, 0, -yaw, 0) }]);
+    return { right, left: mirrorX(right) };
   });
 }
 
 // ---------- the axolotl ----------
 export function buildAxo(morphKey, hat, opts = {}) {
   const G = geo();
-  const { M, skin, gill, bodyGeo, tailGeo, gillBase, gillTip } = morphMats(morphKey);
+  const boss = opts.boss ?? !!opts.headset;
+  const L = LAY[boss ? 1 : 0];
+  const mm = morphMats(morphKey);
+  const { M, skin, gillMat } = mm;
   const root = new THREE.Group();
   const bob = new THREE.Group();
   root.add(bob);
-  const parts = { root, bob, gills: [] };
+  const body = new THREE.Group();
+  bob.add(body);
+  const parts = { root, bob, body, gills: [] };
+  const bones = [];
+  const bone = (grp) => { const b = new THREE.Bone(); grp.add(b); bones.push(b); return b; };
+  bone(body);
 
-  // body with its dorsal ridge; vest, belly, badge and tie
-  const body = add(bob, bodyGeo, skin, 0, 0, 0);
+  // overalls (crew) or waistcoat, shirt and tie (Foreman)
   const vest = opts.vest === false ? '' : opts.vest || M.ui;
-  add(bob, torsoGeo(vest, opts.accent || M.ui, M.belly, opts.tie || ''), VC.torso, 0, 0, 0);
-  // tail with fins
-  parts.tail = add(bob, tailGeo, skin, 0, 0.12, -0.11);
-  // legs: one mesh, kept in an array so the scene can swing it
-  parts.legs = [add(root, G.legs, skin, 0, 0, 0)];
+  const cloth = boss ? vest : mix(vest, '#3a3550', 0.1);
+  if (vest) add(body, outfitGeo(L, cloth, opts.tie || (boss ? '#b8323f' : '')), VC.torso, 0, 0, 0);
+
   // arms (pivot at the shoulder)
   parts.arms = [-1, 1].map((side) => {
     const piv = new THREE.Group();
-    piv.position.set(side * 0.128, 0.22, 0.03);
-    bob.add(piv);
-    add(piv, G.arm, skin, 0, 0, 0).rotation.z = side * 0.12;
+    piv.position.set(side * L.arm[0], L.arm[1], L.arm[2]);
+    body.add(piv);
+    bone(piv);
     const hand = new THREE.Group();
-    hand.position.set(side * 0.012, -0.115, 0.03);
+    hand.position.set(side * 0.02, -0.062, 0.058);
     piv.add(hand);
     return { piv, hand, side };
   });
+  // legs: four hip pivots under the root (the bounce never lifts the feet off the floor)
+  parts.legs = L.legs.map(([lx, lz]) => {
+    const piv = new THREE.Group();
+    piv.position.set(lx, L.hipY, lz);
+    root.add(piv);
+    bone(piv);
+    return piv;
+  });
+  // tail, then its tip segment
+  const tail = new THREE.Group();
+  tail.position.set(...L.tail);
+  body.add(tail);
+  bone(tail);
+  const tailTip = new THREE.Group();
+  tailTip.position.copy(G.tailMid);
+  tail.add(tailTip);
+  bone(tailTip);
+  parts.tail = tail;
+  parts.tailTip = tailTip;
+
   // head
   const head = new THREE.Group();
-  head.position.set(0, 0.385, 0);
-  bob.add(head);
+  head.position.set(0, L.headY, 0.004);
+  body.add(head);
   parts.head = head;
-  add(head, G.head, skin, 0, 0, 0);
-  const ring = SPOTTED.has(morphKey) ? 'gold' : 'none';
-  const eye = ring === 'none' && morphKey === 'melanoid' ? 'pale' : ring;
-  let open = true, frown = false;
-  const face = add(head, faceGeo(eye, true, false), VC.face, 0, 0, 0);
-  face.userData.noShadow = true;
-  face.renderOrder = 2;
+  add(head, headGeoAO(), skin, 0, 0, 0);
+  const ring = morphKey === 'melanoid' ? 'pale' : 'none';
+  let open = true, faceName = 'neutral', sad = false;
+  const fg = faceGeo(ring, 'neutral', true);
+  const face = add(head, fg.eyes, VC.face, 0, 0, 0);
+  const ink = add(head, fg.ink, VC.ink, 0, 0, 0);
+  face.userData.noShadow = ink.userData.noShadow = true;
+  ink.renderOrder = 2;
   parts.face = face;
-  // gills: one mesh a side on its own pivot
+  parts.ink = ink;
+  // gill pivots (the gill mesh is skinned to a bone in each)
+  const pv = gillPivotPos(!!opts.headset);
   for (const side of [-1, 1]) {
     const piv = new THREE.Group();
-    if (opts.headset) piv.position.set(side * 0.158, 0.002, -0.105); else piv.position.set(side * 0.178, 0.002, -0.045);
-    piv.scale.x = side; // mirror the left side
+    piv.position.set(side * pv.x, pv.y, pv.z);
     piv.userData.base = 0; piv.userData.side = side; piv.userData.i = side < 0 ? 0 : 1.3;
     head.add(piv);
-    add(piv, gillGeo(!!opts.headset, gillBase, gillTip), gill, 0, 0, 0).userData.noShadow = true;
     parts.gills.push(piv);
   }
-  // hat
+  // hat: scaled 0.9, tilted back 12 degrees (the crown also sits at a rakish angle)
   const hatG = new THREE.Group();
-  hatG.position.set(0, 0.132, 0);
+  hatG.position.set(0, 0.132, -0.014);
+  hatG.rotation.x = -0.21;
+  hatG.scale.setScalar(0.9);
   head.add(hatG);
-  buildHat(hatG, hat);
+  const hatName = buildHat(hatG, hat);
+  if (hatName === 'antenna') hatG.position.y += 0.018;
+  if (hatName === 'visor' || hatName === 'flower' || hatName === 'bucket') { hatG.position.set(0, 0, 0); hatG.rotation.x = hatName === 'bucket' ? -0.12 : 0; hatG.scale.setScalar(1); } // they wrap the head: built to fit it
+  if (hatName === 'crown') { hatG.rotation.z = -0.15; hatG.position.x = -0.012; hatG.position.y = 0.13; }
   parts.hat = hatG;
   if (opts.headset) buildHeadset(head);
-  // carried item slot (right hand)
+  // carried item slot (right hand); the Foreman holds a clipboard in his left
   parts.carry = new THREE.Group();
   parts.arms[1].hand.add(parts.carry);
   parts.carryKind = null;
+  if (boss && opts.clipboard !== false) {
+    const cb = new THREE.Mesh(geoOnce('carry:clipboard', () => merge(CARRY_BUILDERS.clipboard(geo()))), VC.carry);
+    cb.position.set(0.03, 0.0, 0.035); cb.rotation.set(-0.25, 0.9, 0.12);
+    parts.arms[0].hand.add(cb);
+    parts.clipboard = cb;
+  }
+
+  // the skinned meshes: body + limbs + tail, and the gills (bound to the gill pivots)
+  for (const g of parts.gills) bone(g);
+  root.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones);
+  const skinMesh = new THREE.SkinnedMesh(skinGeo(L, mm.fin), skin);
+  root.add(skinMesh);
+  skinMesh.bind(skeleton, new THREE.Matrix4());
+  const gg = gillGeo(L, !!opts.headset, mm.gillBase, mm.gillTip);
+  const gillMesh = new THREE.SkinnedMesh(gillSkin(gg, L), gillMat);
+  gillMesh.userData.noShadow = true;
+  root.add(gillMesh);
+  gillMesh.bind(skeleton, new THREE.Matrix4());
+  parts.skeleton = skeleton;
+  parts.skin = skinMesh;
+
   // soft contact shadow + selection ring on the floor
   const blob = new THREE.Mesh(G.disc, cached('blob', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: 0.68, color: '#0b0816' })));
   blob.position.y = 0.006;
-  blob.scale.setScalar(0.31);
+  blob.scale.setScalar(boss ? 0.34 : 0.31);
   blob.renderOrder = 1;
   root.add(blob);
   parts.blob = blob;
@@ -574,37 +993,61 @@ export function buildAxo(morphKey, hat, opts = {}) {
   // The factory floor uses blob contact shadows; pass { cast: true } where a real shadow map is wanted (the lab page).
   parts.cast = !!opts.cast;
   if (parts.cast) root.traverse((o) => { if (o.isMesh && o !== sel && o !== blob && !o.userData.noShadow && !o.material.transparent && !o.material.isMeshBasicMaterial) o.castShadow = true; });
-  body.receiveShadow = true;
-  // animation helpers
-  const setFace = () => { face.geometry = faceGeo(eye, open, frown); };
-  parts.setEyes = (o) => { if (!!o !== open) { open = !!o; setFace(); } };
-  parts.setMood = (f) => { if (!!f !== frown) { frown = !!f; setFace(); } };
+  skinMesh.receiveShadow = true;
+  // expressions
+  const show = () => { const g = faceGeo(ring, sad ? 'sad' : faceName, open); face.geometry = g.eyes; ink.geometry = g.ink; };
+  parts.setEyes = (o) => { if (!!o !== open) { open = !!o; show(); } };
+  parts.setMood = (f) => { if (!!f !== sad) { sad = !!f; show(); } };
+  parts.setFace = (name) => { const n = FACES.includes(name) ? name : 'neutral'; if (n !== faceName) { faceName = n; show(); } };
   parts.setGills = (t, amp) => { for (const g of parts.gills) g.rotation.x = Math.sin(t + g.userData.i) * amp; };
   return parts;
 }
 
-// Foreman's headset: one smooth piece (one draw call). A flat ribbon band arching close over the head into rounded
+// The head with baked soft occlusion under the chin and a touch at the back of the neck.
+function headGeoAO() {
+  return geoOnce('headAO', () => {
+    const G = geo();
+    return merge([{ geo: G.head, c: (i, P, N) => { const k = 1 - 0.26 * sstep(0.15, 0.95, -N.getY(i)); return [k, k, k, 1]; } }]);
+  });
+}
+// The gill mesh bound to the two gill bones (bone 9 left, 10 right, appended after the tail bones). The geometry is
+// in the head's space, so it is moved into the root's rest space here.
+function gillSkin(gg, L) {
+  return geoOnce(`gillSkin:${gg.right.uuid}`, () => {
+    const at = M4(0, L.headY, 0.004);
+    const g = merge([{ geo: gg.left, m: at, b: 9 }, { geo: gg.right, m: at, b: 10 }]);
+    g.boundingSphere = new THREE.Sphere(V(0, L.headY + 0.03, -0.05), 0.4);
+    return g;
+  });
+}
+
+// Foreman's headset: one smooth piece (one draw call). A flat band arching over the back of the head into rounded
 // ear cups with soft pads and a light cap, and a slim mic boom to the mouth with a green on-air light.
 function headsetGeo() {
-  return geoOnce('headset', () => {
+  return geoOnce('headset2', () => {
     const G = geo(), dark = '#2e3249', pad = '#1c1f2e', cap = '#aeb4c6';
     const arch = [];
-    for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI; arch.push(V(-0.226 * Math.cos(a), 0.012 + 0.198 * Math.sin(a), -0.03)); }
-    const items = [{ geo: taperTube(arch, 0.012, 0.012, { segs: 20, radial: 6, flat: 0.55 }), c: dark }];
-    const Rz = (x) => M4(x, 0, -0.02, 0, 0, Math.PI / 2);
-    for (const side of [-1, 1]) {
-      items.push({ geo: roundedCyl(0.05, 0.036, 0.014, 14), m: Rz(side * 0.226), c: dark });
-      items.push({ geo: roundedCyl(0.045, 0.02, 0.009, 14), m: Rz(side * 0.207), c: pad });
-      items.push({ geo: roundedCyl(0.032, 0.008, 0.004, 14), m: Rz(side * 0.245), c: cap });
+    for (let i = 0; i <= 14; i++) {
+      const a = (i / 14) * Math.PI, d = V(-Math.cos(a), Math.sin(a) * Math.cos(0.5), -Math.sin(a) * Math.sin(0.5)).normalize();
+      arch.push(surfAt(headF, HC, d, 0.012).p);
     }
-    items.push({ geo: taperTube([V(-0.236, -0.012, 0.0), V(-0.222, -0.05, 0.08), V(-0.15, -0.075, 0.15), V(-0.078, -0.068, 0.184)], 0.0062, 0.005, { segs: 16, radial: 6 }), c: dark });
-    items.push({ geo: G.mid, m: M4(-0.07, -0.067, 0.186, 0, 0, 0, 0.018, 0.016, 0.018), c: pad });
-    items.push({ geo: G.tip, m: M4(-0.249, 0.016, -0.02, 0, 0, 0, 0.0065), c: [0.7, 3.2, 1.9, 1] });
+    const items = [{ geo: taperTube(arch, 0.012, 0.012, { segs: 24, radial: 6, flat: 0.55 }), c: dark }];
+    const ear = headAt(Math.PI / 2, 0.0);
+    const Rz = (x) => M4(x, ear.p.y, -0.02, 0, 0, Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const x = side * (ear.p.x + 0.012);
+      items.push({ geo: roundedCyl(0.05, 0.036, 0.014, 16), m: Rz(x), c: dark });
+      items.push({ geo: roundedCyl(0.032, 0.008, 0.004, 14), m: Rz(x + side * 0.019), c: cap });
+    }
+    const m0 = headAt(-0.45, -0.26, 0.03);
+    items.push({ geo: taperTube([V(-(ear.p.x + 0.02), -0.012, 0.0), V(-0.21, -0.05, 0.09), m0.p.clone().add(V(-0.03, 0, 0.01)), m0.p], 0.0062, 0.005, { segs: 16, radial: 6 }), c: dark });
+    items.push({ geo: G.mid, m: M4(m0.p.x, m0.p.y, m0.p.z, 0, 0, 0, 0.018, 0.016, 0.018), c: pad });
+    items.push({ geo: G.tip, m: M4(-(ear.p.x + 0.033), 0.016, -0.02, 0, 0, 0, 0.0065), c: [0.7, 3.2, 1.9, 1] });
     return merge(items);
   });
 }
 function buildHeadset(head) {
-  add(head, headsetGeo(), cached('vc:headset', () => phys({ vertexColors: true, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.25 })), 0, 0, 0);
+  add(head, headsetGeo(), cached('vc:headset', () => phys({ vertexColors: true, roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.35 })), 0, 0, 0);
 }
 
 let blobT = null;
@@ -621,7 +1064,7 @@ function blobTex() {
 }
 
 // ---------- carried props ----------
-// Each carried item is one vertex-colored mesh, built once and shared.
+// Each carried item is one vertex-coloured mesh, built once and shared.
 const B3 = (x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) => M4(x, y, z, rx, ry, rz, sx, sy, sz);
 export const CARRY_BUILDERS = {
   book: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.09, 0.12, 0.03), c: '#5b7fd9' }, { geo: G.box, m: B3(0.004, 0, 0, 0.085, 0.11, 0.032), c: '#f4efe2' }],
@@ -646,7 +1089,7 @@ export function setCarry(parts, kind) {
 }
 
 // Size check for the floor footprint: the box of a model's solid parts (no shadow blob, selection ring or lamp
-// beam) in its own space, plus what it costs to draw.
+// beam) in its own space, plus what it costs to draw. Skinned parts are measured in their rest pose.
 export function measureAxo(parts) {
   const box = new THREE.Box3(), v = new THREE.Vector3();
   let meshes = 0, tris = 0;
@@ -655,7 +1098,7 @@ export function measureAxo(parts) {
   parts.root.traverse((o) => {
     if (!o.isMesh || o === parts.blob || o === parts.ring || o === parts.beam) return;
     meshes++;
-    tris += o.geometry.index.count / 3;
+    tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
     const P = o.geometry.attributes.position, m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
     for (let i = 0; i < P.count; i++) box.expandByPoint(v.fromBufferAttribute(P, i).applyMatrix4(m));
   });
@@ -707,14 +1150,14 @@ function portraitStage() {
 }
 
 // Draw a 3D portrait of a crew member into a canvas. mode 'head' (round avatar) or 'full' (whole body, can wave).
-// Returns false if WebGL is unavailable so callers can fall back to the 2D drawing.
+// opts.face picks an expression. Returns false if WebGL is unavailable so callers can fall back to the 2D drawing.
 export function renderPortrait(canvas, morphKey, hat, opts = {}) {
   const st = portraitStage();
   if (st.failed) return false;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = Math.max(16, canvas.clientWidth || canvas.width), h = Math.max(16, canvas.clientHeight || canvas.height);
   const mode = opts.mode || 'head';
-  const key = [morphKey, hat, mode, opts.wave ? 1 : 0, opts.vest || '', w, h, dpr].join('|');
+  const key = [morphKey, hat, mode, opts.wave ? 1 : 0, opts.vest || '', opts.face || '', w, h, dpr].join('|');
   let img = st.cache.get(key);
   if (!img) {
     const pw = Math.round(w * dpr * 1.5), ph = Math.round(h * dpr * 1.5); // render a bit larger, then downsample: crisper edges
@@ -723,15 +1166,17 @@ export function renderPortrait(canvas, morphKey, hat, opts = {}) {
     const parts = buildAxo(morphKey, hat, { vest: opts.vest });
     parts.blob.visible = false;
     parts.setEyes(true);
+    if (opts.face) parts.setFace(opts.face);
     if (opts.wave) { parts.arms[1].piv.rotation.set(-0.3, 0, 2.3); }
     parts.head.rotation.y = -0.25;
     parts.root.rotation.y = 0.42;
     st.scene.add(parts.root);
-    if (mode === 'head') { st.camera.fov = 24; st.camera.position.set(0.12, 0.56, 1.45); st.camera.lookAt(0.02, 0.41, 0); }
-    else { st.camera.fov = 26; st.camera.position.set(0.15, 0.5, 1.95); st.camera.lookAt(0, 0.27, 0); }
+    if (mode === 'head') { st.camera.fov = 24; st.camera.position.set(0.12, 0.6, 1.45); st.camera.lookAt(0.02, 0.43, 0); }
+    else { st.camera.fov = 26; st.camera.position.set(0.15, 0.52, 1.95); st.camera.lookAt(0, 0.29, 0); }
     st.camera.updateProjectionMatrix();
     st.renderer.render(st.scene, st.camera);
     st.scene.remove(parts.root);
+    parts.skeleton.dispose();
     img = document.createElement('canvas');
     img.width = Math.round(w * dpr); img.height = Math.round(h * dpr);
     const g = img.getContext('2d');

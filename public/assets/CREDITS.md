@@ -39,6 +39,7 @@ Tools used outside the repo (a local cf-tools folder): @gltf-transform/cli 4 (MI
 | `assets/fonts/inter-latin-var.woff2` | https://fonts.google.com/specimen/Inter (file served by fonts.gstatic.com, Inter v21, latin subset, variable weight 400 to 700) | The Inter Project Authors (Rasmus Andersson), https://github.com/rsms/inter | SIL OFL 1.1 | 48 KB | renamed only |
 | `assets/fonts/OFL.txt` | https://github.com/google/fonts/blob/main/ofl/inter/OFL.txt | The Inter Project Authors | SIL OFL 1.1 (the licence text) | 4 KB | none |
 
-No other third-party files: the axolotl skin, gill gradients, rounded hats, headset and contact shadow in
-`public/axo3d.js` and the lab cyclorama are generated in code.
+No other third-party files: the axolotl model (sculpted head and body, skinned limbs and tail, gills, overalls,
+the Foreman's suit and crown), its skin texture, hats, headset and contact shadow in `public/axo3d.js`, and the lab
+cyclorama and close-up strip in `public/lab.html` are generated in code (visual round 2 added no asset files).
 

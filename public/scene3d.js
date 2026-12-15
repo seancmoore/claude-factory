@@ -6,6 +6,7 @@
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
 import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
+import { createAnim, animateWorker, animateForeman, dressCrew } from './axoanim.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import { Post } from './post.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
@@ -1221,10 +1222,12 @@ export class Scene3D {
   buildForeman() {
     const parts = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
     parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
+    dressCrew(parts, THREE, 0.3);
     parts.root.scale.setScalar(1.55);
     parts.root.position.set(X(FOREMAN_POS.x), FOREMAN_Y, Z(FOREMAN_POS.y + FOREMAN_DY));
     this.floor.add(parts.root);
     this.foremanParts = parts;
+    this.foremanAnim = createAnim('foreman', parts);
   }
 
   // Hand-off arcs (sim.handoffs): a glowing arc with a parcel or ticket riding it and a soft landing ring.
@@ -1354,6 +1357,7 @@ export class Scene3D {
     if (v) return v;
     const parts = buildAxo(ent.morph, ent.hat, { accent: ent.color }); // vest in the morph's color, same as the portraits
     parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
+    dressCrew(parts, THREE);
     parts.root.visible = false;
     const tag = this.mkTag(ent.name, ent.color, false);
     tag.style.display = 'none';
@@ -1920,8 +1924,11 @@ export class Scene3D {
     for (const [cap, m] of this.capsuleMeshes) if (!alive.has(cap)) { this.floor.remove(m); this.capsuleMeshes.delete(cap); }
   }
 
+  // Crew motion lives in axoanim.js (walk, idle life, station gestures, story beats); here each worker is placed on
+  // the floor and the selection ring is tinted. Heads never track the camera: nothing below reads it.
   renderWorkers() {
-    const t = this.time;
+    const t = this.time, dt = this.animT == null ? 0 : Math.max(0, Math.min(0.1, t - this.animT));
+    this.animT = t;
     const k = this.charScale;
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
@@ -1930,76 +1937,37 @@ export class Scene3D {
       if (w.gone) { P.root.visible = false; continue; }
       P.root.visible = w.state !== 'hidden';
       if (!P.root.visible) continue;
-      const walking = w.path.length > 0;
-      const working = w.state === 'work' && !walking;
-      const onBreak = w.state === 'break' && !walking;
-      const s = k * (w.cur && w.cur.kind === 'exit' ? w.alpha : 1) * (0.2 + 0.8 * ease(w.appear || 0));
-      P.root.scale.setScalar(s);
+      if (!v.anim) v.anim = createAnim(w.id, P);
       P.root.position.set(X(w.x), 0.05, Z(w.y));
       P.root.rotation.y = w.face;
-      // body motion
-      const ph = w.phase;
-      P.bob.position.y = walking ? Math.abs(Math.sin(ph)) * 0.035 : Math.sin(t * 2 + ph) * 0.006;
-      P.bob.rotation.z = walking ? Math.sin(ph) * 0.035 : onBreak ? Math.sin(t * 1.1 + w.lane) * 0.04 : 0;
-      P.bob.rotation.x = working ? 0.08 + Math.sin(t * 10) * 0.03 : 0;
-      P.legs[0].rotation.y = walking ? Math.sin(ph) * 0.32 : 0;
-      P.tail.rotation.y = Math.sin(t * 3 + ph) * (walking ? 0.5 : 0.25);
-      P.gills.forEach((g) => { g.rotation.z = g.userData.base + Math.sin(t * 4 + ph + g.userData.i) * 0.12 * g.userData.side; });
-      // arms
-      const [la, ra] = P.arms;
-      if (working) {
-        const k2 = Math.sin(t * 14) * 0.5;
-        la.piv.rotation.x = -1.2 + k2; ra.piv.rotation.x = -1.2 - k2;
-        la.piv.rotation.z = 0.2; ra.piv.rotation.z = -0.2;
-      } else if (onBreak) {
-        // a slow sip: the cup comes up, pauses, goes back down
-        const sip = Math.max(0, Math.sin(t * 0.9 + w.lane));
-        la.piv.rotation.x = 0.1; la.piv.rotation.z = 0.12;
-        ra.piv.rotation.x = -0.95 - sip * 0.85; ra.piv.rotation.z = -0.1 - sip * 0.25;
-      } else if (w.state === 'think') {
-        la.piv.rotation.x = 0; ra.piv.rotation.x = -2.2; ra.piv.rotation.z = 0.5; la.piv.rotation.z = 0;
-      } else if (walking) {
-        la.piv.rotation.x = Math.sin(ph) * 0.6; ra.piv.rotation.x = (w.carry ? -0.9 : 0) - Math.sin(ph) * (w.carry ? 0.15 : 0.6);
-        la.piv.rotation.z = 0; ra.piv.rotation.z = 0;
-      } else {
-        la.piv.rotation.x = 0; ra.piv.rotation.x = w.carry ? -0.7 : 0; la.piv.rotation.z = 0; ra.piv.rotation.z = 0;
-      }
-      // head
-      P.head.rotation.z = w.state === 'think' ? Math.sin(t * 1.5 + ph) * 0.1 : onBreak ? Math.sin(t * 1.1 + w.lane + 0.6) * 0.09 : 0;
-      P.head.rotation.x = working ? 0.15 : 0;
-      // The head follows the body: straight ahead when walking or working. At rest there is a slow glance from
-      // side to side on the worker's own clock. Nothing here depends on where the camera is.
-      const want = walking || working ? 0 : Math.sin(t * 0.45 + w.lane * 1.7 + w.desk) * (onBreak ? 0.4 : 0.28);
-      P.head.rotation.y += (want - P.head.rotation.y) * 0.08;
-      const blink = w.blink < 0;
-      P.setEyes(!(blink || w.state === 'think'));
-      P.setMood(w.cur && w.cur.result === 'error');
-      if (P.hat.userData.blink) P.hat.userData.blink.material.emissiveIntensity = Math.sin(t * 6) > 0 ? 2.5 : 0.4;
-      if (P.beam) P.beam.visible = working;
       setCarry(P, w.carry);
-      const sel = w.id === this.selected || w.id === this.hover;
+      animateWorker(P, v.anim, w, t, dt, k);
+      if (P.hat.userData.blink) P.hat.userData.blink.material.emissiveIntensity = Math.sin(t * 6) > 0 ? 2.5 : 0.4;
+      if (P.beam) P.beam.visible = w.state === 'work' && !w.path.length;
+      const selected = w.id === this.selected, sel = selected || w.id === this.hover;
       P.ring.visible = sel;
-      if (sel) { P.ring.material.color.set(w.id === this.selected ? '#e2bd6a' : w.color); P.ring.rotation.y = t; }
+      if (sel) {
+        // gold only when selected; the worker's own colour on hover; a slow soft pulse
+        P.ring.material.color.set(selected ? '#e2bd6a' : w.color);
+        P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
+      }
     }
   }
 
   renderForeman() {
     const f = this.foreman, P = this.foremanParts, t = this.time;
+    const A = this.foremanAnim;
+    const dt = A.lastT == null ? 0 : Math.max(0, Math.min(0.1, t - A.lastT));
+    A.lastT = t;
+    // a report landing in the inbox makes him happy for a moment (per building: a floor switch is not a report)
+    const sim = this.sim, n = this.inboxCount;
+    const report = A.sim === sim && n > A.inbox;
+    A.sim = sim; A.inbox = n;
     P.root.scale.setScalar(1.55);
-    P.bob.position.y = f.state === 'typing' ? Math.abs(Math.sin(t * 16)) * 0.01 : Math.sin(t * 2) * 0.006;
-    const [la, ra] = P.arms;
-    if (f.state === 'typing') { la.piv.rotation.x = -1.1 + Math.sin(t * 22) * 0.2; ra.piv.rotation.x = -1.1 - Math.sin(t * 22) * 0.2; ra.piv.rotation.z = 0; }
-    else if (f.state === 'dispatching') { la.piv.rotation.x = 0; ra.piv.rotation.x = -2.6; ra.piv.rotation.z = -0.4 + Math.sin(t * 10) * 0.3; }
-    else if (f.state === 'thinking') { la.piv.rotation.x = 0; ra.piv.rotation.x = -2.2; ra.piv.rotation.z = 0.5; }
-    else if (f.state === 'tool') { la.piv.rotation.x = -0.8; ra.piv.rotation.x = -0.8; ra.piv.rotation.z = 0; }
-    else { la.piv.rotation.x = -0.5; ra.piv.rotation.x = -0.5; ra.piv.rotation.z = 0; }
-    P.head.rotation.y = f.state === 'thinking' ? Math.sin(t * 1.5) * 0.4 : 0;
-    P.head.rotation.z = f.state === 'thinking' ? Math.sin(t * 1.1) * 0.1 : 0;
-    P.setEyes(!(f.blink < 0 || f.state === 'thinking'));
-    P.tail.rotation.y = Math.sin(t * 2) * 0.2;
-    P.gills.forEach((g) => { g.rotation.z = g.userData.base + Math.sin(t * 3 + g.userData.i) * 0.1 * g.userData.side; });
+    animateForeman(P, A, f, t, dt, report);
     const sel = this.selected === 'foreman' || this.hover === 'foreman';
     P.ring.visible = sel;
+    if (sel) P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
   }
 
   // Project a point of the open floor (floor-local meters) to overlay pixels. Null when off-screen/behind.
