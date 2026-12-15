@@ -713,3 +713,38 @@ WS2 (block view and exteriors):
   a pergola corner on Building 3, longer skylight strips.
 - Budget: block view about 73 draws and 219k triangles (budget 220k, little room left). Night panel luminance 46.8
   (target 35 to 45).
+
+## Merge of visual-masterpiece and code-pass (2026-12-15)
+Both branches started from the round 4 README commit; `main`'s auto-resume model fix (`defaultModel()` in
+server/index.js) is merged in too. How the overlapping parts were reconciled, so later work does not undo it:
+- Particles: the round 7+ `fx.js` `Particles` (atlas, struct of arrays) is the only particle system; it now uploads
+  only its live slots (`clearUpdateRanges` + `addUpdateRange` on position, rgba, aux, vel each frame). The old
+  in-file `Particles` class of scene3d.js is gone. `setActive(true)` on the same floor calls `sparks.clear()` /
+  `bits.clear()`; `simBurst` and `simAmbient` spawn nothing unless `this.active` (the 3D view is on screen).
+- Camera: `resize()` refits with `fit(this.cam.flight ? 'retarget' : true)`; `flyTo` resets the spring velocities,
+  then on 'retarget' mid-flight only moves `cam.t` (the wall-clock flight lerps toward it live).
+- Quality: round 9 tiers and `watchPerf` (High / Balanced / Low / Auto, dynamic resolution) replace code pass 1's
+  "average under 26 fps drops to low" check.
+- Floor overlay: the round 10 layout pass stays (`ovItem`, `bubbleItem`); off-screen Foreman tag fades out with
+  `setOp(tag, 0)`, his bubble is cleared. Code pass caches kept: `labelList`, `floatEls` + `dropFloaterEls()` (also
+  resets `floaterEls`), `this.occ`, ring colour `P.ringC`, `LAMP` colours for screens (no colour string parsed per
+  frame), `pointOnLoop(s, out)` for the cars. Shell beacons already cache their colours in shell.js.
+- Skyline: the round 9 design stands (only the theme on screen keeps a texture; switching back repaints it).
+- Blueprint `watchPerf`: a gap over 250 ms since the last measured frame starts a fresh window (also clears
+  `prev`/`gap`), on top of round 6's stall rule.
+- app.js: round 10 markup with the code pass behaviours: tool rows cache their HTML (`t._h`), worker stat tiles hold
+  `<span data-kv>` numbers updated as text (the panel is rebuilt only when activity changes), "Full transcript" in
+  the worker and Foreman Activity headers (`.sec-h.tx-sec`), crew cap slider via `crewSlider()` (label "Any" at 33),
+  `refreshHall()` checks `sheetOpen($('hall'))`, single-key shortcuts return while the hall sheet is open,
+  `askForemanToBuild` asks before dropping unsaved edits and closes with `hideSheet`.
+- Chrome additions after the merge: `#btnCopyResult` is an icon + "Copy" (`.copy-ans`; shows "Copied" for 1.4 s) so
+  the Main terminal head fits "Files changed" without wrapping (the session label truncates: `width: 0;
+  min-width: 100%`); the answer card has an `Export shift` gold text link (`.export-link`, download icon); each Shift
+  log row has an export icon button (`/api/jobs/:id/export?format=md`) in its hover actions; close buttons in the
+  transcript, changes and insights sheets use the sprite `i-close` icon.
+- Tests written against code-pass sources (`test/*-fixes-*.test.js`) follow the merged code: they stub `FX`,
+  `THREE`, `icon`/`toolIcon` and test fx.js `Particles.update` on a hand-built pool (its constructor needs a
+  browser). `npm test`: 229 tests, 227 pass, 2 todo (the known 6 s bound at 30/60 fps steps).
+- Merged tour (1600 x 1000, angle GPU): floor 01 shot 233 draws / 271k triangles at about 37 fps, block 73 draws /
+  219k, Blueprint about 56 fps, 0 console errors across the standard tour and a feature tour (limits, palette,
+  shortcuts, transcript, inbox, problems, files changed, insights, replay chapters, day theme).

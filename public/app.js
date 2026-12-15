@@ -1709,7 +1709,7 @@ paintAvatars($('empty'));
 $('btnStop').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/stop`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnEnd').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/end`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnCopyResult').onclick = async () => {
-  try { await navigator.clipboard.writeText(S.finalText); $('btnCopyResult').textContent = 'Copied'; setTimeout(() => ($('btnCopyResult').textContent = 'Copy answer'), 1400); } catch { /* clipboard blocked */ }
+  try { await navigator.clipboard.writeText(S.finalText); const b = $('btnCopyResult'), t = b.querySelector('span'); if (t) { t.textContent = 'Copied'; setTimeout(() => (t.textContent = 'Copy'), 1400); } } catch { /* clipboard blocked */ }
 };
 
 // ---------- shift log + replay ----------

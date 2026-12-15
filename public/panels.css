@@ -643,3 +643,16 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .sl-empty b { color: var(--text); font-size: var(--fs-l); font-weight: 650; letter-spacing: -0.01em; }
 .sl-empty > span:not(.sle-ic) { max-width: 360px; line-height: 1.5; }
 .sl-empty .soft { margin-top: 12px; padding: 7px 15px 7px 13px; }
+
+/* Main terminal head with Files changed + Copy answer (merge): the title stays on one line, the session label
+   truncates instead of wrapping into a column */
+.terminal .panel-head > div:first-child { flex: 1 1 auto; } /* min-content = the title (the label adds no width) */
+.terminal .panel-head h2 { white-space: nowrap; }
+.terminal .panel-head #sessionLabel { width: 0; min-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.terminal .panel-head .ch-acts { flex: 0 0 auto; }
+#btnCopyResult.copy-ans { display: inline-flex; align-items: center; gap: 5px; }
+#btnCopyResult.copy-ans .ic { width: 13px; height: 13px; }
+/* Export shift link under an answer (merge): one quiet gold text action with the download icon */
+.result-meta .export-link { display: inline-flex; align-items: center; gap: 5px; color: var(--gold); text-decoration: none; font-weight: 600; }
+.result-meta .export-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.result-meta .export-link .ic { width: 13px; height: 13px; }
