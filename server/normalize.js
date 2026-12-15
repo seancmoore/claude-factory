@@ -222,7 +222,9 @@ class Normalizer {
           // The Agent tool returned to its caller. Foreground: this is the hand-back report.
           const w = this.workers.get(tid);
           const text = stripHandback(resultPreview(c.content));
-          const bgAck = /background|agentId|running asynchronously|will be notified/i.test(text) && text.length < 600 && !w.done;
+          // Background is decided from what we know (run_in_background, task_started.is_backgrounded) or the
+          // launch-ack wording itself. Foreground reports often end with "agentId: ..." or mention "background".
+          const bgAck = !w.done && (w.background || /^\s*async agent launched/i.test(text));
           if (bgAck) {
             w.background = true;
             push('worker.backgrounded', { workerId: tid });
@@ -273,7 +275,7 @@ class Normalizer {
       });
       // The turn is over: foreground workers are finished. Background workers keep running into later turns.
       for (const w of this.workers.values()) {
-        if (!w.done && !w.background) { w.done = true; push('worker.done', { workerId: w.id, status: limitHit ? 'paused' : 'completed', summary: '' }); }
+        if (!w.done && !w.background) { w.done = true; push('worker.done', { workerId: w.id, status: limitHit ? 'paused' : m.is_error ? 'failed' : 'completed', summary: '' }); }
       }
       return ev;
     }
@@ -284,8 +286,9 @@ class Normalizer {
   // Process exited: close out stragglers.
   finish(status) {
     const ev = [];
+    const st = status === 'stopped' ? 'killed' : status === 'failed' || status === 'interrupted' ? 'failed' : 'completed';
     for (const w of this.workers.values()) {
-      if (!w.done) { w.done = true; ev.push({ kind: 'worker.done', workerId: w.id, status: status === 'stopped' ? 'killed' : 'completed', summary: '' }); }
+      if (!w.done) { w.done = true; ev.push({ kind: 'worker.done', workerId: w.id, status: st, summary: '' }); }
     }
     return ev;
   }

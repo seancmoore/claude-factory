@@ -9,6 +9,22 @@ Rounds 1 to 3 (2026-12-08/09): dusk-and-gold 3D pass, rush hour demo, sound, For
 seeded demos, catch-up stepping, and the planned-walk floor where nobody phases through anybody.
 Round 4 (2026-12-09): three buildings on one block. Up to three shifts each get their own floor (one `FloorSim` per
 building in each scene); the focused building is drawn in full, the other two are closed shells.
+Code pass 1 (2026-12-14), behavior worth knowing:
+- Server: every user line goes through `writeTurn` (counts `run.pendingTurns`); a shift turns `waiting` only when no
+  queued line is left (`FACTORY_SETTLE_MS`, default 20 s, settles a folded turn). `cancelSchedule(jobId)` drops a
+  pending auto-resume when a shift is stopped (not on server shutdown), deleted, or continued by hand. JSON files are
+  written tmp+rename; an unreadable one is kept as `.bak`. `GET /api/jobs/:id/events?after=<seq>` returns only newer
+  events and waits for an ended shift's file to flush. A `.cmd` shim path is quoted (spaces in the profile path).
+- Crew: `loadCrew` strips a BOM, skips bad entries, and keeps a bad file as `crew.json.bad-<ts>`. A factory-save can
+  never set Full access or a folder (capped at the shift's mode); only the owner does that in the Hiring hall.
+- Normalizer: a worker is backgrounded only via `run_in_background`, `task_started.is_backgrounded`, or an
+  "Async agent launched" ack. Auto (no profile) shifts get every saved worker as an agent.
+- Sim: `update()` keeps a `debt` of every frame's shortfall (slow frames no longer lose floor time); hidden workers
+  only appear through a planned walk-in; a tool without a result waits up to `TOOL_CAP` (600 s). Known gap: the 6 s
+  tool-start bound can slip to about 7 s at real 30/60 fps steps (two `todo` tests in sim.test.js); each building is
+  still simulated once per scene (2D and 3D), which needs a shared sim set in app.js.
+- Sound: cues before the first user gesture are dropped (not queued); the AudioContext suspends after `IDLE_SUSPEND`.
+- Tests: a sim/three/sound module that fails to load now fails its tests instead of skipping them.
 
 ## Run
 - `npm start` (bin/claude-factory.js) starts the server and opens the browser. `npm test` runs node:test suites.

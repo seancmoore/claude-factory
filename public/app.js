@@ -17,7 +17,7 @@ const S = {
   viewing: null, meta: null, mode: 'idle', // idle | live | replay
   workers: new Map(), order: [], selected: null, crewSnap: [],
   stats: null, rate: null, finalText: '', ended: false,
-  replay: null, mine: new Set(),
+  replay: null, mine: new Set(), starting: 0, // starting: this page's POST /api/jobs calls still in flight
 };
 // What the foreman himself did this shift, for his panel: tool calls, messages and hires in order.
 function freshForeman() { return { model: '', orders: 0, numTurns: null, items: [] }; }
@@ -252,7 +252,11 @@ function loadTrack(tr, events) {
   for (const ev of events) note(tr, ev);
   const last = events[events.length - 1];
   tr.lastSeq = (last && last.seq) || 0;
-  tr.startAt = Date.now() - (last ? last.t || 0 : 0);
+  // A running shift's age is since it was created, not since its newest event (it may have been waiting for an
+  // hour). Replays and finished shifts count from their history.
+  const head = Date.now() - (last ? last.t || 0 : 0);
+  const created = !tr.replay && !tr.ended ? S.jobs.find((j) => j.id === tr.job)?.createdAt : null;
+  tr.startAt = Number.isFinite(created) ? Math.min(created, head) : head;
   rebuild(tr);
   if (viewed(tr)) attachPanels(tr);
   if (tr.ended && !tr.closed && !tr.replay) closeTrack(tr);
@@ -271,7 +275,10 @@ function openTrack(id, { fresh } = {}) {
 }
 // Give the track a building if one can be had. A finished shift whose floor is cleared for it stops being tracked.
 function seat(tr) {
-  const { building, evicted } = assign(block, tr.job, S.target ?? -1); // a free building the owner is standing in
+  // A free building the owner is standing in goes only to the owner's own new order, not to whatever shows up first
+  // (another tab's shift, an auto-resume, a replay).
+  const prefer = S.target != null && (S.mine.has(tr.job) || S.starting > 0) ? S.target : -1;
+  const { building, evicted } = assign(block, tr.job, prefer);
   if (evicted) dropTrack(evicted);
   tr.b = building;
   if (building >= 0) clearFloor(building);
@@ -408,6 +415,7 @@ function attachPanels(tr) {
   resetPanels();
   S.instant = true;
   try { for (const ev of tr.events) panelApply(tr, ev); } finally { S.instant = false; }
+  $('log').scrollTop = $('log').scrollHeight;
   if (tr.startAt != null) S.stats.startAt = tr.startAt;
   markDirty();
 }
@@ -613,7 +621,7 @@ function panelApply(tr, ev) {
         prev.el.querySelector('.who').textContent = title;
         prev.el.insertAdjacentHTML('beforeend', metaRow);
         const log = $('log');
-        if (S.instant || log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
+        if (!S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
       } else {
         logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${title}</div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
       }
@@ -679,10 +687,12 @@ function logEntry(cls, html, onClick) {
   el.innerHTML = html;
   if (onClick) el.addEventListener('click', onClick);
   const log = $('log');
-  const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  // While attachPanels replays a history (S.instant) nothing is measured or scrolled per entry: that forced a layout
+  // for every line. It scrolls once at the end.
+  const stick = !S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.appendChild(el);
   if (el.querySelector('canvas.av')) paintAvatars(el);
-  if (stick || S.instant) log.scrollTop = log.scrollHeight;
+  if (stick) log.scrollTop = log.scrollHeight;
   return el;
 }
 function logSys(text) { return logEntry('sys', esc(text)); }
@@ -694,8 +704,9 @@ function addChip(ev) {
   c.title = JSON.stringify(ev.input || {}, null, 1).slice(0, 800);
   S.chipRow.appendChild(c);
   S.toolChips.set(ev.toolId, c);
+  if (S.instant) return;
   const log = $('log');
-  log.scrollTop = log.scrollHeight;
+  if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // not while reading back
 }
 function flash(el) { el.animate([{ boxShadow: '0 0 0 3px var(--gold)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 700 }); }
 
@@ -995,13 +1006,18 @@ function renderWorkerDetail(box, w, openIds) {
       <div style="flex:1;min-width:0"><h2>${esc(w.name)}${w.hire ? ' <span class="star">★</span>' : ''}</h2><span class="muted">${esc(w.hire ? (w.title || w.type) + ' · saved worker' : w.type)} · ${w.status === 'working' ? 'on the floor' : w.status === 'completed' ? 'clocked out' : esc(w.status)}</span></div>
       <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
     <div class="dbody">
-      <div class="kv"><div><span>Tools</span><b>${tools.length}</b></div><div><span>Tokens</span><b>${w.tokens ? fmtNum(w.tokens) : '…'}</b></div><div><span>Cost</span><b>${cost != null ? '$' + cost.toFixed(3) : '–'}</b></div><div><span>Time</span><b>${elapsed(w)}</b></div></div>
+      <div class="kv"><div><span>Tools</span><b data-kv="0"></b></div><div><span>Tokens</span><b data-kv="1"></b></div><div><span>Cost</span><b data-kv="2"></b></div><div><span>Time</span><b data-kv="3"></b></div></div>
       <div class="sec"><h4>Job ticket</h4><div class="ticket"><b style="color:var(--text)">${esc(w.description)}</b>\n\n${esc(w.prompt || '')}</div></div>
       <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
       ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
       ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">★ Save ${esc(w.name)} as a rehire</button></div>` : ''}
     </div>`;
-  if (!setHTML(box, html)) return false;
+  // The numbers (the clock ticks every second) are text of their own, so the panel is rebuilt only when the worker's
+  // activity changes: a selection in a tool's output or a click on a row survives the ticking.
+  const changed = setHTML(box, html);
+  const nums = [String(tools.length), w.tokens ? fmtNum(w.tokens) : '…', cost != null ? '$' + cost.toFixed(3) : '–', elapsed(w)];
+  box.querySelectorAll('.kv b[data-kv]').forEach((b) => { const t = nums[+b.dataset.kv]; if (b.textContent !== t) b.textContent = t; });
+  if (!changed) return false;
   const sv = box.querySelector('#btnSaveHire');
   if (sv) sv.onclick = () => openHall('crew', { draft: { name: w.name, title: w.description, color: w.morph, hat: w.hat || 'hardhat', when: w.description, style: w.prompt ? w.prompt.slice(0, 1500) : '' } });
   return true;
@@ -1087,7 +1103,9 @@ function onLiveEvent(ev) {
   if (ev.kind === 'job.created') {
     S.live.add(ev.job);
     if (!tr) tr = openTrack(ev.job, { fresh: ev.seq === 1 }); // first free building, or the line
-    const busyElsewhere = S.mode === 'replay' || (S.mode === 'live' && S.meta && !S.ended && S.viewing !== ev.job && !S.mine.has(ev.job));
+    const mine = S.mine.has(ev.job) || S.starting > 0;
+    const busyElsewhere = S.mode === 'replay' || (S.mode === 'live' && S.meta && !S.ended && S.viewing !== ev.job && !mine)
+      || (S.mode === 'idle' && S.target != null && !mine); // the owner picked a free building and is writing an order
     if (!busyElsewhere) viewShift(ev.job);
     else ticker(`New shift started${tr.b >= 0 ? ' in building ' + (tr.b + 1) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
@@ -1193,8 +1211,21 @@ async function startShift(prompt, { forceNew } = {}) {
     cwd: resume ? S.meta.cwd : opt.cwd.value.trim() || S.defaultCwd,
     resumeSessionId: resume ? S.meta.sessionId : undefined,
   };
+  // The panels let go of the viewed shift so the new one's job.created can take them; a failed start gives them back.
+  const was = forceNew ? { mode: S.mode, meta: S.meta, ended: S.ended } : null;
   if (forceNew) { S.mode = 'idle'; S.meta = null; S.ended = true; }
-  const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) });
+  let job;
+  try {
+    S.starting++;
+    ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) }));
+  } catch (e) {
+    // viewShift re-reads the shift's events, so whatever arrived while the panels were let go shows up too
+    if (was && S.mode === 'idle' && !S.meta && !(S.viewing && viewShift(S.viewing))) Object.assign(S, was);
+    renderStatus();
+    throw e;
+  } finally {
+    S.starting--;
+  }
   S.mine.add(job.id);
   if (forceNew || !viewed(tracks.get(job.id))) await watch(job.id);
 }
@@ -1228,7 +1259,9 @@ async function startDemo(o = {}) {
   const armed = S.armedDemo && S.armedDemo.prompt === prompt ? S.armedDemo : null;
   const seed = o.seed ?? armed?.seed ?? urlSeed ?? undefined;
   try {
-    const { job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) });
+    let job;
+    S.starting++;
+    try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) })); } finally { S.starting--; }
     S.mine.add(job.id);
     S.armedDemo = null;
     $('prompt').value = '';
@@ -1485,6 +1518,9 @@ function renderHall() {
   for (const b of $('hallTabs').children) b.classList.toggle('on', b.dataset.t === hall.tab);
   const body = $('hallBody');
   if (!S.crew) { body.innerHTML = '<div class="muted">Loading…</div>'; return; }
+  // With nothing unsaved, editors start from the current crew (a foreman may have saved a worker meanwhile); a
+  // new, unsaved hire keeps its draft.
+  if (!hall.dirty) { hall.draftProfile = null; if (hall.hireId !== '__new') hall.draft = null; }
   if (hall.tab === 'factories') renderFactories(body);
   else if (hall.tab === 'crew') renderCrewTab(body);
   else renderSettings(body);
@@ -1545,9 +1581,9 @@ function renderFactories(body) {
   $('pfSave').onclick = async () => {
     read();
     if (!d.name) { $('pfMsg').textContent = 'Give it a name'; return; }
-    const next = clone(C);
+    const next = clone(S.crew); // the crew as it is now, not as it was when the form was drawn
     const { __for, ...clean } = d;
-    if (!p) { clean.id = uniqueId(slugify(d.name), new Set(C.profiles.map((x) => x.id))); next.profiles.push(clean); }
+    if (!p) { clean.id = uniqueId(slugify(d.name), new Set(next.profiles.map((x) => x.id))); next.profiles.push(clean); }
     else next.profiles = next.profiles.map((x) => (x.id === p.id ? { ...clean, id: p.id } : x));
     try { await saveCrew(next); hall.profileId = clean.id || p.id; hall.draftProfile = null; hall.dirty = false; renderHall(); flashMsg('Saved'); } catch (e) { $('pfMsg').textContent = e.message; }
   };
@@ -1555,7 +1591,7 @@ function renderFactories(body) {
   if ($('pfDel')) $('pfDel').onclick = async () => {
     const b = $('pfDel');
     if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Click again to delete'; return; }
-    const next = clone(C);
+    const next = clone(S.crew);
     next.profiles = next.profiles.filter((x) => x.id !== p.id);
     if (next.active === p.id) next.active = next.profiles[0].id;
     try { await saveCrew(next); hall.profileId = null; hall.draftProfile = null; hall.dirty = false; renderHall(); } catch (e) { $('pfMsg').textContent = e.message; }
@@ -1648,8 +1684,11 @@ function bindHireEditor(h) {
   $('heStyle').oninput = () => { h.style = $('heStyle').value; mark(); };
   $('heTools').onchange = () => { h.tools = $('heTools').value; mark(); };
   $('heModel').onchange = () => { h.model = $('heModel').value; mark(); };
-  document.querySelectorAll('.swatches .sw').forEach((b) => (b.onclick = () => { h.color = b.dataset.m; document.querySelectorAll('.swatches .sw').forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
-  document.querySelectorAll('.chips .chipb').forEach((b) => (b.onclick = () => { h.hat = b.dataset.hat; document.querySelectorAll('.chips .chipb').forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
+  // Scoped to the editor: the Shift log's filter chips are also .chips .chipb.
+  const root = $('hallBody');
+  const sws = root.querySelectorAll('.swatches .sw'), hats = root.querySelectorAll('.chips .chipb[data-hat]');
+  sws.forEach((b) => (b.onclick = () => { h.color = b.dataset.m; sws.forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
+  hats.forEach((b) => (b.onclick = () => { h.hat = b.dataset.hat; hats.forEach((x) => x.classList.toggle('on', x === b)); repaint(); mark(); }));
   $('heSave').onclick = async () => {
     if (!h.name.trim()) { $('heMsg').textContent = 'Every worker needs a name'; return; }
     const next = clone(S.crew);

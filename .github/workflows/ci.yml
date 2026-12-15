@@ -18,7 +18,14 @@ jobs:
       - name: Server boots
         shell: bash
         run: |
-          FACTORY_PORT=8799 node server/index.js &
-          sleep 2
-          curl -sf http://127.0.0.1:8799/api/state > /dev/null
+          export FACTORY_PORT=8799 FACTORY_DATA="$RUNNER_TEMP/cf-data" FACTORY_WORKSPACE="$RUNNER_TEMP/cf-workspace"
+          node server/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          ok=
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8799/api/state > /dev/null; then ok=1; break; fi
+            sleep 1
+          done
+          if [ -z "$ok" ]; then cat "$RUNNER_TEMP/server.log"; exit 1; fi
           curl -sf http://127.0.0.1:8799/ | grep -q "Claude Factory"

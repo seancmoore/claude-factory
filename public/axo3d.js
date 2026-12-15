@@ -602,6 +602,12 @@ function portraitStage() {
   scene.add(key, rim, new THREE.HemisphereLight('#ffffff', '#4a4458', 0.8));
   const camera = new THREE.PerspectiveCamera(26, 1, 0.05, 20);
   P = { renderer, scene, camera, cache: new Map() };
+  // a lost and restored context keeps the cached portraits (plain 2D canvases) but not the environment map's pixels
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    const old = scene.environment;
+    scene.environment = studioEnvironment(renderer);
+    if (old && old.dispose) old.dispose();
+  });
   return P;
 }
 

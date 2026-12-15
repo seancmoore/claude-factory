@@ -15,12 +15,30 @@ function wallParts(ms, tz) {
   return o;
 }
 
+// UTC offset (ms) of tz at instant ms, rounded to the minute.
+function offsetAt(ms, tz) {
+  const w = wallParts(ms, tz);
+  const wall = Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second);
+  return Math.round((wall - (ms - (((ms % 1000) + 1000) % 1000))) / 60000) * 60000;
+}
+
+// Wall-clock time in tz (given as a Date.UTC-style number) -> real instant. Uses the target's own offset,
+// so a reset across a DST change lands on the right hour.
+function wallToInstant(wall, tz, now) {
+  let t = wall - offsetAt(now, tz);
+  for (let i = 0; i < 2; i++) t = wall - offsetAt(t, tz);
+  return t;
+}
+
 function isLimitMessage(text) {
   return LIMIT_RE.test(String(text || ''));
 }
 
 function parseReset(text, now = Date.now()) {
   text = String(text || '');
+  // Older CLI form: "Claude AI usage limit reached|1765432800" (epoch seconds or ms).
+  const ep = text.match(/\|\s*(\d{10,13})(?!\d)/);
+  if (ep) return ep[1].length <= 10 ? Number(ep[1]) * 1000 : Number(ep[1]);
   const rel = text.match(IN_RE);
   if (rel && (rel[1] || rel[2])) return now + ((+rel[1] || 0) * 60 + (+rel[2] || 0)) * 60000;
   const m = text.match(RESET_RE);
@@ -44,7 +62,7 @@ function parseReset(text, now = Date.now()) {
     target = Date.UTC(w.year, w.month - 1, w.day, hour, minute);
     if (target <= wallNow) target += 86400000;
   }
-  return now + (target - wallNow);
+  return wallToInstant(target, tz, now);
 }
 
 module.exports = { parseReset, isLimitMessage };

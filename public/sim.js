@@ -200,8 +200,8 @@ export function propsAt(x, y, margin = 0, view) {
   return PROPS.filter((p) => (!view || p.view === view || p.view === 'both') && x > p.x0 - margin && x < p.x1 + margin && y > p.y0 - margin && y < p.y1 + margin);
 }
 
-// Catch-up: when the real gap between two update() calls is longer than CATCHUP_GAP seconds (a throttled or
-// hidden tab), the missing time is simulated in CATCHUP_STEP slices, up to CATCHUP_MAX seconds of floor time.
+// Catch-up: whatever real time a frame's clamped dt did not cover is simulated in CATCHUP_STEP slices, up to
+// CATCHUP_MAX seconds of floor time. Shortfalls longer than CATCHUP_GAP (a throttled or hidden tab) run quietly.
 export const CATCHUP_GAP = 0.25;
 export const CATCHUP_STEP = 0.05;
 export const CATCHUP_MAX = 30;
@@ -344,7 +344,13 @@ function roomGrid(room) {
     const inGate = (room === 'lobby' && x < r.x + WALL_PAD && y > 494 && y < 556) || (room === 'dock' && x > r.x + r.w - WALL_PAD && y > 470 && y < 596);
     if (edge < WALL_PAD && !inDoor && !inGate) cost[j * nx + i] += PROP_COST * 2;
   }
-  g = { r, nx, ny, cost };
+  // Scratch buffers reused by every search in this room (A* runs often; fresh arrays each time cost more than the
+  // search). `gen` stamps which entries of dist/done belong to the current search, so nothing needs clearing.
+  const n = nx * ny;
+  g = {
+    r, nx, ny, cost, work: new Float32Array(n), dist: new Float32Array(n), prev: new Int32Array(n),
+    seen: new Uint32Array(n), done: new Uint32Array(n), gen: 0, hk: new Float64Array(1024), hc: new Int32Array(1024),
+  };
   grids.set(room, g);
   return g;
 }
@@ -373,7 +379,8 @@ export function roomLeg(room, a, b, blockers = []) {
   if (!pts) {
     let cost = g.cost;
     if (near.length) {
-      cost = g.cost.slice();
+      cost = g.work;
+      cost.set(g.cost);
       for (const [bx, by] of near) {
         const i0 = Math.max(0, Math.floor((bx - BLOCK_R - g.r.x) / ROUTE_CELL)), i1 = Math.min(g.nx - 1, Math.ceil((bx + BLOCK_R - g.r.x) / ROUTE_CELL));
         const j0 = Math.max(0, Math.floor((by - BLOCK_R - g.r.y) / ROUTE_CELL)), j1 = Math.min(g.ny - 1, Math.ceil((by + BLOCK_R - g.r.y) / ROUTE_CELL));
@@ -395,36 +402,56 @@ function findLeg(g, cost, near, a, b) {
   const centre = (c) => ({ x: g.r.x + ((c % nx) + 0.5) * ROUTE_CELL, y: g.r.y + (Math.floor(c / nx) + 0.5) * ROUTE_CELL });
   let cells = [start];
   if (start !== goal) {
-    // A* over the 8 neighbours with a small binary heap.
-    const dist = new Float32Array(nx * ny).fill(Infinity), prev = new Int32Array(nx * ny).fill(-1), done = new Uint8Array(nx * ny);
+    // A* over the 8 neighbours with a binary heap kept in two parallel typed arrays (key, cell), on the room's
+    // reusable buffers: a cell's dist counts only when seen[cell] === gen (else it is Infinity), done likewise.
+    const { dist, prev, seen, done } = g;
+    const gen = ++g.gen;
+    let hk = g.hk, hc = g.hc, size = 0;
     const gx = goal % nx, gy = Math.floor(goal / nx);
     const h = (c) => Math.hypot((c % nx) - gx, Math.floor(c / nx) - gy) * ROUTE_CELL;
-    const heap = [[h(start), start]];
-    dist[start] = 0;
-    const push = (item) => { let i = heap.push(item) - 1; while (i > 0) { const up = (i - 1) >> 1; if (heap[up][0] <= heap[i][0]) break; [heap[up], heap[i]] = [heap[i], heap[up]]; i = up; } };
+    const push = (key, cell) => {
+      if (size === hk.length) {
+        const k2 = new Float64Array(size * 2), c2 = new Int32Array(size * 2);
+        k2.set(hk); c2.set(hc); g.hk = hk = k2; g.hc = hc = c2;
+      }
+      let i = size++;
+      while (i > 0) { const up = (i - 1) >> 1; if (hk[up] <= key) break; hk[i] = hk[up]; hc[i] = hc[up]; i = up; }
+      hk[i] = key; hc[i] = cell;
+    };
     const pop = () => {
-      const top = heap[0], last = heap.pop();
-      if (heap.length) {
-        heap[0] = last;
+      const top = hc[0];
+      size--;
+      if (size > 0) {
+        const key = hk[size], cell = hc[size];
         let i = 0;
-        for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; }
+        for (;;) {
+          const l = i * 2 + 1, r = l + 1;
+          let m = -1, mk = key;
+          if (l < size && hk[l] < mk) { m = l; mk = hk[l]; }
+          if (r < size && hk[r] < mk) m = r;
+          if (m < 0) break;
+          hk[i] = hk[m]; hc[i] = hc[m]; i = m;
+        }
+        hk[i] = key; hc[i] = cell;
       }
       return top;
     };
-    while (heap.length) {
-      const [, c] = pop();
-      if (done[c]) continue;
-      done[c] = 1;
+    seen[start] = gen; dist[start] = 0; prev[start] = -1;
+    push(h(start), start);
+    while (size) {
+      const c = pop();
+      if (done[c] === gen) continue;
+      done[c] = gen;
       if (c === goal) break;
-      const ci = c % nx, cj = Math.floor(c / nx);
+      const ci = c % nx, cj = (c - ci) / nx, dc = dist[c], cc = cost[c];
       for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
         if (!di && !dj) continue;
         const i = ci + di, j = cj + dj;
         if (i < 0 || j < 0 || i >= nx || j >= ny) continue;
         const n = j * nx + i;
-        if (done[n]) continue;
-        const nd = dist[c] + (di && dj ? 1.4142 : 1) * ROUTE_CELL * (cost[c] + cost[n]) / 2;
-        if (nd < dist[n]) { dist[n] = nd; prev[n] = c; push([nd + h(n), n]); }
+        if (done[n] === gen) continue;
+        const nd = dc + (di && dj ? 1.4142 : 1) * ROUTE_CELL * (cc + cost[n]) / 2;
+        if (seen[n] !== gen || nd < dist[n]) { seen[n] = gen; dist[n] = nd; prev[n] = c; push(nd + h(n), n); }
       }
     }
     cells = [];
@@ -488,6 +515,8 @@ const RETRY = 0.25; // seconds between attempts when no start time works yet or 
 const STUCK_MAX = 4; // seconds of failed attempts before a worker sets off regardless (counted in sim.squeezes)
 const DUE = 3.5; // seconds a walk should take at most, before lateness shortens it further
 const FADE = 0.5; // seconds a leaver takes to fade out on the street
+const WALKS = { goto: 1, break: 1, tool: 1, deliver: 1, exit: 1 }; // actions that start with a planned walk
+const TOOL_CAP = 600; // seconds a tool with no result and nothing queued after it is shown running before giving up
 
 export class FloorSim {
   constructor(opts = {}) {
@@ -953,15 +982,22 @@ export class FloorSim {
   // keeps its own wall clock and plays the lost time here, quietly, before the normal step.
   update(dt) {
     const now = this.now();
-    const gap = this.lastNow == null ? 0 : (now - this.lastNow) / 1000;
+    const first = this.lastNow == null;
+    const gap = first ? 0 : (now - this.lastNow) / 1000;
     this.lastNow = now;
-    if (gap > CATCHUP_GAP) {
-      const missing = Math.min(CATCHUP_MAX, gap * this.speed - dt);
+    if (first) { this.step(dt); return; }
+    // Every frame's shortfall (real time minus the clamped dt) is owed, not only long gaps: a steady 10 fps frame
+    // loses 50 ms each time. The debt may go slightly negative so frame-timing jitter evens out instead of adding up.
+    this.debt = Math.max(-CATCHUP_GAP, Math.min(CATCHUP_MAX, (this.debt || 0) + gap * this.speed - dt));
+    if (this.debt > 1e-3) {
+      const missing = this.debt;
+      this.debt = 0;
+      // Long gaps (a throttled or hidden tab) are played quietly; a slow frame's small shortfall plays as normal.
+      this.quiet = missing > CATCHUP_GAP;
       const n = Math.floor(missing / CATCHUP_STEP + 1e-6);
-      this.quiet = true;
       for (let i = 0; i < n; i++) this.step(CATCHUP_STEP);
       const rest = missing - n * CATCHUP_STEP;
-      if (rest > 1e-3) this.step(rest);
+      if (rest > 1e-6) this.step(rest);
       this.quiet = false;
     }
     this.step(dt);
@@ -1024,10 +1060,16 @@ export class FloorSim {
     if (w.bubble && this.time > w.bubble.until) w.bubble = null;
     if (!w.ready) return; // hiring ticket still in the pipe
     if (!w.hasDesk) {
-      // Crew Desks is full: wait outside until someone clocks out.
-      const i = this.claimDesk(w.id);
-      if (i < 0) return;
-      w.desk = i; w.hasDesk = true;
+      // Crew Desks is full: wait outside until someone clocks out. A worker who is already done and has no tool
+      // left needs no desk: they skip the walk to one and go straight to handing in the report and clocking out.
+      const finished = w.doneQueued && !(w.cur && w.cur.kind === 'tool') && !w.queue.some((q) => q.kind === 'tool');
+      if (finished) {
+        if (w.queue.some((q) => q.walkIn)) w.queue = w.queue.filter((q) => !q.walkIn);
+      } else {
+        const i = this.claimDesk(w.id);
+        if (i < 0) return;
+        w.desk = i; w.hasDesk = true;
+      }
     }
     if (w.state !== 'hidden') w.appear = Math.min(1, w.appear + dt * 3);
     if (w.faceTarget != null && !w.path.length) {
@@ -1054,6 +1096,12 @@ export class FloorSim {
       w.cur = w.queue.shift() || null;
       // Work is already waiting for a new arrival: straight to the station, the desk can wait.
       while (w.cur && (w.cur.walkIn) && w.queue.some((q) => q.kind === 'tool' || q.kind === 'deliver')) w.cur = w.queue.shift() || null;
+      // Someone still out of sight can only show up by walking in (plan() is what makes room for them). If the
+      // skipped walk-in leaves a 'think' first, the first walking action goes ahead of it and the thinking waits.
+      if (w.cur && w.state === 'hidden' && !WALKS[w.cur.kind]) {
+        const k = w.queue.findIndex((q) => WALKS[q.kind]);
+        if (k >= 0) { w.queue.unshift(w.cur); w.cur = w.queue.splice(k + 1, 1)[0]; }
+      }
       if (w.cur) this.beginAction(w, w.cur);
       else {
         w.idleT += dt;
@@ -1075,6 +1123,11 @@ export class FloorSim {
     if (a.walks && !a.arrived) { this.tryStart(w, a); return; }
 
     a.t = (a.t || 0) + dt;
+    if (w.state === 'hidden') {
+      // Backstop: nobody appears on the floor without a planned walk in. Wait out of sight for one.
+      if (a.kind !== 'think' || w.queue.length || a.t > 25) w.cur = null;
+      return;
+    }
     switch (a.kind) {
       case 'goto':
       case 'settle':
@@ -1098,9 +1151,12 @@ export class FloorSim {
       case 'tool': {
         w.state = 'work';
         const minWork = hurry > 2.5 ? 0.15 : hurry > 1.5 ? 0.35 : 1.1;
-        const resolved = a.result || (w.queue.length && a.t > 3.2) || a.t > 45;
+        // A tool with no result yet keeps the worker at the station (builds and test runs take minutes). It is
+        // only closed early when newer work is waiting for this worker, or after TOOL_CAP with no word at all.
+        const resolved = a.result || (w.queue.length && a.t > 3.2) || a.t > TOOL_CAP;
         if (a.t > minWork && resolved) {
-          if (a.result === 'error') { this.floatText(w.x, w.y, '!', '#ff7a7a', 70); if (!this.quiet) this.burst(w.x, w.y, 'smoke', 8, 30); w.bubble = { text: 'That failed, adjusting', kind: 'err', until: this.time + 1.8 }; }
+          if (!a.result && !w.queue.length) { if (w.bubble) w.bubble.until = this.time + 0.9; } // gave up waiting: no check mark
+          else if (a.result === 'error') { this.floatText(w.x, w.y, '!', '#ff7a7a', 70); if (!this.quiet) this.burst(w.x, w.y, 'smoke', 8, 30); w.bubble = { text: 'That failed, adjusting', kind: 'err', until: this.time + 1.8 }; }
           else {
             this.floatText(w.x + 12, w.y, '✓', '#8ee6a8', 66);
             if (w.bubble) w.bubble.until = this.time + 0.9;
@@ -1192,7 +1248,8 @@ export class FloorSim {
       if (!a.target) {
         // The room is full. Wait at the desk (walking there first if need be) and take the next spot that frees up.
         const atDesk = w.spot && w.spot.desk != null;
-        if ((a.kind === 'tool' || a.kind === 'deliver') && !atDesk) {
+        // (A finished worker without a desk waits where they are: hidden outside, or on the spot they hold.)
+        if ((a.kind === 'tool' || a.kind === 'deliver') && !atDesk && w.hasDesk) {
           w.queue.unshift(a);
           w.cur = { kind: 'goto', desk: true, at: a.at };
           this.beginAction(w, w.cur);

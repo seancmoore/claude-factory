@@ -116,20 +116,26 @@ function cleanProfile(p, hireIds) {
   };
 }
 
-function cleanCrew(doc) {
+// strict (default): throw on the first bad entry, for edits that come from the Hiring hall or a factory-save.
+// lenient: skip bad or duplicate entries and report them in `dropped`, for loading the file on disk.
+function cleanCrew(doc, { lenient = false, dropped = [] } = {}) {
+  doc = doc && typeof doc === 'object' ? doc : {};
+  const bad = (msg) => { if (!lenient) throw new Error(msg); dropped.push(msg); };
   const hires = [];
   const seen = new Set();
   for (const h of Array.isArray(doc.hires) ? doc.hires : []) {
-    const c = cleanHire(h);
-    if (seen.has(c.id)) throw new Error(`Two workers share the id "${c.id}"`);
+    let c;
+    try { c = cleanHire(h); } catch (e) { bad(e.message); continue; }
+    if (seen.has(c.id)) { bad(`Two workers share the id "${c.id}"`); continue; }
     seen.add(c.id);
     hires.push(c);
   }
   const profiles = [];
   const pseen = new Set();
   for (const p of Array.isArray(doc.profiles) ? doc.profiles : []) {
-    const c = cleanProfile(p, seen);
-    if (pseen.has(c.id)) throw new Error(`Two factories share the id "${c.id}"`);
+    let c;
+    try { c = cleanProfile(p, seen); } catch (e) { bad(e.message); continue; }
+    if (pseen.has(c.id)) { bad(`Two factories share the id "${c.id}"`); continue; }
     pseen.add(c.id);
     profiles.push(c);
   }
@@ -142,8 +148,23 @@ function seedCrew() {
   return cleanCrew({ active: 'general', hires: SEED_HIRES, profiles: SEED_PROFILES });
 }
 
-function loadCrew(file) {
-  try { return cleanCrew(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return seedCrew(); }
+// Never lose the user's crew file: a BOM is ignored, bad entries are skipped (not the whole roster), and a file
+// that cannot be read as crew at all is kept as crew.json.bad-<time> before falling back to the seed crew, so the
+// next save cannot overwrite it.
+function loadCrew(file, log = (msg) => console.warn('[crew] ' + msg)) {
+  let raw;
+  try { raw = fs.readFileSync(file, 'utf8'); } catch { return seedCrew(); }
+  const keep = (why) => {
+    const bak = `${file}.bad-${Date.now()}`;
+    try { fs.copyFileSync(file, bak); log(`${why}; kept a copy at ${bak}`); } catch (e) { log(`${why}; could not back it up: ${e.message}`); }
+  };
+  let doc;
+  try { doc = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw); } catch (e) { keep(`crew file did not parse (${e.message})`); return seedCrew(); }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) { keep('crew file is not a crew object'); return seedCrew(); }
+  const dropped = [];
+  const crew = cleanCrew(doc, { lenient: true, dropped });
+  if (dropped.length) keep(`skipped ${dropped.length} bad entr${dropped.length === 1 ? 'y' : 'ies'}: ${dropped.join('; ')}`);
+  return crew;
 }
 
 function agentDef(h) {
@@ -184,7 +205,7 @@ function savePromptLines() {
     '{"factory": {"id": "sneaker-shopping", "name": "Sneaker shopping", "icon": "👟", "brief": "What this factory is for and the rules every shift should follow.", "crew": ["sneaker-scout", "resale-checker"], "onlyCrew": false, "mode": "readonly"},',
     ' "hires": [{"id": "sneaker-scout", "name": "Scout", "title": "Sneaker deal scout", "when": "When to hire this worker.", "style": "Their personality, method and rules, written as instructions to them.", "tools": "research", "model": "", "color": "blue", "hat": "cap"}]}',
     FENCE,
-    `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}. model is "", haiku, sonnet or opus. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly, edits or full. Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
+    `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}. model is "", haiku, sonnet or opus. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly or edits (only the owner can give a factory full access or a folder, in the Hiring hall). Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
   ];
 }
 
@@ -237,8 +258,14 @@ function extractSaves(text) {
   return out;
 }
 
+const MODE_RANK = { readonly: 0, edits: 1, full: 2 };
+const MODE_OF = ['readonly', 'edits', 'full'];
+
 // Merge a factory-save payload into the crew doc. Returns { crew, hires, factory } or throws.
-function applySave(crew, data) {
+// A save comes from model output (which may have read untrusted pages), so it can never raise a factory's access
+// above the shift's own mode (opts.maxMode) and never to Full, and it cannot set a factory's folder: only the owner
+// sets those in the Hiring hall. Existing access and folder are kept.
+function applySave(crew, data, { maxMode = 'edits' } = {}) {
   if (!data || typeof data !== 'object') throw new Error('Expected a JSON object');
   const next = JSON.parse(JSON.stringify(crew));
   const savedHires = [];
@@ -256,9 +283,14 @@ function applySave(crew, data) {
   }
   let factory = null;
   if (data.factory && typeof data.factory === 'object') {
-    const f = data.factory;
+    const { cwd, ...f } = data.factory;
     const i = next.profiles.findIndex((x) => x.id === f.id);
-    const merged = i === -1 ? { mode: 'readonly', maxWorkers: 0, crew: [], ...f } : { ...next.profiles[i], ...f };
+    const prev = i === -1 ? null : next.profiles[i];
+    const cap = Math.min(Object.hasOwn(MODE_RANK, maxMode) ? MODE_RANK[maxMode] : 0, MODE_RANK.edits);
+    const prevRank = prev ? MODE_RANK[prev.mode] ?? 0 : 0;
+    const asked = Object.hasOwn(MODE_RANK, f.mode) ? MODE_RANK[f.mode] : prevRank;
+    f.mode = MODE_OF[Math.min(asked, Math.max(cap, prev ? prevRank : 0))];
+    const merged = i === -1 ? { maxWorkers: 0, crew: [], ...f, cwd: '' } : { ...prev, ...f, cwd: prev.cwd };
     if (i === -1) next.profiles.push(merged); else next.profiles[i] = merged;
     factory = f.id;
   }
