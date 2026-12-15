@@ -283,6 +283,8 @@ function startRun(meta, extraCreated = {}) {
     pendingTurns: 0, // user lines written whose `result` has not come back yet
     guardTally: guardLib.createTally(), guardMs: 0, guardAt: Date.now(), guardTimer: null, guardStopped: false,
   };
+  // A log file that cannot be written (its folder deleted, disk full) must not take the whole server down.
+  for (const s of [run.eventsStream, run.rawStream]) s.on('error', (e) => console.error(`shift ${meta.id} log write failed:`, e.message));
   if (meta.guard) armGuardClock(run);
   live.set(meta.id, run);
   jobs.unshift(meta);
