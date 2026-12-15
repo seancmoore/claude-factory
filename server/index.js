@@ -438,6 +438,12 @@ function userLine(text) {
   return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
 }
 
+// The "model" in the user's Claude Code settings (what /model saves), or '' when unset or unreadable.
+function defaultModel() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+  try { return String(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).model || ''); } catch { return ''; }
+}
+
 // `extra` is for the server's own callers (auto-resume): { title, resumedFromJob }.
 function runReal(body, extra = {}) {
   const meta = newMeta(body, false);
@@ -451,7 +457,10 @@ function runReal(body, extra = {}) {
   fs.mkdirSync(runDir, { recursive: true });
 
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...modeArgs(meta.mode)];
-  if (meta.model) args.push('--model', meta.model);
+  // --resume keeps the model the session started on, so a shift that hit that model's usage limit would resume on it
+  // again. With no model picked, resume on the user's current default model instead.
+  const model = meta.model || (meta.resumeFrom ? defaultModel() : '');
+  if (model) args.push('--model', model);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
     fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew }));
