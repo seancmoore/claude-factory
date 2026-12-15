@@ -6,11 +6,19 @@ night_kloppenheim_02.jpg
   Licence: CC0 1.0 Universal (public domain)
   Changes: decoded from RGBE, exposure x2, soft Reinhard-style roll-off, sRGB encoded, 1024x512 jpg (q82).
 
-day_kiara_1_dawn.jpg
-  Source:  https://polyhaven.com/a/kiara_1_dawn  (1k .hdr, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kiara_1_dawn_1k.hdr)
+day_kloofendal_48d.jpg
+  Source:  https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky  (1k .hdr, https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr)
   Author:  Greg Zaal (Poly Haven)
   Licence: CC0 1.0 Universal (public domain)
-  Changes: decoded from RGBE, exposure x0.9, soft Reinhard-style roll-off, sRGB encoded, 1024x512 jpg (q82).
+  Changes: decoded from RGBE, exposure x1, soft Reinhard-style roll-off, sRGB encoded, 1024x512 jpg (q82).
 
-Converted with cf-tools/scripts/hdr2jpg.cjs (outside the repo). Used only as PMREM-filtered fill and
-reflections in public/scene3d.js (ENV_FILES), never drawn as the background.
+sky_day_kloofendal_48d.jpg
+  Source:  the same HDRI as day_kloofendal_48d.jpg
+  Author:  Greg Zaal (Poly Haven)
+  Licence: CC0 1.0 Universal (public domain)
+  Changes: only the band from the horizon up to 55 degrees, exposure x0.75, soft roll-off, sRGB, 1024x256 jpg (q80).
+           Drawn by public/skyline.js as the day sky of the painted backdrop; at night only its cloud shapes are used.
+
+Converted with cf-tools/scripts/hdr2jpg.cjs and cf-tools/scripts/sky-ws3.cjs (outside the repo). The two
+equirects are PMREM-filtered fill and reflections in public/scene3d.js (ENV_FILES), never drawn as the background;
+the sky strip is the only one that is seen.

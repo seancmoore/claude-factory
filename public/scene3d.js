@@ -51,36 +51,42 @@ const PARKS = [-1, 1].map((s) => ({ x0: LOTS[0].x - LOT_HALF.x, x1: LOTS[0].x + 
 const SHELL = { w: W * S + 0.16, d: H * S + 0.16, dock: [Z(460), Z(606)], door: [Z(LOBBY_GAP[0]), Z(LOBBY_GAP[1])], truckX: X(W + 8), truckZ: Z(533) };
 // CSS px at the top of the panel that belong to the controls drawn over the canvas, plus a label's height. A narrow
 // panel stacks them in three rows (see `@container floor` in style.css).
+// block view: where the painted horizon sits on screen, as a fraction of the panel height below its top edge (narrow
+// panels stack their controls in two rows, so the sky starts lower there)
+const BLOCK_HORIZON = 0.18, BLOCK_HORIZON_NARROW = 0.25;
+// a pointer-up counts as a click only within this much movement (px) and time (ms) of its pointer-down
+const CLICK_SLOP = 5, CLICK_MS = 250;
 const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
 // Night is a lit miniature at blue hour (docs/ART_BIBLE.md): a cool indigo sky fill and a pale moon outside, warm
 // tungsten lamps inside every room (the room light, see roomLight()), cream plaster walls, one wood, soft per-room
-// floor tints. Day is the same scene in airy cream light. `post` is the high quality grade (see post.js).
+// floor tints. Day is the same scene on a sunny afternoon: a warm sun from the west-south-west with crisp soft
+// shadows, a pale blue-grey haze (fog) that is never the ground's cream. `post` is the high quality grade (post.js).
 const THEMES = {
   night: {
     fog: '#262046', ground: '#24222f', base: '#2f2b3c', aisle: '#3b3548', line: '#e2bd6a', floorBase: '#d9cbb8', roomTint: 0.27,
     wall: '#b8b0c8', wallTop: '#e8e2f0', capTint: 0.5, furniture: '#7a7390', furnitureHi: '#918aa6', screen: '#0b0d16', metal: '#9a9cb4', wood: '#9a6e4b',
-    hemiSky: '#8f9ad8', hemiGround: '#2a2438', hemi: 0.78, env: 0.3, sun: '#a9b3ec', sunI: 1.05,
+    hemiSky: '#93a0dc', hemiGround: '#2c2640', hemi: 0.88, env: 0.36, sun: '#a9b3ec', sunI: 1.1,
     lampColor: '#ffc283', lampI: 3.8, pool: 0.3, poolRest: '#ffc98a', bulb: 3.2, shade: 1.1,
     window: '#ffcf7a', windowI: 1.6, exposure: 1.02, fogNear: 30, fogFar: 82, contact: 0.62,
     tone: THREE.AgXToneMapping,
-    post: { bloom: [0.65, 0.45, 0.85], lift: 0.32, warm: 0.55, ao: 1.0, sat: 1.04, vignette: 0.15 },
+    post: { bloom: [0.65, 0.45, 0.9], lift: 0.32, warm: 0.55, ao: 1.0, sat: 1.04, vignette: 0.15 },
   },
   day: {
-    fog: '#e2e4ea', ground: '#c8bfae', base: '#d8cfbf', aisle: '#cbc1ae', line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
+    fog: '#aebfd2', ground: '#c8bfae', base: '#d8cfbf', aisle: '#cbc1ae', line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
     wall: '#efe8dc', wallTop: '#fbf7ef', capTint: 0.38, furniture: '#cfc4b0', furnitureHi: '#ddd3c1', screen: '#2a2d3a', metal: '#b4b8c8', wood: '#b88d63',
-    hemiSky: '#f4f7ff', hemiGround: '#cbbfa6', hemi: 1.05, env: 0.42, sun: '#fff1d6', sunI: 2.1,
+    hemiSky: '#e4ecf8', hemiGround: '#b9ad96', hemi: 0.7, env: 0.34, sun: '#fff1d6', sunI: 2.7,
     lampColor: '#fff1d6', lampI: 0.35, pool: 0.06, poolRest: '#fff1cf', bulb: 0.8, shade: 0.35,
-    window: '#cfe6ff', windowI: 0.35, exposure: 0.9, fogNear: 36, fogFar: 95, contact: 0.32,
+    window: '#cfe6ff', windowI: 0.35, exposure: 0.97, fogNear: 36, fogFar: 95, contact: 0.32,
     tone: THREE.NeutralToneMapping,
     post: { bloom: [0.22, 0.4, 1.7], lift: 0.0, warm: 0.3, ao: 1.0, sat: 1.0, contrast: 1.04, vignette: 0.12 },
   },
 };
 // Poly Haven CC0 skies (see public/assets/env/LICENSE.txt), tone mapped to small jpgs, used only as soft fill and
-// reflections (never drawn as the background). studioEnvironment() stands in until they load, or if they fail.
-const ENV_FILES = { night: 'assets/env/night_kloppenheim_02.jpg', day: 'assets/env/day_kiara_1_dawn.jpg' };
+// reflections (the visible sky is skyline.js's painted backdrop). studioEnvironment() stands in until they load, or if they fail.
+const ENV_FILES = { night: 'assets/env/night_kloppenheim_02.jpg', day: 'assets/env/day_kloofendal_48d.jpg' };
 
 // Surface texture per themed material: [kind, repeats per meter, bump]. Floors and walls use meter-based UVs.
 const TM_TEX = {
@@ -1408,9 +1414,8 @@ export class Scene3D {
   placeFloor() {
     const l = LOTS[this.shown];
     this.floor.position.set(l.x, 0, l.z);
-    this.sun.position.set(l.x - 7, 14, l.z + 9);
-    this.sun.target.position.set(l.x, 0, l.z);
-    this.shadowDirty = 3;
+    this.shadowFrame = null; // setShadowFrame() puts the sun back on this lot
+    this.setShadowFrame(this.blockView);
     // the room lights move with the floor (the shader works in world space)
     this.roomLamps.forEach((r, i) => {
       RL.uRLPos.value[i].set(l.x + r.x, r.y, l.z + r.z, this.T.lampI);
@@ -1723,7 +1728,8 @@ export class Scene3D {
     for (const p of [this.sparks, this.bits]) if (p) p.material.uniforms.scale.value = this.ch * dpr * 0.9;
     if (this.cam.fitted) this.fit(true);
   }
-  // Camera pose that frames a set of points inside screen margins m (NDC), looking north from tilt phi.
+  // Camera pose that frames a set of points inside screen margins m (NDC: l, r, b, t; s = share of any spare height
+  // left below the points, default 0.34), looking north from tilt phi.
   frame(pts, m, target, phi) {
     const aspect = (this.cw || 1) / (this.ch || 1);
     const cam = this.fitCam || (this.fitCam = new THREE.PerspectiveCamera());
@@ -1731,20 +1737,23 @@ export class Scene3D {
     const v = this.tmpV;
     const half = Math.tan((cam.fov * Math.PI) / 360);
     let r = 30;
-    for (let it = 0; it < 14; it++) {
-      cam.position.set(target.x, target.y + r * Math.cos(phi), target.z + r * Math.sin(phi));
-      cam.lookAt(target);
-      cam.updateMatrixWorld(true);
+    const place = () => { cam.position.set(target.x, target.y + r * Math.cos(phi), target.z + r * Math.sin(phi)); cam.lookAt(target); cam.updateMatrixWorld(true); };
+    // fixed-point iteration; low (flat) tilts converge slowly, so it runs until the frame stops moving
+    for (let it = 0; it < 60; it++) {
+      place();
       let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
       for (const p of pts) { v.set(p[0], p[1], p[2]).project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
       const k = Math.max((x1 - x0) / (m.r - m.l), (y1 - y0) / (m.t - m.b));
       const slack = Math.max(0, (m.t - m.b) - (y1 - y0) / k);
       const offX = (x0 + x1) / 2 - (m.l + m.r) / 2;
-      const offY = (y0 + y1) / 2 - (m.b + (y1 - y0) / 2 + slack * 0.34);
+      const offY = (y0 + y1) / 2 - (m.b + (y1 - y0) / 2 + slack * (m.s ?? 0.34));
       target.x += offX * half * aspect * r * 0.9;
-      target.z -= (offY * half * r * 0.9) / Math.cos(phi);
+      // the ground step that moves the frame by offY shrinks with the tilt (sin^2 at the screen centre); damped
+      target.z -= (offY * half * r * 0.9) / Math.max(0.25, Math.cos(phi)) * Math.min(1, 0.55 + Math.cos(phi) * 0.6);
       r *= 1 + (k - 1) * 0.9;
+      if (it >= 13 && Math.abs(offX) < 2e-4 && Math.abs(offY) < 2e-4 && Math.abs(k - 1) < 2e-4) break;
     }
+    place(); // fitCam now shows the returned pose (callers may project with it)
     return { target, r, theta: 0, phi };
   }
   // Frame the focused factory as large as the panel allows, leaving a band on top for the river and skyline.
@@ -1755,7 +1764,18 @@ export class Scene3D {
     if (this.blockView) {
       const B = BLOCK, top = this.shells[0].height;
       const pts = [[B.x0, 0, B.z0], [B.x1, 0, B.z0], [B.x0, 0, B.z1], [B.x1, 0, B.z1], [B.x0, top, B.z0], [B.x1, top, B.z0]];
-      pose = this.frame(pts, { l: -0.95, r: 0.95, b: -0.9, t: 0.72 }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), Math.max(0.68, Math.min(0.95, 0.48 + aspect * 0.2)));
+      // A tilt-shift photo of a model town: the block fills the width at the bottom and the top of the panel shows
+      // the horizon (the painted backdrop's, see skyline.js) with sky above it. Search the tilt that puts the
+      // horizon BLOCK_HORIZON below the top edge, the block keeping its full width.
+      const sky = this.city.skyline, v = this.tmpV2;
+      let best = null;
+      for (let phi = 0.8; phi <= 1.2001; phi += 0.02) {
+        const p = this.frame(pts, { l: -0.95, r: 0.95, b: -0.93, t: 0.5 }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
+        const hy = v.set(p.target.x, sky.horizon, -sky.radius).project(this.fitCam).y;
+        const err = Math.abs(hy - (1 - 2 * (this.cw <= NARROW_PANEL ? BLOCK_HORIZON_NARROW : BLOCK_HORIZON)));
+        if (!best || err < best.err) best = { pose: p, err };
+      }
+      pose = best.pose;
       this.blockR = pose.r;
     } else {
       // wide panels can afford a lower, more cinematic angle; squarer ones look down more so the floor fills the height
@@ -1763,7 +1783,8 @@ export class Scene3D {
       const l = LOTS[this.focus];
       const xa = l.x + X(-40), xb = l.x + X(W) + 1.3, za = l.z + Z(-36), zb = l.z + Z(H + 36);
       const pts = [[xa, 0, za], [xb, 0, za], [xa, 0, zb], [xb, 0, zb], [xa, 1.6, za + 0.4], [xb, 1.6, za + 0.4]];
-      pose = this.frame(pts, { l: -0.985, r: 0.985, b: -0.93, t: 0.72 }, new THREE.Vector3(l.x + 0.4, 0, l.z + 0.3), phi);
+      // spare height goes above (river, far city), so the bottom edge is the slab and a strip of street, not the park
+      pose = this.frame(pts, { l: -0.985, r: 0.985, b: -0.95, t: 0.72, s: 0.14 }, new THREE.Vector3(l.x + 0.4, 0, l.z + 0.3), phi);
       this.fitR = pose.r;
     }
     this.flyTo(pose, snap);
@@ -1850,6 +1871,34 @@ export class Scene3D {
     });
     const on = this.lift[this.shown] > 0.01;
     if (on !== this.floor.visible) { this.floor.visible = on; this.shadowDirty = 3; }
+    this.setShadowFrame(this.blockView);
+    // shells cast in block view: while a lid moves, their shadows follow
+    if (this.blockView) for (let i = 0; i < this.lift.length; i++) if (this.lift[i] > 0 && this.lift[i] < 1) { this.shadowDirty = Math.max(this.shadowDirty, 1); break; }
+  }
+  // The sun (moon at night) comes from the west-south-west at about 47 degrees, so shadows fall east, toward the
+  // right of the north-looking cameras where they can be seen. Its shadow map covers the open floor, or
+  // in block view the whole block with the closed shells, park trees and infill blocks casting (same 2048 map, so
+  // softer texels; nothing that moves casts, so the map is only redrawn when something changes).
+  setShadowFrame(block) {
+    // the city's trees and buildings load a moment after the block is built: re-apply once they are in
+    const casters = this.city ? (this.city.trees || []).length + (this.city.bldSets || []).length + (this.city.blocks ? 1 : 0) : 0;
+    if (this.shadowFrame === (block ? 'block' : this.shown) && casters === this.shadowCasters) return;
+    this.shadowCasters = casters;
+    this.shadowFrame = block ? 'block' : this.shown;
+    const sc = this.sun.shadow.camera;
+    let cx, cz, k;
+    if (block) { cx = (BLOCK.x0 + BLOCK.x1) / 2; cz = (BLOCK.z0 + BLOCK.z1) / 2; k = 2.6; sc.left = -31; sc.right = 31; sc.top = 25; sc.bottom = -25; sc.far = 100; }
+    else { cx = LOTS[this.shown].x; cz = LOTS[this.shown].z; k = 1; sc.left = -12; sc.right = 12; sc.top = 9; sc.bottom = -9; sc.far = 40; }
+    sc.updateProjectionMatrix();
+    this.sun.position.set(cx - 9.5 * k, 12.8 * k, cz + 6 * k); // west-south-west, about 47 degrees up
+    this.sun.target.position.set(cx, 0, cz);
+    this.sun.target.updateMatrixWorld();
+    this.sun.shadow.normalBias = block ? 0.05 : 0.02;
+    // solid parts only: decals, light pools and glass (transparent) never cast
+    const cast = (o) => { if (o && o.isMesh && !o.userData.noCast) o.castShadow = block && !(o.material && o.material.transparent); };
+    for (const sh of this.shells || []) { if (sh.group) sh.group.traverse(cast); if (sh.truck) sh.truck.castShadow = false; if (sh.pool) sh.pool.castShadow = false; if (sh.beacon) sh.beacon.castShadow = false; }
+    if (this.city) { for (const m of this.city.trees || []) cast(m); for (const m of this.city.bldSets || []) cast(m); cast(this.city.blocks); }
+    this.shadowDirty = 3;
   }
 
   zoomBy(f, sx, sy) {
@@ -1866,11 +1915,15 @@ export class Scene3D {
     if (!this.blockView && f < 1 && nr > fitR * 1.45) {
       this.showBlock();
       this.opts.onBlock && this.opts.onBlock();
-    } else if (this.blockView && f > 1 && !this.zoomAsked && nr < (this.blockR || 50) * 0.5) {
+    } else if (this.blockView && f > 1 && !this.zoomAsked && nr < (this.blockR || 50) * 0.32) {
+      // only a building with a shift in it is worth flying into: zooming in over a free one just looks at the
+      // street (going into a free building is a click, which the app answers with its idle card)
       let best = 0, bd = Infinity;
       LOTS.forEach((l, i) => { const d = Math.hypot(l.x - c.t.target.x, l.z - c.t.target.z); if (d < bd) { bd = d; best = i; } });
-      this.zoomAsked = true; // once per visit to the block, in case the app says no
-      this.askBuilding(best);
+      if (this.info[best] && this.info[best].status !== 'free') {
+        this.zoomAsked = true; // once per visit to the block, in case the app says no
+        this.askBuilding(best);
+      }
     }
   }
   rotateBy(a) { this.cam.t.theta += a; this.cam.fitted = false; }
@@ -1945,7 +1998,7 @@ export class Scene3D {
       cv.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) }; drag = null; return; }
-      drag = { x: e.clientX, y: e.clientY, moved: false, orbit: e.button === 2 || e.button === 1 || e.shiftKey || e.altKey };
+      drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now(), travel: 0, moved: false, orbit: e.button === 2 || e.button === 1 || e.shiftKey || e.altKey };
     });
     cv.addEventListener('pointermove', (e) => {
       const r = cv.getBoundingClientRect();
@@ -1959,6 +2012,7 @@ export class Scene3D {
       }
       if (drag) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        drag.travel = Math.max(drag.travel, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
         if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
         if (!drag.moved) return;
         const c = this.cam;
@@ -1989,7 +2043,10 @@ export class Scene3D {
       const r = cv.getBoundingClientRect();
       pointers.delete(e.pointerId);
       if (pointers.size < 2) pinch = null;
-      if (drag && !drag.moved && e.type === 'pointerup' && e.button === 0) {
+      // a click is a short, still press: after a drag (more than CLICK_SLOP px from where it went down, at any point)
+      // or a long press, letting go never picks a worker or a building
+      const still = drag && !drag.moved && Math.max(drag.travel, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0)) <= CLICK_SLOP && performance.now() - drag.t0 <= CLICK_MS;
+      if (still && e.type === 'pointerup' && e.button === 0) {
         const id = this.pick(e.clientX - r.left, e.clientY - r.top);
         const b = id ? -1 : this.buildingAt(e.clientX - r.left, e.clientY - r.top);
         if (b >= 0) this.askBuilding(b); // a closed building: the app decides whether to go in
@@ -2012,9 +2069,34 @@ export class Scene3D {
     const back = Math.max(0, this.cam.r - 20);
     this.scene.fog.near = this.T.fogNear + back * 0.9; this.scene.fog.far = this.T.fogFar + back * 1.4;
     if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; }
+    this.updateTilt(rawDt);
     this.renderer.info.reset();
     if (this.post) this.post.render(); else this.renderer.render(this.scene, this.camera);
     this.renderOverlay();
+  }
+
+  // Block view tilt-shift (high quality only, see post.js): it rises with the flight into the block and fades out
+  // fast when leaving it. The focus band is the screen extent of the three factories, recomputed every frame so it
+  // follows orbit and zoom.
+  updateTilt(rawDt) {
+    const fl = this.cam.flight;
+    const cur = this.tiltAmt || 0;
+    this.tiltAmt = this.blockView && this.post ? Math.min(fl ? smoother(fl.u) : 1, cur + rawDt / 0.6) : Math.max(0, cur - rawDt / 0.35);
+    if (!this.post) return;
+    this.post.tilt = this.tiltAmt;
+    if (this.tiltAmt <= 0) return;
+    const v = this.tmpV2;
+    let y0 = 9, y1 = -9;
+    LOTS.forEach((l, i) => {
+      const hgt = this.shells[i].height;
+      for (let k = 0; k < 8; k++) {
+        v.set(l.x + (k & 1 ? 1 : -1) * SHELL.w / 2, k & 4 ? hgt : 0, l.z + (k & 2 ? 1 : -1) * SHELL.d / 2).project(this.camera);
+        if (v.z < 1) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      }
+    });
+    if (y0 > y1) return;
+    // NDC -> uv; a little room around the roofs, a gentle ramp to full blur
+    this.post.setBand(Math.max(0, (y0 + 1) / 2 - 0.03), Math.min(1, (y1 + 1) / 2 + 0.02), 0.28);
   }
 
   // The open floor of the shown building: machines, lights, truck, crew and effects.

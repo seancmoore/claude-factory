@@ -33,7 +33,8 @@ and must read correctly *after* tone mapping; check pixels, not hex.
 
 | role | night | day | notes |
 |---|---|---|---|
-| sky / page bg | `#191630` to `#2a2550` gradient | `#c9d3e0` to `#eef1f5` | gradient background or HDRI, never flat black void at the edges |
+| sky | `#100d20` top to `#191630`, `#2a2448` near the horizon, peach glow `rgba(255,176,128,0.24)` on it | the Poly Haven sky photo (blue `#8fa9c8` high up) fading to `#e9eef3` at the horizon | painted backdrop (`skyline.js`), never flat black void at the edges |
+| haze (fog) | `#262046` | `#aebfd2` blue-grey | the colour the town and the backdrop dissolve into; by day it must never match the ground cream |
 | ground (streets, lot) | `#24222f` | `#c8bfae` | slightly warmer than the sky |
 | factory slab / aisle | `#2f2b3c` / `#3b3548` | `#d8cfbf` / `#cbc1ae` | |
 | interior floors | per-room tint at 20 to 30 % over a warm neutral `#d9cbb8` (night shows warm because of the lamps) | same | rooms keep their identity colour (Archive blue, Radio violet, Engine mint, Planning peach, Assembly rose) but desaturated, never candy |
@@ -44,7 +45,7 @@ and must read correctly *after* tone mapping; check pixels, not hex.
 | grass | `#34503f` | `#8fb27a` | dusty, low saturation |
 | water | `#1a2744`, specular streaks from lamps | `#4f7fa8` | |
 | lamplight | `#ffc98a` | `#fff1d6` | |
-| sky fill | `#8f9ad8` | `#f4f7ff` | |
+| sky fill | `#93a0dc` | `#e4ecf8` | hemisphere light; night lifted a touch in round 4 so street level separates from the asphalt |
 | UI gold | `#e2bd6a` | `#b8902f` | interactive only |
 | status | running gold, waiting green `#8ee6a8`, done blue `#8fb3ff`, failed red `#ff8a80` | | shared with `STATUS_COLORS` |
 
@@ -55,11 +56,15 @@ Saturation ceiling: no surface (excluding status lights, screens and axolotl ski
 - **Tone mapping:** `THREE.AgXToneMapping` or `NeutralToneMapping` (pick by pixels; ACES crushes the purples and
   oversaturates the warm lamps). Output colour space sRGB.
 - **Environment:** a real HDRI from Poly Haven (CC0) for reflections and soft fill, prefiltered with PMREM, low
-  intensity (0.2 to 0.5). Night: a dusk or night sky HDRI; day: an overcast or soft sunny sky. 1k `.hdr` max, or a
-  tone-mapped 1k jpg equirect if size matters. Not drawn as the background unless it reads as a soft gradient.
-- **Key light:** one shadow-casting directional "moon/sun" from the south-west at about 50 degrees elevation, soft
-  shadows (PCFSoft or VSM, shadow radius 3 to 6), shadow map covering only the focused building (tight frustum =
-  sharp, cheap shadows).
+  intensity (0.2 to 0.5). Night: Kloppenheim 02 (night sky); day: Kloofendal 48d partly cloudy (a sunny puresky).
+  1k `.hdr` max, or a tone-mapped 1k jpg equirect if size matters. The visible sky is the painted backdrop (section
+  4a), never the env map itself.
+- **Key light:** one shadow-casting directional "moon/sun" from the west-south-west at about 47 degrees elevation
+  (shadows fall east, to the right of the north-looking cameras, where they read), soft shadows (PCF, radius 2.5).
+  The shadow map covers the focused building (tight frustum = sharp, cheap shadows), or in block view the whole
+  block with the closed shells, park trees and infill blocks casting (same map, softer). Nothing that moves casts, so
+  the map is redrawn only when something changes. Day is a sunny afternoon: sun `#fff1d6` at 2.7, hemisphere 0.7,
+  exposure tuned so the block view's mean luminance lands near 140 to 165.
 - **Room lamps:** each room has its own warm pool. Fake it cheaply: emissive shade + additive light-cookie decal on
   the floor + at most 4 real point/spot lights total, chosen by the camera. Never a big flat grey disc.
 - **Ambient occlusion is required.** Either a post AO pass (GTAO/SAO/N8AO) on high quality, or baked contact-shadow
@@ -67,9 +72,46 @@ Saturation ceiling: no surface (excluding status lights, screens and axolotl ski
   floor.
 - **Post stack (high quality only):** render -> AO -> soft bloom (threshold high, only emissives, lamps and screens
   bloom) -> colour grade (lift shadows toward `#1f1a3a`, warm the highlights, slight vignette 0.15) -> output.
-  Block view adds a gentle tilt-shift blur at the top and bottom thirds. Low quality: no post, same palette.
+  Block view adds a gentle tilt-shift (section 4a). Bloom threshold 0.9 at night: lamps, headlights and lit windows
+  glow, the far city does not haze over. Any NaN or overflowed pixel is dropped before the bloom. Low quality: no
+  post, no tilt-shift, same palette.
 - **Fog:** distance fog in the sky colour so the city fades into the dusk; the edge of the world must never be a
   hard line against black.
+
+## 4a. Exterior and the block view (visual round 4)
+
+The block view is **a tilt-shift photo of a model town at blue hour**.
+
+- **Composition:** the three factories fill the panel's width in the lower part of the frame; the top 15 to 20 % (25 %
+  on narrow panels, where the controls take two rows) shows the horizon. From the bottom up: the block, the river,
+  the far city dissolving into haze, the painted horizon, then real sky. `fit()` searches the camera tilt that puts
+  the painted horizon there (`BLOCK_HORIZON`), so the factories keep their size at every aspect.
+- **Sky backdrop (`skyline.js`):** a tall open cylinder (radius 62, 96 m high, so no camera sees its top edge). Below
+  the painted horizon (1.6 m) it is pure haze, the same colour and the same point in the shader as the city's haze,
+  so the 3D ground and town melt into it with no seam. Above: three layers of soft rounded silhouettes (about 1 to 6
+  m tall at 60 m, two stepped towers and a spire as landmarks), each dissolving into the haze toward its foot, a few
+  lit windows in three warm tints and one cool. Night sky: indigo gradient, a warm peach glow on the horizon, a band
+  of clouds (shapes from the CC0 sky photo) lit warm from below, sparse soft stars, one moon low in the north-west.
+  Day sky: the CC0 sky photo itself, fading into the blue-grey haze at the horizon.
+- **Shell identities (WS1, `shell.js`):** building 1 red-brown brick with cream stone trim, arched windows, a
+  sawtooth roof with glowing clerestory glass and a round brick chimney; building 2 pale cream-ochre stucco with
+  steel multi-pane windows, a raised monitor roof and a timber water tower; building 3 sage siding with porthole
+  vents, three corrugated barrel vaults, a rooftop greenhouse and a solar strip. All share a rounded cream parapet,
+  a FACTORY n board, a painted roof numeral, a dock with a striped awning and lanterns, and a status lamp on a mast.
+  Brick and corrugation are drawn in the shader and fade out with screen size, so they never shimmer.
+- **Street furniture (WS2, `city.js`):** raised rounded sidewalks, soft-edged lane marks, one stubby lantern design,
+  street trees in round planters, benches, bus shelters, bollards and hydrants, all merged into one or two draws. It
+  never sits on a truck road or a cab lane, never uses the UI gold, and lamps pool warm light with varied size so they
+  do not grid up.
+- **Far city (WS2):** procedural blocks with 1.4 m streets and a few plazas; storeys climb away from the water (2 to 3
+  on the near bank, towers only from the fourth row back); windows lit in pairs at about 15 % in three warm tints and
+  one cool, fading to their average when tiny (no speckle). The haze takes the back rows; behind them the painted
+  backdrop carries on the silhouette.
+- **Tilt-shift (`post.js`, high quality only):** the vendored three.js tilt-shift shaders at half resolution (two
+  9-tap passes), their blur spread re-aimed from a focus line to a focus band. The band is the screen extent of the
+  three factories (recomputed every frame, so it follows orbit and zoom); blur ramps in over 28 % of the height above
+  and below it. Gentle: the factories stay sharp, the sky and far city and the foreground street go soft. It fades in
+  with the camera flight into the block and out in 0.35 s when leaving.
 
 ## 5. Shape language
 
@@ -171,3 +213,7 @@ harder to read, and tests are green.
   0.55): matte gold reads brown under the dusk light.
 - 2026-12-15 round 3 (WS1): section 5 lists the warm rooms' hero furniture, the fine-grain rule for furniture wood and
   the hidden sconce bulb; section 8 adds the prop GLB conventions (material roles, vertex colours) so props merge.
+- 2026-12-15 round 4 (WS3): new section 4a (exterior, block view with a visible horizon, shells, street furniture, far
+  city, tilt-shift). Section 3: sky and haze rows (day haze is blue-grey, never the ground cream). Section 4: the key
+  light comes from the west-south-west (was south-west) so block-view shadows fall where the camera sees them, and the
+  block view has its own wide shadow frame; day env is now a sunny sky.

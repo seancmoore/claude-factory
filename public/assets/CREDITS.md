@@ -7,7 +7,6 @@ Every third-party file shipped in `public/`. All art is CC0, code is MIT, the fo
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
 | `assets/env/night_kloppenheim_02.jpg` | https://polyhaven.com/a/kloppenheim_02 (1k .hdr) | Greg Zaal, Poly Haven | CC0 1.0 | RGBE decoded, exposure x2, soft roll-off, sRGB 1024x512 jpg |
-| `assets/env/day_kiara_1_dawn.jpg` | https://polyhaven.com/a/kiara_1_dawn (1k .hdr) | Greg Zaal, Poly Haven | CC0 1.0 | RGBE decoded, exposure x0.9, soft roll-off, sRGB 1024x512 jpg |
 | `assets/tex/wood_c.webp`, `wood_r.webp` | https://ambientcg.com/view?id=WoodFloor051 | ambientCG (Lennart Demes) | CC0 1.0 | 512 px webp, colour greyed and flattened, roughness squeezed to ~0.55..0.9 |
 | `assets/tex/plaster_n.webp` | https://ambientcg.com/view?id=Plaster001 | ambientCG (Lennart Demes) | CC0 1.0 | normal map only, 512 px webp |
 | `assets/tex/fabric_c.webp`, `fabric_n.webp`, `fabric_r.webp` | https://ambientcg.com/view?id=Fabric026 | ambientCG (Lennart Demes) | CC0 1.0 | 512 px webp, colour greyed, roughness squeezed |
@@ -22,10 +21,8 @@ Conversion scripts live outside the repo: `cf-tools/scripts/hdr2jpg.cjs`, `acg.c
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `assets/models/city.glb` (293 KB) | Kenney City Kit (Commercial) https://kenney.nl/assets/city-kit-commercial | Kenney | CC0 1.0 | 8 low-detail buildings baked to vertex colours, merged, quantised |
-| (same file) | Kenney City Kit (Suburban) https://kenney.nl/assets/city-kit-suburban | Kenney | CC0 1.0 | 3 houses, same bake |
-| (same file) | Kenney Nature Kit https://kenney.nl/assets/nature-kit | Kenney | CC0 1.0 | 4 trees and 2 bushes, same bake (smooth normals at load) |
-| (same file) | Kenney Car Kit https://kenney.nl/assets/car-kit | Kenney | CC0 1.0 | taxi, same bake |
+| `assets/models/city.glb` (89 KB, re-baked in visual round 4) | Kenney City Kit (Suburban) https://kenney.nl/assets/city-kit-suburban (building-type-a, c, f, j, m) | Kenney | CC0 1.0 | baked to vertex colours, window panes tagged in `_GLOW`, welded, simplified with meshoptimizer (MIT) to about 30 %, shipped without normals (flat facets made at load), quantised with glTF-Transform (MIT) |
+| (same file) | Kenney Car Kit https://kenney.nl/assets/car-kit (taxi, sedan, van) | Kenney | CC0 1.0 | same bake |
 | `vendor/addons/loaders/GLTFLoader.js` | three.js r187 examples/jsm https://github.com/mrdoob/three.js | three.js authors | MIT | bare 'three' import rewritten to ../../three.module.js |
 | `vendor/addons/utils/BufferGeometryUtils.js` | three.js r187 examples/jsm | three.js authors | MIT | same import rewrite |
 | `vendor/addons/utils/SkeletonUtils.js` | three.js r187 examples/jsm (GLTFLoader dependency) | three.js authors | MIT | same import rewrite |
@@ -67,4 +64,19 @@ one canvas atlas; its text uses the Inter woff2 above.
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
 | `assets/models/stations.glb` (about 1.6 MB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. The Engine, Radio, Switchboard, Assembly and Dock machines modelled in code with three.js r187 by a local cf-tools script, moving parts as separate nodes, 8 material roles, compressed with glTF-Transform (MIT). |
+
+Visual round 4 removed the City Kit (Commercial) buildings and the Nature Kit trees from `city.glb`: the far city,
+trees, street furniture, bridge and boats are built in code (`city.js`), and the closed factory shells (`shell.js`)
+are built in code too, with no asset files.
+
+## Sky, horizon and block view tilt-shift (visual round 4)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `assets/env/day_kloofendal_48d.jpg` (32 KB) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky (1k .hdr) | Greg Zaal, Poly Haven | CC0 1.0 | RGBE decoded, exposure x1, soft roll-off, sRGB 1024x512 jpg (day fill and reflections, replaces Kiara 1 Dawn) |
+| `assets/env/sky_day_kloofendal_48d.jpg` (19 KB) | the same HDRI | Greg Zaal, Poly Haven | CC0 1.0 | the band from the horizon up to 55 degrees, exposure x0.75, soft roll-off, sRGB 1024x256 jpg: the day sky of the painted backdrop (`skyline.js`), and at night the shape of its cloud band |
+| `vendor/addons/shaders/HorizontalTiltShiftShader.js`, `VerticalTiltShiftShader.js` | three.js r187 `examples/jsm/shaders` | three.js authors | MIT | copied unchanged (no `three` import to rewrite); `post.js` re-aims their blur spread at a focus band at runtime |
+
+Prepared outside the repo with local cf-tools scripts (`scripts/hdr2jpg.cjs`, `scripts/sky-ws3.cjs`). Also looked at
+and not shipped: Poly Haven `qwantani_dusk_2_puresky` and `belfast_sunset_puresky` (CC0).
 

@@ -5,7 +5,9 @@ adding more are in `docs/ART_BIBLE.md` section 8 (CC0, MIT, OFL, or CC-BY with a
 `public/assets/<area>/`; addons under `public/vendor/addons/`). Everything else in `public/` (the axolotls, their skin,
 hats and portraits, the canvas textures in `textures.js`, the sounds, the lab cyclorama) is generated in code.
 
-Last updated: visual round 3 (2026-12-15). Round 3 added the real-size floor and furniture-wood textures (WS3, below),
+Last updated: visual round 4 (2026-12-15). Round 4 added the sunny day sky (env map and the backdrop's sky strip,
+WS3), vendored the three.js tilt-shift shaders (WS3), and re-baked `city.glb` smaller (WS2: the far city, trees and
+street furniture are now code; the closed factory shells in `shell.js`, WS1, are code with no asset files). Before that, visual round 3 (2026-12-15). Round 3 added the real-size floor and furniture-wood textures (WS3, below),
 `assets/models/interior.glb` (the warm rooms' furniture: original, generated in code, no third-party geometry) and
 `assets/models/stations.glb` (the machine rooms, WS2). Earlier: visual round 2 (2026-12-14). The round 2 crew re-model (`public/axo3d.js`, `public/lab.html`) added no
 files: head, body, limbs, gills, outfits, hats, skin texture and face are all generated in code, and no third-party
@@ -26,7 +28,8 @@ Wiring: `public/lab.html` uses it now. For the app, add to `public/style.css`:
 | local path | source | author | licence | what changed |
 |---|---|---|---|---|
 | `public/assets/env/night_kloppenheim_02.jpg` (62 KB) | Poly Haven, Kloppenheim 02, 1k `.hdr` (https://polyhaven.com/a/kloppenheim_02) | Greg Zaal | CC0 | tone-mapped to a small sRGB equirect jpg (`cf-tools/scripts/hdr2jpg.cjs`) |
-| `public/assets/env/day_kiara_1_dawn.jpg` (62 KB) | Poly Haven, Kiara 1 Dawn, 1k `.hdr` (https://polyhaven.com/a/kiara_1_dawn) | Greg Zaal | CC0 | same |
+| `public/assets/env/day_kloofendal_48d.jpg` (32 KB) | Poly Haven, Kloofendal 48d Partly Cloudy (Pure Sky), 1k `.hdr` (https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal | CC0 | same; replaces Kiara 1 Dawn as the day fill (round 4) |
+| `public/assets/env/sky_day_kloofendal_48d.jpg` (19 KB) | the same HDRI | Greg Zaal | CC0 | only the band from the horizon to 55 degrees, exposure x0.75, 1024x256 jpg (`cf-tools/scripts/sky-ws3.cjs`): the day sky of the painted backdrop in `skyline.js`; at night only its cloud shapes are used, relit warm from below |
 
 ## Textures
 
@@ -56,7 +59,7 @@ roughness squeezed into a matte range. `textures.js` `floorMaps()` lays the floo
 |---|---|---|---|---|
 | `public/assets/models/interior.glb` (about 1 MB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party: 37 props for the Office, Archive, Lobby, Crew Desks and Planning, modelled in code with three.js geometry (rounded boxes, lathes, extrusions, bent leaf planes) by a local cf-tools script, ambient occlusion and palette tints baked into COLOR_0, welded and quantised with glTF-Transform. KayKit Furniture Bits (CC0) was looked at for reference and not used. |
 | `public/assets/models/stations.glb` (about 1.6 MB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party: the five machine rooms (Engine, Radio, Switchboard, Assembly, Dock) modelled in code with three.js r187 by a local cf-tools script, moving parts as separate nodes, compressed with glTF-Transform. |
-| `public/assets/models/city.glb` (364 KB) | Kenney City Kit Commercial 2.1, City Kit Suburban 2.0, Nature Kit 2.1, Car Kit 3.1 (https://kenney.nl/assets) | Kenney (www.kenney.nl) | CC0 | 18 models (low-detail buildings, houses, trees, bushes, taxi) baked by `cf-tools/bake-city.mjs` into one quantised GLB: one mesh each, texture palette baked to vertex colours, plus a `_GLOW` attribute marking windows |
+| `public/assets/models/city.glb` (89 KB) | Kenney City Kit Suburban 2.0 (building-type-a, c, f, j, m) and Car Kit 3.1 (taxi, sedan, van) (https://kenney.nl/assets) | Kenney (www.kenney.nl) | CC0 | re-baked in visual round 4 by `cf-tools/bake-city-r4.mjs`: one mesh each, palette baked to vertex colours, window panes tagged in `_GLOW`, welded, simplified with meshoptimizer (MIT) to about 30 % (houses 330 to 650 triangles, cars about 620), shipped without normals (flat facets made at load), quantised with glTF-Transform (MIT). The round 1 to 3 version also held City Kit Commercial buildings and Nature Kit trees; those are no longer used. |
 
 ## three.js addons (code)
 
@@ -67,7 +70,7 @@ rewritten to a relative path to `public/vendor/three.module.js`. Details in `pub
 | local path | files |
 |---|---|
 | `public/vendor/addons/postprocessing/` | EffectComposer, Pass, RenderPass, ShaderPass, MaskPass, UnrealBloomPass, OutputPass, GTAOPass |
-| `public/vendor/addons/shaders/` | CopyShader, LuminosityHighPassShader, OutputShader, GTAOShader, PoissonDenoiseShader, SimplexNoise (from `math/`) |
+| `public/vendor/addons/shaders/` | CopyShader, LuminosityHighPassShader, OutputShader, GTAOShader, PoissonDenoiseShader, SimplexNoise (from `math/`), HorizontalTiltShiftShader and VerticalTiltShiftShader (round 4, no `three` import; `post.js` re-aims their spread at a focus band at runtime) |
 | `public/vendor/addons/geometries/` | RoundedBoxGeometry |
 | `public/vendor/addons/loaders/` | GLTFLoader |
 | `public/vendor/addons/utils/` | BufferGeometryUtils, SkeletonUtils |

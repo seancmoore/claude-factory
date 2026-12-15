@@ -10,6 +10,7 @@ The only edits: every bare `from 'three'` import is rewritten to the relative pa
 |---|---|---|
 | `postprocessing/` | EffectComposer, Pass, RenderPass, ShaderPass, MaskPass, UnrealBloomPass, OutputPass, GTAOPass | `public/post.js` (high quality only) |
 | `shaders/` | CopyShader, LuminosityHighPassShader, OutputShader, GTAOShader, PoissonDenoiseShader, SimplexNoise | the passes above |
+| `shaders/` | HorizontalTiltShiftShader, VerticalTiltShiftShader (no `three` import, copied as is) | `public/post.js` block view tilt-shift |
 | `geometries/` | RoundedBoxGeometry | `public/scene3d.js` (bevelled furniture and walls) |
 
 `shaders/SimplexNoise.js` is `examples/jsm/math/SimplexNoise.js`; it sits in `shaders/` and `GTAOPass.js` imports it

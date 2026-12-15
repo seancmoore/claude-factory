@@ -12,6 +12,10 @@ building in each scene); the focused building is drawn in full, the other two ar
 Visual rounds 1 to 3 (2026-12-14/15): lantern-lit dusk interiors and city, the collectible axolotl crew and its
 animation system, then (round 3) real furniture: `interior.glb` for the warm rooms, `stations.glb` for the machine
 rooms, real-size floor textures and signage.
+Visual round 4 (2026-12-15): exteriors. Toy-brick factory shells with their own identities (`shell.js`), a
+street-level city with sidewalks, lanterns and a procedural far city (`city.js`), and a block view framed like a
+tilt-shift photo of a model town at blue hour: real sky and horizon (`skyline.js`), tilt-shift (`post.js`), a sunny
+day theme with block-wide shadows.
 
 Art direction: `docs/ART_BIBLE.md` is binding for every visual change (palette, light, shape, characters, assets,
 performance); every third-party file is listed in `docs/ASSETS.md` (source, author, licence, what changed).
@@ -76,15 +80,16 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
 - Assets: `public/assets/<area>/` (`env/` HDRI-derived environment maps, `tex/` webp textures, `models/` GLB,
   `fonts/` Inter woff2 + OFL). Three.js addons are vendored unchanged at r187 in `public/vendor/addons/<folder>/` with
   their bare `'three'` import rewritten to a relative path to `public/vendor/three.module.js` (no import map, no build
-  step; see its README). Post-processing (`public/post.js`: AO, bloom, grade) runs on high quality only; low quality
-  renders without post and must look the same palette-wise. Add every new file to `docs/ASSETS.md` and to the merged
+  step; see its README). Post-processing (`public/post.js`: AO, bloom, grade, block-view tilt-shift) runs on high
+  quality only; low quality renders without post and must look the same palette-wise. Add every new file to `docs/ASSETS.md` and to the merged
   `public/assets/CREDITS.md` (one section per area; builders must not leave per-workstream `CREDITS-*.md` behind).
   Loaders: `city.js` lazy-imports `GLTFLoader` + `BufferGeometryUtils` and loads `assets/models/city.glb` once (Kenney
   CC0, baked to vertex colours, smooth normals at load); `interior.js` and `stations.js` lazy-import `GLTFLoader` the
   same way for `interior.glb` / `stations.glb`; `textures.js` loads `assets/tex/<name>_{c,n,r}.webp` (`assetMaps`)
   and lays room floors at real size (`floorMaps(kind, wMeters, hMeters)`: wood, herringbone, terrazzo, tile, concrete;
   `woodFine` is furniture grain);
-  `scene3d.js` `ENV_FILES` holds the night/day environment jpgs (fill light only, never a visible sky). Asset prep
+  `scene3d.js` `ENV_FILES` holds the night/day environment jpgs (fill light only, never a visible sky); the visible
+  sky is `skyline.js`'s painted backdrop (its day sky is `assets/env/sky_day_kloofendal_48d.jpg`). Asset prep
   scripts live outside the repo in a local `cf-tools` folder. Keep shipped assets small (round 1 total about 1 MB).
   After visual round 3 (interior.glb, stations.glb, decor): rush hour 01 shot reads about 306 draws, 580k triangles
   (the readout counts the AO normal pass too), 28 to 34 fps headless.
@@ -166,6 +171,19 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
     and keep their names (`officeScreens`, `inboxStack`, `deskScreens`, `lobbyTicket`, `dispenserY`, `anim.clockHand`,
     `anim.archiveLamp`, `stickyMesh`, `windowMat`): screens sit in the models' bezels, sticky notes on the cork.
   - `mergeStatic()` carries vertex colours along when the material uses them, so each prop role merges into one draw.
+  - Block camera (visual round 4): `fit()` in block view searches the tilt (phi 0.8 to 1.2) whose frame keeps the block
+    at full width at the bottom and puts the painted horizon `BLOCK_HORIZON` (18 %, narrow panels 25 %) below the top
+    edge, so sky shows at every aspect. `frame(pts, m, target, phi)` iterates until the frame stops moving (flat tilts
+    converge slowly) and leaves `fitCam` at the returned pose; `m.s` is the share of spare height left below the
+    points (floor view uses 0.14, so the bottom edge is the slab plus a strip of street, never the south park).
+  - Clicks: a pointer-up picks a worker, the Foreman or a closed building only if the pointer never moved more than
+    `CLICK_SLOP` (5 px) from where it went down and the press lasted at most `CLICK_MS` (250 ms); orbit/pan drags and
+    long presses never pick. Zooming far into the block (below 0.32 x the block distance) asks for the nearest
+    building only if it has a shift; over a free one it just zooms. (No unit test: the logic lives in DOM handlers.)
+  - Light: `setShadowFrame(block)` puts the sun (west-south-west, about 47 degrees) and its shadow frustum on the
+    shown lot, or in block view over the whole block, where the closed shells (solid parts), park trees and city
+    buildings cast; it re-applies when the city's models arrive. `updateTilt()` drives `post.tilt` (eases in with the
+    flight into the block, out in 0.35 s) and the focus band (screen extent of the three factories, every frame).
   - Sconces: the bulb sits inside a downward shade that is not room lit, so the top camera never sees a hot dot.
   - `LOTS` is where the three floors sit, in meters: building 1 west (a park north and south of it), 2 north-east,
     3 south-east. `sims` are `BuildingSim`s (a `FloorSim` subclass that reports spawn/gone/burst/reset back to the
@@ -195,12 +213,74 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   framed prints, wall clocks that tell the real time, pegboards, floor zoning bands and door mats, skirting.
   `buildDecor(scene)` adds it all to `scene.world` (pre-merged, about 7 draws, one canvas atlas) and returns
   `{ update(dt, t), applyTheme(name, T), stats }`.
-- `public/city.js`: `City` (everything outside the buildings, laid out from `{ lots, truckReach, streets, parks }`:
-  sidewalks, ring road with cabs around the whole block, river, bridge and skyline rows behind it, lamps, infill
-  blocks) and `Shell` (a closed building: walls and roof, windows, beacon, truck; four draw calls, no per-worker
-  meshes; `STATUS_COLORS`, the same colours as the DOM chips `.bc > i.<status>` and `STATUS_TINT` in scene2d.js:
-  running gold, waiting green, done blue, failed red). Every truck leaves east from its dock; building 1's runs down the cross street between
-  2 and 3. The ring road lies east of every truck's turning point, so no cab crosses a truck road.
+- `public/city.js` (visual round 4, WS2): `City`, everything outside the buildings, laid out from
+  `{ lots, truckReach, streets, parks }`. `Shell` and `STATUS_COLORS` live in `shell.js`; city.js only re-exports
+  them (`export { Shell, STATUS_COLORS } from './shell.js'`) so scene3d.js keeps one import.
+  - Streets: raised sidewalks (`walk()`: a lighter rounded curb slab with the paving inset on top) round each lot,
+    along the outer side of the ring road (west, south, east) and as a promenade on the north bank; soft-edged lane
+    marks (a blurred rounded-rect texture with mipmaps, one instanced mesh with instance colours): centre dashes,
+    zebra crossings at every ring corner, both ends of the cross street and where each truck road meets the ring, and
+    manhole covers. Street trees in round planters, benches, two bus shelters, bollards and hydrants are merged into
+    one `streetMesh` together with the embankments, railings, promenade and bridge.
+  - Lamps: one stubby lantern model (`lampParts`), lantern glass self-lit through `aGlow` (no separate head mesh);
+    pools are additive cookies with a per-lamp size, turn and strength (instance colour) so they do not grid up.
+  - River: water plane at y -0.007 (must stay above the street ground at -0.014), a scrolling ripple normal map,
+    two drifting reflection layers, and vertical lamp streaks laid out under every quay and bridge lamp
+    (`streakLayout`). Stone quay walls with a round cream coping and dark two-rail railings on both banks, a
+    promenade with lamps and benches on the near bank, a quay walk on the far bank. The bridge on the west is an
+    extruded stone viaduct with three round arches, ramps down to both quays, rounded parapets and four lamps; its
+    ends stop short of the ring road so cars never touch it. Moored boats (tug, houseboat with lit windows and string
+    lights, rowboat) are one mesh that bobs; the ferry crosses between x -18 and 30 (never under the bridge).
+  - Far city: procedural, no models. `buildSkyline()` lays blocks of 6.2 x 5 m with 1.4 m streets (the avenue off
+    the bridge is one of them) and a few plazas; each block holds one to four buildings of one or two tiers. Storeys
+    climb away from the water (2 to 3 on the near bank, towers only from the fourth row) and the haze takes the back.
+    All blocks, copings and roof boxes are ONE InstancedMesh of a rounded unit prism (`slab(1,1,1)`), coloured by
+    instance colour (roles in PAL incl. `bldTints`, `bldCap`, `bldDetail`), plus one instanced mesh of water tanks.
+    Windows are drawn by `patch(mat, { windows: 'blocks' })`: per facade in the building's own frame (instance scale),
+    centred columns of 0.46 m and 0.36 m storeys, soft rounded rectangles with an fwidth edge, lit in pairs at
+    `winFrac` (15 %) in three warm tints and one cool; where a window is under a few pixels it fades to its average,
+    so there is no speckle. Roofs are flat `bldRoof` (matte); walls darken toward the ground. Houses (flanks, the
+    south row, part of the east infill) are the Kenney models with `windows: 'panes'` (only their own panes light).
+  - Trees and bushes are code-made (`treeGeometry`: round, tall, cone and bush, two or three soft blobs, gradient
+    shaded through `geometry.userData.shade`, which `paintRoles` multiplies in), instanced per kind.
+  - Cars: 11 on the ring loop (`buildCabs`, order list): 4 mustard cabs, 5 sedans (instance colours from
+    `carTints`) and 2 vans, Kenney models swapped in when city.glb loads; one shared instanced lights mesh (warm
+    headlights, red tail lights, self-lit for the bloom). Each car keeps a gap of half its own and the next car's
+    length. The ring still lies east of every truck's turning point, so no car crosses a truck road.
+  - Haze: `patch()` mixes every town material toward `uHaze` (the scene fog colour, copied every frame) with distance
+    from the block centre; skyline.js mixes its backdrop toward the same uniform at the same point in the shader.
+  - Day theme: asphalt `#9c968c`, cream sidewalks and curbs, grass `#8fb27a`, building tints under 35 % HSL
+    saturation, water `#7393b0` (renders blue under the day light).
+  Cost after round 4 WS2 (block view, headless): about 59 draws and 216k triangles (was 62 and 267k); city alone
+  about 180k triangles (was 234k).
+- `public/shell.js` (visual round 4, WS1): `Shell`, a closed factory (the buildings not being looked into), and
+  `STATUS_COLORS` (running gold, waiting green, done blue, failed red; the same colours as the DOM chips
+  `.bc > i.<status>` and `STATUS_TINT` in scene2d.js). Self-contained: nothing may import back from city.js.
+  Three identities by lot: building 1 red-brown brick with cream stone trim, arched windows, sawtooth roof with
+  glowing clerestory glass and a round brick chimney; building 2 pale ochre stucco, steel multi-pane windows, a
+  raised monitor roof and a timber water tower; building 3 sage siding with porthole vents, three corrugated barrel
+  vaults, a rooftop greenhouse and a solar strip. Shared: bevelled cream parapet, gutters and downpipes, AC units and
+  vents, a "FACTORY n" board, a painted roof numeral, a dock with a striped awning, roller door and two lanterns, a
+  status lamp on a mast, and a rounded box truck. About 8 draws a shell, no per-worker meshes; windows light up
+  warmer as the crew grows. Colours in one PAL table per theme baked into vertex colours (role x baked AO); brick
+  courses and corrugation are drawn in the shader from world position and fade with screen size (no shimmer).
+  `lift` / `update(t, open, truckX, showTruck)` / `setActivity` / `setStatus` / `setHover` / `setTheme(night)` as
+  before. Every truck leaves east from its dock; building 1's runs down the cross street between 2 and 3.
+- `public/skyline.js` (visual round 4, WS3): the sky and the far horizon, a painted backdrop on the inside of a tall
+  open cylinder (`SKY`: 96 m high from y -2, so no camera sees its top; radius from city.js, 62). Below the painted
+  horizon (`SKY.horizon`, 1.6 m) it is all haze; above it three layers of rounded silhouettes that dissolve into the
+  haze toward their feet, then the sky (night: indigo gradient, peach horizon glow, a cloud band lit warm from below,
+  sparse stars, a moon low in the north-west; day: the CC0 sky photo `assets/env/sky_day_kloofendal_48d.jpg`, which
+  also gives the night clouds their shapes). The texture is a 2048 x 1024 `DataTexture` built from two canvases:
+  colour in RGB and the haze amount in alpha (1 - haze), and the shader mixes toward `uHaze` after the fog chunk,
+  exactly like city.js's haze, so the 3D town and the backdrop meet with no seam in both qualities. Only the theme on
+  screen keeps its texture; the photo arrives a moment later and triggers one repaint.
+- `public/post.js`: high quality post stack. Scene (4x MSAA, depth texture) -> half-res GTAO -> soft bloom (its
+  bright pass drops NaN and caps overflowed pixels, so one bad pixel can never black out the frame) -> block-view
+  tilt-shift (only while `tilt` > 0: the vendored three.js Horizontal/VerticalTiltShiftShader at half resolution, two
+  passes, their spread re-aimed at runtime from a focus line to a focus band `setBand(lo, hi, ramp)`) -> one grade
+  pass (AO multiply, tilt mix, bloom add, tone map, saturation/contrast, indigo lift, warm highlights, vignette,
+  dither). `setLook(T.post)` per theme.
 - `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` used by roster/Hiring hall avatars. Draws building
   `focus` as before (drawing code reads the focused sim through getters; the title block says "BUILDING n OF 3");
   the block view (`drawBlock()`) is all three plans side by side with crew as dots, and a click picks a building.
