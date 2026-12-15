@@ -313,6 +313,29 @@ animation and transition down to 1 ms and removes hover lifts.
   blur 8 px) at night, warm white glass in day. Small (11 to 12 px), never overlapping each other more than one row.
 - No em dashes in any copy. Clock times 12-hour.
 
+**Logo (visual round 10).** `public/logo.svg`: a rounded dusk-indigo squircle (`#3b3274` to `#262050`, a breath of
+mauve at the foot), a front-on axolotl head (pale pink, two dark bead eyes), three round gill stalks a side (`#ee8fae`,
+6.6 units of 64 thick, round caps) and the Foreman's small gold crown. Five shapes, no thin strokes, no smile line:
+it must read as an axolotl at 16 px in a browser tab. `claude-factory.ico` is rendered from it at 16 to 256 px (PNG
+entries). In the header it shows at 32 px with radius 10; the wordmark beside it stays the only serif.
+
+**Empty states (visual round 10).** Nothing in the chrome may look unfinished while nothing is happening:
+- Idle floor: one compact glass card docked bottom-centre over the street strip (`.empty-card`, at most 700 px wide,
+  about 155 px tall); it never covers a room label at 1280 x 800, 1600 x 1000 or 1920 x 1080 and never covers the
+  Foreman's office or Crew Desks. The Foreman (L portrait, bare, waving) stands at its left on a soft lavender pool,
+  his crown breaking the card's top edge. Title, one line, the main action as the lavender `.soft` button (Start
+  shift already wears the gold), a quiet ghost button, and sample-order pills that fill the composer.
+- Main terminal: the Foreman's M portrait, a shift chip (sun or moon, from the theme), a greeting by the local time of
+  day ("Morning.", "Afternoon.", "Evening.", "Late one tonight.") over "What should the crew build?", then a two-line
+  how-it-works list with lavender sprite tiles, separated by a hairline.
+- Crew panel: three dashed card slots fading down the column, each with an S portrait asleep (eyes shut, 25 %
+  opacity, a slow doze) and two placeholder bars, then one line of copy.
+- Shift log: an icon tile, a title and one line; with no shifts at all, a lavender "Watch a demo shift" button.
+- Errors in the terminal are soft peach cards with a warning icon in the UI font, never a raw red monospace block.
+- Without WebGL the 3D button says why in its tooltip and the live feed says the floor is drawn as a Blueprint.
+- Hiring hall factory tiles are 44 px squircles in the factory's tint (its first saved worker's pastel, or one picked
+  from its id) holding its first three crew portraits, or its icon at 24 px when it has no saved crew.
+
 ## 8. Assets and licences
 
 - Allowed sources: Poly Haven (CC0), ambientCG (CC0), Kenney (CC0), Quaternius (CC0), KayKit (CC0), Google Fonts (OFL),
@@ -415,3 +438,14 @@ harder to read, and tests are green.
   culling, budgets) because the floor ran at 17 to 33 fps headless with about 290 draws, and the building envelope rule
   (warm light slab, lighter walkways with cream edge lines, low perimeter wall), because the opened building read as
   rooms parked on asphalt with yellow road dashes.
+- 2026-12-15 round 10 (WS3): section 7 gains the logo spec (a five-shape axolotl head mark that reads at 16 px,
+  replacing the peeking-over-the-roof drawing that smudged below 32 px) and the empty-state rules (idle card docked
+  over the street strip with the waving Foreman, terminal welcome, sleeping crew slots, Shift log, error cards,
+  portrait factory tiles), because the idle card sat on the hero building and the side columns were blank.
+- 2026-12-15 round 10 (WS1): the floor opens with a 2.2 s arrival flight into the fitted pose while the lamps warm;
+  wheeling in dollies down to a 40 degree close-up so faces read; a contrast-adaptive sharpen keeps labels and crew
+  crisp at reduced render scale; the quiet floor has idle life (the Foreman's mug and papers, screensavers, dust
+  motes, pendant sway) because an idle floor looked frozen.
+- 2026-12-15 round 10 (WS2): the far bank is a lit town on its own painted street grid (quay, paved blocks, squares,
+  lamp pools), festoons and moored boats with string lights, the ghost tower removed, roofs carry small dioramas
+  (walkways, gardens, parapet lights); festoon bulbs never use the UI gold.

@@ -42,6 +42,9 @@ export const PAL = {
     tugHull: '#6a3f3d', tugCab: '#d8cfc0', boatWood: '#8a6248', houseboat: '#5f7183', boatRoof: '#46445a', boatWin: '#ffcf96',
     tire: '#22222c',
     ferry: '#e4ddd0', ferryDeck: '#b9876b',
+    // round 10: far-bank chimneys, festoon bulbs (warm white, peach, pale blue; never the UI gold), the far ground's
+    // street lamp light (pool, core)
+    chim: '#6a4c4c', festA: '#ffe2bc', festB: '#ffc6b4', festC: '#d4e2ff', farPool: [255, 196, 132], farCore: [255, 232, 196],
   },
   day: {
     ground: '#b8b2a5', road: '#afa99d', sidewalk: '#e2d9c8', curb: '#efe8da', lane: '#f4eee0', lamp: '#fff1d6', lampHead: '#f4ead8', pole: '#5d5a68',
@@ -59,6 +62,7 @@ export const PAL = {
     tugHull: '#9a5a55', tugCab: '#f3ede2', boatWood: '#b98d68', houseboat: '#8ea4b8', boatRoof: '#7d7a8c', boatWin: '#f6e6c4',
     tire: '#2c2c36',
     ferry: '#f6f1e6', ferryDeck: '#d9a07e',
+    chim: '#b47c6c', festA: '#fff4e2', festB: '#f6d6cc', festC: '#dfe8f6', farPool: [0, 0, 0], farCore: [0, 0, 0],
   },
 };
 let THEME = 'night';
@@ -110,6 +114,7 @@ const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), CYL10 = new THREE.
 // round 9 (triangle budget): small street parts use the cheap shapes; BOX is a plain box for parts too small to show
 // a rounded edge from any camera (bench slats and legs, shelter posts)
 const BOX = new THREE.BoxGeometry(1, 1, 1), CYL6C = new THREE.CylinderGeometry(1, 1, 1, 6), BUD = new THREE.SphereGeometry(1, 5, 3);
+const DOME6 = new THREE.SphereGeometry(1, 6, 2, 0, TAU, 0, Math.PI / 2);
 const DOME = new THREE.SphereGeometry(1, 12, 6, 0, TAU, 0, Math.PI / 2), DOME8 = new THREE.SphereGeometry(1, 8, 3, 0, TAU, 0, Math.PI / 2), BALL6 = new THREE.SphereGeometry(1, 8, 6), BALL4 = new THREE.SphereGeometry(1, 6, 4);
 
 // Merge parts into one vertex-coloured geometry. Each part: [geometry, Matrix4, role, glow = 0]. A role is a PAL key
@@ -157,7 +162,13 @@ const U = {
   uWinI: { value: 1 }, uGlassMix: { value: 0.75 }, uWinFrac: { value: 0.15 }, uGlass: { value: new THREE.Color('#262a40') }, uGlowI: { value: 1 },
   uWin0: { value: new THREE.Color() }, uWin1: { value: new THREE.Color() }, uWin2: { value: new THREE.Color() }, uWin3: { value: new THREE.Color() },
   uTime: { value: 0 },
+  // round 10: how much of the scene fog (measured from the camera) the town takes: 1 on the floor view, eased to 0 in
+  // the block view, where the camera stands far off and the fog only washed the far bank into a pale band; there the
+  // haze (measured from the block, below) does all the fading
+  uFogK: { value: 1 },
 };
+// round 10: sideways the haze counts a little less than straight ahead, so the far bank's ends stay a town, not fog
+const HAZE_LAT = 0.8;
 // opts: haze (fade with distance), glow (aGlow self-lit vertex colour), windows: 'blocks' (the procedural city blocks:
 // instanced unit prisms, windows laid out per facade in the block's own frame) or 'panes' (models whose small glass
 // panes carry an aGlow random: a few of them light up at night)
@@ -237,6 +248,8 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
   float bFace = bXf ? ( bN.x > 0.0 ? 1.0 : 2.0 ) : ( bN.z > 0.0 ? 3.0 : 4.0 );
   float wH = hzHash( vec2( floor( bCell.x * 0.5 ) + bFace * 17.0, bCell.y ) + vSeed * 37.0 );
   float wLit = step( wH, uWinFrac * ( 0.5 + vSeed ) );
+  // round 10: the ground floor facing the water and the camera is shops and cafes: lit far more often
+  if ( bCell.y < 0.5 && bFace > 2.5 && bFace < 3.5 ) wLit = step( wH, 0.42 );
   // about 3 % of the windows are somebody's evening: their light goes on and off over a minute or three
   if ( fract( wH * 53.7 ) < 0.03 ) wLit = smoothstep( -0.04, 0.04, sin( uTime * ( 0.035 + 0.075 * fract( wH * 17.3 ) ) + wH * 40.0 ) );
   float wK = fract( wH * 91.7 );
@@ -268,11 +281,17 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
     // the haze distance is measured from the block centre, but (round 9) the half toward the camera counts for less
     // (uHazeF is the camera's heading on the ground, set by the backdrop each frame): the town in front of the block
     // is the photo's soft foreground, not more fog
-    if (haze) f = f.replace('#include <fog_fragment>', `#include <fog_fragment>
+    if (haze) f = f.replace('#include <common>', '#include <common>\nuniform float uFogK;').replace('#include <fog_fragment>', `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, ( 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth ) ) * uFogK );
+  #else
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) * uFogK );
+  #endif
+#endif
   {
     vec2 hzD = vHzW.xz - uHazeC;
     float hzA = dot( hzD, uHazeF ), hzL = hzD.x * uHazeF.y - hzD.y * uHazeF.x;
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( uHaze${range}.x, uHaze${range}.y, length( vec2( hzL, hzA < 0.0 ? hzA * 0.4 : hzA ) ) ) );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( uHaze${range}.x, uHaze${range}.y, length( vec2( hzL * ${HAZE_LAT.toFixed(2)}, hzA < 0.0 ? hzA * 0.4 : hzA ) ) ) );
   }`);
     sh.vertexShader = v; sh.fragmentShader = f;
   };
@@ -485,8 +504,9 @@ function treeGeometry(kind) {
 // ---------- the town's street furniture, each a small merged part list at its spot ----------
 function lampParts(x, y, z) {
   return [
-    [CYL6C, TM(x, y + 0.03, z, 0.07, 0.06, 0.07), 'pole'], [TAPER, TM(x, y + 0.27, z, 0.034, 0.44, 0.034), 'pole'], [CYL6C, TM(x, y + 0.5, z, 0.052, 0.035, 0.052), 'pole'],
-    [CYL8, TM(x, y + 0.585, z, 0.06, 0.13, 0.06), 'lampHead', 1.7], [DOME8, TM(x, y + 0.648, z, 0.085, 0.05, 0.085), 'pole'],
+    // round 10: 82 triangles (was 136; the collar was under a pixel, the head and cap use fewer sides)
+    [CYL6C, TM(x, y + 0.03, z, 0.07, 0.06, 0.07), 'pole'], [TAPER, TM(x, y + 0.29, z, 0.034, 0.48, 0.034), 'pole'],
+    [CYL6C, TM(x, y + 0.585, z, 0.06, 0.13, 0.06), 'lampHead', 1.7], [DOME6, TM(x, y + 0.648, z, 0.085, 0.05, 0.085), 'pole'],
   ];
 }
 function benchParts(x, y, z, ry) {
@@ -561,8 +581,10 @@ export class City {
     this.buildGround();
     this.buildParks();
     this.buildRiver();
+    this.layoutFar();
     this.buildStreets();
     this.buildSkyline();
+    this.buildFarGround();
     this.buildCabs();
     this.buildLife();
     // bounds for every static instanced set (from its matrices), so the frustum culls them; moving ones opt out
@@ -571,6 +593,9 @@ export class City {
     this.cullF = new THREE.Vector2(0, -1);
     loadModels().then((m) => { if (m) this.useModels(m); });
   }
+
+  // the shared shader uniforms (haze, windows, fog share), for tools and tests
+  get uniforms() { return U; }
 
   vc(parts, mat = this.vcMat) {
     const g = mergeParts(parts);
@@ -649,18 +674,20 @@ export class City {
     this.laneZ = this.clear.z1 + 3.6;
     for (let x = this.clear.x0 - 3.4; x < this.clear.x1 + 4; x += 5.2) lamps.push([x, this.laneZ, 0.02]);
     const lit = lamps.filter(([x, z]) => !this.onRoad(x, z));
+    // round 10: the far bank's street lamps (posts only: their pools are painted into the far ground, see buildFarGround)
+    for (const [x, z] of this.far.poles) lit.push([x, z, 0.004, 0.004, true]);
     this.lampAt = lit;
     const lampG = mergeParts(lampParts(0, 0, 0));
     this.painted.push(lampG);
     this.poles = new THREE.InstancedMesh(lampG, this.vcMat, lit.length);
     // warm, soft pools of light on the paving (additive cookies), each a little different in size and strength
-    this.cookieMat = new THREE.MeshBasicMaterial({ map: cookieTexture(), color: '#ffffff', transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false });
+    this.cookieMat = new THREE.MeshBasicMaterial({ map: cookieTexture(), color: '#ffffff', transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false });
     this.glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2), this.cookieMat, lit.length);
     this.glows.renderOrder = 1;
     const pool = new THREE.Color('#ffc98a');
-    lit.forEach(([x, z, gy, py = gy], i) => {
+    lit.forEach(([x, z, gy, py = gy, noPool], i) => {
       o.position.set(x, gy, z); o.scale.setScalar(1); o.rotation.set(0, 0, 0); o.updateMatrix(); this.poles.setMatrixAt(i, o.matrix);
-      const s = 0.8 + rnd() * 0.45;
+      const s = noPool ? 1e-4 : 0.8 + rnd() * 0.45;
       o.position.set(x + (rnd() - 0.5) * 0.12, py + 0.006, z + (rnd() - 0.5) * 0.12); o.scale.set(s, 1, s * (0.9 + rnd() * 0.2)); o.rotation.set(0, rnd() * TAU, 0); o.updateMatrix(); this.glows.setMatrixAt(i, o.matrix);
       this.glows.setColorAt(i, tmpC.copy(pool).multiplyScalar(0.72 + rnd() * 0.4));
     });
@@ -811,6 +838,117 @@ export class City {
     return m;
   }
 
+  // Round 10: the far bank's street grid, shared by the painted ground (buildFarGround), the buildings (buildSkyline)
+  // and the lamps (buildStreets). From the water: the quay walk (buildRiver), a quay road, then rows of paved blocks
+  // ("pads", 4.8 x 3.2 m with a curb) between 1.4 m north-south streets and 1.2 m east-west ones; the avenue off the
+  // bridge is one of the streets. Pads are kept while their haze distance from the block camera (heading north) is
+  // under the backdrop's, so the ground reaches the haze everywhere and never ends in a void.
+  layoutFar() {
+    const zq = this.river.far - 1.0, zr = zq - 1.2, PX = 6.2, ST = 1.2, PZ = 4.4, STZ = 1.0;
+    const F = (this.far = { x0: -46, x1: 56, z0: -42.5, z1: zq + 0.02, zq, zr, PX, ST, PZ, STZ, pads: [], pools: [], poles: [] });
+    const cx = this.centre.x, cz = this.centre.y, rnd = mulberry(909);
+    const metric = (x, z) => Math.hypot((x - cx) * HAZE_LAT, cz - z);
+    this.farMetric = metric;
+    const plazaAt = new Set(['0,4', '1,7']); // two little squares with lawns and trees, off the centre line
+    for (let row = 0; row < 4; row++) {
+      const z1 = zr - row * PZ, z0 = z1 - (PZ - STZ);
+      for (let col = -5; col <= 11; col++) {
+        const x0 = this.bridgeX + ST / 2 + col * PX, x1 = x0 + PX - ST, m = metric((x0 + x1) / 2, (z0 + z1) / 2);
+        if (m > BACKDROP + 2) continue;
+        F.pads.push({ row, col, x0, x1, z0, z1, m, plaza: plazaAt.has(`${row},${col}`) });
+      }
+    }
+    // street lamps: a post at a corner of every crossing in the first three rows (its light pool is painted), and
+    // pools only (the post too small to matter) at mid-block and along the back streets
+    for (let row = 0; row < 4; row++) {
+      const zc = zr - row * PZ + STZ / 2; // the street south of this row (row 0: the quay road)
+      for (let col = -5; col <= 12; col++) {
+        const xs = this.bridgeX + col * PX, m = metric(xs, zc);
+        if (m > BACKDROP + 1) continue;
+        const k = 0.75 + rnd() * 0.35;
+        const post = row < 3 && m < BACKDROP - 2;
+        F.pools.push([xs + 0.82, zc - 0.78, k, post]);
+        if (post) F.poles.push([xs + 0.82, zc - 0.78]);
+        if (metric(xs + PX / 2, zc) < BACKDROP + 1) F.pools.push([xs + PX / 2 + (rnd() - 0.5) * 0.6, zc + (row ? 0.5 : -0.5), 0.7 + rnd() * 0.3, false]);
+        if (row < 3 && metric(xs, zc - PZ / 2) < BACKDROP + 1) F.pools.push([xs - 0.55, zc - PZ / 2 - 0.1, 0.65 + rnd() * 0.3, false]);
+      }
+    }
+  }
+
+  // The far bank's ground, one quad with a painted texture (repainted per theme): asphalt streets with soft centre
+  // dashes and zebras, pads of paving with a lighter curb, the plazas' paths and lawns; and at night an emissive layer
+  // of warm lamp pools with a bright core at each lamp and shop light spilling onto the pavement along the quay.
+  buildFarGround() {
+    const F = this.far, Wt = 2048, Ht = Math.round((Wt * (F.z1 - F.z0)) / (F.x1 - F.x0) / 8) * 8;
+    const mk = () => { const c = document.createElement('canvas'); c.width = Wt; c.height = Ht; return c; };
+    this.farCanvas = [mk(), mk()];
+    const tex = (c) => { const t = canvasTex(c, false); t.anisotropy = 8; return t; };
+    this.farMat = lam({ map: tex(this.farCanvas[0]), emissiveMap: tex(this.farCanvas[1]), emissive: '#ffffff', emissiveIntensity: 1, fog: false }, { range: 'B' });
+    const g = new THREE.Mesh(new THREE.PlaneGeometry(F.x1 - F.x0, F.z1 - F.z0).rotateX(-Math.PI / 2), this.farMat);
+    // 1.8 cm over the street ground: far enough apart for the depth buffer at 80 m
+    g.position.set((F.x0 + F.x1) / 2, 0.004, (F.z0 + F.z1) / 2);
+    this.group.add(g);
+    this.farGround = g;
+    this.paintFar();
+  }
+  paintFar() {
+    const F = this.far, [cc, ec] = this.farCanvas, T = PAL[THEME], night = THEME === 'night', rnd = mulberry(4711);
+    const sx = cc.width / (F.x1 - F.x0), sz = cc.height / (F.z1 - F.z0);
+    const g = cc.getContext('2d'), e = ec.getContext('2d');
+    for (const c of [g, e]) c.setTransform(sx, 0, 0, sz, -F.x0 * sx, -F.z0 * sz); // draw in metres (x, z)
+    const rr = (c, x, z, w, d, r) => { c.beginPath(); c.roundRect(x, z, w, d, r); };
+    g.fillStyle = T.road; g.fillRect(F.x0, F.z0, F.x1 - F.x0, F.z1 - F.z0);
+    // lane marks: dashes down the quay road and the bridge avenue, zebras where the avenue meets the quay road
+    g.fillStyle = T.lane; g.globalAlpha = 0.55;
+    const qz = F.zr + F.STZ / 2;
+    for (let x = F.x0; x < F.x1; x += 0.9) if (Math.abs(x - this.bridgeX) > 1.2) g.fillRect(x, qz - 0.025, 0.36, 0.05);
+    for (let z = F.zr; z > F.z0; z -= 0.9) g.fillRect(this.bridgeX - 0.025, z - 0.36, 0.05, 0.36);
+    for (const s of [-1, 1]) for (let u = -0.5; u <= 0.5; u += 0.19) g.fillRect(this.bridgeX + s * 1.1 - 0.25, qz + u - 0.05, 0.5, 0.1);
+    g.globalAlpha = 1;
+    for (const p of F.pads) {
+      const w = p.x1 - p.x0, d = p.z1 - p.z0;
+      g.fillStyle = T.curb; rr(g, p.x0, p.z0, w, d, 0.32); g.fill();
+      g.fillStyle = p.plaza ? T.path : T.sidewalk; rr(g, p.x0 + 0.07, p.z0 + 0.07, w - 0.14, d - 0.14, 0.26); g.fill();
+      if (p.plaza) {
+        // four lawns round a paved cross and a little round fountain basin
+        g.fillStyle = T.grass;
+        for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { rr(g, p.x0 + 0.3 + u * (w / 2 - 0.05), p.z0 + 0.3 + v * (d / 2 - 0.05), w / 2 - 0.55, d / 2 - 0.55, 0.3); g.fill(); }
+        g.fillStyle = T.stoneLt; g.beginPath(); g.arc((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2, 0.42, 0, TAU); g.fill();
+        g.fillStyle = T.fountain; g.beginPath(); g.arc((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2, 0.32, 0, TAU); g.fill();
+      }
+    }
+    // a soft darker band at the foot of the far quay wall, and a little ground tone variation so it is not flat
+    g.globalAlpha = 0.06;
+    for (let i = 0; i < 220; i++) { g.fillStyle = rnd() < 0.5 ? '#000' : '#fff'; g.beginPath(); g.ellipse(F.x0 + rnd() * (F.x1 - F.x0), F.z0 + rnd() * (F.z1 - F.z0), 0.6 + rnd() * 1.6, 0.4 + rnd() * 1.0, 0, 0, TAU); g.fill(); }
+    g.globalAlpha = 1;
+    // night light: lamp pools (warm, soft) with a small bright core, and shop light on the quay-side pavements
+    e.setTransform(1, 0, 0, 1, 0, 0); e.fillStyle = '#000'; e.fillRect(0, 0, ec.width, ec.height);
+    e.setTransform(sx, 0, 0, sz, -F.x0 * sx, -F.z0 * sz);
+    if (night) {
+      e.globalCompositeOperation = 'lighter';
+      const [pr, pg, pb] = T.farPool, [cr, cg, cb] = T.farCore;
+      for (const [x, z, k, post] of F.pools) {
+        const r = 0.95 * k, gr = e.createRadialGradient(x, z, 0, x, z, r);
+        gr.addColorStop(0, `rgba(${pr},${pg},${pb},${0.5 * k})`); gr.addColorStop(0.35, `rgba(${pr},${pg},${pb},${0.22 * k})`); gr.addColorStop(1, `rgba(${pr},${pg},${pb},0)`);
+        e.fillStyle = gr; e.fillRect(x - r, z - r, 2 * r, 2 * r);
+        if (!post) { const c2 = e.createRadialGradient(x, z, 0, x, z, 0.12); c2.addColorStop(0, `rgba(${cr},${cg},${cb},0.95)`); c2.addColorStop(1, `rgba(${cr},${cg},${cb},0)`); e.fillStyle = c2; e.fillRect(x - 0.12, z - 0.12, 0.24, 0.24); }
+      }
+      for (const p of F.pads) {
+        if (p.row > 1 || p.plaza) continue;
+        for (let x = p.x0 + 0.4; x < p.x1 - 0.4; x += 0.45 + rnd() * 0.5) {
+          if (rnd() < 0.45) continue;
+          const w = 0.25 + rnd() * 0.3, a = 0.12 + rnd() * 0.16, gr = e.createLinearGradient(0, p.z1 - 0.32, 0, p.z1 + 0.1);
+          gr.addColorStop(0, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(1, `rgba(${pr},${pg},${pb},0)`);
+          e.fillStyle = gr; e.fillRect(x, p.z1 - 0.32, w, 0.42);
+        }
+      }
+      e.globalCompositeOperation = 'source-over';
+    }
+    this.farMat.map.needsUpdate = true;
+    this.farMat.emissiveMap.needsUpdate = true;
+    this.farMat.emissiveIntensity = night ? 1.1 : 0;
+  }
+
   // The town around the block and the city across the river.
   // Across the river the city is laid out in loose blocks with streets and the odd small plaza between them; it is
   // low on the near bank (2 to 3 storeys) and steps up gently away from the water, so the towers stand far back in the
@@ -841,32 +979,48 @@ export class City {
     //   middle (rows 2 and 3): fewer, larger, simpler masses a storey or two higher, washed by the haze (lower contrast).
     // Two landmarks keep a silhouette you can draw, both off the panel's centre line: the town hall's clock tower
     // (left) and the stepped art-deco tower (right). See buildLandmarks.
-    const PX = 6.2, PZ = 5.0, ST = 1.4, z0 = riverFar - 1.0;
-    const LM = { '1,1': 'hall', '2,6': 'deco' };
+    // Round 10: the far bank is a real town on the ground (layoutFar: paved blocks with curbs between lamp-lit streets,
+    // painted into one ground texture by buildFarGround), so there is no void between the buildings:
+    //   rows 0 and 1 (by the water): terraces of narrow 2 to 3 storey houses along the street front, gabled or hipped
+    //     with chimneys, a lower back range or a back garden behind;
+    //   rows 2 and 3: bigger flat-roofed blocks a storey or two higher, set-backs and roof gardens, washed by the haze.
+    // One landmark, the town hall with its clock tower, stands on its own block (the art-deco tower is gone: hazed and
+    // standing above the painted horizon, it read as a ghost floating in the sky).
+    const LM = { '1,1': 'hall' };
     this.landmarks = [];
-    let plaza = 0;
-    for (let row = 0; z0 - row * PZ > this.backZ; row++) {
-      const bz1 = z0 - row * PZ, bz0 = bz1 - (PZ - ST), midBand = row >= 2;
-      for (let col = -12; col <= 12; col++) {
-        const bx0 = this.bridgeX + ST / 2 + col * PX, bx1 = bx0 + PX - ST, mx = (bx0 + bx1) / 2, mz = (bz0 + bz1) / 2;
-        const lm = LM[`${row},${col}`];
-        if (lm) { this.landmarks.push({ kind: lm, x: mx, z: mz, w: bx1 - bx0, d: bz1 - bz0 }); continue; }
-        if (Math.hypot(mx, mz) > BACKDROP - 2.5) continue; // (the backdrop covers anything behind it anyway)
-        const dist = Math.hypot(mx - cx, mz - cz);
-        if (rnd() < (midBand ? 0.22 : 0.06) + 0.45 * smooth(28, 40, dist)) continue; // thins out into the dusk
-        if (!midBand && rnd() < 0.1 && plaza < 3) { plaza++; this.plazas = (this.plazas || []).concat([[mx, mz, bx1 - bx0, bz1 - bz0]]); continue; }
-        // near bank: one or two lots along x, one or two deep; middle band: one big mass per block, now and then two
-        const nx = midBand ? (rnd() < 0.8 ? 1 : 2) : rnd() < 0.55 ? 1 : 2, nz = midBand ? 1 : rnd() < 0.35 ? 1 : 2, lw = (bx1 - bx0) / nx, ld = (bz1 - bz0) / nz;
-        for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
-          if (nx * nz > 1 && rnd() < 0.22) continue;
-          const w = lw - 0.35 - rnd() * 0.5, d = ld - 0.3 - rnd() * 0.3, x = bx0 + (i + 0.5) * lw + (rnd() - 0.5) * 0.2, z = bz0 + (j + 0.5) * ld;
-          const back = row + (j === 0 && nz > 1 ? 0.5 : 0);
-          // 2 to 3 storeys on the near bank (a storey is 0.36 m), a storey or two more in the middle band
-          let h = midBand ? 1.5 + rnd() * 0.55 : 1.08 + rnd() * 0.42;
-          h *= 1 - 0.15 * smooth(30, 40, dist);
-          const r = rnd(), shape = rnd();
-          const roof = !midBand && h < 1.6 && rnd() < 0.72 ? (shape < 0.5 ? 'hip' : 'gable') : null;
-          slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, r, roof || midBand ? 1 : shape), r, rot: 0, far: true, roof, plain: midBand, back });
+    this.plazas = [];
+    const F = this.far;
+    for (const p of F.pads) {
+      const mx = (p.x0 + p.x1) / 2, mz = (p.z0 + p.z1) / 2, pw = p.x1 - p.x0, pd = p.z1 - p.z0;
+      const lm = LM[`${p.row},${p.col}`];
+      if (lm) { this.landmarks.push({ kind: lm, x: mx, z: mz, w: pw, d: pd }); continue; }
+      if (p.plaza) { this.plazas.push([mx, mz, pw, pd]); continue; }
+      if (p.m > BACKDROP - 2) continue; // the ground is painted out to the haze; buildings stop just short of it
+      const ax0 = p.x0 + 0.2, ax1 = p.x1 - 0.2, az0 = p.z0 + 0.2, az1 = p.z1 - 0.2, aw = ax1 - ax0, ad = az1 - az0;
+      if (p.row <= 1) {
+        // a terrace: narrow houses shoulder to shoulder along the street front, each its own height and roof colour
+        let x = ax0;
+        while (x < ax1 - 0.4) {
+          let w = 0.85 + rnd() * 0.85;
+          if (ax1 - (x + w) < 0.75) w = ax1 - x;
+          const d = ad * (0.62 + rnd() * 0.2), h = (p.row ? 1.12 : 0.98) + rnd() * 0.42, r = rnd();
+          const roof = rnd() < 0.8 ? (rnd() < 0.62 ? 'gable' : 'hip') : null;
+          slots.push({ x: x + w / 2, z: az1 - d / 2, w: w - 0.05, d, h, kind: 'block', tiers: [[0, w - 0.05, d, h, 0, 0]], r, rot: 0, far: true, roof, ridgeX: true, chimney: roof && rnd() < 0.7 ? (rnd() < 0.5 ? -1 : 1) : 0 });
+          // behind it: a lower back range (flat, a roof garden now and then), or a back garden with a bush or a tree
+          const bd = ad - d - 0.12;
+          if (bd > 0.45) {
+            if (rnd() < 0.68) slots.push({ x: x + w / 2, z: az0 + bd / 2, w: w - 0.12, d: bd, h: h * (0.55 + rnd() * 0.2), kind: 'block', tiers: [[0, w - 0.12, bd, h * 0.62, 0, 0]], r: rnd(), rot: 0, far: true, plain: true });
+            else if (rnd() < 0.55) (rnd() < 0.35 ? this.treeAt.push([x + w / 2, 0.004, az0 + bd / 2, 0.7 + rnd() * 0.25, rnd(), rnd()]) : this.bushAt.push([x + w / 2, 0.004, az0 + bd / 2, 0.75 + rnd() * 0.3, rnd()]));
+          }
+          x += w;
+        }
+      } else {
+        // bigger blocks: one or two masses filling the pad, a storey or two higher, flat roofs
+        const n = rnd() < 0.55 ? 2 : 1, lw = aw / n;
+        for (let i = 0; i < n; i++) {
+          const w = lw - 0.08 - rnd() * 0.15, d = ad - rnd() * 0.2, x = ax0 + (i + 0.5) * lw, z = az1 - d / 2;
+          const h = (p.row === 2 ? 1.55 : 1.85) + rnd() * 0.7, r = rnd(), shape = rnd();
+          slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, r, shape), r, rot: 0, far: true, roof: null, plain: p.row === 3 });
         }
       }
     }
@@ -920,7 +1074,7 @@ export class City {
     // the far city skips the scene fog (it is measured from the camera, which in the block view stands 120 m off and
     // washed every far roof out by day); its own haze, from the block centre like the backdrop's, does the fading
     this.bldMat = lam({ fog: false }, { windows: 'blocks' });
-    const unit = slab(1, 1, 1, 0.16, 0.035, 2, 1).clone();
+    const unit = slab(1, 1, 1, 0.16, 0.035, 1, 1).clone();
     const rows = [], roles = [], roofRoles = [], pitched = [[], [], []]; // rows, roof roles, hip flags
     for (const s of slots) {
       if (s.kind !== 'block') continue;
@@ -933,8 +1087,12 @@ export class City {
       });
       const [ty, tw, td, th, tox = 0, toz = 0] = s.tiers[last], top = ty + th + 0.03, tx = s.x + tox, tz = s.z + toz;
       if (s.roof) {
-        const along = tw >= td, rh = Math.min(tw, td) * (s.roof === 'hip' ? 0.3 : 0.36);
-        pitched[0].push([tx, ty + th - 0.01, tz, (along ? tw : td) + 0.14, rh, (along ? td : tw) + 0.14, along ? 0 : Math.PI / 2]); pitched[1].push(roofR); pitched[2].push(s.roof === 'hip' ? 1 : 0);
+        // terraces (ridgeX) keep their ridge along the street and no overhang at the party walls
+        const along = s.ridgeX || tw >= td, rh = (s.ridgeX ? td : Math.min(tw, td)) * (s.roof === 'hip' ? 0.3 : 0.36);
+        const ov = s.ridgeX ? 0.02 : 0.14;
+        pitched[0].push([tx, ty + th - 0.01, tz, (along ? tw : td) + ov, rh, (along ? td : tw) + 0.14, along ? 0 : Math.PI / 2]); pitched[1].push(roofR); pitched[2].push(s.roof === 'hip' ? 1 : 0);
+        // a brick chimney stack near one end of the ridge
+        if (s.chimney) { rows.push([tx + s.chimney * (tw / 2 - 0.2), ty + th + rh * 0.25, tz - td * 0.12, 0.15, rh * 0.75 + 0.16, 0.15, 0]); roles.push('chim'); roofRoles.push('chim'); }
         continue;
       }
       if (s.plain) continue; // the middle band: simple masses, no roof clutter
@@ -965,12 +1123,8 @@ export class City {
     const hg = mergeParts([[rbox(1, 0.62, 1, 0.06), TM(0, 0.31, 0), 'stoneLt'], [new THREE.CylinderGeometry(0.62, 0.62, 1.04, 3, 1), TM(0, 0.62 + 0.15, 0, 1, 0.5, 1, 0, 0, Math.PI / 2), 'houseRoof']]);
     this.painted.push(hg);
     this.fallbackHouses = this.instanceSet(hg, this.vcMat, this.houseSlots.map((s) => [s.x, 0, s.z, s.w * 0.85, 1, s.d * 0.85, s.rot]));
-    // plazas across the river: paving, a few trees and a lamp
-    for (const [mx, mz, w, d] of this.plazas || []) {
-      this.walk(this.street, mx, mz, w, d, 0.5);
-      for (const [u, v] of [[-0.3, -0.25], [0.3, 0.25], [0.3, -0.25], [-0.3, 0.25]]) this.treeAt.push([mx + u * w, 0.03, mz + v * d, 1.1 + rnd() * 0.3, rnd(), rnd()]);
-    }
-    if ((this.plazas || []).length) this.buildStreetMesh();
+    // plazas across the river (paving and lawns painted into the far ground): a tree at each lawn
+    for (const [mx, mz, w, d] of this.plazas) for (const [u, v] of [[-0.3, -0.25], [0.3, 0.25], [0.3, -0.25], [-0.3, 0.25]]) this.treeAt.push([mx + u * w, 0.004, mz + v * d, 1.1 + rnd() * 0.3, rnd(), rnd()]);
     // trees and bushes: three rounded kinds in the teal greens, a little varied in size, turn and brightness
     this.treeMat = lam({ vertexColors: true });
     this.trees = [];
@@ -993,15 +1147,14 @@ export class City {
     a.needsUpdate = true;
   }
 
-  // Landmarks across the river, built in code and merged into one draw. Round 9 keeps two (the far city is a soft
-  // backdrop now, not a collection): the town hall with its clock tower, and the stepped art-deco tower with lit
-  // set-backs, a little lower than before. Colours are PAL roles (lm*), lit parts glow through aGlow; their haze starts
-  // a little further out than the blocks'.
+  // Landmarks across the river, built in code and merged into one draw. Round 10 keeps one, grounded on its own block
+  // of the far bank: the town hall with its clock tower. Colours are PAL roles (lm*), lit parts glow through aGlow;
+  // their haze starts a little further out than the blocks'.
   buildLandmarks() {
     this.lmMat = lam({ vertexColors: true, fog: false }, { glow: true, range: 'L' });
     const parts = [];
     const hipG = roofGeometry(true);
-    const PYR = new THREE.ConeGeometry(1, 1, 4, 1).rotateY(Math.PI / 4), SPIRE = new THREE.ConeGeometry(1, 1, 10, 1), DISC = new THREE.CylinderGeometry(1, 1, 1, 20).rotateX(Math.PI / 2);
+    const PYR = new THREE.ConeGeometry(1, 1, 4, 1).rotateY(Math.PI / 4), DISC = new THREE.CylinderGeometry(1, 1, 1, 20).rotateX(Math.PI / 2);
     const BOX = new THREE.BoxGeometry(1, 1, 1);
     for (const L of this.landmarks) {
       const { x, z } = L;
@@ -1014,19 +1167,6 @@ export class City {
         for (const [dx, dz, ry] of [[0, 0.5, 0], [0, -0.5, 0], [0.5, 0, Math.PI / 2], [-0.5, 0, Math.PI / 2]]) parts.push([DISC, TM(tx + dx, cy, tz + dz, 0.31, 0.31, 0.04, ry), 'lmClock', 1.1]);
         parts.push([BOX, TM(tx + 0.03, cy + 0.07, tz + 0.53, 0.035, 0.22, 0.02, 0, 0, -0.4), 'lmIron'], [BOX, TM(tx - 0.05, cy - 0.02, tz + 0.53, 0.03, 0.16, 0.02, 0, 0, 1.2), 'lmIron']);
         parts.push([PYR, TM(tx, cy + 1.07, tz, 0.82, 1.1, 0.82), 'lmRoofB'], [BALL6, TM(tx, cy + 1.67, tz, 0.07, 0.07, 0.07), 'lmLight', 0.3]);
-      } else if (L.kind === 'deco') {
-        let y = 0;
-        for (const [w, h] of [[2.3, 2.3], [1.7, 1.15], [1.2, 0.85], [0.78, 0.62]]) {
-          parts.push([rbox(w, h, w, 0.08, 1), TM(x, y + h / 2, z), 'lmDeco']);
-          const n = Math.max(2, Math.round(w / 0.42));
-          for (let i = 0; i < n; i++) {
-            const u = ((i + 0.5) / n - 0.5) * w * 0.84;
-            for (const [dx, dz, ry] of [[u, w / 2 + 0.004, 0], [w / 2 + 0.004, u, Math.PI / 2], [-w / 2 - 0.004, u, Math.PI / 2]]) parts.push([BOX, TM(x + dx, y + h / 2, z + dz, 0.09, h * 0.78, 0.02, ry), 'lmWin', (i * 7 + Math.round(y * 3)) % 3 === 0 ? 0.2 : 0.02]);
-          }
-          y += h;
-          parts.push([rbox(w + 0.08, 0.08, w + 0.08, 0.03), TM(x, y, z), 'lmLight', 0.18]);
-        }
-        parts.push([SPIRE, TM(x, y + 0.6, z, 0.15, 1.2, 0.15), 'lmDeco'], [BALL6, TM(x, y + 1.25, z, 0.045, 0.045, 0.045), 'lmRed', 1.4]);
       }
     }
     this.landmarkMesh = this.vc(parts, this.lmMat);
@@ -1118,13 +1258,24 @@ export class City {
     this.group.add(water);
     // two slowly drifting layers of soft reflections from the lit far bank, drawn by one additive quad (round 9: one
     // draw instead of two); each layer has its own texture, drift and breathing opacity (uniforms set in update)
-    const RU = (this.reflU = { tA: { value: reflectionTexture(31, 0.85) }, tB: { value: reflectionTexture(48, 0.6) }, uOff: { value: new THREE.Vector2() }, uA: { value: new THREE.Vector2(0.46, 0.3) }, uCol: { value: new THREE.Color('#ffffff') } });
+    const RU = (this.reflU = { tA: { value: reflectionTexture(31, 0.85) }, tB: { value: reflectionTexture(48, 0.6) }, uOff: { value: new THREE.Vector2() }, uA: { value: new THREE.Vector2(0.46, 0.3) }, uCol: { value: new THREE.Color('#ffffff') }, uT: { value: 0 }, uSpark: { value: 0 }, uSize: { value: new THREE.Vector2(wide, width - 0.5) } });
+    // round 10: by day the water sparkles: sun glints, small soft points that wink in and out (uSpark 1 by day)
     const reflMat = new THREE.ShaderMaterial({
       uniforms: RU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-      fragmentShader: `uniform sampler2D tA; uniform sampler2D tB; uniform vec2 uOff; uniform vec2 uA; uniform vec3 uCol; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tA; uniform sampler2D tB; uniform vec2 uOff; uniform vec2 uA; uniform vec3 uCol; uniform float uT; uniform float uSpark; uniform vec2 uSize; varying vec2 vUv;
+float spH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 void main() {
   vec3 c = texture2D( tA, vec2( vUv.x * 4.0 + uOff.x, vUv.y ) ).rgb * uA.x + texture2D( tB, vec2( vUv.x * 3.0 + uOff.y, vUv.y ) ).rgb * uA.y;
+  if ( uSpark > 0.0 ) {
+    vec2 m = vUv * uSize * vec2( 3.0, 5.0 ), cell = floor( m ), f = fract( m ) - 0.5;
+    float h = spH( cell );
+    if ( h > 0.86 ) {
+      float tw = pow( max( 0.0, sin( uT * ( 1.3 + 2.0 * fract( h * 17.0 ) ) + h * 80.0 ) ), 6.0 );
+      vec2 q = f - ( vec2( spH( cell + 1.7 ), spH( cell + 4.1 ) ) - 0.5 ) * 0.5;
+      c += vec3( 1.0, 0.97, 0.9 ) * exp( -dot( q * vec2( 1.0, 2.2 ), q * vec2( 1.0, 2.2 ) ) * 60.0 ) * tw * uSpark * 0.9;
+    }
+  }
   gl_FragColor = vec4( c * uCol, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -1154,7 +1305,19 @@ void main() {
     }
     // promenade lamps and benches facing the water; fewer lamps along the far quay
     for (let x = -32; x < 44; x += 5.4) { if (Math.abs(x - bx) < 1.4) continue; this.lampAt.push([x, near + 0.3, 0.02]); if (Math.abs(x + 2.3 - bx) > 1.4 && Math.abs(x + 2.3 - (this.b.x1 - 3.4)) > 1.2) parts.push(...benchParts(x + 2.3, 0.02, near + 0.5, Math.PI)); }
-    for (let x = -36; x < 48; x += 6.2) if (Math.abs(x - bx) > 1.4) this.lampAt.push([x, far - 0.3, 0.02]);
+    for (let x = -36; x < 48; x += 4.2) if (Math.abs(x - bx) > 1.4) this.lampAt.push([x, far - 0.3, 0.02]);
+    // round 10: festoons of little bulbs strung lamp to lamp along both quays, sagging between the posts (warm white
+    // with a peach and a pale blue one now and then; self-lit at night, cream beads by day)
+    const OCT = new THREE.OctahedronGeometry(1, 0), fest = (z, xs) => {
+      for (let i = 0; i + 1 < xs.length; i++) {
+        const a = xs[i], b = xs[i + 1], L = b - a;
+        if (L > 7 || (bx > a && bx < b)) continue; // never across the bridge
+        const n = Math.round(L / 0.3);
+        for (let k = 1; k < n; k++) { const t = k / n, x = a + t * L, y = 0.56 - 0.13 * 4 * t * (1 - t); parts.push([OCT, TM(x, y, z, 0.026, 0.03, 0.026), k % 7 === 3 ? 'festB' : k % 11 === 5 ? 'festC' : 'festA', 1.6]); }
+      }
+    };
+    fest(near + 0.3, this.lampAt.filter((l) => Math.abs(l[1] - (near + 0.3)) < 0.01).map((l) => l[0]).sort((a, b) => a - b));
+    fest(far - 0.3, this.lampAt.filter((l) => Math.abs(l[1] - (far - 0.3)) < 0.01).map((l) => l[0]).sort((a, b) => a - b));
     // the bridge: a chunky stone viaduct with three round arches, ramps down to both quays, rounded parapets, lamps
     const L = width + 0.5, ramp = 0.9, top = 0.6, sh = new THREE.Shape();
     sh.moveTo(-L / 2 - ramp, -0.03); sh.lineTo(-L / 2 - ramp, 0.02); sh.quadraticCurveTo(-L / 2 - ramp * 0.3, top, -L / 2, top); sh.lineTo(L / 2, top);
@@ -1194,26 +1357,49 @@ void main() {
     const rx = bx + 3.2, rz = far + 0.45;
     boats.push([slab(0.8, 0.3, 0.1, 0.15, 0.03, 4, 2), TM(rx, -0.03, rz), 'boatWood'], [rbox(0.06, 0.03, 0.26, 0.01, 1), TM(rx - 0.15, 0.07, rz), 'bench'], [rbox(0.06, 0.03, 0.26, 0.01, 1), TM(rx + 0.15, 0.07, rz), 'bench']);
     boats.push([CYL6, TM(rx, 0.09, rz + 0.08, 0.01, 0.6, 0.01, 0.4, 0, Math.PI / 2), 'boatWood']);
+    // round 10: more moored along the far quay, each with a line of string lights: a long narrowboat with a row of lit
+    // portholes, and a little cabin cruiser with a mast dressed overall
+    const bulbs = (pts, n, glow = 1.5) => { for (let k = 0; k <= n; k++) { const t = k / n, i = Math.min(pts.length - 2, Math.floor(t * (pts.length - 1))), u = t * (pts.length - 1) - i, a = pts[i], b = pts[i + 1]; boats.push([BALL4, TM(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, 0.028, 0.028, 0.028), k % 5 === 2 ? 'festB' : 'festA', glow]); } };
+    const nx = 5.2, nz = far + 0.5;
+    boats.push([slab(2.9, 0.48, 0.16, 0.2, 0.04, 4, 2), TM(nx, -0.04, nz), 'houseboat'], [rbox(2.2, 0.26, 0.38, 0.05, 2), TM(nx - 0.15, 0.22, nz), 'tugHull'], [rbox(2.3, 0.04, 0.44, 0.02, 1), TM(nx - 0.15, 0.36, nz), 'boatRoof']);
+    for (let k = 0; k < 7; k++) boats.push([CYL8, TM(nx - 1.05 + k * 0.3, 0.24, nz + 0.192, 0.045, 0.01, 0.045, 0, Math.PI / 2), k % 3 === 1 ? 'glass' : 'boatWin', k % 3 === 1 ? 0 : 1.3]);
+    boats.push([CYL10, TM(nx + 0.95, 0.42, nz, 0.03, 0.12, 0.03), 'iron'], [rbox(0.34, 0.1, 0.3, 0.03, 1), TM(nx + 1.2, 0.1, nz), 'boatWood']);
+    bulbs([[nx - 1.3, 0.4, nz], [nx - 0.3, 0.46, nz], [nx + 0.95, 0.5, nz]], 12);
+    const cx2 = 20.5, cz2 = far + 0.52;
+    boats.push([slab(1.5, 0.52, 0.2, 0.24, 0.05, 4, 2), TM(cx2, -0.04, cz2), 'ferry'], [rbox(0.62, 0.22, 0.38, 0.07, 2), TM(cx2 - 0.15, 0.26, cz2), 'tugCab'], [rbox(0.7, 0.04, 0.44, 0.02, 1), TM(cx2 - 0.15, 0.38, cz2), 'boatRoof']);
+    for (const s of [-1, 1]) boats.push([rbox(0.4, 0.07, 0.01, 0.005, 1), TM(cx2 - 0.15, 0.29, cz2 + s * 0.192), 'boatWin', 1.2]);
+    boats.push([CYL6, TM(cx2 + 0.15, 0.75, cz2, 0.014, 1.0, 0.014), 'iron']);
+    bulbs([[cx2 - 0.72, 0.18, cz2], [cx2 + 0.15, 1.24, cz2], [cx2 + 0.74, 0.18, cz2]], 14);
     this.boats = this.vc(boats);
-    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0]]; // ripple rings round the moored boats (decals)
-    // a little ferry crossing the river
-    const ferry = this.vc([[slab(1.4, 0.5, 0.22, 0.24, 0.05, 4, 2), TM(0, -0.05, 0), 'ferry'], [rbox(0.9, 0.22, 0.4, 0.07, 2), TM(-0.1, 0.27, 0), 'ferryDeck'], [rbox(0.82, 0.05, 0.42, 0.02, 1), TM(-0.1, 0.3, 0), 'lampHead', 1.2]]);
+    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6]]; // ripple rings round the moored boats (decals)
+    // a little ferry crossing the river: a cream hull, a cabin with a lit window band, a wheelhouse and string lights
+    // from bow to stern over a short mast (round 10; was a glowing box)
+    const fp = [[slab(1.7, 0.56, 0.22, 0.26, 0.05, 4, 2), TM(0, -0.05, 0), 'ferry'], [rbox(1.1, 0.24, 0.44, 0.07, 2), TM(-0.12, 0.28, 0), 'tugCab'], [rbox(1.2, 0.04, 0.5, 0.02, 1), TM(-0.12, 0.42, 0), 'ferryDeck']];
+    for (const s of [-1, 1]) fp.push([rbox(0.9, 0.08, 0.01, 0.005, 1), TM(-0.12, 0.31, s * 0.222), 'boatWin', 1.25]);
+    fp.push([rbox(0.26, 0.16, 0.3, 0.05, 1), TM(0.3, 0.5, 0), 'tugCab'], [rbox(0.24, 0.05, 0.02, 0.01, 1), TM(0.43, 0.52, 0), 'boatWin', 1.2], [CYL6, TM(0.05, 0.72, 0, 0.012, 0.6, 0.012), 'iron']);
+    for (let k = 0; k <= 14; k++) { const t = k / 14, x = -0.85 + t * 1.7, y = 0.2 + 0.82 * (1 - Math.abs(x - 0.05) / 0.9); fp.push([BALL4, TM(x, Math.max(0.2, y), 0, 0.026, 0.026, 0.026), k % 4 === 2 ? 'festB' : 'festA', 1.5]); }
+    const ferry = this.vc(fp);
     ferry.position.set(-20, -0.05, mid + width * 0.1);
     this.ferry = ferry;
     // the lamps mirrored on the water: soft vertical streaks under every quay and bridge lamp, plus a few loose ones
     this.streakAt = [];
-    const st = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: cookieTexture(), color: '#ffcf96', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), 80);
+    // round 10: 140 of them (was 80): the far quay's lamps and its festoons, the moored boats' lights, each with its
+    // own strength (instance colour), long and thin like light on slow water
+    const NS = 140, st = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: cookieTexture(), color: '#ffcf96', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), NS);
     this.streaks = st;
     this.streakLayout = () => {
       const o = new THREE.Object3D(), rnd = mulberry(77), rows = [];
       for (const [x, z, gy] of this.lampAt) {
-        if (Math.abs(z - (near + 0.3)) < 0.05) rows.push([x, near - 0.95, 0.5, 1.7]);
-        else if (Math.abs(z - (far - 0.3)) < 0.05) rows.push([x, far + 0.85, 0.42, 1.4]);
-        else if (gy > 0.3) rows.push([x + Math.sign(x - this.bridgeX) * 0.4, z, 0.4, 1.0]);
+        if (Math.abs(z - (near + 0.3)) < 0.05) rows.push([x, near - 0.95, 0.5, 1.7, 1]);
+        else if (Math.abs(z - (far - 0.3)) < 0.05) { rows.push([x, far + 1.05, 0.36, 1.9, 1.1]); rows.push([x + 2.1, far + 0.75, 0.16, 1.1, 0.55]); }
+        else if (gy > 0.3) rows.push([x + Math.sign(x - this.bridgeX) * 0.4, z, 0.4, 1.0, 1]);
       }
-      while (rows.length < 80) rows.push([-30 + rnd() * 70, far + 0.5 + rnd() * (width - 1), 0.4 + rnd() * 1.0, 0.07]);
-      rows.slice(0, 80).forEach(([x, z, sx, sz], i) => { o.position.set(x, -0.0025, z); o.scale.set(sx, 1, sz); o.updateMatrix(); st.setMatrixAt(i, o.matrix); });
+      for (const [bx2, bz2, s] of this.boatAt || []) if (bz2 < (near + far) / 2) rows.push([bx2, bz2 + 0.75, 0.22 * s, 1.1, 0.8]);
+      // and the far bank's windows, faint and thin, in the far half of the river
+      while (rows.length < NS) { const zz = far + 0.6 + rnd() * width * 0.4; rows.push([-30 + rnd() * 70, zz, 0.08 + rnd() * 0.16, 0.6 + rnd() * 0.7, 0.2 + 0.35 * rnd()]); }
+      rows.slice(0, NS).forEach(([x, z, sx, sz, k], i) => { o.position.set(x, -0.0025, z); o.scale.set(sx, 1, sz); o.updateMatrix(); st.setMatrixAt(i, o.matrix); st.setColorAt(i, tmpC.setScalar(k)); });
       st.instanceMatrix.needsUpdate = true;
+      st.instanceColor.needsUpdate = true;
     };
     st.renderOrder = 2;
     this.group.add(st);
@@ -1288,13 +1474,17 @@ void main() {
     // round 9: every range ends before the backdrop (BACKDROP m), so ground and far city are pure haze at its foot;
     // the middle band of the far city (30 to 40 m out) sits in the haze's middle: stepped, lower contrast
     // (the town range R matches the blocks' B, so a tank, a roof garden or a plaza tree never outlives its building)
-    U.uHazeB.value.set(night ? 24 : 26, BACKDROP - 1);
-    U.uHazeL.value.set(night ? 26 : 28, BACKDROP + 2);
+    // round 10: the haze starts further out (34 / 36.5 m, was 24 / 26), so the far bank's first rows are a crisp town
+    // and only its back rows fade; it still reaches the full sky colour at the backdrop's foot (no seam)
+    U.uHazeB.value.set(night ? 34 : 36.5, BACKDROP - 0.4);
+    U.uHazeL.value.set(night ? 35 : 37, BACKDROP + 2);
+    if (this.farMat) this.paintFar();
     U.uHazeR.value.copy(U.uHazeB.value);
     this.waterMat.color.set(T.water);
     this.waterMat.roughness = night ? 0.3 : 0.7; this.waterMat.metalness = night ? 0.3 : 0; this.waterMat.normalScale.setScalar(night ? 0.35 : 0.2); this.waterMat.envMapIntensity = night ? 1 : 0.35;
     this.streaks.material.color.set(night ? '#ffcf96' : '#fff6e2');
-    this.reflU.uCol.value.set(night ? '#ffffff' : '#fff0d0'); this.reflBase = night ? [0.46, 0.3] : [0.12, 0.08];
+    this.reflU.uCol.value.set(night ? '#ffffff' : '#fff0d0'); this.reflBase = night ? [0.5, 0.34] : [0.12, 0.08];
+    this.reflU.uSpark.value = night ? 0 : 1;
     if (view === 'floor') this.setView('floor', lot);
   }
 
@@ -1313,7 +1503,7 @@ void main() {
   }
   applyView(lot) {
     const floor = lot !== null;
-    for (const m of [this.blocks, this.roofs, this.landmarkMesh, this.boats, this.ferry]) if (m) m.visible = !floor;
+    for (const m of [this.blocks, this.roofs, this.landmarkMesh, this.boats, this.ferry, this.farGround]) if (m) m.visible = !floor;
     this.streetMesh.geometry.setDrawRange(0, floor ? this.streetMesh.userData.nearVerts : Infinity);
     let keep = null;
     if (floor) {
@@ -1331,6 +1521,7 @@ void main() {
     this.time += dt;
     const t = this.time;
     if (this.scene.fog) U.uHaze.value.copy(this.scene.fog.color);
+    U.uFogK.value += ((this.view === 'floor' ? 1 : 0) - U.uFogK.value) * Math.min(1, dt * 2);
     const C = this.cabs, o = this.cabO, touched = this.touched || (this.touched = new Set());
     touched.clear();
     const dec = this.decals, DM = this.decalM;
@@ -1352,6 +1543,7 @@ void main() {
     this.streaks.material.opacity = (this.night ? 0.2 : 0.06) + Math.sin(t * 1.7) * 0.03;
     const RU = this.reflU, rb = this.reflBase;
     RU.uOff.value.set((t * 0.0028) % 1, (t * -0.004) % 1);
+    RU.uT.value = t;
     RU.uA.value.set(rb[0] * (0.88 + Math.sin(t * 0.9) * 0.12), rb[1] * (0.88 + Math.sin(t * 1.4 + 2) * 0.12));
     this.ripple.offset.set((t * 0.012) % 1, (t * 0.02) % 1);
     if (this.boats) this.boats.position.y = Math.sin(t * 1.1) * 0.008;

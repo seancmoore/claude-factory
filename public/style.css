@@ -129,7 +129,7 @@ button svg.ic { pointer-events: none; }
 /* ---------- top bar ---------- */
 .top { display: flex; align-items: center; gap: 18px; padding: 12px 18px 12px 18px; min-height: 66px; }
 .brand { display: flex; align-items: center; gap: 11px; flex: none; }
-.brand img { border-radius: 10px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(30, 20, 70, 0.45); }
+.brand img { width: 32px; height: 32px; border-radius: 10px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(30, 20, 70, 0.45); }
 [data-theme="day"] .brand img { box-shadow: 0 1px 2px rgba(80, 60, 30, 0.12), 0 6px 16px rgba(80, 60, 30, 0.14); }
 .wordmark { font-family: var(--serif); font-size: 22px; font-weight: 560; letter-spacing: -0.012em; font-variation-settings: "SOFT" 100; line-height: 1; }
 .shift-head { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
@@ -348,19 +348,62 @@ button svg.ic { pointer-events: none; }
 .tooltip { position: absolute; pointer-events: none; padding: 9px 12px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); font-size: 12px; max-width: 280px; z-index: 5; }
 .tooltip b { font-size: 13px; }
 .tooltip .muted { display: block; }
-.empty { position: absolute; inset: 0; display: grid; place-items: end center; padding-bottom: clamp(56px, 11%, 150px); pointer-events: none; background: radial-gradient(60% 40% at 50% 84%, color-mix(in srgb, var(--bg0) 62%, transparent), transparent); }
+/* idle invitation (visual round 10): a compact glass card docked bottom-centre over the street strip (it must never
+   cover a room label at 1280x800, 1600x1000 or 1920x1080). The Foreman waves from its left edge, his head breaking
+   the card's top; title, one line, two buttons (lavender: Start shift is the gold one on screen) and sample orders. */
+.empty {
+  position: absolute; inset: auto 0 0 0; height: 46%; display: flex; align-items: flex-end; justify-content: center; padding: 0 16px 16px;
+  pointer-events: none; background: radial-gradient(70% 70% at 50% 100%, color-mix(in srgb, var(--bg0) 52%, transparent), transparent 75%);
+}
 .empty-card {
-  pointer-events: auto; max-width: 440px; text-align: center; padding: 22px 32px 22px; border-radius: 28px;
+  position: relative; pointer-events: auto; width: min(700px, 100%); display: grid; grid-template-columns: 118px 1fr; column-gap: 14px; align-items: end;
+  padding: 14px 18px 14px 8px; border-radius: 26px; text-align: left;
   background: var(--glass); backdrop-filter: var(--blur); box-shadow: var(--shadow), var(--sheen), inset 0 0 0 1px var(--ring);
   animation: sheet-in var(--dur-slow) var(--ease-out);
 }
-.empty-art { display: block; width: 132px; height: 72px; margin: -4px auto 8px; }
-.empty-card h3 { margin: 0 0 6px; font-size: var(--fs-xxl); line-height: 1.2; font-weight: 650; letter-spacing: -0.02em; }
-.empty-card p { color: var(--soft); margin: 0 auto 18px; max-width: 360px; line-height: 1.55; }
-.empty-actions { display: flex; gap: 10px; justify-content: center; margin-bottom: 14px; }
-.empty-actions .ghost { padding: 9px 18px; }
-.empty-actions .ghost svg.ic { width: 15px; height: 15px; }
-.empty-card .tiny { color: var(--faint); max-width: 330px; margin: 0 auto; line-height: 1.5; }
+/* the portrait's stage: a soft dusk pool behind the figure, open at the top so the crown and the waving hand break out */
+.empty-fm { position: relative; align-self: stretch; min-height: 108px; }
+.empty-fm::before {
+  content: ""; position: absolute; left: 10px; right: 6px; bottom: 0; height: 96px; border-radius: 20px 20px 18px 18px;
+  background: radial-gradient(90% 80% at 50% 100%, color-mix(in srgb, var(--peach) 30%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--lav) 16%, transparent), color-mix(in srgb, var(--lav) 6%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 16%, transparent);
+}
+.empty-fm canvas.av.hero-fm { position: absolute; left: 50%; bottom: 0; width: 124px; height: 124px; transform: translateX(-50%); filter: drop-shadow(0 6px 10px rgba(6, 4, 18, .28)); }
+.empty-body { min-width: 0; padding-top: 2px; }
+.empty-card h3 { margin: 0 0 3px; font-size: var(--fs-xl); line-height: 1.25; font-weight: 680; letter-spacing: -0.018em; }
+.empty-card p { color: var(--soft); margin: 0 0 10px; font-size: var(--fs-m); line-height: 1.5; text-wrap: pretty; }
+.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.empty-actions button { padding: 8px 16px 8px 14px; }
+.empty-actions svg.ic { width: 15px; height: 15px; }
+/* soft lavender button: the idle card's main action when Start shift already wears the gold */
+.soft {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: var(--radius-pill); font-weight: 600; letter-spacing: -0.005em;
+  background: color-mix(in srgb, var(--lav) 24%, var(--glass-hi)); color: var(--text);
+  box-shadow: var(--sheen), inset 0 0 0 1px color-mix(in srgb, var(--lav) 46%, transparent), 0 4px 14px color-mix(in srgb, var(--lav) 14%, transparent);
+  transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out), background var(--dur);
+}
+.soft:hover:not(:disabled) { transform: translateY(-1px); background: color-mix(in srgb, var(--lav) 32%, var(--glass-hi)); box-shadow: var(--sheen), inset 0 0 0 1px color-mix(in srgb, var(--lav) 60%, transparent), 0 8px 20px color-mix(in srgb, var(--lav) 20%, transparent); }
+.soft:active:not(:disabled) { transform: none; transition-duration: 60ms; }
+.soft svg.ic { color: color-mix(in srgb, var(--lav) 70%, var(--text)); }
+/* sample orders: quiet pills that fill the composer */
+.empty-try { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.empty-try > span { font-size: var(--fs-xs); font-weight: 600; color: var(--faint); margin-right: 2px; }
+.empty-try button {
+  padding: 3px 10px; border-radius: var(--radius-pill); font-size: var(--fs-xs); font-weight: 550; color: var(--soft); white-space: nowrap;
+  background: var(--well); box-shadow: inset 0 0 0 1px var(--ring-hi); transition: color var(--dur), background var(--dur), box-shadow var(--dur);
+}
+.empty-try button:hover, .empty-try button.on { color: var(--text); background: color-mix(in srgb, var(--lav) 16%, var(--well)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 40%, transparent); }
+@container floor (max-width: 680px) {
+  .empty-card { grid-template-columns: 104px 1fr; column-gap: 12px; padding: 14px 16px 14px 6px; }
+  .empty-fm canvas.av.hero-fm { width: 112px; height: 112px; }
+  .empty-fm::before { left: 6px; right: 2px; height: 92px; }
+  .empty-try button[data-order^="find"] { display: none; }
+  /* narrow floor panels (1280 px windows): the title and the buttons say it; the card stays below every room label */
+  .empty-card p { display: none; }
+  .empty-card h3 { margin-bottom: 10px; }
+  .empty { padding-bottom: 12px; }
+}
 /* replay bar: a glass capsule */
 .replay {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
@@ -399,6 +442,20 @@ button svg.ic { pointer-events: none; }
 .wcard .mini { display: flex; gap: 2px; margin-top: 7px; height: 5px; }
 .wcard .mini i { border-radius: 3px; height: 100%; }
 .roster .none { color: var(--faint); text-align: center; padding: 30px 10px; font-size: 12.5px; }
+/* empty Main terminal (visual round 10): the Foreman, a greeting by the time of day, and how a shift works */
+.welcome { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: safe center; gap: 18px; padding: 4px 26px 56px; }
+@media (max-height: 860px) { .welcome { gap: 12px; padding-bottom: 20px; } .welcome canvas.av.wl { width: 60px; height: 60px; } .wl-hi h3 { font-size: var(--fs-xl); } .wl-how { padding-top: 10px; gap: 8px; } }
+.welcome canvas.av.wl { width: 76px; height: 76px; display: block; margin-left: -4px; }
+.wl-hi h3 { margin: 6px 0 2px; font-size: var(--fs-xxl); line-height: 1.15; font-weight: 680; letter-spacing: -0.024em; }
+.wl-hi p { margin: 0; font-size: var(--fs-l); line-height: 1.4; color: var(--soft); }
+.wl-shift { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: var(--radius-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--soft); background: var(--well); box-shadow: inset 0 0 0 1px var(--ring); }
+.wl-shift svg.ic { width: 13px; height: 13px; color: var(--lav); }
+.wl-how { list-style: none; margin: 0; padding: 14px 0 0; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--hair); }
+.wl-how li { display: flex; gap: 12px; align-items: flex-start; font-size: var(--fs-m); line-height: 1.45; color: var(--soft); }
+.wl-how b { color: var(--text); font-weight: 620; }
+.wl-ic { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; color: var(--lav); background: color-mix(in srgb, var(--lav) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 22%, transparent); }
+.wl-ic svg.ic { width: 15px; height: 15px; }
+.welcome:not(.hidden) + #log { display: none; }
 
 .detail { position: absolute; inset: 0; background: var(--panel); display: flex; flex-direction: column; animation: slide .25s ease-out; z-index: 3; }
 @keyframes slide { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }

@@ -40,6 +40,9 @@ const PAL = {
     awning: '#9a6466', awningLt: '#d6c8b3', lampHead: '#ffd9a8', bollard: '#d3c7b2',
     truck: '#e2d8c6', truckBox: '#7d9caa', truckDk: '#5d7884', logo: '#efe6d6', axo: '#e8a3a8', axoDk: '#c97f88', ink: '#3a2f38',
     tire: '#22222c', hub: '#cfc6b6', glassDk: '#151827', headlight: '#ffe2b0', tail: '#ff5a4a',
+    // round 10 roof dioramas: painted safety walkways (cream, never gold), parapet lights, terracotta pots, two leaf
+    // greens and a few blooms, decking
+    walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
   },
   day: {
     plinth: '#c9c0b0', plinthDk: '#ada392', cap: '#f4ede0', capDk: '#dad0bd', frame: '#4f4d5c', mull: '#5d5b69',
@@ -53,6 +56,7 @@ const PAL = {
     awning: '#c47d7a', awningLt: '#f5ede0', lampHead: '#f4ead8', bollard: '#f4ede0',
     truck: '#f6f0e4', truckBox: '#93b6c4', truckDk: '#759aa8', logo: '#fbf6ea', axo: '#f2a8ae', axoDk: '#d98d96', ink: '#4a3c46',
     tire: '#2c2c36', hub: '#e6e0d4', glassDk: '#33384a', headlight: '#fff6e0', tail: '#e0574a',
+    walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
   },
 };
 let THEME = 'night';
@@ -493,6 +497,59 @@ function shellGeometry(d, variant) {
     add(BALL, TM(x, rt + 1.79, z, 0.045, 0.045, 0.045), 'cap');
     return [x, rt + 1.43, z];
   };
+  // ----- round 10: roof dioramas (painted walkways, gardens, parapet lights), read from the block camera -----
+  // a painted safety walkway: cream rubber tiles 0.34 m wide laid end to end with small gaps, 2.4 cm proud of the
+  // deck (a coplanar decal would fight the deck in the depth buffer at block distance); a straight run a -> b
+  const walkway = (x0, z0, x1, z1) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 0.62)), ry = Math.atan2(-(z1 - z0), x1 - x0);
+    for (let k = 0; k < n; k++) { const t = (k + 0.5) / n; add(BOX, TM(x0 + (x1 - x0) * t, rt + 0.012, z0 + (z1 - z0) * t, L / n - 0.06, 0.024, 0.34, ry), 'walk', flat); }
+    ringAt((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0) + 0.34, Math.abs(z1 - z0) + 0.34, 0.82, 0.12);
+  };
+  // a terracotta pot with a round shrub (now and then in flower)
+  const pot = (x, z, s = 1, bloom = 0) => {
+    add(CYL8, TM(x, rt + 0.09 * s, z, 0.13 * s, 0.18 * s, 0.13 * s), 'pot');
+    add(CYL8, TM(x, rt + 0.185 * s, z, 0.145 * s, 0.03 * s, 0.145 * s), 'potDk');
+    if (s >= 1.4) { // a little tree in a big tub: trunk and a two-blob crown, reads from the block camera
+      add(CYL8, TM(x, rt + 0.42 * s, z, 0.025 * s, 0.4 * s, 0.025 * s), 'woodDk');
+      add(BALL_S, TM(x, rt + 0.66 * s, z, 0.24 * s, 0.22 * s, 0.24 * s), 'leaf');
+      add(BALL_S, TM(x + 0.07 * s, rt + 0.78 * s, z - 0.04 * s, 0.15 * s, 0.14 * s, 0.15 * s), 'leaf2');
+      ringAt(x, z, 0.5 * s, 0.5 * s, 0.55, 0.3);
+      return;
+    }
+    add(BALL_S, TM(x, rt + 0.3 * s, z, 0.17 * s, 0.15 * s, 0.17 * s), bloom ? 'leaf2' : 'leaf');
+    if (bloom) for (const [dx, dz] of [[0.07, 0.05], [-0.06, 0.07], [0.02, -0.08]]) add(BALL_S, TM(x + dx * s, rt + 0.4 * s, z + dz * s, 0.045 * s, 0.04 * s, 0.045 * s), bloom > 1 ? 'bloomB' : 'bloom');
+    ringAt(x, z, 0.3 * s, 0.3 * s, 0.6, 0.14);
+  };
+  // a raised timber bed of shrubs
+  const bed = (x, z, w, dd) => {
+    B(x, rt + 0.1, z, w, 0.2, dd, 'woodDk', 0.03);
+    B(x, rt + 0.2, z, w - 0.08, 0.02, dd - 0.08, 'potDk', 0.01);
+    const n = Math.max(2, Math.round(w / 0.32));
+    for (let k = 0; k < n; k++) add(BALL_S, TM(x - w / 2 + (k + 0.5) * (w / n), rt + 0.3, z + ((k % 2) - 0.5) * dd * 0.2, 0.19, 0.15, Math.min(0.19, dd * 0.42)), k % 3 === 1 ? 'leaf2' : 'leaf');
+    ringAt(x, z, w, dd, 0.55, 0.2);
+  };
+  // a timber deck with a bench on it
+  const deck = (x, z, w, dd) => {
+    B(x, rt + 0.02, z, w, 0.04, dd, 'deck', 0.015);
+    for (let k = 1; k < Math.round(w / 0.3); k++) add(BOX, TM(x - w / 2 + k * 0.3, rt + 0.041, z, 0.015, 0.004, dd - 0.06), 'woodDk', flat);
+  };
+  const bench = (x, z, ry = 0) => {
+    add(BOX, TM(x, rt + 0.14, z, 0.6, 0.04, 0.18, ry), 'wood');
+    add(BOX, TM(x - Math.sin(ry) * 0.08, rt + 0.24, z - Math.cos(ry) * 0.08, 0.6, 0.14, 0.035, ry), 'wood');
+    for (const e of [-0.24, 0.24]) add(BOX, TM(x + Math.cos(ry) * e, rt + 0.07, z - Math.sin(ry) * e, 0.04, 0.14, 0.16, ry), 'frame');
+  };
+  // a string of little warm bulbs, sagging between two points
+  const OCT = new THREE.OctahedronGeometry(1, 0);
+  const bulbs = (a, b, n, sag = 0.1) => { for (let k = 0; k <= n; k++) { const t = k / n; add(OCT, TM(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t, 0.028, 0.034, 0.028), 'plight', { glow: 1.5, ao: false }); } };
+  // parapet lights: little warm lamps along the cream cap all round the roof, so at night each roof is outlined
+  const parapetLights = () => {
+    const y = top + ph + 0.09;
+    for (const s of [-1, 1]) {
+      const nx = Math.round((d.w - 0.6) / 1.15), nz = Math.round((d.d - 0.6) / 1.15);
+      for (let k = 0; k <= nx; k++) add(OCT, TM(-hw + 0.3 + (k * (d.w - 0.6)) / nx, y, s * (hd - 0.11), 0.045, 0.04, 0.045), 'plight', { glow: 1.5, ao: false });
+      for (let k = 1; k < nz; k++) add(OCT, TM(s * (hw - 0.11), y, -hd + 0.3 + (k * (d.d - 0.6)) / nz, 0.045, 0.04, 0.045), 'plight', { glow: 1.5, ao: false });
+    }
+  };
 
   let mastAt;
   if (variant === 0) {
@@ -521,11 +578,23 @@ function shellGeometry(d, variant) {
     numeral(-6.7, 0.7);
     hatch(-7.2, 3.6);
     for (const x of [-2.4, 5.8]) ac(x, 4.25);
-    for (const x of [0.4, 3.3, 8.0]) vent(x, 4.3);
+    for (const x of [0.4, 3.3]) vent(x, 4.3);
     vent(-5.4, -4.4, 1.2);
     board(2.0);
     mastAt = mast(-hw + 0.85, hd - 0.95); // south-west corner, clear of the chimney from every block camera
-    emit.push([cx, rt + 0.6 + ch + 0.2, cz, 18, 0, 1], [0.4, rt + 0.36, 4.3, 4, 1, 0.6], [3.3, rt + 0.36, 4.3, 4, 1, 0.6], [8.0, rt + 0.36, 4.3, 4, 1, 0.6], [-5.4, rt + 0.42, -4.4, 5, 1, 0.75]);
+    emit.push([cx, rt + 0.6 + ch + 0.2, cz, 18, 0, 1], [0.4, rt + 0.36, 4.3, 4, 1, 0.6], [3.3, rt + 0.36, 4.3, 4, 1, 0.6], [-5.4, rt + 0.42, -4.4, 5, 1, 0.75]);
+    // round 10: a rooftop garden between the chimney and the numeral (a deck, a raised bed, pots, a bench under a
+    // string of bulbs), pots at the east end of the south walk, and cream walkways from the hatch along the south
+    // edge and up the west side of the sawtooth
+    deck(-6.85, -1.75, 3.1, 2.0);
+    bed(-6.85, -2.55, 2.6, 0.36);
+    bench(-6.6, -1.35, 0);
+    for (const [x, z, s, b] of [[-8.15, -2.3, 1.5, 0], [-8.25, -1.15, 0.85, 1], [-5.55, -1.0, 1.1, 2], [-5.5, -2.3, 0.9, 1], [-7.6, -0.95, 0.8, 0]]) pot(x, z, s, b);
+    for (const k of [-1, 1]) add(CYL8, TM(-6.85 + k * 1.45, rt + 0.42, -0.82, 0.022, 0.84, 0.022), 'frame');
+    bulbs([-8.3, rt + 0.82, -0.82], [-5.4, rt + 0.82, -0.82], 14, 0.12);
+    for (const [x, z, s, b] of [[7.2, 4.3, 1, 1], [7.75, 4.55, 0.85, 2], [8.3, 4.3, 1.45, 0], [7.8, 3.95, 0.8, 1]]) pot(x, z, s, b);
+    walkway(-6.75, 3.55, 8.6, 3.55);
+    walkway(-4.88, -4.85, -4.88, 3.3);
   } else if (variant === 1) {
     // ----- building 2: a raised monitor roof down the middle, a timber water tower on stilts -----
     const L = 12.4, xc = -1.4, mz = -0.7, mw = 2.4, mh = 0.62;
@@ -572,6 +641,19 @@ function shellGeometry(d, variant) {
     vent(-7.6, 1.6); vent(8.3, 0.2);
     board(-1.8);
     mastAt = mast(hw - 0.9, -hd + 0.9);
+    // round 10: a roof-garden corner in the south-east (a deck under a little timber pergola hung with bulbs, a bed,
+    // pots and a bench) and cream walkways: along the north edge past the AC units, south of the monitor, up to the hatch
+    deck(6.75, 4.05, 3.4, 1.85);
+    for (const [x, z] of [[5.15, 3.25], [8.35, 3.25], [5.15, 4.85], [8.35, 4.85]]) add(CYL8, TM(x, rt + 0.45, z, 0.03, 0.9, 0.03), 'woodDk');
+    for (const z of [3.25, 4.85]) add(BOX, TM(6.75, rt + 0.92, z, 3.36, 0.05, 0.05), 'woodDk');
+    for (let k = 0; k < 6; k++) add(BOX, TM(5.3 + k * 0.58, rt + 0.96, 4.05, 0.04, 0.035, 1.75), 'wood');
+    bulbs([5.15, rt + 0.86, 4.05], [8.35, rt + 0.86, 4.05], 14, 0.1);
+    bed(6.75, 4.7, 2.4, 0.32);
+    bench(6.4, 3.7, Math.PI);
+    for (const [x, z, s, b] of [[5.45, 3.5, 1, 1], [8.05, 3.55, 0.9, 2], [8.1, 4.3, 1.05, 0], [5.4, 4.35, 0.85, 2]]) pot(x, z, s, b);
+    walkway(-8.4, -4.75, 5.3, -4.75);
+    walkway(-7.2, 1.12, 4.4, 1.12);
+    walkway(3.7, 1.3, 3.7, 2.8);
     emit.push([-7.6, rt + 0.36, 1.6, 7, 1, 0.8], [8.3, rt + 0.36, 0.2, 7, 1, 0.8], [-4.2, rt + mh + 0.4, mz, 6, 1, 0.65], [2.0, rt + mh + 0.4, mz, 6, 1, 0.65]);
   } else {
     // ----- building 3: three corrugated barrel vaults, a greenhouse and a solar strip -----
@@ -584,11 +666,13 @@ function shellGeometry(d, variant) {
         add(ARCH, TM(xc + s * (L / 2 + 0.01), rt, vz, rz + 0.02, vh + 0.02, 0.5, Math.PI / 2), 'cap');
       }
       for (let k = 0; k <= 6; k++) add(HALFTUBE, TM(xc - L / 2 + 0.15 + (k * (L - 0.3)) / 6, rt, vz, vh + 0.02, 0.06, rz + 0.02, 0, 0, Math.PI / 2), roofDk, { metal: true });
-      // three short rooflights along the crest, each with a cream curb
+      // round 10: skylight strips along the crest (three long lights, 3 m each, was 1.8), each with a cream curb and
+      // glazing bars, so the vaults read as lit ribbons at night
       const cy = rt + vh + 0.042;
-      for (const sx of [-3.3, 0, 3.3]) {
-        glassQuad([[xc + sx - 0.9, cy, vz + 0.2], [xc + sx + 0.9, cy, vz + 0.2], [xc + sx + 0.9, cy, vz - 0.2], [xc + sx - 0.9, cy, vz - 0.2]]);
-        B(xc + sx, rt + vh, vz, 1.94, 0.06, 0.5, 'cap', 0.02);
+      for (const sx of [-3.55, 0, 3.55]) {
+        glassQuad([[xc + sx - 1.5, cy, vz + 0.22], [xc + sx + 1.5, cy, vz + 0.22], [xc + sx + 1.5, cy, vz - 0.22], [xc + sx - 1.5, cy, vz - 0.22]]);
+        B(xc + sx, rt + vh, vz, 3.06, 0.06, 0.54, 'cap', 0.02);
+        for (let k = -2; k <= 2; k++) add(BOX, TM(xc + sx + k * 0.6, cy + 0.006, vz, 0.025, 0.012, 0.46), 'mull');
       }
     }
     // valley gutters between the vaults
@@ -615,8 +699,8 @@ function shellGeometry(d, variant) {
     for (const k of [-1, 1]) B(x0 + 0.01, (g0 + g1) / 2, gz + (k * gd) / 4, 0.04, gh, 0.04, 'cap', 0);
     for (let k = 0; k < 5; k++) add(BALL_S, TM(x0 + 0.3 + k * 0.5, g0 + 0.16, z1 - 0.22, 0.2, 0.16, 0.18), 'leaf'); // plants show through the glass by day
     // solar strip: tilted dark panels on low frames, facing south
-    for (let k = 0; k < 4; k++) {
-      const x = 5.0 + k * 0.95, z = 3.9;
+    for (let k = 0; k < 8; k++) { // round 10: two rows (was one)
+      const x = 5.0 + (k % 4) * 0.95, z = k < 4 ? 3.9 : 3.02;
       ringAt(x, z, 0.85, 0.75, 0.6, 0.2);
       add(rbox(0.86, 0.035, 0.66, 0.015, 1), TM(x, rt + 0.24, z, 1, 1, 1, 0, 0.42), 'solar', { metal: true, pat: 3 });
       add(rbox(0.9, 0.03, 0.7, 0.012, 1), TM(x, rt + 0.225, z, 1, 1, 1, 0, 0.42), 'cap');
@@ -628,8 +712,16 @@ function shellGeometry(d, variant) {
     ac(4.6, -4.4);
     board(-2.6);
     mastAt = mast(hw - 0.9, hd - 1.2);
+    // round 10: potted seedlings set out along the greenhouse's south side, a bench, and cream walkways down the
+    // east ends of the vaults and across to the greenhouse door
+    for (const [x, z, s, b] of [[5.55, -1.72, 0.8, 1], [6.05, -1.7, 0.75, 0], [6.55, -1.74, 0.85, 2], [7.05, -1.7, 0.75, 1], [7.55, -1.72, 0.8, 0]]) pot(x, z, s, b);
+    bench(4.9, -2.9, -Math.PI / 2);
+    walkway(3.45, -4.9, 3.45, 4.9);
+    walkway(3.65, -1.2, 7.9, -1.2);
     emit.push([8.2, rt + 0.36, -1.3, 7, 1, 0.8], [8.2, rt + 0.36, 2.0, 7, 1, 0.8], [gx, g1 + gr + 0.05, gz, 7, 1, 0.7], [xc, rt + vh + 0.1, 0, 5, 1, 0.6]);
   }
+
+  parapetLights();
 
   {
     const step = 0.3, nx = Math.ceil((2 * ix) / step), nz = Math.ceil((2 * iz) / step);
@@ -1084,10 +1176,12 @@ export class Shell {
     for (let i = 0; i < g.winCount; i++) {
       const on = g.order[i] < frac, kind = g.sky[i];
       if (kind) {
-        // clerestory and greenhouse glass: a low warm glow at night, much brighter and warmer with the crew
-        const k = idle ? 0.06 : Math.min(1, 0.3 + frac * 0.9);
+        // clerestory and greenhouse glass: a low warm glow at night, much brighter and warmer with the crew. Round 10:
+        // the roof glass of an idle building keeps a faint warm glow (night light), and the greenhouse's grow lamps
+        // stay on all night, a green-warm lantern on the roof
+        const k = idle ? (kind === 2 ? 0.5 : 0.14) : Math.min(1, (kind === 2 ? 0.55 : 0.3) + frac * 0.9);
         if (this.night) {
-          c.set('#3a3040').lerp(c2.set(kind === 2 ? '#f3d9a0' : '#ffc98a'), k).lerp(c2.set('#ffa94d'), warm * 0.45).multiplyScalar((0.85 + g.shade[i] * 0.2) * (idle ? 1 : 1 + warm * 0.35));
+          c.set('#3a3040').lerp(c2.set(kind === 2 ? '#d9e6a2' : '#ffc98a'), k).lerp(c2.set('#ffa94d'), warm * (kind === 2 ? 0.25 : 0.45)).multiplyScalar((0.85 + g.shade[i] * 0.2) * (idle ? 1 : 1 + warm * 0.35));
           bot.copy(c); top.copy(c).multiplyScalar(0.78);
         } else {
           c.set(kind === 2 ? '#cfe3cf' : '#b9cadb').lerp(c2.set('#f6dfae'), crew > 0 ? 0.3 + warm * 0.3 : 0);

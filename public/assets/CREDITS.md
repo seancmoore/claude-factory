@@ -102,3 +102,16 @@ Visual round 7 block view beacons, smoke and window life, and the new bloom are 
 Visual round 9 re-encoded `interior.glb` and `stations.glb` with gltf-transform 4.5.1 and meshoptimizer 1.2 (both MIT,
 tools only, not shipped): weld, attribute-aware simplify (normals and baked AO colour, parts under 5 cm locked),
 quantize, `EXT_meshopt_compression`. The far city, sky seam, moon and LOD changes are drawn in code, with no asset files.
+
+## Logo, favicon and README media (visual round 10)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `logo.svg` (1.7 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party: new five-shape mark (dusk squircle, front-on axolotl head, round gill stalks, gold crown), replaces the round 5 drawing |
+| `claude-factory.ico` (37 KB) | rendered from `logo.svg` | Claude Factory contributors | MIT (the project licence) | 16, 24, 32, 48, 64, 128 and 256 px PNG entries, rendered with headless Chrome |
+| `docs/*.jpg`, `docs/*.gif` | screenshots and recordings of the app itself | Claude Factory contributors | MIT (the project licence) | demo shifts only, no personal paths |
+
+No fonts, models, textures, icons or HDRIs were added in visual round 10; the empty states reuse the Phosphor sprite and
+the crew portraits. The far bank street grid, painted ground and roof dioramas are drawn in code. Tools used outside the
+repo (nothing from them ships): gifski 1.34.0 (AGPL-3.0, tool only) for the README GIFs, FFmpeg (GPL-3.0 build, tool
+only) for frame cutting, playwright-core (Apache-2.0) for screenshots, screencasts and the .ico render.

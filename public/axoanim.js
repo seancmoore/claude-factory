@@ -86,7 +86,7 @@ export function createAnim(id, P) {
     lx: null, ly: null, lface: null, cycle: seed, spd: 0, walk: 0, wasWalking: false, startT: 9, stopT: 9,
     lean: 0, leanV: 0, roll: 0, rollV: 0, gill: 0, gillV: 0, tail: 0, tailV: 0, tip: 0, tipV: 0,
     headY: 0, headYV: 0, headX: 0, headXV: 0, sway: 0, swayV: 0,
-    pop: 1, popping: false, errT: 9, celebrT: 9, waveT: 0, face: '', lastResult: null, dropped: false, sad: false,
+    pop: 1, popping: false, errT: 9, celebrT: 9, cheerT: 9, turn: 0, turnV: 0, turnWant: 0, waveT: 0, face: '', lastResult: null, dropped: false, sad: false,
     // rest values of every joint we touch (the model may give them a non-zero pose)
     base: {
       bobY: P.bob.position.y, bobX: P.bob.position.x,
@@ -191,9 +191,12 @@ function gesture(A, station, u) {
   const s = A.seed;
   switch (station) {
     case 'archive': {
-      // every few seconds: reach high to the shelf; between: book held out, the other hand flips pages, head down
-      const c = fract(u / 5 + s);
-      const reach = smooth(0, 0.07, c) * (1 - smooth(0.2, 0.3, c));
+      // every few seconds: reach high to the shelf; between: book held out, the other hand flips pages, head down.
+      // Round 10: after taking a book down they turn round to read it, facing the room (A.turnWant, a half turn on
+      // the spot about the floor point, so the footprint is the same either way; see turnOf()), then turn back.
+      const c = fract(u / 7 + s);
+      const reach = smooth(0, 0.05, c) * (1 - smooth(0.14, 0.21, c));
+      A.turnWant = (s < 0.5 ? Math.PI : -Math.PI) * smooth(0.26, 0.34, c) * (1 - smooth(0.86, 0.94, c));
       const fl = fract(u * 0.8), flip = smooth(0, 0.3, fl) * (1 - smooth(0.4, 0.75, fl));
       limbs(A, 0.5 + flip * 0.7 + reach * 0.85, -1.2 + flip * 0.3 - reach * 0.5, 0.7, -1.25);
       Q.headX = 0.3 - reach * 0.6; Q.headZ = -0.08 * flip + reach * 0.1;
@@ -462,6 +465,10 @@ export function animateWorker(P, A, w, t, dt, k = 1) {
 
   setFace(P, A, face);
   if (P.setEyes) P.setEyes(!(w.blink < 0));
+  // the reading turn (archive): eased, back to the sim's heading the moment anything else happens or they walk
+  A.turn = walking ? 0 : spring(A, 'turn', A.turnWant, 30, 10, dt);
+  if (walking) A.turnV = 0;
+  A.turnWant = 0;
   apply(P, A);
 }
 
@@ -502,6 +509,18 @@ export function animateForeman(P, A, f, t, dt, report) {
     limbs(A, 0.55, -0.7, 0.55, -0.7);
     idle(A, t, true);
     Q.pitch = -0.08; Q.headX -= 0.04;
+    face = foremanIdle(A, u, face);
+  }
+  if (P.mug) P.mug.visible = st !== 'typing' && st !== 'tool';
+  // shift complete (scene3d sets A.cheerT = 0): two small hops with both arms up, beaming
+  if (A.cheerT < 1.5) {
+    A.cheerT += dt;
+    const c = Math.min(1, A.cheerT / 1.5), up = smooth(0, 0.12, c) * (1 - smooth(0.78, 1, c));
+    Q.bobY += Math.abs(Math.sin(c * Math.PI * 2)) * 0.05 * (1 - c * 0.5);
+    Q.sy *= 1 + Math.sin(c * Math.PI * 4) * 0.03;
+    limbs(A, lerp(0.55, 2.2, up), lerp(-0.7, -0.15, up), lerp(0.55, 2.2, up), lerp(-0.7, -0.15, up));
+    Q.headX -= 0.1 * up; Q.pitch -= 0.04 * up;
+    face = 'happy';
   }
   if (A.celebrT < 1.6) {
     const c = A.celebrT / 1.6, e = Math.sin(c * Math.PI);
@@ -518,6 +537,51 @@ export function animateForeman(P, A, f, t, dt, report) {
   if (P.setEyes) P.setEyes(!(f.blink < 0));
   apply(P, A);
 }
+
+// The Foreman's quiet-office loop (visual round 10): every 24 s of his own clock he sips from his mug, shuffles the
+// papers on his clipboard, gives a big yawn and has a happy look round the room; between beats the relaxed idle above
+// plays. Arms are blended in and out of each beat (env), so nothing snaps. Pure function of u: no state, no random.
+const FM_LOOP = 24;
+function foremanIdle(A, u, face) {
+  const c = fract(u / FM_LOOP) * FM_LOOP;
+  const env = (a, b) => smooth(a, a + 0.6, c) * (1 - smooth(b - 0.6, b, c));
+  const L = A.arm[0], R = A.arm[1];
+  // sip: the mug (right hand) comes up to the mouth, head tips back, eyes close contentedly
+  const sip = env(0.5, 3.6);
+  if (sip > 0) {
+    const tilt = smooth(1.2, 1.8, c) * (1 - smooth(2.6, 3.1, c));
+    R[0] = lerp(R[0], -1.95 - tilt * 0.15, sip); R[2] = lerp(R[2], 0.42, sip); R[1] = lerp(R[1], -0.25, sip);
+    Q.headX -= 0.1 * sip + 0.08 * tilt; Q.headY *= 1 - sip;
+    if (tilt > 0.3) face = 'happy';
+  }
+  // papers: the clipboard (left hand) comes up in front, flicked through twice, head down to read
+  const pap = env(6.5, 10);
+  if (pap > 0) {
+    const flick = Math.pow(Math.max(0, Math.sin((c - 6.5) * TAU * 0.9)), 3);
+    L[0] = lerp(L[0], -1.35 - flick * 0.12, pap); L[2] = lerp(L[2], -0.42 + flick * 0.1, pap);
+    R[0] = lerp(R[0], -1.25 + flick * 0.25, pap); R[2] = lerp(R[2], 0.35 + flick * 0.15, pap);
+    Q.headX += 0.2 * pap; Q.headY *= 1 - pap; Q.headZ += flick * 0.05 * pap;
+    face = pap > 0.5 ? 'focus' : face;
+  }
+  // yawn: arms stretch out and up, head back, mouth round, then a little shake
+  const yawn = env(13, 15.8);
+  if (yawn > 0) {
+    L[0] = lerp(L[0], -0.35, yawn); L[2] = lerp(L[2], -1.7, yawn);
+    R[0] = lerp(R[0], -0.35, yawn); R[2] = lerp(R[2], 1.7, yawn);
+    Q.headX -= 0.22 * yawn; Q.headY *= 1 - yawn; Q.sy *= 1 + 0.035 * yawn; Q.pitch -= 0.05 * yawn;
+    Q.headZ += Math.sin(c * 9) * 0.04 * smooth(15, 15.4, c);
+    if (yawn > 0.5) face = 'surprised';
+  }
+  // a happy look round the office: a slow sweep left to right, beaming
+  const look = env(18.5, 22);
+  if (look > 0) {
+    Q.headY = lerp(Q.headY, Math.sin((c - 18.5) / 3.5 * Math.PI * 1.5) * 0.5, look);
+    Q.headX -= 0.06 * look;
+    if (look > 0.4) face = 'happy';
+  }
+  return face;
+}
+const lerp = (a, b, k) => a + (b - a) * k;
 
 // ---------- clips for the animation lab ----------
 // Each clip describes a fake worker over time; poseClip() replays it from 0 at a fixed 1/60 s step so a frozen time

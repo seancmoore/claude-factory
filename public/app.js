@@ -138,7 +138,10 @@ async function load3D() {
   } catch (e) {
     console.warn('3D floor unavailable, using the blueprint view:', e);
     $('canvas3d').style.display = 'none';
-    $('viewSeg').querySelector('[data-v="3d"]').disabled = true;
+    const b3 = $('viewSeg').querySelector('[data-v="3d"]');
+    b3.disabled = true;
+    b3.title = /WebGL/.test(String(e && e.message)) ? 'The 3D floor needs WebGL, which this browser has turned off. The Blueprint shows the same floor.' : 'The 3D floor could not start here. The Blueprint shows the same floor.';
+    S.no3d = b3.title;
     return false;
   }
 }
@@ -885,12 +888,14 @@ function stagger(el) {
 function logEntry(cls, html, onClick) {
   const el = document.createElement('div');
   el.className = 'entry ' + cls;
-  el.innerHTML = html;
+  // errors (visual round 10): a soft card with a warning icon, the message in the UI font, never a raw red block
+  el.innerHTML = cls === 'err' ? `${icon('warning', 'err-ic')}<span class="err-tx">${html}</span>` : html;
   if (onClick) el.addEventListener('click', onClick);
   stagger(el);
   const log = $('log');
   const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.appendChild(el);
+  $('welcome').classList.add('hidden'); // the welcome gives way to the first line at once (renderPanels may be a frame away)
   if (el.querySelector('canvas.av')) paintAvatars(el);
   if (stick || S.instant) log.scrollTop = log.scrollHeight;
   return el;
@@ -1027,6 +1032,7 @@ function renderPanels() {
   const n = [...S.live].length;
   document.title = (n ? `● ${n} live · ` : '') + 'Claude Factory';
   $('empty').classList.toggle('hidden', !!S.meta);
+  $('welcome').classList.toggle('hidden', !!S.meta || !!$('log').firstElementChild);
   renderLiveTabs();
   renderBuildings();
 }
@@ -1086,7 +1092,7 @@ function renderRoster(working, st) {
   if (!S.order.length) {
     for (const c of rosterCards.values()) c.el.remove();
     rosterCards.clear();
-    setHTML(roster, `<div class="none">${S.meta ? 'The foreman has not hired anyone yet.<br>Small orders get handled solo.' : 'Workers show up here when the foreman hires them.'}</div>`);
+    if (setHTML(roster, S.meta ? '<div class="none">The Foreman has not hired anyone yet.<br>Small orders get handled solo.</div>' : CREW_GHOSTS)) paintAvatars(roster);
     return;
   }
   if (!rosterCards.size) setHTML(roster, '');
@@ -1147,10 +1153,15 @@ function renderRoster(working, st) {
   }
 }
 
+// The empty Crew panel (visual round 10): three dashed card slots, each holding a faint sleeping axolotl.
+const CREW_GHOSTS = `<div class="ghosts" aria-hidden="true">${[['pink', 'hardhat'], ['sky', 'beanie'], ['mint', 'cap']].map(([m, h], i) =>
+  `<div class="ghost-slot" style="--gi:${i}"><canvas class="av gs" data-morph="${m}" data-hat="${h}" data-face="sleep"></canvas><span class="gl"><i></i><i></i></span></div>`).join('')}</div>
+  <div class="none ghost-note">Workers show up here when the Foreman hires them.</div>`;
+
 // Crew pictures are trading-card portraits of the 3D model (portrait.js: one shared renderer, cached, queued);
 // it falls back to the 2D drawing without WebGL. A canvas.av carries its look in data attributes: morph, hat,
 // st (worker status: picks the face and the done/failed pip) and fm (the Foreman's suit and headset).
-const AV_SIZE = { hero: 96, big: 56, rc: 40, log: 32, hs: 26, stack: 26, fmini: 26, tpl: 72, pick: 38 };
+const AV_SIZE = { gs: 32, wl: 76, 'hero-fm': 120, ft: 24, hero: 96, big: 56, rc: 40, log: 32, hs: 26, stack: 26, fmini: 26, tpl: 72, pick: 38 };
 function avSize(c) {
   if (c.clientWidth) return c.clientWidth;
   for (const k in AV_SIZE) if (c.classList.contains(k)) return AV_SIZE[k];
@@ -1159,7 +1170,7 @@ function avSize(c) {
 function paintAvatars(root) {
   for (const c of root.querySelectorAll('canvas.av')) {
     const d = c.dataset;
-    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', bare: d.bare === '1', size: avSize(c) });
+    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) });
   }
 }
 const FOREMAN_LOOK = 'data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"';
@@ -1472,7 +1483,14 @@ opt.workers.oninput = () => { $('crewVal').textContent = crewLabel(opt.workers.v
 opt.model.onchange = () => store.set('model', opt.model.value);
 opt.mode.onchange = () => store.set('mode', opt.mode.value);
 opt.delegate.onchange = () => store.set('delegate', opt.delegate.checked);
-opt.cwd.onchange = () => store.set('cwd', opt.cwd.value);
+opt.cwd.onchange = () => store.set('cwd', realCwd(opt.cwd.value));
+// The folder field shows the tail of a long path (style.css: direction rtl while it is not focused). A path that
+// starts with "/" or "~" would show that mark at the wrong end, so an unfocused field starts with an invisible
+// left-to-right mark; realCwd() drops it again.
+const LRM = String.fromCharCode(0x200e);
+function markCwd() { const v = opt.cwd.value.split(LRM).join(''); opt.cwd.value = document.activeElement === opt.cwd || !v ? v : LRM + v; }
+opt.cwd.addEventListener('focus', markCwd);
+opt.cwd.addEventListener('blur', markCwd);
 opt.profile.onchange = () => { store.set('profile', opt.profile.value); applyProfileDefaults(); };
 
 function renderProfiles() {
@@ -1487,7 +1505,7 @@ function applyProfileDefaults() {
   opt.mode.value = p.mode; store.set('mode', p.mode);
   if (p.model !== undefined) { opt.model.value = [...opt.model.options].some((o) => o.value === p.model) ? p.model : ''; store.set('model', opt.model.value); }
   if (p.maxWorkers != null) { opt.workers.value = p.maxWorkers === 0 ? 33 : p.maxWorkers; opt.workers.oninput(); }
-  if (p.cwd) { opt.cwd.value = p.cwd; store.set('cwd', p.cwd); }
+  if (p.cwd) { opt.cwd.value = p.cwd; store.set('cwd', p.cwd); markCwd(); }
 }
 
 $('prompt').addEventListener('keydown', (e) => {
@@ -1504,7 +1522,7 @@ async function startShift(prompt, { forceNew } = {}) {
   const w = +opt.workers.value;
   const body = {
     prompt, model: opt.model.value, mode: opt.mode.value, maxWorkers: w >= 33 ? 0 : w, delegate: opt.delegate.checked, profileId: opt.profile.value,
-    cwd: resume ? S.meta.cwd : opt.cwd.value.trim() || S.defaultCwd,
+    cwd: resume ? S.meta.cwd : realCwd(opt.cwd.value) || S.defaultCwd,
     resumeSessionId: resume ? S.meta.sessionId : undefined,
   };
   if (forceNew) { S.mode = 'idle'; S.meta = null; S.ended = true; }
@@ -1567,7 +1585,7 @@ function runAgain(j) {
     opt.profile.value = has(opt.profile, j.profileId) ? j.profileId : 'auto'; store.set('profile', opt.profile.value);
     if (has(opt.mode, j.mode)) { opt.mode.value = j.mode; store.set('mode', j.mode); }
     opt.model.value = has(opt.model, j.model || '') ? j.model || '' : ''; store.set('model', opt.model.value);
-    if (j.cwd) { opt.cwd.value = j.cwd; store.set('cwd', j.cwd); }
+    if (j.cwd) { opt.cwd.value = j.cwd; store.set('cwd', j.cwd); markCwd(); }
     if (j.maxWorkers != null) { opt.workers.value = j.maxWorkers === 0 ? 33 : j.maxWorkers; opt.workers.oninput(); }
     if (j.delegate != null) { opt.delegate.checked = !!j.delegate; store.set('delegate', opt.delegate.checked); }
     ticker(liveShiftOpen() ? 'Order loaded. Send adds it to the open shift; New shift runs it on its own.' : 'Order and settings loaded. Nothing was sent.', '#e2bd6a');
@@ -1577,6 +1595,28 @@ function runAgain(j) {
 }
 $('prompt').addEventListener('input', () => { if (S.armedDemo && $('prompt').value.trim() !== S.armedDemo.prompt) { S.armedDemo = null; renderStatus(); } });
 $('btnFocusPrompt').onclick = () => $('prompt').focus();
+// The idle card's sample orders fill the composer (nothing is sent; Demo or Start shift runs them).
+$('emptyTry').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-order]');
+  if (!b) return;
+  const p = $('prompt');
+  p.value = b.dataset.order;
+  p.dispatchEvent(new Event('input'));
+  p.focus();
+  p.setSelectionRange(p.value.length, p.value.length);
+  for (const x of $('emptyTry').querySelectorAll('button')) x.classList.toggle('on', x === b);
+});
+// The empty Main terminal greets by the local time of day and names the shift the theme is showing.
+function paintWelcome() {
+  const h = new Date().getHours();
+  $('welcomeHi').textContent = h >= 5 && h < 12 ? 'Morning.' : h >= 12 && h < 17 ? 'Afternoon.' : h >= 17 && h < 22 ? 'Evening.' : 'Late one tonight.';
+  const day = document.documentElement.dataset.theme === 'day';
+  $('welcomeShift').innerHTML = `${icon(day ? 'sun' : 'moon')}<span>${day ? 'Day shift' : 'Night shift'}</span>`;
+}
+paintWelcome();
+setInterval(paintWelcome, 60000);
+paintAvatars($('welcome'));
+paintAvatars($('empty'));
 $('btnStop').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/stop`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnEnd').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/end`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnCopyResult').onclick = async () => {
@@ -1590,9 +1630,13 @@ function renderShifts() {
   const sch = $('schedList');
   sch.classList.toggle('hidden', !S.schedule.length);
   sch.innerHTML = S.schedule.map((s) => `<div class="srow sched-row"><span class="sr-ic">${icon('pause')}</span><div class="tt"><b>Auto-resume at ${esc(fmtClock(s.at))}</b><span class="sr-meta">${esc(s.title || '')} · waiting for the usage limit to reset</span></div><div class="acts"><button class="ghost small" data-s="now" data-id="${esc(s.id)}">Resume now</button><button class="icon qb" data-s="del" data-id="${esc(s.id)}" title="Cancel" aria-label="Cancel">${icon('close')}</button></div></div>`).join('');
-  if (!S.jobs.length) { list.innerHTML = '<div class="sl-empty">No shifts yet.</div>'; return; }
+  if (!S.jobs.length) {
+    list.innerHTML = `<div class="sl-empty"><span class="sle-ic">${icon('clock')}</span><b>No shifts yet</b><span>Every shift lands here when it starts, so you can watch it again later. A demo is a quick way to fill the first page.</span><button type="button" class="soft small" id="slDemo">${icon('play')}Watch a demo shift</button></div>`;
+    $('slDemo').onclick = () => { closeShifts(); startDemo(); };
+    return;
+  }
   const shown = S.jobs.filter(shiftMatches);
-  if (!shown.length) { list.innerHTML = '<div class="sl-empty">No shifts match. Clear the search or pick All.</div>'; return; }
+  if (!shown.length) { list.innerHTML = `<div class="sl-empty"><span class="sle-ic">${icon('search')}</span><b>No shifts match</b><span>Clear the search or pick All.</span></div>`; return; }
   // Grouped by day under sticky headers. The whole row opens the shift (live ones are watched); Replay is the one
   // quiet button, Run again, Raw and Delete show on hover or focus.
   let day = '', html = '';
@@ -1932,11 +1976,17 @@ function setHero(morph, hat, name, role) {
   if (name != null) card.querySelector('.hero-name').textContent = name;
   if (role != null) card.querySelector('.hero-role').textContent = role;
 }
-// A factory's crew as an overlapping row of portraits (five at most, then a count).
-function crewStack(ids) {
-  const hires = ids.map((id) => S.crew.hires.find((h) => h.id === id)).filter(Boolean);
-  if (!hires.length) return '';
-  return `<span class="stack" aria-hidden="true">${hires.slice(0, 5).map((h) => `<canvas class="av stack" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas>`).join('')}${hires.length > 5 ? `<em>+${hires.length - 5}</em>` : ''}</span>`;
+// A factory's tile in the Hiring hall list (visual round 10): 44 px, a soft gradient in the factory's tint (its first
+// saved worker's colour, or a pastel picked from its id) holding its first three crew portraits, or its icon large.
+const TILE_MORPHS = ['lavender', 'peach', 'sky', 'mint', 'pink', 'coral'];
+function facTile(x) {
+  const hires = x.crew.map((id) => S.crew.hires.find((h) => h.id === id)).filter(Boolean).slice(0, 3);
+  let hash = 0;
+  for (const ch of String(x.id)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const T = portraitTint(hires.length ? hires[0].color : TILE_MORPHS[hash % TILE_MORPHS.length]);
+  const style = `--t-hi:${T.hi};--t-mid:${T.mid};--t-lo:${T.lo}`;
+  if (!hires.length) return `<span class="fac-tile" style="${style}" aria-hidden="true">${facIcon(x.icon)}</span>`;
+  return `<span class="fac-tile crew n${hires.length}" style="${style}" aria-hidden="true">${hires.map((h, i) => `<canvas class="av ft ft${i}" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas>`).join('')}</span>`;
 }
 
 function renderFactories(body) {
@@ -1947,7 +1997,7 @@ function renderFactories(body) {
   body.innerHTML = `
     <div class="hall-split">
       <div class="hall-list">
-        ${C.profiles.map((x) => `<button class="hl-item fac ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic emo-tile">${facIcon(x.icon)}</span><span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved ${x.crew.length === 1 ? 'worker' : 'workers'}` : 'Built-in workers only'}</small>${x.id === opt.profile.value ? '<span class="inuse">In use</span>' : ''}</span>${crewStack(x.crew)}</button>`).join('')}
+        ${C.profiles.map((x) => `<button class="hl-item fac ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}">${facTile(x)}<span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved ${x.crew.length === 1 ? 'worker' : 'workers'}` : 'Built-in workers only'}</small>${x.id === opt.profile.value ? '<span class="inuse">In use</span>' : ''}</span></button>`).join('')}
         <button class="hl-item add" data-p="__new"><span class="ic">${icon('plus')}</span><span><b>New factory</b><small>For example personal shopping or a research desk</small></span></button>
         <button class="hl-item add ask" data-ask="factory"><span class="ic">${icon('sparkle')}</span><span><b>Ask the Foreman to build one</b><small>Describe the job, he designs the crew</small></span></button>
         <div class="hall-note">With <b>Auto</b> picked in the terminal, every saved worker is on call and the Foreman picks the right factory for each order.</div>
@@ -1961,7 +2011,7 @@ function renderFactories(body) {
           <label class="field"><span>Default model</span><select id="pfModel">${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select></label>
           <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="64" value="${d.maxWorkers}" title="0 = no cap"></label>
         </div>
-        <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(d.cwd)}" placeholder="${esc(S.defaultCwd)}" spellcheck="false"></label>
+        <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(d.cwd)}" placeholder="${esc(SHOW_FOLDER || S.defaultCwd)}" spellcheck="false"></label>
         <div class="sec-h"><b>Saved crew on call</b><label class="toggle small sw-toggle"><span>Only hire these</span><span class="switch"><input type="checkbox" id="pfOnly" ${d.onlyCrew ? 'checked' : ''}><i></i></span></label></div>
         <div class="crew-pick">
           ${C.hires.length ? C.hires.map((h) => `<label class="cp ${d.crew.includes(h.id) ? 'on' : ''}"><input type="checkbox" data-h="${esc(h.id)}" ${d.crew.includes(h.id) ? 'checked' : ''}><canvas class="av pick" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span class="cp-t"><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span><span class="cp-check">${icon('check')}</span></label>`).join('') : '<div class="muted tiny">No saved workers yet. Make some in the Saved crew tab.</div>'}
@@ -2166,7 +2216,7 @@ function renderSettings(body) {
         <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the Foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 closes it right after each answer).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"><em>min</em></span></div>
         <div class="set-row"><div><b>Auto-resume after usage limits</b><span>If a shift hits your Claude usage limit, the factory pauses and picks it back up on its own when the limit resets.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
         <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>
-        <div class="set-row"><div><b>Claude Code</b><span>The command every real shift runs.</span></div><span class="ctl"><button type="button" class="code-chip" id="setClaude" title="Copy the path">${icon('terminal')}<code>${esc(shortPath(S.claude || 'not found'))}</code>${icon('copy')}</button></span></div>
+        <div class="set-row"><div><b>Claude Code</b><span>The command every real shift runs.</span></div><span class="ctl"><button type="button" class="code-chip" id="setClaude" title="Copy the path">${icon('terminal')}<code>${esc(SHOW_FOLDER ? 'claude' : shortPath(S.claude || 'not found'))}</code>${icon('copy')}</button></span></div>
       </div></section>
       <section class="set-sec"><h3>${icon('eye')}Look and sound</h3><div class="set-group">
         <div class="set-row set-quality"><div><b>3D quality</b><span>How much the 3D floor draws. Balanced looks nearly the same as High for less work. <i id="setQualityNow"></i></span></div><span class="ctl"><div class="seg qseg" id="setQuality" role="radiogroup" aria-label="3D quality">${QUALITY.map(([k, ic, n, tip]) => `<button type="button" role="radio" data-q="${k}" title="${esc(tip)}">${icon(ic)}${n}</button>`).join('')}</div></span></div>
@@ -2217,6 +2267,7 @@ function setTheme(t) {
   const was = document.documentElement.dataset.theme;
   document.documentElement.dataset.theme = t;
   if (was && was !== t) { repaintPortraits(); paintHeroTint(); }
+  paintWelcome();
   views.call('setTheme', t);
   $('btnTheme').innerHTML = icon(t === 'night' ? 'moon' : 'sun');
   markDirty();
@@ -2285,6 +2336,11 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- helpers ----------
+// ?showFolder=~/projects/demo shows that folder instead of the real working folder everywhere on screen (for
+// screenshots and screen recordings; README media are taken this way). Display only: a shift still runs in the
+// real default folder while the field holds the stand-in.
+const SHOW_FOLDER = (() => { try { return (new URLSearchParams(location.search).get('showFolder') || '').slice(0, 80); } catch { return ''; } })();
+function realCwd(v) { v = String(v || '').split(String.fromCharCode(0x200e)).join('').trim(); return SHOW_FOLDER && v === SHOW_FOLDER ? '' : v; }
 function fmtNum(n) { n = n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
 function fmtDur(ms) { ms = Math.max(0, ms || 0); const s = Math.floor(ms / 1000); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; }
 function fmtClock(ms) { const d = new Date(ms); const today = new Date().toDateString() === d.toDateString(); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) + (today ? '' : ' ' + d.toLocaleDateString([], { weekday: 'short' })); }
@@ -2312,14 +2368,16 @@ for (const id of ['hallClose', 'shiftsClose']) { const b = $(id); if (b && !b.qu
     S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
     renderProfiles();
-    opt.cwd.value = store.get('cwd', '') || s.defaultCwd;
-    $('cwdList').innerHTML = [s.defaultCwd, ...s.recentCwds].filter((v, i, a) => a.indexOf(v) === i).map((c) => `<option value="${esc(c)}">`).join('');
+    opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;
+    markCwd();
+    $('cwdList').innerHTML = (SHOW_FOLDER ? [SHOW_FOLDER] : [s.defaultCwd, ...s.recentCwds]).filter((v, i, a) => a.indexOf(v) === i).map((c) => `<option value="${esc(c)}">`).join('');
     resetPanels();
     S.meta = null;
     syncBuildings();
   } catch (e) {
     logEntry('err', 'Could not reach the factory server: ' + esc(e.message));
   }
+  if (S.no3d) ticker('3D needs WebGL here, so the floor is drawn as a Blueprint.', '#a99cf0');
   connect(); // its hello seats the running shifts (see resync)
   markDirty();
   if (store.get('perf', false)) togglePerf();

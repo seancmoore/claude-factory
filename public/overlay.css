@@ -79,7 +79,7 @@
 .floor .overlay3d > .f3-tag i { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--c); }
 .floor .overlay3d > .f3-tag svg.ic { width: 10px; height: 10px; color: var(--ov-soft); }
 .floor .overlay3d > .f3-tag.hire::before { content: none; }
-.floor .overlay3d > .f3-tag.gold svg.ic { width: 11px; height: 11px; color: var(--gold); }
+.floor .overlay3d > .f3-tag.gold svg.ic { width: 11px; height: 11px; color: color-mix(in srgb, var(--gold) 45%, var(--ov-text, #f0ebe2)); } /* round 10: pale champagne, so the idle screen keeps two gold elements (Start shift, the chosen building chip) */
 .floor .overlay3d > .f3-tag.gold { padding-left: 6px; }
 .floor .overlay3d > .f3-tag.sel,
 .floor .overlay3d > .f3-tag.gold.sel { color: var(--ov-text); background: var(--ov-glass-hi); box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 3px var(--gold-glow, rgba(233,196,119,.26)), var(--ov-shadow); }

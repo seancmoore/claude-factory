@@ -220,6 +220,34 @@ export function doorGlow(glow, x, y, z) {
   glow.curve[i] = CURVE.hold; glow.rot[i] = 0.8; glow.spin[i] = -2.4;
   ring(glow, x, 0.12, z, '#ffd9a8', 0.55, 0.7, 0.6);
 }
+// Spawn (visual round 10): the street door spills warm light across the lobby floor as a worker steps in, a soft
+// pool that swells and fades with a faint sweep, never white or gold.
+export function doorSpill(glow, x, y, z) {
+  let i = glow.spawn(FRAME.glow, x, 0.09, z, 0, 0, 0, 1.5, 1.2, '#ffcf9e', 0.42);
+  glow.curve[i] = CURVE.puff;
+  i = glow.spawn(FRAME.glow, x, y, z, 0, 0.08, 0, 0.7, 0.8, '#ffe2bf', 0.5);
+  glow.curve[i] = CURVE.pop;
+  i = glow.spawn(FRAME.sweep, x, y + 0.08, z, 0, 0.04, 0, 0.75, 0.75, '#ffe7c8', 0.55);
+  glow.curve[i] = CURVE.hold; glow.rot[i] = -0.8; glow.spin[i] = 2.2;
+}
+// Shift complete (visual round 10): the Foreman's cheer, a gentle puff of pastel paper over his desk with a few warm
+// twinkles; the shower below keeps it going.
+export function cheerBurst(paper, glow, x, y, z) {
+  for (let k = 0; k < 28; k++) {
+    const a = (k / 28) * TAU + rnd() * 0.4, sp = 0.4 + rnd() * 0.6;
+    const i = paper.spawn(rnd() < 0.7 ? FRAME.confetti : FRAME.disc, x, y, z, Math.cos(a) * sp, 1.6 + rnd() * 1.0, Math.sin(a) * sp, 0.15 + rnd() * 0.05, 2.2 + rnd() * 0.6, PASTELS[(rnd() * PASTELS.length) | 0]);
+    paper.grav[i] = 2.6; paper.drag[i] = 1.4; paper.spin[i] = (rnd() - 0.5) * 12; paper.wob[i] = 0.35; paper.wobF[i] = 6 + rnd() * 5; paper.floorY[i] = 0.07;
+  }
+  sparkles(glow, x, y + 0.1, z, 6, '#fff3dc', 0.3, 0.7);
+}
+// Idle life (visual round 10): one dust mote drifting in a lamp's light (a tiny warm dot that rises and wanders for
+// about 7 s). The caller keeps the count under MOTE_MAX and spawns none on the Low tier.
+export const MOTE_MAX = 16;
+export function dustMote(glow, x, y, z) {
+  const i = glow.spawn(FRAME.dot, x, y, z, (rnd() - 0.5) * 0.04, 0.012 + rnd() * 0.02, (rnd() - 0.5) * 0.04, 0.022 + rnd() * 0.014, 6 + rnd() * 3, '#ffe2bf', 0.38 + rnd() * 0.2);
+  glow.curve[i] = CURVE.hold; glow.wob[i] = 0.025; glow.wobF[i] = 0.6 + rnd() * 0.5;
+  return i;
+}
 // Shift complete: confetti drifting down over the Foreman's office (rect in floor-local m), one call per frame.
 export function confettiShower(paper, x0, x1, z0, z1, y, rate, dt) {
   let n = rate * dt;

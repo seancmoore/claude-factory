@@ -16,6 +16,8 @@ Visual round 4 (2026-12-15): exteriors. Toy-brick factory shells with their own 
 street-level city with sidewalks, lanterns and a procedural far city (`city.js`), and a block view framed like a
 tilt-shift photo of a model town at blue hour: real sky and horizon (`skyline.js`), tilt-shift (`post.js`), a sunny
 day theme with block-wide shadows.
+Visual round 10 (2026-12-15): see "Round 10" at the end of this file (WS1 floor arrival, sharpen and idle life; WS2
+far-bank town and roof dioramas; WS3 logo, empty states, README media).
 
 Art direction: `docs/ART_BIBLE.md` is binding for every visual change (palette, light, shape, characters, assets,
 performance); every third-party file is listed in `docs/ASSETS.md` (source, author, licence, what changed).
@@ -197,7 +199,8 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   report carry, thinking, break, error droop, hop, exit wave). Variation from `hashId(id)`, never `Math.random`, and
   nothing reads the camera. Optional joints are guarded. `CLIPS` / `clipPlayer` / `poseClip` drive
   `public/animlab.html`, the motion reference page (each clip side by side, scrubbable).
-- `public/portrait.js` (visual round 2): UI avatars. One shared offscreen WebGLRenderer renders each look once at
+- `public/portrait.js` (visual round 2): UI avatars. Round 10: `face: 'sleep'` (neutral face, eyes shut; the empty
+  Crew panel) and `wave: true` (right arm up beside the head) are part of the look key and, for wave, the fit key. One shared offscreen WebGLRenderer renders each look once at
   256 px with one orthographic camera framed from the model's own vertices (head, eyes, hat, skinned gills, body),
   so gills and hats are never cut off. Three tiers by drawn size (visual round 6): S under 40 px is a near front-on
   sticker (head about 77% of the disc, the disc mask bulges up so hat and gill tips break the top), M 40 to 80 px is
@@ -514,3 +517,74 @@ Usage-limit result: `is_error:true`, text "You've hit your session limit · rese
 - Read only: `dontAsk` + allowedTools read set + `--disallowedTools Bash PowerShell`.
 - Read + edit: same plus Edit/Write/NotebookEdit.
 - Full: `--dangerously-skip-permissions` (the user's own Claude Code hooks still apply).
+
+## Round 10 (2026-12-15)
+WS3 (chrome, empty states, logo, README media):
+- Logo: `public/logo.svg` is a five-shape mark (dusk squircle, front-on axolotl head, three round gill stalks a side,
+  gold crown) that reads at 16 px; `claude-factory.ico` is rendered from it (16 to 256 px PNG entries) by
+  `cf-tools/scripts/make-ico.mjs`. Header shows it at 32 px. `lab.html` uses `logo.svg` as its icon and carries the
+  mark and Fraunces wordmark in its header.
+- Idle card (`#empty` in index.html, style.css): docked bottom-centre over the street strip, never over a room label
+  at 1280 x 800, 1600 x 1000 or 1920 x 1080 (check: `.f3-label` rects against `.empty-card`). The Foreman portrait is
+  a canvas `.av.hero-fm` with `data-bare="1" data-wave="1"` painted by `paintAvatars` (which now passes `wave`).
+  Buttons keep their ids (`#btnDemo2`, `#btnFocusPrompt`); `#emptyTry` sample-order pills fill `#prompt` and fire its
+  input event (nothing is sent). `.soft` is the lavender button for a main action while Start shift is gold.
+- Empty Main terminal: `#welcome` (before `#log`) is shown while `S.meta` is null and the log is empty
+  (`renderPanels`); `#log` is hidden by CSS while it shows. `paintWelcome()` sets the greeting from the local hour
+  and the shift chip from the theme (called at boot, every minute and from `setTheme`).
+- Empty Crew panel: `CREW_GHOSTS` (three dashed slots with sleeping S portraits, `data-face="sleep"`) while no shift
+  is viewed; with a shift and no hires the old one-line note stays.
+- Hiring hall factory rows: `facTile(x)` draws a 44 px tile in the factory's tint (`portraitTint` of the first saved
+  worker, else a pastel hashed from the id) with up to three `.av.ft` portraits, or the factory icon. The old
+  right-hand `crewStack` is gone. Settings rows: 16 px rhythm, hairline separators.
+- Errors in the log (`logEntry('err', ...)`) get a warning icon and the UI font (`.err-ic`, `.err-tx`). The Shift log
+  empty states have an icon tile, a title and a line; with no shifts a `#slDemo` button starts a demo. Without WebGL the
+  3D segment's title says why and the live feed says the floor is a Blueprint (`S.no3d`).
+- `?showFolder=~/projects/demo` (app.js `SHOW_FOLDER`): shows that folder instead of the real one everywhere on
+  screen (composer, factory default-folder placeholder, the Claude Code path in Settings shows `claude`), for
+  screenshots and recordings; a shift still runs in the real default folder (`realCwd()`). The folder field also
+  starts with an invisible left-to-right mark while unfocused (`markCwd()`), so a path starting with `/` or `~` is
+  not flipped by its rtl tail-ellipsis trick; `realCwd()` strips it.
+- README media are made by scripts in the local cf-tools folder: `scripts/readme-shots.json` (shoot.mjs steps at
+  1600 x 1000, DPR 2), `scripts/readme-encode.mjs` (1600 px wide quality-82 JPEGs into docs/), `scripts/readme-gif.mjs
+  <demo|buildings|replay> <origin> <out.gif>` (CDP screencast at 1280 x 800, ffmpeg to 15 fps 960 px, gifski; give
+  the bare origin, the script adds `?seed=1&showFolder=~/projects/demo` itself). Shots run with
+  `--url "<origin>/?seed=1&showFolder=~/projects/demo"` so no personal path shows. `readme-hero.json` retakes only
+  hero.jpg. The README top is hero.jpg (floor panel alone, side panels folded) plus a strip of three 4:3 crops
+  (strip-lineup, strip-block, strip-blueprint). Round 10 sizes: demo.gif 1.2 MB, buildings.gif 2.9 MB (gifski
+  quality 55), replay.gif 1.1 MB. Keep the three under 7 MB.
+
+WS1 (floor hero: arrival, crisp focus, readable crew, idle life):
+- Arrival (`scene3d.js` `startArrival`, `ARRIVAL`): once per page load on the 3D floor the camera glides 2.2 s (wall
+  clock) from a high three-quarter pose down into the fitted hero pose while the room lamps warm up (`warmK`). Any
+  input lands it; prefers-reduced-motion skips it. Under automation (`navigator.webdriver`) it must land within 2.2 s
+  of the load event or it is skipped, so tour shots are the fitted pose; `?arrival=1` forces the full flight.
+- Close-up dolly: wheeling in eases the tilt from the fit toward `CLOSE_PHI` (about 40 degrees above the floor) by
+  `CLOSE_ZOOM` so faces read; wheeling out returns. A manual orbit or tilt owns the tilt until F. The slab fades as
+  the camera dollies in. Tilt-shift focus edges are clipped to the panel sides so a yawed shot keeps every room sharp.
+- Sharpness: `post.js` grade pass runs a contrast-adaptive sharpen (CAS, after AMD FidelityFX, MIT) before grading,
+  stronger as the render scale drops. Dynamic resolution steps down only while the camera moves or a busy shift is
+  shown, and undoes a camera-move step `DYN.settle` s after the camera rests.
+- Draw merges: rooms of one floor kind share one material (tint from `uFloorTint[room]` via the room-light rects),
+  all wall-top rails share `capMaterial` (vertex tint, per-room glow `uCapGlow`), the six Crew Desks screens are one
+  draw (colour x strength in vertex colours), crew contact shadows are one instanced mesh (`blobInstance`).
+- Idle life: the Foreman's quiet-office loop (axoanim: sip from his mug, shuffle papers, every 24 s), desk-screen
+  screensavers on an empty floor, dust motes in lamp light (fx.js), pendant sway (decor.js), a lobby door light spill
+  on spawn and a cheer hop with pastel paper on shift complete. In the Archive a worker at a shelf turns round to
+  read (display only; the sim heading and footprint are unchanged).
+- Known: draws on the busy floor read 206 to 228 (budget 210); the floor 6 s into rush hour mostly shows the crew
+  queueing in the Archive.
+
+WS2 (block view and exteriors):
+- Far bank (`city.js` `layoutFar`, `buildFarGround`, `buildSkyline`): a street grid from the river to the haze (quay
+  road, four rows of paved blocks with curbs, narrow streets) on ONE painted ground texture repainted per theme
+  (streets, lane dashes, zebra crossings, two squares with lawns and a fountain; at night warm lamp pools and shop
+  spill on the quay). Ground-floor shops facing the water are lit far more often. One grounded landmark (the ghost
+  tower is gone). Street lamps are posts only; their pools are painted. Festoon bulbs along both quays (warm white,
+  peach, pale blue, never the UI gold), more moored boats with string lights, day water sparkle (`uSpark`).
+- Haze (`skyline.js`): starts at 34 / 36.5 m (was 24 / 26), counts less sideways, and the town takes scene fog only
+  on the floor view (eased to 0 in the block view).
+- Roof dioramas (`shell.js`): painted cream walkways, parapet lights, terracotta pots, a rooftop garden on Building 1,
+  a pergola corner on Building 3, longer skylight strips.
+- Budget: block view about 73 draws and 219k triangles (budget 220k, little room left). Night panel luminance 46.8
+  (target 35 to 45).

@@ -2,15 +2,23 @@
 
 **Watch Claude Code's subagents work on a 3D factory floor.**
 
+![A rush hour shift at night: axolotl workers in hard hats, berets and beanies walk between the Archive, the Crew Desks, the Assembly Line and the Engine Room of a cut-away factory, the crowned Foreman at his desk](docs/hero.jpg)
+
+<p>
+  <img src="docs/strip-lineup.jpg" width="32%" alt="The crew line-up: the crowned Foreman in his waistcoat among axolotl workers in pastel colors and hats">
+  <img src="docs/strip-block.jpg" width="32%" alt="The city block at dusk: three toy-brick factories with lit windows, a river and the far city, under a soft tilt-shift blur">
+  <img src="docs/strip-blueprint.jpg" width="32%" alt="The Blueprint view: the same factory drawn as a cyanotype plan with room plates, furniture symbols and crew tokens">
+</p>
+
 You give an order to the foreman (the main Claude Code agent). It splits the job up and hires a crew of axolotl workers (subagents). Every tool call is a trip across the floor. Reading files sends a worker to the Archive, shell commands go to the Engine Room, and web searches go to the Radio Room. When a worker finishes, it carries its report back to the foreman's inbox, and the final answer ships out on the truck.
 
-![The factory floor in the middle of a rush hour shift](docs/floor.jpg)
+![The whole app in the middle of a rush hour shift: the Foreman's plan and hires in the terminal on the left, the 3D floor in the middle, the crew cards with their tool calls on the right](docs/floor.jpg)
 
 There are three factory buildings on one city block, so up to three shifts can each have a floor of their own at the same time.
 
 It runs on your machine on top of the real `claude` CLI, so you see what your agents are actually doing, live.
 
-![A demo shift from the first click: the foreman plans, hires four workers and they walk to their stations](docs/demo.gif)
+![A demo shift from the first click: the order goes in, the Foreman explains his plan, hires his saved shopping crew and they walk to their stations](docs/demo.gif)
 
 **Contents:** [Quick start](#quick-start) · [Tutorial](#tutorial) · [Keyboard shortcuts](#keyboard-shortcuts) · [Features](#features) · [Access levels](#access-levels) · [Saved workers](#saved-workers-explained) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
 
@@ -43,13 +51,13 @@ Every picture below comes from demo shifts, so you can follow along without spen
 
 ### 1. Start it
 
-Run `npm start`. The page opens on a quiet floor. The terminal for your orders is on the left, the factory is in the middle and the crew list is on the right.
+Run `npm start`. The page opens on a quiet floor. The terminal for your orders is on the left, the factory is in the middle and the crew list is on the right. The Foreman waves from a small card at the bottom of the floor: click one of its sample orders to put it in the terminal.
 
-![The start screen with a quiet floor](docs/start.jpg)
+![The start screen: the Foreman's greeting in the terminal, empty crew slots on the right, and a card at the foot of the quiet floor with a waving Foreman, Watch a demo shift and three sample orders](docs/start.jpg)
 
 ### 2. Watch a demo shift
 
-Click **Watch a demo shift**. The foreman reads the order, says how it will split the work, and hires a crew. Each worker clocks in at the lobby, picks up a ticket and walks to the room that matches its tool call. The recording near the top of this page shows these first fifteen seconds.
+Click **Watch a demo shift**. The foreman reads the order, says how it will split the work, and hires a crew. Each worker clocks in at the lobby, picks up a ticket and walks to the room that matches its tool call. The recording near the top of this page shows the first few seconds.
 
 For a busier floor, type `rush hour` in the terminal and press **Demo** (twelve workers), or type `find me a winter jacket` and press **Demo** (the saved shopping crew).
 
@@ -86,45 +94,53 @@ The speech bubble over a worker is the tool call it is making right now, and the
 
 Click a worker on the floor or in the crew list. The camera follows it, and the panel on the right shows its job ticket, every tool call it has made, its tokens and its estimated cost.
 
-![Following one worker, with its job ticket and tool calls](docs/worker.jpg)
+![Following one worker: the camera on the floor and its panel with the job ticket, tool calls, tokens and cost](docs/worker.jpg)
 
 Click the foreman to see what the main agent has been doing: turns, tokens, who it hired, recent activity and its latest answer.
 
-![The Foreman panel listing the eleven workers it hired](docs/foreman-panel.jpg)
+![The Foreman panel: the main agent's turns, tokens, the workers it hired and its latest activity](docs/foreman-panel.jpg)
 
 ### 6. Run several shifts and switch buildings
 
 Press **New shift** while one is running to start another next to it. Each live shift gets its own building. The chips at the top left of the floor show each building's status and worker count. Click a chip or a building to go there, and press **B** (or the **Block** chip) to see the whole block.
 
 <p>
-  <img src="docs/buildings.gif" width="44%" alt="Switching from one building to the block view and into another building">
-  <img src="docs/block.jpg" width="54%" alt="The block view with three buildings, each labelled with its shift and worker count">
+  <img src="docs/buildings.gif" width="44%" alt="Two shifts running: pulling back from building 1 to the block view, then flying into building 2">
+  <img src="docs/block.jpg" width="54%" alt="The block view at dusk with three factories, each labelled with its shift and worker count">
 </p>
+
+The sun button in the header switches to the day shift.
+
+![The block view on a sunny afternoon: cream sidewalks, green parks, the river and the three factories casting soft shadows](docs/block-day.jpg)
 
 ### 7. Switch to the Blueprint
 
 The **Blueprint** button swaps the 3D floor for a flat plan of the same shift. It is lighter on slow machines and easier to read when the floor is crowded. Its block view shows all three plans at once.
 
 <p>
-  <img src="docs/blueprint.jpg" width="49%" alt="The Blueprint view of one building">
-  <img src="docs/blueprint-block.jpg" width="49%" alt="The Blueprint block view with three plans">
+  <img src="docs/blueprint.jpg" width="49%" alt="The Blueprint view of one building: a cyanotype plan with dimensions, room plates and crew tokens">
+  <img src="docs/blueprint-block.jpg" width="49%" alt="The Blueprint block view: a site plan with all three factories">
 </p>
 
 ### 8. Replay a shift
 
 Open the **Shift log** (or press **H**). Every shift is saved there. You can search by order text, filter by status, press **Run again** to load an old order back into the terminal, or press **Replay** to watch the shift again at 1× to 8× and drag the bar to any moment.
 
-![Opening the shift log, replaying a shift and speeding it up to 4×](docs/replay.gif)
+![Opening the Shift log, replaying a finished shift and speeding it up to 4x](docs/replay.gif)
 
 ### 9. Save workers and build factories
 
 Open the **Hiring hall** (or press **R**). Under **Saved crew** you give a worker a name, a color, a hat, a description the foreman reads when deciding whom to hire, a working style and a toolset. Press **Save** and the worker is on call for future shifts.
 
-![The Hiring hall with Penny, a saved stingy shopper](docs/hiring-hall.jpg)
+![The Hiring hall's Saved crew tab: Penny the stingy shopper on a turntable card, with her look, hat, tools and working style](docs/hiring-hall.jpg)
+
+Every worker is an axolotl built in code: a body color, a hat, a face that changes with the work. Open `/lab.html` on a running server to see the whole crew in one place.
+
+![The crew line-up from lab.html: the crowned Foreman in his waistcoat and headset among fourteen axolotl workers in pastel colors with hard hats, berets, a chef's hat, a top hat and a flower crown](docs/lineup.jpg)
 
 Under **Factories** you group saved workers with a brief and defaults for access, model and crew size. Tick **Only hire these** to keep the foreman to your own crew.
 
-![A Personal shopping factory with five saved workers on call](docs/hall-factory.jpg)
+![The Personal shopping factory: its tile shows its first three workers, and five saved workers are on call](docs/hall-factory.jpg)
 
 You can also skip the forms. Give the foreman an order such as *set up a reusable factory for my weekly grocery shopping* and it designs the workers and saves them for you.
 
@@ -156,7 +172,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Sound (off by default).** A soft synthesized soundscape: a hum that follows how busy the floor is, and a small cue for each station, each hire and each report. Switch it on with the speaker button in the header or in Hiring hall, Settings, where the volume slider also lives. No audio files, and nothing plays until you turn it on.
 - **Workers for rehire.** In the Hiring hall you can save a worker with a name, a look, a working style and a toolset, for example *Penny, a stingy shopper who always checks coupon codes and the price after shipping and tax*. Saved workers become real Claude Code custom subagents (`--agents`).
 - **Factories.** A factory groups saved workers with a brief and some defaults, such as "Personal shopping", "Code shop" or "Research desk". The foreman reads the brief and rehires your saved crew when their specialty fits. You can also limit it to *only* your saved crew.
-- **✨ Auto (default).** You don't have to pick anything. Every saved worker is on call and the foreman decides which factory each order belongs to. A grocery question goes to your grocery crew, and a code review goes to your code shop.
+- **Auto (default).** You don't have to pick anything. Every saved worker is on call and the foreman decides which factory each order belongs to. A grocery question goes to your grocery crew, and a code review goes to your code shop.
 - **The foreman builds crews for you.** Say "set up a reusable factory for my weekly grocery shopping" and the foreman designs the workers (names, styles, tools, looks) and saves them to the Hiring hall. Next time, just give the order.
 - **Talk to a running shift.** Sessions stay open, so you can send follow-up orders to the foreman while the crew works.
 - **Run as many shifts as you like** at the same time, and switch between them with the live tabs or the building chips. Each tab shows which building its shift is in. A fourth shift runs like any other while all three buildings are busy: its log, roster and stats are live, its tab says "waiting", and its crew moves into the first building that finishes, first come first served. If you refresh the page, the running shifts are given buildings again in the order they started.
@@ -237,6 +253,6 @@ Issues and pull requests are welcome. Some ideas: new rooms or machines, more ha
 
 MIT. Three.js is bundled under its own MIT license in `public/vendor/`.
 
-Art assets come from Poly Haven, ambientCG and Kenney (CC0), the Inter and Fraunces typefaces (SIL OFL), Phosphor Icons (MIT) and the three.js examples (MIT); every file, its author and licence are listed in [docs/ASSETS.md](docs/ASSETS.md).
+The axolotl crew, the factories, the logo and every screenshot and recording in `docs/` are original to this project. Other art assets come from Poly Haven, ambientCG and Kenney (CC0), the Inter and Fraunces typefaces (SIL OFL), Phosphor Icons (MIT) and the three.js examples (MIT); every file, its author and licence are listed in [docs/ASSETS.md](docs/ASSETS.md).
 
 Claude Factory is an independent project and isn't affiliated with or endorsed by Anthropic.

@@ -15,7 +15,7 @@
 <body>
   <header class="top">
     <div class="brand">
-      <img src="logo.svg" alt="" width="30" height="30">
+      <img src="logo.svg" alt="" width="32" height="32">
       <span class="wordmark">Claude Factory</span>
     </div>
     <div class="shift-head">
@@ -44,6 +44,15 @@
         <div><h2>Main terminal</h2><span class="muted" id="sessionLabel">Foreman · no session yet</span></div>
         <button class="ghost small" id="btnCopyResult" title="Copy the latest answer" disabled>Copy answer</button>
       </div>
+      <!-- empty Main terminal (visual round 10): shown while nothing is being viewed and the log is empty -->
+      <div class="welcome" id="welcome">
+        <canvas class="av wl" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"></canvas>
+        <div class="wl-hi"><span class="wl-shift" id="welcomeShift"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-moon"/></svg><span>Night shift</span></span><h3 id="welcomeHi">Evening.</h3><p>What should the crew build?</p></div>
+        <ol class="wl-how">
+          <li><span class="wl-ic"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg></span><span><b>Write an order below.</b> The Foreman plans it and splits it into jobs.</span></li>
+          <li><span class="wl-ic"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-users"/></svg></span><span><b>He hires axolotls.</b> Each one walks to a station for every tool call.</span></li>
+        </ol>
+      </div>
       <div class="log" id="log"></div>
       <form class="composer" id="composer">
         <!-- shift complete: rises from the composer over the end of the log (app.js shiftToast) -->
@@ -52,7 +61,7 @@
           <label><input type="checkbox" id="optResume"> Continue this session <span class="muted" id="resumeHint"></span></label>
         </div>
         <div class="live-hint hidden" id="liveHint"></div>
-        <textarea id="prompt" rows="3" placeholder="Give the foreman an order… (Enter to send, Shift+Enter for a new line)"></textarea>
+        <textarea id="prompt" rows="3" placeholder="Give the Foreman an order… (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="setup" id="setupBox">
           <div class="controls">
             <label class="field grow" title="Factory setup: its brief, saved crew and defaults (edit in the Hiring hall)">
@@ -141,32 +150,22 @@
       <div class="ticker" id="ticker"></div>
       <div class="tooltip hidden" id="tooltip"></div>
       <div class="hidden" id="perf" title="Performance readout (P)"></div>
+      <!-- idle invitation (visual round 10): a compact glass card docked bottom-centre over the street strip, so it
+           never covers a room; the Foreman waves from its left edge (portrait.js, L tier, bare, wave pose) -->
       <div class="empty" id="empty">
         <div class="empty-card">
-          <svg class="empty-art" viewBox="0 0 132 72" aria-hidden="true">
-            <defs>
-              <linearGradient id="eaWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f84c9"/><stop offset="1" stop-color="#5e548f"/></linearGradient>
-              <radialGradient id="eaGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f3b48a" stop-opacity=".55"/><stop offset="1" stop-color="#f3b48a" stop-opacity="0"/></radialGradient>
-            </defs>
-            <ellipse cx="66" cy="64" rx="60" ry="9" fill="url(#eaGlow)"/>
-            <circle cx="104" cy="13" r="6" fill="#f6ecd8" opacity=".85"/>
-            <circle cx="22" cy="12" r="1.1" fill="#f6ecd8" opacity=".6"/><circle cx="36" cy="5" r=".9" fill="#f6ecd8" opacity=".5"/><circle cx="118" cy="30" r=".9" fill="#f6ecd8" opacity=".5"/>
-            <g stroke="#f0b7c4" stroke-width="2.4" stroke-linecap="round"><path d="M57 26l-4-3"/><path d="M56.5 29.5l-5-.5"/><path d="M75 26l4-3"/><path d="M75.5 29.5l5-.5"/></g>
-            <ellipse cx="66" cy="29" rx="9.5" ry="7.5" fill="#f6c9d3"/>
-            <circle cx="62.6" cy="28" r="1.2" fill="#2a2347"/><circle cx="69.4" cy="28" r="1.2" fill="#2a2347"/>
-            <path d="M34 62V41l12.5-7v7l12.5-7v7l12.5-7v7l12.5-7v7l12.5-7v28z" fill="url(#eaWall)" stroke="url(#eaWall)" stroke-width="2.5" stroke-linejoin="round"/>
-            <rect x="94" y="24" width="7" height="14" rx="2.5" fill="#6d63a3"/>
-            <g fill="#ffd9a8"><rect x="41" y="47" width="8" height="6" rx="2"/><rect x="54" y="47" width="8" height="6" rx="2" opacity=".55"/><rect x="67" y="47" width="8" height="6" rx="2"/><rect x="80" y="47" width="8" height="6" rx="2" opacity=".55"/></g>
-            <rect x="58" y="55" width="13" height="7" rx="2.5" fill="#3d3566"/>
-            <path d="M14 62h104" stroke="#f3b48a" stroke-opacity=".35" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-          <h3>The floor is quiet</h3>
-          <p>Send an order from the main terminal. The foreman plans it and hires a crew of axolotls, and you watch them walk to the archive, the engine room or the radio room as they read, run commands and search the web.</p>
-          <div class="empty-actions">
-            <button class="ghost" id="btnDemo2"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo shift</button>
-            <button class="ghost" id="btnFocusPrompt"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg>Write an order</button>
+          <div class="empty-fm" aria-hidden="true"><canvas class="av hero-fm" id="emptyForeman" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy" data-bare="1" data-wave="1"></canvas></div>
+          <div class="empty-body">
+            <h3>The floor is quiet</h3>
+            <p>Send the Foreman an order and watch his axolotl crew get to work.</p>
+            <div class="empty-actions">
+              <button class="soft" id="btnDemo2"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo shift</button>
+              <button class="ghost" id="btnFocusPrompt"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg>Write an order</button>
+            </div>
+            <div class="empty-try" id="emptyTry" title="Fills the order box. Demo plays it with no tokens.">
+              <span>Try</span><button type="button" data-order="rush hour">rush hour</button><button type="button" data-order="find me a winter jacket under $150">find me a winter jacket under $150</button><button type="button" data-order="review my latest commit">review my latest commit</button>
+            </div>
           </div>
-          <p class="muted tiny">Demo shifts are scripted and use no tokens. Try "find me a winter jacket" for the shopping crew, or "rush hour" for a packed floor.</p>
         </div>
       </div>
       <div class="replay hidden" id="replay">

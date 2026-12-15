@@ -1,37 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Claude Factory mark (visual round 10): a dusk squircle, a front-on axolotl head with three round gill stalks a
+       side and the Foreman's small gold crown. Five shapes, no thin strokes, so it still reads at 16 px. -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2e2858"/>
-      <stop offset="1" stop-color="#18152f"/>
+      <stop offset="0" stop-color="#3b3274"/>
+      <stop offset=".62" stop-color="#262050"/>
+      <stop offset="1" stop-color="#3a2a4e"/>
     </linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="1" r="0.75">
-      <stop offset="0" stop-color="#f3b48a" stop-opacity=".32"/>
-      <stop offset="1" stop-color="#f3b48a" stop-opacity="0"/>
-    </radialGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe3ea"/>
+      <stop offset="1" stop-color="#f6c2d0"/>
+    </linearGradient>
     <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f4d58e"/>
-      <stop offset="1" stop-color="#d9ae5a"/>
+      <stop offset="0" stop-color="#f8dc94"/>
+      <stop offset="1" stop-color="#dcab52"/>
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="17" fill="url(#bg)"/>
-  <rect width="64" height="64" rx="17" fill="url(#glow)"/>
-  <!-- axolotl peeking over the roof: head and three gill fronds a side -->
-  <g stroke="#e9c477" stroke-width="3.4" stroke-linecap="round" fill="none">
-    <path d="M20.5 20 L14.5 15.5"/>
-    <path d="M19.5 24 L12.5 23"/>
-    <path d="M20.5 28 L14.5 30"/>
-    <path d="M43.5 20 L49.5 15.5"/>
-    <path d="M44.5 24 L51.5 23"/>
-    <path d="M43.5 28 L49.5 30"/>
-  </g>
-  <ellipse cx="32" cy="25.5" rx="12.5" ry="10" fill="#f6dea4"/>
-  <circle cx="27.2" cy="24" r="1.7" fill="#221d40"/>
-  <circle cx="36.8" cy="24" r="1.7" fill="#221d40"/>
-  <path d="M29.6 28.2 q2.4 1.8 4.8 0" stroke="#221d40" stroke-width="1.3" stroke-linecap="round" fill="none"/>
-  <!-- the factory: sawtooth roof, soft corners -->
-  <path d="M11 51 V40.5 L21.5 34 V40.5 L32 34 V40.5 L42.5 34 V40.5 L53 34 V51 Z"
-        fill="url(#gold)" stroke="url(#gold)" stroke-width="3" stroke-linejoin="round"/>
-  <rect x="18" y="43.5" width="6" height="5" rx="1.8" fill="#221d40"/>
-  <rect x="29" y="43.5" width="6" height="5" rx="1.8" fill="#221d40"/>
-  <rect x="40" y="43.5" width="6" height="5" rx="1.8" fill="#221d40"/>
+  <path d="M32 1.5C55.5 1.5 62.5 8.5 62.5 32S55.5 62.5 32 62.5 1.5 55.5 1.5 32 8.5 1.5 32 1.5Z" fill="url(#bg)"/>
+  <path d="M19 30L11.5 19.5M16 35.5L6.5 29.5M15.5 41.5L6 42M45 30L52.5 19.5M48 35.5L57.5 29.5M48.5 41.5L58 42" stroke="#ee8fae" stroke-width="6.6" stroke-linecap="round" fill="none"/>
+  <path d="M32 22C45.5 22 52 28.5 52 37.5S44.5 53 32 53 12 46.5 12 37.5 18.5 22 32 22Z" fill="url(#head)"/>
+  <path d="M25 33.3a3.4 3.4 0 1 1 0 6.8a3.4 3.4 0 1 1 0-6.8ZM39 33.3a3.4 3.4 0 1 1 0 6.8a3.4 3.4 0 1 1 0-6.8Z" fill="#251f45"/>
+  <path d="M23.5 19.5L22 10.5L27.5 14.5L32 8L36.5 14.5L42 10.5L40.5 19.5Q40.2 21.5 38 21.5H26Q23.8 21.5 23.5 19.5Z" fill="url(#gold)" stroke="url(#gold)" stroke-width="2" stroke-linejoin="round"/>
 </svg>

@@ -589,3 +589,57 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .icon-menu button > svg.ic { width: 17px; height: 17px; }
 .icon-menu button:hover { background: var(--pgh); color: var(--text); }
 .icon-menu button.on { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--gold); }
+
+/* ================= visual round 10 (WS3): empty Crew panel, factory tiles, Settings rhythm ================= */
+/* empty Crew panel: three dashed card slots, each with a faint sleeping axolotl (S portrait, eyes shut) */
+.ghosts { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+.ghost-slot {
+  display: flex; align-items: center; gap: 12px; height: 62px; padding: 0 14px; border-radius: 18px;
+  border: 1.5px dashed color-mix(in srgb, var(--faint) 30%, transparent); opacity: calc(1 - var(--gi) * 0.22);
+}
+.ghost-slot canvas.av.gs { width: 32px; height: 32px; opacity: .25; filter: saturate(.7); animation: ghost-doze 4.8s ease-in-out infinite; animation-delay: calc(var(--gi) * -1.6s); }
+.ghost-slot .gl { flex: 1; display: flex; flex-direction: column; gap: 7px; }
+.ghost-slot .gl i { display: block; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--faint) 14%, transparent); }
+.ghost-slot .gl i:first-child { width: 46%; } .ghost-slot .gl i:last-child { width: 72%; opacity: .7; }
+@keyframes ghost-doze { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(1px) scale(.97); } }
+.roster .none.ghost-note { padding: 14px 18px 0; font-size: var(--fs-s); line-height: 1.55; text-wrap: balance; }
+
+/* Hiring hall factory tiles: 44 px, a soft gradient in the factory's tint, its first three crew or its icon large */
+.fac-tile {
+  position: relative; flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(120% 100% at 30% 15%, var(--t-hi), var(--t-mid) 58%, var(--t-lo));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 0 0 1px rgba(255, 255, 255, .06), 0 2px 6px rgba(6, 4, 18, .18);
+  color: color-mix(in srgb, var(--text) 88%, var(--t-hi));
+}
+[data-theme="day"] .fac-tile { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 0 0 1px rgba(70, 52, 30, .08), 0 2px 6px rgba(90, 66, 34, .1); color: #3d3550; }
+.fac-tile > svg.ic { width: 24px; height: 24px; filter: drop-shadow(0 1px 1px rgba(6, 4, 18, .25)); }
+.fac-tile canvas.av.ft { position: absolute; width: 24px; height: 24px; }
+.fac-tile.n1 canvas.ft0 { width: 34px; height: 34px; left: 5px; top: 5px; }
+.fac-tile.n2 canvas.ft0 { left: 3px; top: 4px; } .fac-tile.n2 canvas.ft1 { left: 17px; top: 16px; }
+.fac-tile.n3 canvas.ft0 { left: 2px; top: 3px; } .fac-tile.n3 canvas.ft1 { left: 18px; top: 3px; } .fac-tile.n3 canvas.ft2 { left: 10px; top: 18px; }
+.hl-item.fac { align-items: center; }
+.hl-item.fac .grow { min-width: 0; }
+.hl-item.on .fac-tile { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), inset 0 0 0 1px rgba(255, 255, 255, .1), 0 4px 12px rgba(6, 4, 18, .26); }
+.hl-item.add .ic, .hl-item.ask .ic { width: 44px; height: 44px; border-radius: 14px; }
+
+/* Settings: hairline separators and one 16 px rhythm */
+.settings { gap: 24px; }
+.set-sec h3 { margin: 0 0 8px 4px; }
+.set-group .set-row { padding: 16px 20px; min-height: 64px; align-items: center; border-top: 1px solid var(--hair); }
+.set-row > div { display: flex; flex-direction: column; gap: 2px; }
+.set-row > div > span { margin-top: 0; }
+
+/* errors in the terminal: a soft peach card with a warning icon, UI font (mono only for code inside it) */
+.entry.err { display: flex; align-items: flex-start; gap: 10px; padding: 10px 13px; font-family: var(--sans); font-size: var(--fs-s); line-height: 1.5; color: var(--text);
+  background: color-mix(in srgb, var(--bad) 8%, var(--term)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 26%, transparent); }
+.entry.err .err-ic { width: 16px; height: 16px; margin-top: 1px; color: var(--bad); }
+.entry.err .err-tx { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Shift log empty states: an icon tile, a title, one line, and (no shifts yet) a demo button */
+.sl-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 24px 52px; text-align: center; color: var(--faint); font-size: var(--fs-m); }
+.sl-empty .sle-ic { width: 48px; height: 48px; border-radius: 16px; display: grid; place-items: center; margin-bottom: 8px; color: var(--lav);
+  background: color-mix(in srgb, var(--lav) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 22%, transparent); }
+.sl-empty .sle-ic svg.ic { width: 22px; height: 22px; }
+.sl-empty b { color: var(--text); font-size: var(--fs-l); font-weight: 650; letter-spacing: -0.01em; }
+.sl-empty > span:not(.sle-ic) { max-width: 360px; line-height: 1.5; }
+.sl-empty .soft { margin-top: 12px; padding: 7px 15px 7px 13px; }

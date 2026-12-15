@@ -35,8 +35,8 @@ const rowAt = (m) => HROW - m * PXM; // canvas row m meters above the horizon
 const PALETTES = {
   night: {
     sky: [['#3a2f55', 0], ['#2a2448', 4], ['#211c3c', 10], ['#191630', 22], ['#141128', 45], ['#100d20', 90]],
-    glow: [255, 176, 128, 0.24], stars: 40, moon: '#ddd2bf',
-    far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.07, 0.1, 0.12],
+    glow: [255, 176, 128, 0.3], stars: 22, moon: '#e4dccb',
+    far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.1, 0.14, 0.17],
     haze: { far: [0.86, 0.46], mid: [0.76, 0.3], near: [0.66, 0.2], win: 0.25 },
     // painted clouds (visual round 8): separate soft cumulus puffs with gaps of clear sky between them, cool lavender
     // on top and a muted peach underside; kept dim (well under 0.5 linear) so neither the glow nor the tilt-shift
@@ -151,9 +151,10 @@ function paint(theme, radius) {
   if (P.photo && photoState === 2) {
     paintPhoto(g, theme, P);
     // the photo's own horizon is near white: lay the blue-grey gradient back over its lowest metres
-    const lo = g.createLinearGradient(0, rowAt(3.5), 0, HROW);
-    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.6, 'rgba(174,191,210,0.55)'); lo.addColorStop(1, 'rgba(174,191,210,0.9)'); // #aebfd2, the day fog
-    g.fillStyle = lo; g.fillRect(0, rowAt(3.5), W, HROW - rowAt(3.5));
+    // round 10: a thinner band (2.4 m, was 3.5) so the sunny town reads right up to the horizon
+    const lo = g.createLinearGradient(0, rowAt(2.4), 0, HROW);
+    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.6, 'rgba(174,191,210,0.4)'); lo.addColorStop(1, 'rgba(174,191,210,0.85)'); // #aebfd2, the day fog
+    g.fillStyle = lo; g.fillRect(0, rowAt(2.4), W, HROW - rowAt(2.4));
   }
   const rnd = mulberry(theme === 'night' ? 11 : 12);
   if (P.stars) {
@@ -167,18 +168,23 @@ function paint(theme, radius) {
   const PXH = W / (2 * Math.PI * radius), ASP = PXM / PXH;
   if (P.moon) {
     // low in the north-west sky, so the block view sees it above the far city: a crisp soft-edged disc, a gentle halo
-    const mx = W * 0.418, my = rowAt(7.4), mr = 11;
+    // round 10: smaller and crisper (radius 6 px, was 11), placed in the clear gap between the cloud puffs: a small
+    // waxing gibbous with a soft terminator, two faint maria, a tight thin halo; still under the bloom's knee
+    const mx = W * 0.432, my = rowAt(8.1), mr = 6;
     g.save(); g.translate(mx, my); g.scale(1, ASP);
-    // round 9: kept under the bloom's knee (the old near-white disc bloomed into a big smear): a mid-bright disc,
-    // a crisp edge and a small, faint halo
-    const halo = g.createRadialGradient(0, 0, mr * 0.95, 0, 0, mr * 2.6);
-    halo.addColorStop(0, 'rgba(236,218,200,0.13)'); halo.addColorStop(0.35, 'rgba(226,206,190,0.04)'); halo.addColorStop(1, 'rgba(226,206,190,0)');
+    const halo = g.createRadialGradient(0, 0, mr * 0.98, 0, 0, mr * 2.2);
+    halo.addColorStop(0, 'rgba(236,222,204,0.16)'); halo.addColorStop(0.3, 'rgba(226,210,194,0.05)'); halo.addColorStop(1, 'rgba(226,206,190,0)');
     g.fillStyle = halo; g.fillRect(-mr * 3, -mr * 3, mr * 6, mr * 6);
-    const disc = g.createRadialGradient(-mr * 0.3, -mr * 0.35, 1, 0, 0, mr);
-    disc.addColorStop(0, '#ece3d2'); disc.addColorStop(0.7, P.moon); disc.addColorStop(1, '#c9bba6');
-    g.fillStyle = disc; g.beginPath(); g.arc(0, 0, mr, 0, 7); g.fill();
-    g.fillStyle = 'rgba(214,196,178,0.3)';
-    for (const [dx, dy, r] of [[3.5, -2.5, 3], [-4, 3, 2.3], [1.5, 5, 1.6], [-2.5, -5, 1.4]]) { g.beginPath(); g.arc(dx, dy, r, 0, 7); g.fill(); }
+    g.beginPath(); g.arc(0, 0, mr, 0, 7); g.clip();
+    const disc = g.createRadialGradient(-mr * 0.35, -mr * 0.3, 0.5, 0, 0, mr);
+    disc.addColorStop(0, '#f2ead9'); disc.addColorStop(0.75, P.moon); disc.addColorStop(1, '#d2c5ae');
+    g.fillStyle = disc; g.fillRect(-mr, -mr, mr * 2, mr * 2);
+    g.fillStyle = 'rgba(196,180,164,0.42)';
+    for (const [dx, dy, r] of [[1.8, -1.3, 1.5], [-1.9, 1.6, 1.15], [0.9, 2.4, 0.8]]) { g.beginPath(); g.arc(dx, dy, r, 0, 7); g.fill(); }
+    // the unlit limb: a soft shadow on the right edge (waxing gibbous)
+    const sh = g.createRadialGradient(-mr * 1.9, 0, mr * 1.9, -mr * 1.9, 0, mr * 2.9);
+    sh.addColorStop(0, 'rgba(58,47,85,0)'); sh.addColorStop(1, 'rgba(58,47,85,0.62)');
+    g.fillStyle = sh; g.fillRect(-mr, -mr, mr * 2, mr * 2);
     g.restore();
   }
   if (P.banks) {
@@ -343,7 +349,7 @@ float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 4375
     vec2 cell = floor( tc / 14.0 );
     float h = skH( cell );
     float star = 0.0;
-    if ( h > 0.9 ) {
+    if ( h > 0.95 ) { // round 10: half as many (was 0.9): sparse
       vec2 sp = ( cell + 0.2 + 0.6 * vec2( skH( cell + 3.1 ), skH( cell + 7.7 ) ) ) * 14.0;
       float tw = 0.5 + 0.5 * sin( uT * ( 0.6 + 2.2 * fract( h * 13.0 ) ) + h * 60.0 );
       star = ( 1.0 - smoothstep( 0.3, 1.5 + 0.6 * fract( h * 7.0 ), length( tc - sp ) ) ) * ( 0.25 + 0.75 * fract( h * 31.0 ) ) * ( 0.35 + 0.65 * tw );
@@ -357,6 +363,15 @@ float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 4375
       sh = step( -1.5, along ) * ( 1.0 - smoothstep( 0.0, tail, along ) ) * ( 1.0 - smoothstep( 0.4, 1.4, across ) ) * uShoot.w;
     }
     diffuseColor.rgb += vec3( 1.0, 0.95, 0.88 ) * ( star * dark * 0.55 + sh * 0.9 ) * above * uStars;
+    // round 10: the far skyline's lit windows twinkle (warm bright texels below the stars' line): each breathes at its
+    // own pace, and a few go out and come back on over a minute or so
+    float wWarm = smoothstep( 0.1, 0.22, diffuseColor.r - diffuseColor.b ) * smoothstep( 0.3, 0.45, diffuseColor.r ) * ( 1.0 - smoothstep( uStarV - 0.01, uStarV, vMapUv.y ) );
+    if ( wWarm > 0.0 ) {
+      float wh = skH( floor( tc / vec2( 4.0, 5.0 ) ) + 11.0 );
+      float tw = 0.7 + 0.3 * sin( uT * ( 0.5 + 1.8 * wh ) + wh * 40.0 );
+      if ( wh > 0.9 ) tw *= smoothstep( -0.2, 0.2, sin( uT * ( 0.05 + 0.06 * wh ) + wh * 30.0 ) );
+      diffuseColor.rgb *= mix( 1.0, tw * 1.2, wWarm );
+    }
   }`)
         .replace('#include <fog_fragment>', `#include <fog_fragment>
   gl_FragColor = vec4( mix( gl_FragColor.rgb, uHaze, skyHaze ), 1.0 );`);

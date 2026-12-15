@@ -19,6 +19,11 @@
 // 0.72, chosen by scene3d.js from the smoothed frame time) renders the scene, AO, glow and tilt-shift at that share of
 // the canvas resolution; the grade pass draws at full canvas resolution, so it upsamples (bilinear) and its dither
 // lands on real screen pixels. The canvas and the overlay never change size. `ao` = false skips the AO passes.
+// Visual round 10: the grade pass first runs a contrast-adaptive sharpen (CAS, after AMD FidelityFX, MIT) on the
+// scene texture at its own texel size, so a 85 % or 72 % render still reads crisp after the upsample; `sharpen`
+// (0.3) is the full-resolution strength and `setSharp()` raises it as the scale drops. It skips the painted sky (by
+// depth) and runs before the glow is added, so the bloom halo is never sharpened. The floor view's tilt-shift band
+// now covers the whole slab (scene3d.js updateTilt), so only the city strip and the street blur there.
 
 import * as THREE from './vendor/three.module.js';
 import { GTAOPass } from './vendor/addons/postprocessing/GTAOPass.js';
@@ -70,6 +75,10 @@ const GradeShader = {
     uSky: { value: new THREE.Vector4(62, 1.6, 0.15, 0) },
     uInvProj: { value: new THREE.Matrix4() },
     uCamWorld: { value: new THREE.Matrix4() },
+    // contrast-adaptive sharpen (visual round 10): source texel size, strength (0 = off), depth fade (m) for the sky
+    uSrcTexel: { value: new THREE.Vector2(1, 1) },
+    uSharp: { value: 0.3 },
+    uSharpFar: { value: new THREE.Vector2(34, 52) },
   },
   vertexShader: /* glsl */`
     precision highp float;
@@ -81,6 +90,7 @@ const GradeShader = {
     precision highp float;
     uniform sampler2D tDiffuse; uniform sampler2D tAO; uniform sampler2D tBloom; uniform float uAO; uniform float uBloom; uniform vec4 uPulse;
     uniform sampler2D tDepth; uniform vec2 uAOTexel; uniform vec2 uNearFar;
+    varying vec2 vUv;
     float linZ(vec2 uv) { float d = texture2D(tDepth, uv).x; float n = uNearFar.x, f = uNearFar.y; return n * f / (f - d * (f - n)); }
     // joint-bilateral upsample of the half-resolution AO: taps across a depth edge do not count, so no halo stairs
     float aoAt(vec2 uv) {
@@ -102,12 +112,29 @@ const GradeShader = {
       float t = (-b + sqrt(max(b * b - a * c, 0.0))) / a;
       return o.y + t * d.y - uSky.y;
     }
+    // Contrast-adaptive sharpen (after AMD FidelityFX CAS, MIT): a 5-tap cross on the scene texture at its own texel
+    // size, so a 72 % or 85 % render stays crisp after the bilinear upsample. The amount adapts to local contrast (flat
+    // areas and hard edges get little, soft detail the most), is computed on Reinhard-compressed values so lamps and
+    // HDR highlights never ring, and fades out with depth so the painted sky is left alone. It runs on the scene only,
+    // before the glow is added, so the bloom halo is never sharpened.
+    uniform vec2 uSrcTexel; uniform float uSharp; uniform vec2 uSharpFar;
+    vec3 cas(vec3 c) {
+      vec3 a = texture2D(tDiffuse, vUv + vec2(0.0, uSrcTexel.y)).rgb, b = texture2D(tDiffuse, vUv - vec2(uSrcTexel.x, 0.0)).rgb;
+      vec3 d = texture2D(tDiffuse, vUv + vec2(uSrcTexel.x, 0.0)).rgb, e = texture2D(tDiffuse, vUv - vec2(0.0, uSrcTexel.y)).rgb;
+      vec3 ca = a / (1.0 + a), cb = b / (1.0 + b), cc = c / (1.0 + c), cd = d / (1.0 + d), ce = e / (1.0 + e);
+      vec3 mn = min(cc, min(min(ca, cb), min(cd, ce))), mx = max(cc, max(max(ca, cb), max(cd, ce)));
+      vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
+      float far = 1.0 - smoothstep(uSharpFar.x, uSharpFar.y, linZ(vUv));
+      vec3 w = -amp * mix(0.125, 0.2, clamp(uSharp, 0.0, 1.0)) * far;
+      vec3 o = (w * (a + b + d + e) + c) / (1.0 + 4.0 * w);
+      return max(o, vec3(0.0));
+    }
     uniform vec3 uLift; uniform float uLiftAmt; uniform vec3 uWarm; uniform float uWarmAmt; uniform float uVignette; uniform float uSat; uniform float uContrast;
     #include <tonemapping_pars_fragment>
     #include <colorspace_pars_fragment>
-    varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
+      if (uSharp > 0.0) c.rgb = cas(c.rgb);
       // AO with a slight curve: contact shadows under feet and props read at the default camera, open floor stays clean
       if (uAO > 0.0) c.rgb *= mix(1.0, pow(aoAt(vUv), 1.35), uAO);
       if (uTilt > 0.0) {
@@ -310,6 +337,7 @@ export class Post {
     this.ao = true;
     this.aoLook = 1;
     this.scale = 1; // render scale (dynamic resolution): share of the canvas resolution the passes draw at
+    this.sharpen = 0.3; // CAS strength at full resolution (see setSharp)
     this.css = [1, 1, 1];
   }
   // { aoDiv: 2 | 4, levels: 5 | 6 }
@@ -332,6 +360,8 @@ export class Post {
     const k = dpr * this.scale;
     const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
     this.sceneRT.setSize(W, H);
+    this.grade.uniforms.uSrcTexel.value.set(1 / W, 1 / H);
+    this.setSharp();
     this.gtao.setSize(W, H);
     const d = this.gtao.div || 2;
     this.grade.uniforms.uAOTexel.value.set(1 / Math.max(1, Math.round(W / d)), 1 / Math.max(1, Math.round(H / d)));
@@ -340,6 +370,12 @@ export class Post {
     this.tiltA.setSize(hw, hh); this.tiltB.setSize(hw, hh);
     this.tiltH.uniforms.h.value = this.tiltSpread / hw;
     this.tiltV.uniforms.v.value = this.tiltSpread / hh;
+  }
+  // Sharpen strength (visual round 10): `sharpen` at full resolution (0.3), more as the render scale drops (0.5 at
+  // 85 %, 0.66 at 72 %), so a dynamic-resolution step reads about as crisp as a full one. 0 turns it off.
+  setSharp(base = this.sharpen) {
+    this.sharpen = base;
+    this.grade.uniforms.uSharp.value = base > 0 ? Math.min(0.75, base + (1 - this.scale) * 1.3) : 0;
   }
   // focus band in screen fractions from the bottom (lo, hi) and the ramp to full blur outside it
   setBand(lo, hi, ramp) { this.band.set(lo, hi, ramp); }

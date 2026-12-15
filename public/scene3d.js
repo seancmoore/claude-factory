@@ -70,7 +70,13 @@ const HERO_THETA = 0.26, HERO_KEEP = [270, 1530], HERO_TOP = 0.1, HERO_FOLLOW = 
 const SPOTS_X = [84, 1660], SPOTS_Y = [124, 974], HERO_ALL = 1.2;
 const heroPhi = (aspect) => Math.max(0.44, Math.min(0.62, 0.5 + (aspect - 0.95) * 0.32));
 const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
-const FLOOR_TILT = 0.42; // tilt-shift strength on the floor view (the block view uses 1)
+// close-up camera (closeTilt): the tilt from vertical reached CLOSE_ZOOM x closer than the fit (0.87 rad = 50 degrees
+// from vertical, 40 degrees above the floor)
+const CLOSE_PHI = 0.87, CLOSE_ZOOM = 2.3, CLOSE_MIN = 0.42;
+// the arrival flight on first load (startArrival): seconds, and the high block-ish pose it starts from (distance x the
+// fitted one, tilt from vertical, yaw added)
+const ARRIVAL = { dur: 2.2, r: 2.4, phi: 0.42, theta: -0.35 };
+const FLOOR_TILT = 0.34; // tilt-shift strength on the floor view outside the slab (the block view uses 1); round 10: the band covers the whole slab
 // Quality tiers (visual round 9, ART_BIBLE section 9). High is the full stack; Balanced keeps the look with quarter
 // resolution AO, five glow levels, no tilt-shift on the floor, a 1024 shadow map and DPR 1; Low draws without post and
 // shadows. Auto starts on Balanced on an integrated GPU (else High), steps up once after AUTO.upAfter s over AUTO.upFps
@@ -83,10 +89,12 @@ export const TIERS = {
 const TIER_ORDER = ['low', 'balanced', 'high'];
 const AUTO = { upFps: 55, upAfter: 4, downFps: 40, downAfter: 3, grace: 1.5 };
 // Dynamic resolution (High and Balanced): the post stack renders at one of these shares of the canvas resolution,
-// chosen from a smoothed frame time: above DYN.slowMs for DYN.downAfter s steps down, under DYN.fastMs for DYN.upAfter s
-// steps back up.
+// chosen from a smoothed frame time. Round 10, less eager: it steps down only while the camera moves or the shown
+// shift is busy and the frame time stays above DYN.slowMs for DYN.downAfter s; a step taken while the camera moved is
+// undone DYN.settle s after the camera comes to rest (a still frame is the one people look at); otherwise under
+// DYN.fastMs for DYN.upAfter s steps back up. The grade pass sharpens (post.js CAS), so 85 % still reads crisp.
 const RENDER_SCALES = [1, 0.85, 0.72];
-const DYN = { slowMs: 20, downAfter: 2, fastMs: 12, upAfter: 5 };
+const DYN = { slowMs: 20, downAfter: 2, fastMs: 12, upAfter: 5, settle: 1.5 };
 // A laptop GPU (Intel UHD / Iris) or a small CPU: Auto starts on Balanced there.
 function integratedGPU(renderer) {
   try {
@@ -431,6 +439,11 @@ export class Scene3D {
     this.placeFloor();
     this.resize();
     this.fit(true);
+    // the arrival flight: the camera waits at its start pose until the third drawn frame (the first ones compile
+    // the shaders), then flies; see startArrival
+    this.warmK = 1;
+    this.arrivalPending = REDUCED_MOTION ? 0 : 1;
+    if (this.arrivalPending) this.prepArrival();
     this.bindInput();
     this.shadowDirty = 3;
 
@@ -443,6 +456,7 @@ export class Scene3D {
       // each sim's catch-up stepping replays the missed time quietly)
       for (const sim of this.sims) sim.update(rawDt * sim.speed);
       if (!document.hidden) {
+        if (this.arrivalPending) { if (!this.active) this.endArrival(); else if (++this.arrivalPending > 3) this.startArrival(); }
         this.updateCamera(rawDt);
         if (this.active) { this.render(rawDt); this.watchPerf(rawDt); }
       }
@@ -731,7 +745,16 @@ export class Scene3D {
     const kind = ROOM_FLOOR[key] || 'tile';
     let fm;
     const fx = TX.floorMaps ? TX.floorMaps(kind, r.w * S, r.h * S) : null;
-    if (fx) {
+    let floorGeo = null;
+    if (fx && fx.map) {
+      // round 10: rooms with the same floor kind share one material (so they merge into one draw): its maps have no
+      // offset, each room's grout snap is baked into its own UVs, and its tint is looked up in the shader by room
+      fm = this.floorKindMat(kind);
+      const g0 = slabGeo(r.w * S, 0.03, r.h * S, 0.22), uv = g0.attributes.uv;
+      floorGeo = g0.clone();
+      const ou = fx.map.offset.x / fx.map.repeat.x, ov = fx.map.offset.y / fx.map.repeat.y, uv2 = floorGeo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv2.setXY(i, uv.getX(i) + ou, uv.getY(i) + ov);
+    } else if (fx) {
       fm = new THREE.MeshStandardMaterial({ roughness: 0.85 });
       for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'normalScale', 'bumpScale']) if (fx[k] != null) fm[k] = fx[k];
     } else if (kind === 'wood' || kind === 'herringbone') {
@@ -744,7 +767,8 @@ export class Scene3D {
     }
     fm.userData.kind = kind === 'herringbone' ? 'wood' : kind; // floor colour family (applyTheme)
     this.roomMats[key] = roomLit(fm);
-    this.B(r.w * S, 0.03, r.h * S, fm, cx, cy, 0.04, { r: 0.22, cast: false });
+    const slab = this.B(r.w * S, 0.03, r.h * S, fm, cx, cy, 0.04, { r: 0.22, cast: false });
+    if (floorGeo) slab.geometry = floorGeo;
     // the room's lamp: a small sconce on the inside of a wall top, its light a little into the room (roomLight)
     const [side, k] = SCONCE[key] || ['s', 0.5];
     const horiz = side === 'n' || side === 's';
@@ -764,24 +788,25 @@ export class Scene3D {
     (door.y === r.y ? gaps.n : gaps.s).push([door.x - 36, door.x + 36]);
     if (key === 'lobby') gaps.w.push([LOBBY_GAP[0], LOBBY_GAP[1]]);
     if (key === 'dock') gaps.e.push([462, 604]);
-    const wallM = this.tm('wall'), topM = roomLit(new THREE.MeshStandardMaterial({ color: st.tint, roughness: 0.6, emissive: st.tint, emissiveIntensity: 0.12 }));
-    topM.userData.tint = st.tint;
-    this.wallTops = this.wallTops || {};
-    this.wallTops[key] = topM;
+    // Round 10: every room's wall-top rail shares ONE material (capMaterial) and merges into one draw: the station
+    // tint rides in the vertex colour, and the shader reads which room a fragment is in from the room-light rects
+    // (uRLRect, same order as roomLamps), so each room's rail still glows on its own (uCapGlow, renderFloor).
+    const wallM = this.tm('wall'), topM = this.capMaterial();
+    const capG = this.capGeos(st.tint);
     const seg = (x1, y1, x2, y2) => {
       const len = Math.hypot(x2 - x1, y2 - y1) * S;
       if (len < 0.05) return;
       const horiz = y1 === y2;
       const m = this.B(horiz ? len + 0.1 : 0.1, WALL_H, horiz ? 0.1 : len + 0.1, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04, { bevel: 0.045, seg: 2 });
       m.userData.wall = key;
-      const cap = new THREE.Mesh(G.cyl, topM);
+      const cap = new THREE.Mesh(capG.cyl, topM);
       cap.scale.set(0.058, len, 0.058);
       if (horiz) cap.rotation.z = Math.PI / 2; else cap.rotation.x = Math.PI / 2;
       cap.position.set(X((x1 + x2) / 2), 0.04 + WALL_H - 0.012, Z((y1 + y2) / 2));
       cap.receiveShadow = true;
       this.world.add(cap);
       // rounded ends, so a rail that stops at a doorway finishes softly instead of in a sawn-off edge
-      for (const [ex, ey] of [[x1, y1], [x2, y2]]) add(this.world, G.knob, topM, X(ex), 0.04 + WALL_H - 0.012, Z(ey), 0.058).receiveShadow = true;
+      for (const [ex, ey] of [[x1, y1], [x2, y2]]) add(this.world, capG.knob, topM, X(ex), 0.04 + WALL_H - 0.012, Z(ey), 0.058).receiveShadow = true;
     };
     const run = (fixed, from, to, list, horiz) => {
       const gs = list.slice().sort((a, b) => a[0] - b[0]);
@@ -795,6 +820,69 @@ export class Scene3D {
     run(r.x + r.w - 4, r.y + 4, r.y + r.h - 4, gaps.e, false);
   }
 
+  // One floor material per floor kind (see buildRoom): white, the room's colour comes from uFloorTint[room], the
+  // room found from the room-light rects like the wall caps. Maps from textures.js at zero offset.
+  floorKindMat(kind) {
+    const mats = this.floorKinds || (this.floorKinds = {});
+    if (mats[kind]) return mats[kind];
+    const fx0 = TX.floorMaps(kind, 0, 0);
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+    for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap', 'normalScale', 'bumpScale']) if (fx0[k] != null) m[k] = fx0[k];
+    const U = this.floorU || (this.floorU = { uFloorTint: { value: Array.from({ length: RL_N }, () => new THREE.Color(1, 1, 1)) } });
+    roomLit(m);
+    const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+    m.onBeforeCompile = function (sh, r) {
+      prev.call(this, sh, r);
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        uniform vec3 uFloorTint[ ${RL_N} ];`).replace('#include <color_fragment>', `#include <color_fragment>
+        for ( int i = 0; i < ${RL_N}; i ++ ) {
+          vec2 q = abs( vRLW.xz - uRLRect[ i ].xy ) - uRLRect[ i ].zw;
+          if ( max( q.x, q.y ) < 0.05 ) { diffuseColor.rgb *= uFloorTint[ i ]; break; }
+        }`);
+    };
+    m.customProgramCacheKey = function () { return prevKey.call(this) + '|floorkind'; };
+    m.userData.floorKind = true;
+    mats[kind] = m;
+    return m;
+  }
+  // The shared wall-cap material (see buildRoom): diffuse = mix(theme wall top, vertex tint, capTint), emissive =
+  // vertex tint x the glow of the room the fragment is in. roomLit, so it takes the room light like before.
+  capMaterial() {
+    if (this.capMat) return this.capMat;
+    const m = roomLit(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, vertexColors: true }));
+    const U = { uCapGlow: { value: new Array(RL_N).fill(0.12) }, uCapCol: { value: Array.from({ length: RL_N }, () => new THREE.Color('#e8e2f0')) } };
+    const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+    m.onBeforeCompile = function (sh, r) {
+      prev.call(this, sh, r);
+      Object.assign(sh.uniforms, U);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        uniform float uCapGlow[ ${RL_N} ]; uniform vec3 uCapCol[ ${RL_N} ];`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        float capG = 0.0;
+        for ( int i = 0; i < ${RL_N}; i ++ ) {
+          vec2 q = abs( vRLW.xz - uRLRect[ i ].xy ) - uRLRect[ i ].zw;
+          if ( max( q.x, q.y ) < 0.08 ) { capG = uCapGlow[ i ]; diffuseColor.rgb = uCapCol[ i ]; break; }
+        }`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vColor.rgb * capG;`);
+    };
+    m.customProgramCacheKey = function () { return prevKey.call(this) + '|wallcap'; };
+    m.userData.capU = U;
+    this.capMat = m;
+    return m;
+  }
+  // the rail and knob geometries with a room's tint as vertex colour (cached per tint)
+  capGeos(tint) {
+    const cache = this.capGeoCache || (this.capGeoCache = new Map());
+    let g = cache.get(tint);
+    if (g) return g;
+    const c = new THREE.Color(tint);
+    const paint = (src) => { const q = src.clone(), n = q.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } q.setAttribute('color', new THREE.BufferAttribute(a, 3)); return q; };
+    g = { cyl: paint(G.cyl), knob: paint(G.knob) };
+    cache.set(tint, g);
+    return g;
+  }
   // A wall sconce at believable scale: a slim bracket on the wall top, a cream shade and a glowing bulb under it.
   // Shared materials, so all ten merge into three draw calls.
   buildSconce(x, z, inx, iny) {
@@ -927,7 +1015,7 @@ export class Scene3D {
   buildPods() {
     if (!this.lib) return this.buildPodsBasic();
     this.deskScreens = [];
-    const pr = ROOMS.pods;
+    const pr = ROOMS.pods, screens = [];
     DESKS.forEach((d, i) => {
       const sp = deskSpot(i), dir = Math.sign(sp.face[1] - sp.y) || -1, depth = 24;
       let top = sp.y + dir * (CLEAR + depth / 2);
@@ -937,10 +1025,9 @@ export class Scene3D {
       const desk = FLOOR_Y + 0.38;
       this.model('pods_mug_' + 'abc'[i % 3], d.x + 27 * k, top - 3 * k, { elev: desk, rotY: rotY + i });
       this.model(i % 2 ? 'pods_lamp' : 'pods_plant', d.x - 27 * k, top - 6 * k, { elev: desk, rotY: rotY + (i % 2 ? 0.6 : i) });
-      const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#8fb3ff', emissiveIntensity: 0.15, emissiveMap: this.screenTex(d.x) });
-      const s = this.B(0.36, 0.22, 0.02, sm, d.x, top + dir * 7, desk + 0.19 - 0.11, { rotY, cast: false });
-      this.deskScreens.push({ mat: sm, mesh: s });
+      screens.push(this.B(0.36, 0.22, 0.02, this.deskScreenMat(), d.x, top + dir * 7, desk + 0.19 - 0.11, { rotY, cast: false }));
     });
+    this.mergeDeskScreens(screens);
     this.model('pods_cooler', pr.x + pr.w - 18, pr.y + pr.h / 2 - 34);
   }
 
@@ -1081,11 +1168,72 @@ export class Scene3D {
   }
 
   screenTex(seed) {
-    return canvasTex(128, 80, (g, w, h) => {
+    const t = canvasTex(128, 80, (g, w, h) => {
       g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
       const rnd = mulberry(seed * 13 + 5);
       for (let y = 8; y < h - 6; y += 9) { g.fillStyle = `rgba(255,255,255,${0.5 + rnd() * 0.5})`; g.fillRect(8, y, 20 + rnd() * 90, 4); }
     });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; // the screens scroll (offset) when busy and on the screensaver
+    return t;
+  }
+  // Crew Desks screens (round 10): one shared material, all six merged into ONE draw. Each screen's glow colour x
+  // strength rides in its vertex colours (rewritten per frame in renderFloor, 6 x a few dozen vertices); the code
+  // texture is shared, each screen's UVs shifted so the lines differ.
+  deskScreenMat() {
+    if (this.dsMat) return this.dsMat;
+    const m = roomLit(new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#ffffff', emissiveIntensity: 1, emissiveMap: this.screenTex(777), vertexColors: true }));
+    const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+    m.onBeforeCompile = function (sh, r) {
+      prev.call(this, sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= vColor.rgb;`);
+    };
+    m.customProgramCacheKey = function () { return prevKey.call(this) + '|deskscreen'; };
+    this.dsMat = m;
+    return m;
+  }
+  mergeDeskScreens(list) {
+    const parts = list.map((s, i) => {
+      s.updateMatrix();
+      const g = s.geometry.index ? s.geometry.toNonIndexed() : s.geometry.clone();
+      g.applyMatrix4(s.matrix);
+      const uv = g.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) + i * 0.37, uv.getY(k) + i * 0.29);
+      s.parent.remove(s);
+      return g;
+    });
+    let n = 0;
+    for (const g of parts) n += g.attributes.position.count;
+    const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2), col = new Float32Array(n * 3);
+    let o = 0;
+    this.deskScreens = parts.map((g) => {
+      const c = g.attributes.position.count;
+      pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); uv.set(g.attributes.uv.array, o * 2);
+      const d = { a: o, n: c, color: new THREE.Color('#8fb3ff'), k: 0.15 };
+      o += c; g.dispose();
+      return d;
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, this.dsMat);
+    mesh.userData.dyn = true; mesh.castShadow = false; mesh.receiveShadow = true;
+    this.world.add(mesh);
+    this.deskScreenMesh = mesh;
+    this.paintDeskScreens();
+  }
+  paintDeskScreens() {
+    const m = this.deskScreenMesh;
+    if (!m) return;
+    const a = m.geometry.attributes.color;
+    for (const d of this.deskScreens) {
+      const r = d.color.r * d.k, g = d.color.g * d.k, b = d.color.b * d.k;
+      for (let i = d.a; i < d.a + d.n; i++) { a.array[i * 3] = r; a.array[i * 3 + 1] = g; a.array[i * 3 + 2] = b; }
+    }
+    a.needsUpdate = true;
   }
 
   plant(xpx, ypx, s = 1) {
@@ -1506,6 +1654,27 @@ export class Scene3D {
     dressCrew(parts, THREE, 0.3);
     parts.root.scale.setScalar(1.55);
     parts.root.position.set(X(FOREMAN_POS.x), FOREMAN_Y, Z(FOREMAN_POS.y + FOREMAN_DY));
+    // his mug (round 10 idle life: axoanim sips from it), in the right mitten; one draw, cream glaze with a gold band
+    // would be a second gold, so it is a soft dusk blue with a cream rim
+    const hand = parts.arms && parts.arms[1] && parts.arms[1].hand;
+    if (hand) {
+      const mg = new THREE.CylinderGeometry(0.034, 0.03, 0.062, 14, 1, false);
+      const hg = new THREE.TorusGeometry(0.017, 0.006, 6, 12, Math.PI);
+      hg.rotateZ(-Math.PI / 2); hg.translate(0.034, 0, 0);
+      const pos = [...mg.attributes.position.array, ...hg.attributes.position.array];
+      const nor = [...mg.attributes.normal.array, ...hg.attributes.normal.array];
+      const idx = [...mg.index.array, ...hg.index.array.map((v) => v + mg.attributes.position.count)];
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      g.setIndex(idx);
+      mg.dispose(); hg.dispose();
+      const mug = new THREE.Mesh(g, mat('#7f93c9', { rough: 0.35 }));
+      mug.position.set(0.0, 0.02, 0.035);
+      mug.castShadow = false;
+      hand.add(mug);
+      parts.mug = mug;
+    }
     this.floor.add(parts.root);
     this.foremanParts = parts;
     this.foremanAnim = createAnim('foreman', parts);
@@ -1746,12 +1915,15 @@ export class Scene3D {
     set('wall', T.wall, { rough: 0.9 }); set('wallTop', T.wallTop); set('furniture', T.furniture, { rough: 0.8 }); set('furnitureHi', T.furnitureHi, { rough: 0.78 });
     set('metal', T.metal, { metal: 0.5, rough: 0.45 }); set('collar', night ? COLLAR.night : COLLAR.day, { metal: 0.3, rough: 0.5 }); set('wood', T.wood, { rough: 0.72 }); set('road', night ? '#1c1f2b' : '#a59c8d');
     // floors: a warm neutral with the room's identity colour at 20 to 30 percent; photo wood keeps a wood hue
+    if (!this.capGlowIdx && this.roomLamps) { this.capGlowIdx = {}; this.roomLamps.forEach((l, i) => { this.capGlowIdx[l.key] = i; }); }
     for (const [k, m] of Object.entries(this.roomMats)) {
       const base = m.userData.kind === 'wood' ? mix(T.wood, T.floorBase, 0.55) : T.floorBase;
-      m.color.set(mix(base, STATIONS[k].tint, T.roomTint)).multiplyScalar(m.userData.kind === 'wood' ? 1.15 : 1.12);
+      const c = m.userData.floorKind && this.capGlowIdx ? this.floorU.uFloorTint.value[this.capGlowIdx[k]] : m.color;
+      c.set(mix(base, STATIONS[k].tint, T.roomTint)).multiplyScalar(m.userData.kind === 'wood' ? 1.15 : 1.12);
     }
     for (const m of Object.values(this.themed)) if (m.userData.boost) m.color.multiplyScalar(m.userData.boost);
-    for (const m of Object.values(this.wallTops)) m.color.set(mix(T.wallTop, m.userData.tint, T.capTint));
+    // wall-top rails: the theme's wall top mixed toward each room's station colour (as hex, like the old per-room materials)
+    if (this.capMat && this.capGlowIdx) { const U = this.capMat.userData.capU; for (const [k, i] of Object.entries(this.capGlowIdx)) U.uCapCol.value[i].set(mix(T.wallTop, STATIONS[k].tint, T.capTint)); }
     this.scene.environmentIntensity = T.env;
     this.loadEnv(this.themeName);
     RL.uRLColor.value.set(T.lampColor);
@@ -1812,12 +1984,17 @@ export class Scene3D {
     if (dt > 0.25 || dt <= 0) { d.slow = d.fast = 0; a.up = a.down = 0; return; }
     if (this.post) {
       d.ema = d.ema ? d.ema + (dt * 1000 - d.ema) * 0.08 : dt * 1000;
+      const moving = this.camMoving, busy = this.floorBusy();
+      d.rest = moving ? 0 : (d.rest || 0) + dt;
       if (d.hold > 0) d.hold -= dt;
       else {
-        d.slow = d.ema > DYN.slowMs ? d.slow + dt : 0;
+        d.slow = d.ema > DYN.slowMs && (moving || busy) ? d.slow + dt : 0;
         d.fast = d.ema < DYN.fastMs ? d.fast + dt : 0;
         let i = d.i;
-        if (d.slow >= DYN.downAfter && i < RENDER_SCALES.length - 1) i++;
+        // a busy shift with a still camera may only go to 85 % (the frame people read); 72 % is for camera moves
+        if (d.slow >= DYN.downAfter && i < (moving ? RENDER_SCALES.length - 1 : 1)) { i++; d.byMove = d.byMove || moving; }
+        else if (i > 1 && !moving && d.rest >= DYN.settle) { i = 1; }
+        else if (i > 0 && d.byMove && d.rest >= DYN.settle) { i = 0; d.byMove = false; }
         else if (d.fast >= DYN.upAfter && i > 0) i--;
         if (i !== d.i) {
           d.i = i; d.slow = d.fast = 0; d.hold = 0.75; d.ema = 0;
@@ -1844,6 +2021,11 @@ export class Scene3D {
     a.up = a.down = 0; a.ema = 0; a.hold = AUTO.grace;
     this.setTier(t);
     this.opts.onQuality && this.opts.onQuality(t);
+  }
+  // the shown floor has a shift with crew on it (dynamic resolution may trade sharpness for pace then)
+  floorBusy() {
+    const sim = this.sims[this.shown];
+    return !!sim && sim.shift && sim.shift.state === 'running' && sim.workers.size > 0;
   }
   // For the perf readout: "Balanced · 85 %"
   qualityLabel() { return `${TIERS[this.quality].label} · ${Math.round(this.renderScale * 100)} %`; }
@@ -1990,6 +2172,8 @@ export class Scene3D {
       pose = this.frameHero(wide, tall, b, t, mid, phi, theta);
       if (full.r <= pose.r * HERO_ALL) pose = this.frameHero(all, tall, b, t, mid, phi, theta);
       this.fitR = pose.r;
+      this.fitPhi = pose.phi;
+      this.userTilt = false;
       this.heroRange(pose);
       // keep the current slide on a refit (resize, F): the camera stays with the crew
       const d = Math.max(this.hero.lo, Math.min(this.hero.hi, this.hero.d));
@@ -2049,7 +2233,7 @@ export class Scene3D {
     const far = dist * 0.02 + Math.abs(Math.log(c.r / pose.r)) * 0.3;
     const fl = c.fl || (c.fl = { target: new THREE.Vector3() });
     fl.target.copy(c.target);
-    Object.assign(fl, { u: 0, dur: Math.max(0.8, Math.min(1.7, 0.85 + far)), r: c.r, theta: c.theta, phi: c.phi, lift: dist > 5 ? Math.min(0.3, dist * 0.012) : 0 });
+    Object.assign(fl, { u: 0, last: 0, dur: Math.max(0.8, Math.min(1.7, 0.85 + far)), r: c.r, theta: c.theta, phi: c.phi, lift: dist > 5 ? Math.min(0.3, dist * 0.012) : 0 });
     // a long flight (between buildings, into or out of the block) sees the whole town on the way (updateView)
     fl.wide = dist > 5 || Math.abs(Math.log(c.r / pose.r)) > 0.5;
     c.flight = fl;
@@ -2157,13 +2341,15 @@ export class Scene3D {
   zoomBy(f, sx, sy) {
     const c = this.cam;
     const fitR = this.fitR || 20;
-    const nr = Math.max(2.2, Math.min(this.blockView ? (this.blockR || 60) * 1.3 : Math.max(40, fitR * 1.6), c.t.r / f));
+    // the floor's closest shot keeps a few crew in frame (CLOSE_MIN of the fitted distance); the block any distance
+    const nr = Math.max(this.blockView ? 2.2 : Math.max(2.2, fitR * CLOSE_MIN), Math.min(this.blockView ? (this.blockR || 60) * 1.3 : Math.max(40, fitR * 1.6), c.t.r / f));
     if (sx !== undefined) {
       const p = this.floorAt(sx, sy);
       if (p) c.t.target.lerp(p, Math.max(-0.5, Math.min(0.5, 1 - nr / c.t.r)));
     }
     c.t.r = nr;
     c.fitted = false;
+    if (!this.blockView) this.closeTilt();
     // zooming far out of a building leads to the block; zooming far into the block asks for the building there
     if (!this.blockView && f < 1 && nr > fitR * 1.45) {
       this.showBlock();
@@ -2179,8 +2365,18 @@ export class Scene3D {
       }
     }
   }
+  // Dolly and tilt (visual round 10): wheeling in on the floor eases the camera from the fitted tilt down toward
+  // CLOSE_PHI (about 40 degrees above the floor) by CLOSE_ZOOM x closer, so the crew's faces and eyes show up close,
+  // like a model-town game camera; wheeling back out returns to the fitted tilt. A manual orbit or tilt (drag, Q/E
+  // keys) hands the tilt to the user until the next fit (F). The camera only; heads never track it and picking is
+  // the same projection.
+  closeTilt() {
+    if (this.userTilt || this.fitPhi == null || !this.fitR) return;
+    const c = this.cam, k = Math.max(0, Math.min(1, Math.log(this.fitR / c.t.r) / Math.log(CLOSE_ZOOM)));
+    c.t.phi = lerp(this.fitPhi, Math.max(this.fitPhi, CLOSE_PHI), smoother(k));
+  }
   rotateBy(a) { this.cam.t.theta += a; this.cam.fitted = false; }
-  tiltBy(a) { this.cam.t.phi = Math.max(0.25, Math.min(1.35, this.cam.t.phi + a)); this.cam.fitted = false; }
+  tiltBy(a) { this.cam.t.phi = Math.max(0.25, Math.min(1.35, this.cam.t.phi + a)); this.cam.fitted = false; this.userTilt = true; }
   // Follow a worker: a readable medium shot of them and their room (never closer than about 0.45 of the fitted
   // distance), eased rather than locked (updateCamera).
   focusOn(id) {
@@ -2190,6 +2386,7 @@ export class Scene3D {
       const fitR = this.fitR || 30;
       this.followMode = true;
       this.cam.t.r = Math.max(fitR * 0.45, Math.min(this.cam.t.r, fitR * 0.55));
+      this.closeTilt();
       this.cam.flight = null;
       this.cam.fitted = false;
     }
@@ -2209,8 +2406,66 @@ export class Scene3D {
     for (const [k, r] of Object.entries(ROOMS)) if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) return k;
     return null;
   }
+  // Arrival (visual round 10): once per page load, on the 3D floor, the camera glides 2.2 s (wall clock, so a slow
+  // frame never stretches it) from a high three-quarter pose over the block down into the fitted hero pose while the
+  // room lamps warm up (warmK). Any pointer, wheel or key input lands it at once; prefers-reduced-motion skips it.
+  // Under automation the flight lands by ARRIVAL.dur after the page's load event at the latest (a slow first frame
+  // shortens it, and under 0.9 s left it is skipped); see startArrival.
+  prepArrival() {
+    const c = this.cam;
+    this.arrival = { t0: 0, dur: ARRIVAL.dur, r: c.t.r * ARRIVAL.r, phi: ARRIVAL.phi, theta: c.t.theta + ARRIVAL.theta, target: c.t.target.clone().add(new THREE.Vector3(0, 0, 2.5)) };
+    this.warmK = 0.25;
+    const skip = () => this.endArrival();
+    this.arrivalSkip = skip;
+    for (const ev of ['pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, skip, { capture: true, passive: true });
+    this.updateArrival();
+  }
+  startArrival() {
+    this.arrivalPending = 0;
+    const a = this.arrival, c = this.cam, now = performance.now();
+    if (!a) return;
+    if (this.blockView || !c.fitted || c.flight) { this.endArrival(); return; }
+    // People always get the whole flight from the first frame. Under automation (navigator.webdriver: screenshot
+    // tours) it must land by ARRIVAL.dur after the load event, so a shot taken a fixed time after load is the fitted
+    // pose; ?arrival=1 forces the whole flight there too (to capture it).
+    let loadT = 0;
+    try {
+      const forced = /[?&]arrival=1(&|$)/.test(location.search);
+      const nav = navigator.webdriver && !forced ? performance.getEntriesByType('navigation')[0] : null;
+      loadT = nav && nav.loadEventEnd > 0 ? nav.loadEventEnd : 0;
+    } catch { /* old browser */ }
+    const left = (loadT ? loadT + ARRIVAL.dur * 1000 : now + ARRIVAL.dur * 1000) - now;
+    this.arrivalInfo = { load: Math.round(loadT), start: Math.round(now), left: Math.round(left) }; // for the perf readout / console
+    if (left < 900) { this.endArrival(); return; }
+    a.t0 = now; a.dur = Math.min(ARRIVAL.dur, left / 1000);
+  }
+  endArrival() {
+    const a = this.arrival;
+    if (this.arrivalSkip) { for (const ev of ['pointerdown', 'wheel', 'keydown']) window.removeEventListener(ev, this.arrivalSkip, { capture: true }); this.arrivalSkip = null; }
+    this.arrivalPending = 0;
+    if (!a) return;
+    this.arrival = null;
+    this.warmK = 1;
+    const c = this.cam;
+    c.r = c.t.r; c.theta = c.t.theta; c.phi = c.t.phi; c.target.copy(c.t.target);
+    c.vr = c.vth = c.vph = 0; if (c.vt) c.vt.set(0, 0, 0);
+  }
+  updateArrival() {
+    const a = this.arrival, c = this.cam;
+    if (c.flight || this.blockView) { this.endArrival(); return; }
+    const u = a.t0 ? Math.min(1, (performance.now() - a.t0) / (a.dur * 1000)) : 0;
+    if (u >= 1) { this.endArrival(); return; }
+    // ease in and out, with most of the descent early so the last half second is a gentle settle
+    const e = 1 - Math.pow(1 - smoother(u), 1.6);
+    c.target.lerpVectors(a.target, c.t.target, e);
+    c.r = Math.exp(lerp(Math.log(a.r), Math.log(c.t.r), e));
+    c.theta = lerp(a.theta, c.t.theta, e);
+    c.phi = lerp(a.phi, c.t.phi, e);
+    this.warmK = 0.25 + 0.75 * smoother(Math.min(1, u * 1.15));
+  }
   updateCamera(rawDt) {
     const c = this.cam;
+    if (this.arrival) this.updateArrival();
     const follow = this.selected && !this.blockView && this.sims[this.focus].workers.get(this.selected);
     const following = follow && !follow.gone && this.followMode && follow.state !== 'hidden';
     if (!following && c.fitted && !c.flight && !this.blockView && this.hero && this.hero.hi - this.hero.lo > 0.01) this.heroSlide(rawDt);
@@ -2221,8 +2476,12 @@ export class Scene3D {
       c.t.target.set(LOTS[this.focus].x + X(fx), 0, LOTS[this.focus].z + Z(fy));
     }
     const fl = c.flight;
-    if (fl) {
-      fl.u = Math.min(1, fl.u + rawDt / fl.dur);
+    if (this.arrival) { /* updateArrival placed the camera */ } else if (fl) {
+      // round 10: wall-clock progress (a stall of up to 0.25 s counts), so a slow machine never drags a flight out
+      // to many seconds; the frame loop caps rawDt at 0.05 s for the sims, which made 1.7 s flights crawl at 10 fps
+      const now = performance.now(), wd = fl.last ? Math.min(0.25, (now - fl.last) / 1000) : rawDt;
+      fl.last = now;
+      fl.u = Math.min(1, fl.u + wd / fl.dur);
       // critically damped from rest to rest, with a small anticipation dip at the start
       const a = 7, cd = (x) => 1 - (1 + a * x) * Math.exp(-a * x);
       const ant = fl.u < 0.16 ? Math.sin((fl.u / 0.16) * Math.PI) * 0.018 : 0;
@@ -2243,6 +2502,9 @@ export class Scene3D {
       const vt = c.vt || (c.vt = new THREE.Vector3()), wt = following ? 4.5 : w0;
       for (const k of AXES) { const st = this.springTmp || (this.springTmp = { x: 0, v: 0 }); st.x = c.target[k]; st.v = vt[k]; this.spring(st, 'x', 'v', c.t.target[k], wt, dt); c.target[k] = st.x; vt[k] = st.v; }
     }
+    // moving: a flight, a drag, or a spring still settling (dynamic resolution reads this)
+    const vt0 = c.vt;
+    this.camMoving = !!c.flight || !!this.dragging || Math.abs(c.vr || 0) > 0.05 || Math.abs(c.vth || 0) > 0.01 || Math.abs(c.vph || 0) > 0.01 || (!!vt0 && vt0.lengthSq() > 0.0025) || !!this.arrival;
     const sp = Math.sin(c.phi), cp = Math.cos(c.phi);
     this.camera.position.set(c.target.x + c.r * sp * Math.sin(c.theta), c.target.y + c.r * cp, c.target.z + c.r * sp * Math.cos(c.theta));
     this.camera.lookAt(c.target);
@@ -2297,12 +2559,13 @@ export class Scene3D {
       if (drag) {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
         drag.travel = Math.max(drag.travel, Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0));
-        if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+        if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; this.dragging = true; }
         if (!drag.moved) return;
         const c = this.cam;
         if (drag.orbit) {
           c.t.theta -= dx * 0.006;
           c.t.phi = Math.max(0.25, Math.min(1.35, c.t.phi - dy * 0.005));
+          this.userTilt = true;
         } else {
           const scale = (c.r * 2 * Math.tan((this.camera.fov * Math.PI) / 360)) / this.ch;
           const right = this.tmpV.set(Math.cos(c.theta), 0, -Math.sin(c.theta));
@@ -2338,6 +2601,7 @@ export class Scene3D {
         else this.opts.onPick && this.opts.onPick(id);
       }
       drag = null;
+      this.dragging = false;
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
@@ -2367,7 +2631,7 @@ export class Scene3D {
   // pops while the camera travels); city.js decides what that means (setView is optional, hence the guard). Closed
   // shells whose box (walls, roof, mast and truck run) is outside the camera frustum are hidden whole.
   updateView() {
-    const key = this.blockView || (this.cam.flight && this.cam.flight.wide) ? 'block' : 'floor';
+    const key = this.blockView || this.arrival || (this.cam.flight && this.cam.flight.wide) ? 'block' : 'floor';
     if (key !== this.viewKey || this.shown !== this.viewShown || this.focus !== this.viewFocus) {
       this.viewKey = key; this.viewShown = this.shown; this.viewFocus = this.focus;
       if (key === 'block') this.city.setView?.('block'); else this.city.setView?.('floor', this.shown);
@@ -2396,7 +2660,9 @@ export class Scene3D {
     const cur = this.tiltAmt || 0;
     this.tiltAmt = this.blockView && this.post ? Math.min(fl ? smoother(fl.u) : 1, cur + rawDt / 0.6) : Math.max(0, cur - rawDt / 0.35);
     const fcur = this.floorTilt || 0;
-    const fwant = !this.blockView && this.post && TIERS[this.quality].floorTilt && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT : 0;
+    // round 10: it fades out as the camera dollies in (a close-up is all slab, and faces must stay sharp)
+    const near = this.fitR ? Math.max(0, Math.min(1, (this.cam.r / this.fitR - 0.55) / 0.3)) : 1;
+    const fwant = !this.blockView && this.post && TIERS[this.quality].floorTilt && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT * near : 0;
     this.floorTilt = fwant > fcur ? Math.min(fwant, fcur + (rawDt / 0.8) * FLOOR_TILT) : Math.max(fwant, fcur - rawDt / 0.35);
     if (!this.post) return;
     const block = this.tiltAmt >= this.floorTilt;
@@ -2416,19 +2682,30 @@ export class Scene3D {
     } else {
       // the slab's back wall tops and front edge where they are on screen (round 8: the yawed hero shot runs the
       // outer rooms off the sides, and an off-screen corner would widen the band into the street above)
-      const l = LOTS[this.shown];
-      for (let i = 0; i <= 12; i++) {
-        const x = l.x + X(-20 + (i / 12) * (W + 40));
-        for (let k = 0; k < 2; k++) {
-          v.set(x, k ? 0 : WALL_H + 0.25, l.z + (k ? Z(H + 20) : Z(-20))).project(this.camera);
-          if (v.z < 1 && Math.abs(v.x) <= 1.05) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+      // Round 10: each edge is clipped to the panel's sides (where it crosses x = +-1 the crossing counts), so a yawed
+      // shot whose front edge runs off the right side low still keeps every room in the sharp band.
+      const l = LOTS[this.shown], N = 24;
+      for (let k = 0; k < 2; k++) {
+        let px = 0, py = 0, pin = false; // pin: the previous point is in front of the camera
+        for (let i = 0; i <= N; i++) {
+          v.set(l.x + X(-20 + (i / N) * (W + 40)), k ? 0 : WALL_H + 0.25, l.z + (k ? Z(H + 20) : Z(-20))).project(this.camera);
+          if (v.z >= 1) { pin = false; continue; }
+          if (Math.abs(v.x) <= 1) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+          // the part of the segment from the last point that lies between the panel's sides (it may span both)
+          if (pin && px !== v.x) {
+            for (const ex of [-1, 1]) {
+              const f = (ex - px) / (v.x - px);
+              if (f > 0 && f < 1) { const yy = py + f * (v.y - py); y0 = Math.min(y0, yy); y1 = Math.max(y1, yy); }
+            }
+          }
+          px = v.x; py = v.y; pin = true;
         }
       }
     }
     if (y0 > y1) return;
     // NDC -> uv; a little room around the roofs (or the slab), a gentle ramp to full blur
     if (block) this.post.setBand(Math.max(0, (y0 + 1) / 2 - 0.03), Math.min(1, (y1 + 1) / 2 + 0.02), 0.28);
-    else this.post.setBand(Math.max(0, (y0 + 1) / 2 - 0.02), Math.min(1, (y1 + 1) / 2 + 0.015), 0.2);
+    else this.post.setBand(Math.max(0, (y0 + 1) / 2 - 0.035), Math.min(1, (y1 + 1) / 2 + 0.03), 0.22);
   }
 
   // The open floor of the shown building: machines, lights, truck, crew and effects.
@@ -2442,6 +2719,8 @@ export class Scene3D {
         const r = ROOMS.office;
         FX.confettiShower(this.bits, X(r.x + 40), X(r.x + r.w - 40), Z(r.y + 30), Z(r.y + r.h - 40), 1.7, this.quality === 'high' ? 60 : 30, rawDt);
       }
+      // dust motes in the lamp light on a quiet floor (round 10): looks only, fx.js's own random
+      this.dustMotes(rawDt);
       this.sparks.update(rawDt * this.speed);
       this.bits.update(rawDt * this.speed);
     }
@@ -2449,9 +2728,9 @@ export class Scene3D {
     // light pools + wall trims
     for (const [k, pool] of Object.entries(this.pools)) {
       const v = L[k] || 0;
-      const a = this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.x * 3) * 0.06) + v * 0.3;
+      const a = (this.warmK ?? 1) * (this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.x * 3) * 0.06) + v * 0.3);
       this.poolMesh.setColorAt(pool.i, this.poolColor.copy(this.poolRest).lerp(pool.tint, Math.min(0.85, v)).multiplyScalar(a));
-      if (this.wallTops[k]) this.wallTops[k].emissiveIntensity = 0.15 + v * 0.6; // a busy room's wall caps glow, softly (1.2 read as a neon frame)
+      if (this.capGlowIdx && this.capGlowIdx[k] != null) this.capMat.userData.capU.uCapGlow.value[this.capGlowIdx[k]] = 0.15 + v * 0.6; // a busy room's wall caps glow, softly (1.2 read as a neon frame)
     }
     this.poolMesh.instanceColor.needsUpdate = true;
     // archive
@@ -2464,12 +2743,23 @@ export class Scene3D {
       const ph = (t * 0.7 + i / 3) % 1;
       w.scale.setScalar(0.4 + ph * 2.2);
       w.material.opacity = (1 - ph) * L.antenna * 0.55;
+      w.visible = w.material.opacity > 0.004; // no draw while the dish is quiet
     });
     for (const m of this.radioScreens) { m.emissiveIntensity = 0.25 + L.antenna * 1.6; if (m.emissiveMap) m.emissiveMap.offset.x = (t * (0.1 + L.antenna)) % 1; }
     // office screens follow the foreman
     const f = this.foreman;
     const fActive = f.state !== 'idle';
-    this.officeScreens.forEach((s, i) => { s.material.emissiveIntensity = fActive ? 0.8 + Math.sin(t * 9 + i) * 0.25 : 0.3; s.material.emissive.set(fActive && i === 1 ? '#e2bd6a' : '#8fb3ff'); s.material.emissiveMap.offset.y = fActive ? (t * 0.5) % 1 : 0; });
+    const fQuiet = !fActive && this.sim.shift.state !== 'running';
+    this.officeScreens.forEach((s, i) => {
+      if (fQuiet) {
+        // the Foreman's monitors idle on a slow screensaver: drifting pastel, soft breathing, lines creeping by
+        s.material.emissive.setHSL((0.6 + Math.sin(t * 0.04 * TAU + i * 1.9) * 0.1 + 1) % 1, 0.5, 0.64);
+        s.material.emissiveIntensity = 0.32 + Math.sin(t * 0.5 + i * 2.1) * 0.08;
+        s.material.emissiveMap.offset.y = (t * 0.03 + i * 0.3) % 1;
+        return;
+      }
+      s.material.emissiveIntensity = fActive ? 0.8 + Math.sin(t * 9 + i) * 0.25 : 0.3; s.material.emissive.set(fActive && i === 1 ? '#e2bd6a' : '#8fb3ff'); s.material.emissiveMap.offset.y = fActive ? (t * 0.5) % 1 : 0;
+    });
     // inbox pile: a report joins it when its parcel lands (reports still in the air are not on it yet), and the pile
     // squashes and bounces for a moment
     const pile = Math.max(0, Math.min(this.inboxCount - (this.arcFx ? this.arcFx.pending('report') : 0), 12));
@@ -2532,13 +2822,23 @@ export class Scene3D {
     // lobby clock
     this.anim.clockHand.rotation.z = -t * 0.8;
     // pod screens light up in the occupant's color
-    const occ = new Map();
+    const occ = new Map(), quiet = this.sim.shift.state !== 'running';
     for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && w.hasDesk !== false && w.desk < DESKS.length) occ.set(w.desk, w);
+    // merged screens (deskScreenMesh: colour x strength per screen in vertex colours) or the basic build's own materials
     this.deskScreens.forEach((d, i) => {
-      const w = occ.get(i);
-      if (w) { d.mat.emissive.set(w.color); d.mat.emissiveIntensity = w.state === 'think' ? 1.2 + Math.sin(t * 6) * 0.3 : 0.55; }
-      else { d.mat.emissive.set('#8fb3ff'); d.mat.emissiveIntensity = 0.08; }
+      const w = occ.get(i), c = d.mat ? d.mat.emissive : d.color;
+      let k;
+      if (w) { c.set(w.color); k = w.state === 'think' ? 1.2 + Math.sin(t * 6) * 0.3 : 0.55; }
+      else if (quiet) {
+        // screensaver on an empty floor (round 10): a slow pastel drift and breathing, each desk on its own phase
+        const ph = t * 0.05 + i * 0.17;
+        c.setHSL((0.58 + Math.sin(ph * TAU) * 0.12 + 1) % 1, 0.55, 0.62);
+        k = 0.16 + Math.sin(t * 0.6 + i * 1.3) * 0.05;
+      } else { c.set('#8fb3ff'); k = 0.08; }
+      if (d.mat) d.mat.emissiveIntensity = k; else d.k = k;
     });
+    if (this.dsMat) this.dsMat.emissiveMap.offset.y = quiet ? (t * 0.02) % 1 : 0;
+    this.paintDeskScreens();
     // truck
     const tr = this.truck;
     this.truckG.position.x = X(ROOMS.dock.x + ROOMS.dock.w + 8 + tr.x);
@@ -2547,7 +2847,8 @@ export class Scene3D {
     // lamps flicker a touch at night
     // room lights breathe a touch at night and brighten with their station's work
     const P = RL.uRLPos.value, night = this.themeName === 'night';
-    this.roomLamps.forEach((l, i) => { P[i].w = this.T.lampI * ((night ? 0.96 + Math.sin(t * 1.3 + i * 7) * 0.025 : 1) + (L[l.key] || 0) * 0.35); });
+    const wk = this.warmK ?? 1;
+    this.roomLamps.forEach((l, i) => { P[i].w = wk * this.T.lampI * ((night ? 0.96 + Math.sin(t * 1.3 + i * 7) * 0.025 : 1) + (L[l.key] || 0) * 0.35); });
     this.decor?.update?.(rawDt, t);
     this.renderCapsules();
     this.renderArcs(rawDt * this.speed);
@@ -2586,7 +2887,7 @@ export class Scene3D {
     const t = this.time, dt = this.animT == null ? 0 : Math.max(0, Math.min(0.1, t - this.animT));
     this.animT = t;
     const k = this.charScale;
-    let alive = 0;
+    let alive = 0, nb = 0;
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
@@ -2601,9 +2902,13 @@ export class Scene3D {
       P.root.rotation.y = w.face;
       setCarry(P, w.carry);
       animateWorker(P, v.anim, w, t, dt, k);
+      // a display-only turn on the spot (axoanim's reading turn in the Archive); the sim heading is untouched
+      if (v.anim.turn) P.root.rotation.y = w.face + v.anim.turn;
       if (P.hat.userData.blink) P.hat.userData.blink.material.emissiveIntensity = Math.sin(t * 6) > 0 ? 2.5 : 0.4;
       if (P.beam) P.beam.visible = w.state === 'work' && !w.path.length;
       const selected = w.id === this.selected, sel = selected || w.id === this.hover;
+      // round 10: the crew's contact shadows draw as one instanced mesh (blobInstance), not one draw each
+      if (P.blob) nb = this.blobInstance(P, nb);
       P.ring.visible = sel;
       if (sel) {
         // gold only when selected; the worker's own colour on hover; a slow soft pulse
@@ -2611,9 +2916,34 @@ export class Scene3D {
         P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
       }
     }
+    if (this.blobs) { this.blobs.count = nb; this.blobs.visible = nb > 0; if (nb) this.blobs.instanceMatrix.needsUpdate = true; }
     // the whole crew has clocked out: the shift is done, a gentle confetti shower over the Foreman's office
-    if (this.aliveSim === this.sim && this.lastAlive > 0 && alive === 0 && this.sim.order.length && this.sim.shift.state !== 'failed') this.shower = 2;
+    if (this.aliveSim === this.sim && this.lastAlive > 0 && alive === 0 && this.sim.order.length && this.sim.shift.state !== 'failed') {
+      this.shower = 2.4;
+      // the Foreman's cheer hop (axoanim cheerT) with a puff of paper over his desk
+      if (this.foremanAnim) this.foremanAnim.cheerT = 0;
+      if (this.sparks && FX.cheerBurst) FX.cheerBurst(this.bits, this.sparks, X(FOREMAN_POS.x), 1.35, Z(FOREMAN_POS.y + FOREMAN_DY));
+    }
     this.aliveSim = this.sim; this.lastAlive = alive;
+  }
+  // One worker's contact shadow into the shared instanced mesh (built from the first worker's blob, which shares its
+  // geometry and material with every crew blob in axo3d.js). The worker's own blob mesh is hidden; its pose (the
+  // squash axoanim gives it) is copied through root x blob.
+  blobInstance(P, i) {
+    if (!this.blobs) {
+      if (P.blob.material.userData.shared === false) return i;
+      const m = new THREE.InstancedMesh(P.blob.geometry, P.blob.material, 40);
+      m.frustumCulled = false; m.renderOrder = P.blob.renderOrder; m.castShadow = false; m.receiveShadow = false;
+      m.count = 0;
+      this.floor.add(m);
+      this.blobs = m;
+      this.blobM = new THREE.Matrix4();
+    }
+    if (i >= 40) return i;
+    P.blob.visible = false;
+    P.root.updateMatrix(); P.blob.updateMatrix();
+    this.blobs.setMatrixAt(i, this.blobM.multiplyMatrices(P.root.matrix, P.blob.matrix));
+    return i + 1;
   }
   // One cheap effect per story moment, each fired once per worker: stepping in at the street door, finishing (a
   // star and a check over the head), clocking out (a warm glow where the door swings). Errors come through
@@ -2624,7 +2954,10 @@ export class Scene3D {
     if (v.fxInit !== true) { v.fxInit = true; v.popped = (w.appear || 0) > 0.05 || w.state !== 'hidden'; v.finished = !!w.doneQueued && !(cur && cur.kind === 'deliver' && !cur.dropped); v.out = !!(cur && cur.kind === 'exit' && w.alpha < 1); }
     if (!v.popped && w.state !== 'hidden') {
       v.popped = true;
-      if (!w.parent) FX.popConfetti(this.bits, this.sparks, X(LOBBY_GATE.x - 46), 0.42, Z(LOBBY_GATE.y), 8);
+      if (!w.parent) {
+        FX.popConfetti(this.bits, this.sparks, X(LOBBY_GATE.x - 46), 0.42, Z(LOBBY_GATE.y), 8);
+        if (FX.doorSpill) FX.doorSpill(this.sparks, X(LOBBY_GATE.x - 40), 0.3, Z(LOBBY_GATE.y));
+      }
     }
     if (!v.finished && cur && cur.kind === 'deliver' && cur.dropped) {
       v.finished = true;
@@ -2655,6 +2988,21 @@ export class Scene3D {
     if (sel) P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
   }
 
+  // A few dust motes drifting under the room lamps while no shift runs (fx.js dustMote; Low tier: none). They are
+  // counted here and never pass FX.MOTE_MAX; spawn points are the room lamps and pendant pools.
+  dustMotes(dt) {
+    if (!FX.dustMote || this.quality === 'low' || this.sim.shift.state === 'running' || this.blockView || REDUCED_MOTION) return;
+    // one every 0.6 s, each lives at most 9 s: never more than 15 at once (FX.MOTE_MAX 16)
+    const now = this.time;
+    if (now < (this.moteNext || 0) && now > (this.moteNext || 0) - 1) return;
+    this.moteNext = now + (9 / FX.MOTE_MAX) * 1.07;
+    const lamps = this.roomLamps;
+    if (!lamps || !lamps.length) return;
+    const r = FX.rnd, l = lamps[(r() * lamps.length) | 0], R = ROOMS[l.key];
+    if (!R) return;
+    const cx = X(R.x + R.w / 2), cz = Z(R.y + R.h / 2);
+    FX.dustMote(this.sparks, cx + (r() - 0.5) * R.w * S * 0.6, 0.25 + r() * 0.45, cz + (r() - 0.5) * R.h * S * 0.5);
+  }
   // Project a point of the open floor (floor-local meters) to overlay pixels. Null when off-screen/behind.
   proj(x, y, z) { return this.projWorld(x + this.ox, y, z + this.oz); }
   projWorld(x, y, z) {

@@ -988,7 +988,7 @@ export function buildDecor(scene) {
   const printMat = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.55, metalness: 0, emissive: '#ffffff', emissiveMap: atlas, emissiveIntensity: th0.emissive });
   const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: th0.paint, roughness: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const fab = assetMaps('fabric', 1);
-  const matMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: fab.map, normalMap: fab.normalMap, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: fab.roughnessMap, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const matMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: fab.map || null, normalMap: fab.normalMap || null, normalScale: new THREE.Vector2(0.7, 0.7), roughnessMap: fab.roughnessMap || null, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const handMat = new THREE.MeshStandardMaterial({ color: th0.ink, roughness: 0.5 });
   const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.wainscot, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   // visual round 8 materials: clutter (vertex colour x baked AO, casts), pendant shades and their lit lips (not room
@@ -1002,6 +1002,27 @@ export function buildDecor(scene) {
   const winTex = windowTex();
   const winOutMat = new THREE.MeshStandardMaterial({ color: th0.winOut[0], emissive: '#ffffff', emissiveMap: winTex, emissiveIntensity: th0.winOut[1], roughness: th0.winOut[2], metalness: th0.winOut[3], polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   for (const m of [shadeMat, winOutMat]) m.userData.roomLit = true; // keep scene3d's room light off them
+  // Pendant sway (visual round 10): shades, lips and cords swing a hair (about 2 degrees, under 3 cm at the shade)
+  // about their ceiling point, each lamp on its own slow phase from where it hangs. Vertex shader only, no state;
+  // everything below PEND_LO (the rest of the merged batches) stays put.
+  const sway = { value: 0 };
+  const swayPatch = (m) => {
+    const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+    m.onBeforeCompile = function (sh, r) {
+      if (prev) prev.call(this, sh, r);
+      sh.uniforms.uSway = sway;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uSway;').replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          float hang = clamp( ( 1.75 - transformed.y ) / 0.85, 0.0, 1.0 ) * step( 0.8, transformed.y );
+          float ph = transformed.x * 0.9 + transformed.z * 1.3; // smooth across one lamp (0.15 rad at most), different lamp to lamp
+          transformed.x += sin( uSway * 0.9 + ph ) * 0.024 * hang;
+          transformed.z += sin( uSway * 0.7 + ph * 1.3 ) * 0.016 * hang;
+        }`);
+    };
+    m.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + '|sway'; };
+    m.needsUpdate = true;
+  };
+  swayPatch(shadeMat); swayPatch(cordMat);
 
   // Take each room's lamp like everything else on the floor. scene3d.js patches every material in the world with its
   // room light (roomLit) before merging; when decor is built after that pass (or from the console), borrow the same
@@ -1517,7 +1538,7 @@ export function buildDecor(scene) {
     meshes: out,
     stats,
     plaques,
-    update(dt) { acc += dt || 0; if (acc > 0.5) { acc = 0; setHands(); } },
+    update(dt, t) { acc += dt || 0; sway.value += dt || 0; if (acc > 0.5) { acc = 0; setHands(); } },
     applyTheme(name) {
       const th = THEME[name] || THEME.night;
       theme = th;

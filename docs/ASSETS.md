@@ -36,9 +36,9 @@ installed with `pip --target` into the local cf-tools folder.
 | `public/assets/icons/css/*.svg` (chevron-down, folder, check, search) | same | same | MIT | single icons for CSS `mask-image` (a mask cannot point into a sprite), black fill |
 | `public/assets/icons/LICENSE.txt` | https://github.com/phosphor-icons/core/blob/main/LICENSE | Phosphor Icons | MIT text | none |
 
-Original, no third-party source: `public/logo.svg` (visual round 5 redraw: an axolotl peeking over a sawtooth-roof
-factory, gold on indigo) and `public/claude-factory.ico` rendered from it at 16 to 256 px
-(`cf-tools/scripts/icons/make-ico.mjs`, PNG-in-ICO); the empty-state illustration is inline SVG in `index.html`.
+Original, no third-party source: `public/logo.svg` (visual round 10 redraw: five shapes, a dusk squircle, a front-on
+axolotl head, three round gill stalks a side and the Foreman's gold crown; reads at 16 px) and
+`public/claude-factory.ico` rendered from it at 16, 24, 32, 48, 64, 128 and 256 px with headless Chrome (PNG-in-ICO); the empty-state illustration is inline SVG in `index.html`.
 
 ## Environment maps
 

@@ -126,13 +126,17 @@ function build(spec, tier = 'L') {
   if (parts.beam) parts.beam.visible = false;
   if (parts.setEyes) parts.setEyes(true);
   const face = spec.face || 'neutral';
-  if (typeof parts.setFace === 'function') { try { parts.setFace(face); } catch { /* older model without that face */ } }
+  // 'sleep' (visual round 10, the empty Crew panel's ghosts): the neutral face with the eyes shut
+  if (typeof parts.setFace === 'function') { try { parts.setFace(face === 'sleep' ? 'neutral' : face); } catch { /* older model without that face */ } }
   else if (face === 'sad' && parts.setMood) parts.setMood(true);
+  if (face === 'sleep' && parts.setEyes) parts.setEyes(false);
   if (parts.setGills) parts.setGills(0.6, 0.08);
   const P = POSE[tier] || POSE.L;
   parts.root.rotation.y = P.root;
   if (parts.head) parts.head.rotation.y = P.head;
-  if (spec.wave && parts.arms && parts.arms[1]) parts.arms[1].piv.rotation.set(-0.3, 0, 2.3);
+  // wave (visual round 10): the right arm up and out beside the head, the hand turned toward the viewer (the exit
+  // wave of axoanim.js held at its top)
+  if (spec.wave && parts.arms && parts.arms[1]) parts.arms[1].piv.rotation.set(-1.15, 0, 1.25);
   return parts;
 }
 function dropParts(parts) {
@@ -363,7 +367,7 @@ function decorate(g, px, spec, art, th, fx) {
 // The 3D render of one look (morph, hat, face, suit) at one tier: transparent, shared by every size and theme.
 const ART = { S: 128, M: 176, L: 256 };
 const FITS = new Map(); // shape key -> framing
-const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier].join('|');
+const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier, spec.wave ? 'w' : ''].join('|');
 const stats = { looks: 0, ms: 0, max: 0, first: 0, firstMs: 0, split: [] };
 export function portraitFits() { return Object.fromEntries([...FITS].map(([k, f]) => [k, { head: f.head, eye: f.eye, why: f.why }])); }
 export function portraitStats() { return { ...stats, pending: waiting.size, warm }; }
@@ -405,7 +409,7 @@ const cache = new Map(); // look + tier + size + theme + fx -> finished canvas
 const waiting = new Map(); // art key -> { spec, tier, canvases: Set } (renders still to do)
 const tracked = new Set(); // canvases painted since the last regen, for theme switches
 const tierOf = (spec, size) => (spec.bare ? 'L' : size < 40 ? 'S' : 'M');
-const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, gen].join('|');
+const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, spec.wave ? 'w' : '', gen].join('|');
 const artKey = (spec, tier) => lookOf(spec) + '|' + tier;
 
 function blit(canvas, img) {
@@ -512,7 +516,7 @@ function heroFrame(now) {
   if (p.bob) p.bob.position.y = Math.sin(t * 1.6) * 0.004;
   if (p.setGills) p.setGills(t * 2.2, 0.12);
   if (p.setEyes) p.setEyes(t % 4.2 > 0.12);
-  if (h.spec.wave && p.arms && p.arms[1]) p.arms[1].piv.rotation.set(-0.3, 0, 2.2 + Math.sin(t * 3) * 0.18);
+  if (h.spec.wave && p.arms && p.arms[1]) p.arms[1].piv.rotation.set(-0.55, 0.3 + Math.sin(t * 3) * 0.3, 1.75 + Math.sin(t * 3) * 0.15);
   const M = morphOf(h.spec.morph);
   st.lights.rim.color.set(mixHex(RIM_DEFAULT, M.ui || M.body, 0.35));
   st.renderer.setSize(pw, ph, false);
