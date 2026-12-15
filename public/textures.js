@@ -60,18 +60,20 @@ const SURFACES = {
     const big = fbm(3, 4, 5), grit = fbm(9, 64, 2);
     const h = (u, v) => 0.55 * big(u, v) + 0.45 * grit(u, v);
     return {
-      color: (u, v) => { const k = 222 + (big(u, v) - 0.5) * 50 + (grit(u, v) - 0.5) * 26; return [k, k, k - 2]; },
-      height: h, rough: (u, v) => 175 + (big(u, v) - 0.5) * 70,
-      extra(g) { g.strokeStyle = 'rgba(60,60,60,0.22)'; g.lineWidth = 1; const r = rng(5); for (let i = 0; i < 5; i++) { let x = r() * n, y = r() * n; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 40; y += (r() - 0.3) * 30; g.lineTo(x, y); } g.stroke(); } },
+      color: (u, v) => { const k = 226 + (big(u, v) - 0.5) * 22 + (grit(u, v) - 0.5) * 8; return [k, k, k - 2]; },
+      height: (u, v) => 0.5 + (h(u, v) - 0.5) * 0.4, rough: (u, v) => 205 + (big(u, v) - 0.5) * 30,
+      extra(g) { g.strokeStyle = 'rgba(60,60,60,0.07)'; g.lineWidth = 1; const r = rng(5); for (let i = 0; i < 5; i++) { let x = r() * n, y = r() * n; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 9; k++) { x += (r() - 0.5) * 40; y += (r() - 0.3) * 30; g.lineTo(x, y); } g.stroke(); } },
     };
   },
-  // floor tiles: 4x4 tiles with grout lines and per-tile tone
+  // floor tiles: 3x3 soft glazed squares with rounded corners, thin pale grout and a gentle per-tile tone
   tile(n) {
-    const grit = fbm(21, 32, 3), r = rng(4), tone = Array.from({ length: 16 }, () => (r() - 0.5) * 18);
-    const grout = (u, v) => { const fu = (u * 4) % 1, fv = (v * 4) % 1; const e = Math.min(fu, 1 - fu, fv, 1 - fv); return e < 0.018 ? 0 : e < 0.035 ? (e - 0.018) / 0.017 : 1; };
+    const big = fbm(21, 3, 3), r = rng(4), tone = Array.from({ length: 9 }, () => (r() - 0.5) * 7);
+    // signed distance to the edge of a rounded square tile (0 at the grout line, 0.5 in the middle)
+    const edge = (u, v) => { const fu = (u * 3) % 1, fv = (v * 3) % 1; const dx = Math.max(0, 0.11 - Math.min(fu, 1 - fu)), dy = Math.max(0, 0.11 - Math.min(fv, 1 - fv)); return Math.min(fu, 1 - fu, fv, 1 - fv) - (dx && dy ? Math.hypot(dx, dy) - Math.min(dx, dy) : 0); };
+    const grout = (u, v) => { const e = edge(u, v); return e < 0.012 ? 0 : e < 0.04 ? ((e - 0.012) / 0.028) ** 0.7 : 1; };
     return {
-      color: (u, v) => { const t = tone[((v * 4) | 0) * 4 + ((u * 4) | 0)], gr = grout(u, v); const k = (236 + t + (grit(u, v) - 0.5) * 16) * (0.62 + 0.38 * gr); return [k, k, k]; },
-      height: (u, v) => 0.25 + 0.65 * grout(u, v) + (grit(u, v) - 0.5) * 0.1, rough: (u, v) => (grout(u, v) < 1 ? 235 : 120 + (grit(u, v) - 0.5) * 50),
+      color: (u, v) => { const t = tone[((v * 3) | 0) * 3 + ((u * 3) | 0)], gr = grout(u, v); const k = (234 + t + (big(u, v) - 0.5) * 6) * (0.86 + 0.14 * gr); return [k, k, k]; },
+      height: (u, v) => 0.35 + 0.5 * grout(u, v), rough: (u, v) => (grout(u, v) < 1 ? 235 : 175 + (big(u, v) - 0.5) * 20),
     };
   },
   // wood planks: long boards, grain lines, seams
@@ -98,20 +100,28 @@ const SURFACES = {
       height: (u, v) => 0.2 + 0.6 * mortar(u, v) + (grit(u, v) - 0.5) * 0.25, rough: () => 215,
     };
   },
-  // smooth painted plaster: soft trowel blotches, barely any relief
+  // smooth painted plaster: near flat, only a very faint large-scale trowel tone (no visible noise from the camera)
   plaster(n) {
-    const big = fbm(47, 3, 4), fine = fbm(48, 48, 2);
+    const big = fbm(47, 2, 2);
     return {
-      color: (u, v) => { const k = 236 + (big(u, v) - 0.5) * 16 + (fine(u, v) - 0.5) * 7; return [k, k, k - 1]; },
-      height: (u, v) => 0.5 + (big(u, v) - 0.5) * 0.5 + (fine(u, v) - 0.5) * 0.12, rough: (u, v) => 205 + (big(u, v) - 0.5) * 30,
+      color: (u, v) => { const k = 238 + (big(u, v) - 0.5) * 6; return [k, k, k - 1]; },
+      height: (u, v) => 0.5 + (big(u, v) - 0.5) * 0.06, rough: (u, v) => 215 + (big(u, v) - 0.5) * 10,
     };
   },
-  // brushed metal: streaks along u
+  // brushed metal (trim, posts, pipes): near flat and isotropic, so it never streaks on a stretched face
   brushed(n) {
-    const streak = fbm(51, 2, 3), fine = fbm(52, 128, 1);
+    const big = fbm(51, 2, 2);
     return {
-      color: (u, v) => { const k = 225 + (streak(u * 0.02, v) - 0.5) * 30 + (fine(u * 0.05, v) - 0.5) * 30; return [k, k, k]; },
-      height: (u, v) => 0.5 + (fine(u * 0.05, v) - 0.5) * 0.4, rough: (u, v) => 95 + (streak(u * 0.02, v) - 0.5) * 50,
+      color: (u, v) => { const k = 232 + (big(u, v) - 0.5) * 8; return [k, k, k]; },
+      height: () => 0.5, rough: (u, v) => 190 + (big(u, v) - 0.5) * 16,
+    };
+  },
+  // satin paint (furniture bodies, cabinets, wall caps): flat colour, matte, a whisper of large tone
+  satin(n) {
+    const big = fbm(55, 2, 2);
+    return {
+      color: (u, v) => { const k = 236 + (big(u, v) - 0.5) * 5; return [k, k, k]; },
+      height: () => 0.5, rough: (u, v) => 232 + (big(u, v) - 0.5) * 10,
     };
   },
   // asphalt: dark speckled aggregate
@@ -138,6 +148,31 @@ const SURFACES = {
     };
   },
 };
+
+// CC0 photo maps from ambientCG, prepared by cf-tools (see public/assets/tex/LICENSE.txt): a near-grey colour map
+// (the material colour still sets the hue), and optional normal and roughness maps squeezed into a matte range.
+const ASSET_MAPS = { wood: 'cr', plaster: 'n', fabric: 'cnr' };
+const assetCache = new Map();
+let loader = null;
+export function assetMaps(name, rx, ry = rx) {
+  const key = `${name}@${rx}x${ry}`;
+  if (assetCache.has(key)) return assetCache.get(key);
+  loader = loader || new THREE.TextureLoader();
+  const out = {}, has = ASSET_MAPS[name] || '';
+  const one = (suffix, srgb) => {
+    const t = loader.load(`assets/tex/${name}_${suffix}.webp`);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.anisotropy = 8;
+    return t;
+  };
+  if (has.includes('c')) out.map = one('c', true);
+  if (has.includes('n')) out.normalMap = one('n', false);
+  if (has.includes('r')) out.roughnessMap = one('r', false);
+  assetCache.set(key, out);
+  return out;
+}
 
 const cache = new Map();
 // surface('concrete') -> { map, bumpMap, roughnessMap } THREE textures (shared; clone() them to change repeat)

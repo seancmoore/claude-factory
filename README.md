@@ -237,4 +237,6 @@ Issues and pull requests are welcome. Some ideas: new rooms or machines, more ha
 
 MIT. Three.js is bundled under its own MIT license in `public/vendor/`.
 
+Art assets come from Poly Haven, ambientCG and Kenney (CC0), the Inter typeface (SIL OFL) and the three.js examples (MIT); every file, its author and licence are listed in [docs/ASSETS.md](docs/ASSETS.md).
+
 Claude Factory is an independent project and isn't affiliated with or endorsed by Anthropic.

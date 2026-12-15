@@ -1,0 +1,15 @@
+public/assets/models/city.glb
+
+Baked from Kenney game assets (https://kenney.nl), all released under Creative Commons Zero (CC0 1.0,
+https://creativecommons.org/publicdomain/zero/1.0/). Author: Kenney Vleugels (Kenney.nl).
+
+Pack                     URL                                          Models used
+City Kit (Commercial)    https://kenney.nl/assets/city-kit-commercial low-detail-building-a, b, c, d, f, h, k, wide-a
+City Kit (Suburban)      https://kenney.nl/assets/city-kit-suburban   building-type-a, c, j
+Nature Kit               https://kenney.nl/assets/nature-kit          tree_default, tree_fat, tree_detailed, tree_pineRoundC,
+                                                                      plant_bushLarge, plant_bushDetailed
+Car Kit                  https://kenney.nl/assets/car-kit             taxi
+
+What changed: each model merged into one mesh, the palette texture and material colours baked into vertex colours
+(no textures), small window panes tagged in a _GLOW attribute, centred on x/z with the base at y = 0, then welded,
+deduplicated, pruned and quantised with glTF-Transform. Baked by cf-tools/bake-city.mjs (outside the repo).

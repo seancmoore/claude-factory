@@ -10,6 +10,9 @@ seeded demos, catch-up stepping, and the planned-walk floor where nobody phases 
 Round 4 (2026-12-09): three buildings on one block. Up to three shifts each get their own floor (one `FloorSim` per
 building in each scene); the focused building is drawn in full, the other two are closed shells.
 
+Art direction: `docs/ART_BIBLE.md` is binding for every visual change (palette, light, shape, characters, assets,
+performance); every third-party file is listed in `docs/ASSETS.md` (source, author, licence, what changed).
+
 ## Run
 - `npm start` (bin/claude-factory.js) starts the server and opens the browser. `npm test` runs node:test suites.
 - Windows: `scripts/launch-windows.ps1` (desktop shortcut "Claude Factory") starts it hidden + Chrome `--app`.
@@ -67,6 +70,25 @@ building in each scene); the focused building is drawn in full, the other two ar
   (status: free/running/waiting/done/failed), `opts.onBuilding(i)` (a building was clicked or zoomed into),
   `opts.onBlock()` (the scene went to the block view by itself). Still true inside every building: nobody comes within
   `CLEAR`, `squeezes` is 0, and heads never track the camera.
+- Assets: `public/assets/<area>/` (`env/` HDRI-derived environment maps, `tex/` webp textures, `models/` GLB,
+  `fonts/` Inter woff2 + OFL). Three.js addons are vendored unchanged at r187 in `public/vendor/addons/<folder>/` with
+  their bare `'three'` import rewritten to a relative path to `public/vendor/three.module.js` (no import map, no build
+  step; see its README). Post-processing (`public/post.js`: AO, bloom, grade) runs on high quality only; low quality
+  renders without post and must look the same palette-wise. Add every new file to `docs/ASSETS.md` and to the merged
+  `public/assets/CREDITS.md` (one section per area; builders must not leave per-workstream `CREDITS-*.md` behind).
+  Loaders: `city.js` lazy-imports `GLTFLoader` + `BufferGeometryUtils` and loads `assets/models/city.glb` once (Kenney
+  CC0, baked to vertex colours, smooth normals at load); `textures.js` loads `assets/tex/<name>_{c,n,r}.webp`;
+  `scene3d.js` `ENV_FILES` holds the night/day environment jpgs (fill light only, never a visible sky). Asset prep
+  scripts live outside the repo in a local `cf-tools` folder. Keep shipped assets small (round 1 total about 1 MB).
+  Known perf gap after visual round 1: rush hour on the 3D floor reads about 9 to 16 fps headless at ~490k triangles
+  and ~373 draws (block view 62 draws, 15 to 29 fps); the post stack costs the most, re-measure on a quiet machine.
+- `public/axo3d.js`: the crew model (`buildAxo`, `setCarry`, `studioEnvironment`, `renderPortrait`, `measureAxo`;
+  keep these signatures, `parts.blob` and `{ cast }`, scene3d and the Hiring hall depend on them). Skin is a code-made
+  clay gradient with faint freckles plus a fresnel rim and warm lift injected as emissive (`addRim`, works in both
+  themes); gills carry a base-to-tip vertex-colour gradient; hats use `roundedCyl`/nub lathes (no sharp tips); the
+  Foreman's headset is one merged mesh. Budget: about 9k triangles and 12 draws a worker, +15 % max per round.
+  `public/lab.html` is the character art reference (cyclorama turntable, portraits, per-hat size and cost table;
+  `?focus=foreman`, `?spin=1`, `?theme=day`, `?tm=aces|agx|neutral`).
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. Quality auto-drops shadows if slow. `window.factory.scene3d` is exposed for console debugging.
   - `LOTS` is where the three floors sit, in meters: building 1 west (a park north and south of it), 2 north-east,

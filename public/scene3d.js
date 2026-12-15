@@ -6,9 +6,11 @@
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
 import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
-import { surface, surfaceRepeat } from './textures.js';
+import { surfaceRepeat, assetMaps } from './textures.js';
+import { Post } from './post.js';
+import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import {
-  FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_POS, INBOX, LOBBY_DISPENSER,
+  FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix,
 } from './sim.js';
 
@@ -40,27 +42,44 @@ const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
-// Night is dusk and gold: cool lavender sky fill, a warm low key light, plum-slate floors, pale plaster walls.
+// Night is a lit miniature at blue hour (docs/ART_BIBLE.md): a cool indigo sky fill and a pale moon outside, warm
+// tungsten lamps inside every room (the room light, see roomLight()), cream plaster walls, one wood, soft per-room
+// floor tints. Day is the same scene in airy cream light. `post` is the high quality grade (see post.js).
 const THEMES = {
   night: {
-    bg: '#191630', ground: '#1b1a27', base: '#2b2739', aisle: '#3d3749', line: '#e2bd6a', room: '#4e455c', wall: '#9a95b0', wallTop: '#b3aec8',
-    furniture: '#6c6583', furnitureHi: '#8a82a1', screen: '#0b0d16', metal: '#8f92ab', wood: '#8d6646', hemiSky: '#959ddd', hemiGround: '#2c2233',
-    hemi: 1.4, env: 0.34, sun: '#ffd0a0', sunI: 1.95, pool: 0.5, poolRest: '#ffc46e', lamp: 2.4, beam: 0.05, roomTint: 0.24, window: '#ffcf7a', windowI: 1.6, exposure: 1.16, fogNear: 30, fogFar: 82,
+    fog: '#262046', ground: '#24222f', base: '#2f2b3c', aisle: '#3b3548', line: '#e2bd6a', floorBase: '#d9cbb8', roomTint: 0.27,
+    wall: '#b8b0c8', wallTop: '#e8e2f0', capTint: 0.5, furniture: '#7a7390', furnitureHi: '#918aa6', screen: '#0b0d16', metal: '#9a9cb4', wood: '#9a6e4b',
+    hemiSky: '#8f9ad8', hemiGround: '#2a2438', hemi: 0.78, env: 0.3, sun: '#a9b3ec', sunI: 1.05,
+    lampColor: '#ffc283', lampI: 3.8, pool: 0.3, poolRest: '#ffc98a', bulb: 3.2, shade: 1.1,
+    window: '#ffcf7a', windowI: 1.6, exposure: 1.02, fogNear: 30, fogFar: 82, contact: 0.62,
+    tone: THREE.AgXToneMapping,
+    post: { bloom: [0.65, 0.45, 0.85], lift: 0.32, warm: 0.55, ao: 1.0, sat: 1.04, vignette: 0.15 },
   },
   day: {
-    bg: '#9aa7b8', ground: '#b9ae9b', base: '#cfc5b2', aisle: '#bfb4a0', line: '#b8902f', room: '#d6cab4', wall: '#ece4d4', wallTop: '#f4eee2',
-    furniture: '#c2b59e', furnitureHi: '#d6cab4', screen: '#2a2d3a', metal: '#a3a9bd', wood: '#b48a5e', hemiSky: '#f4f7ff', hemiGround: '#b9ad95',
-    hemi: 0.85, env: 0.42, sun: '#fff0d8', sunI: 1.9, pool: 0.1, poolRest: '#fff1cf', lamp: 0.3, beam: 0, roomTint: 0.14, window: '#cfe6ff', windowI: 0.35, exposure: 0.88, fogNear: 36, fogFar: 95,
+    fog: '#e2e4ea', ground: '#c8bfae', base: '#d8cfbf', aisle: '#cbc1ae', line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
+    wall: '#efe8dc', wallTop: '#fbf7ef', capTint: 0.38, furniture: '#cfc4b0', furnitureHi: '#ddd3c1', screen: '#2a2d3a', metal: '#b4b8c8', wood: '#b88d63',
+    hemiSky: '#f4f7ff', hemiGround: '#cbbfa6', hemi: 1.05, env: 0.42, sun: '#fff1d6', sunI: 2.1,
+    lampColor: '#fff1d6', lampI: 0.35, pool: 0.06, poolRest: '#fff1cf', bulb: 0.8, shade: 0.35,
+    window: '#cfe6ff', windowI: 0.35, exposure: 0.9, fogNear: 36, fogFar: 95, contact: 0.32,
+    tone: THREE.NeutralToneMapping,
+    post: { bloom: [0.22, 0.4, 1.7], lift: 0.0, warm: 0.3, ao: 1.0, sat: 1.0, contrast: 1.04, vignette: 0.12 },
   },
 };
+// Poly Haven CC0 skies (see public/assets/env/LICENSE.txt), tone mapped to small jpgs, used only as soft fill and
+// reflections (never drawn as the background). studioEnvironment() stands in until they load, or if they fail.
+const ENV_FILES = { night: 'assets/env/night_kloppenheim_02.jpg', day: 'assets/env/day_kiara_1_dawn.jpg' };
 
 // Surface texture per themed material: [kind, repeats per meter, bump]. Floors and walls use meter-based UVs.
 const TM_TEX = {
-  ground: ['asphalt', 22, 1.2], base: ['concrete', 0.45, 1.5], aisle: ['concrete', 0.7, 1.2], road: ['asphalt', 0.6, 1.4],
-  wall: ['plaster', 0.5, 0.35], wallTop: ['brushed', 1.5, 0.5], furniture: ['brushed', 1.2, 0.6], furnitureHi: ['brushed', 1.2, 0.5],
-  metal: ['brushed', 2, 0.6], wood: ['planks', 0.9, 1.4],
+  ground: ['asphalt', 22, 1.2], base: ['concrete', 0.45, 0.6], aisle: ['concrete', 0.7, 0.5], road: ['asphalt', 0.6, 1.4],
+  wall: ['plaster', 0.5, 0.1], wallTop: ['satin', 1.5, 0], furniture: ['satin', 1.2, 0], furnitureHi: ['satin', 1.2, 0],
+  metal: ['brushed', 2, 0], wood: ['planks', 0.9, 0.8],
 };
-const ROOM_FLOOR = { archive: 'planks', office: 'planks', lobby: 'tile', planning: 'planks', pods: 'tile', switchboard: 'tile', dock: 'concrete', workbench: 'concrete', engine: 'tile', antenna: 'tile' };
+// Wood rooms use the photo wood (assetMaps); the rest use soft procedural tile or smooth concrete.
+const ROOM_FLOOR = { archive: 'wood', office: 'wood', lobby: 'tile', planning: 'wood', pods: 'wood', switchboard: 'tile', dock: 'concrete', workbench: 'concrete', engine: 'tile', antenna: 'tile' };
+// One warm sconce per room, on the inside of a wall top, clear of doors and of everything tall against the walls:
+// [wall (n/s/e/w), position along that wall 0..1]. Its light (roomLight) sits a little inside the room from it.
+const SCONCE = { archive: ['s', 0.8], office: ['s', 0.22], antenna: ['s', 0.22], lobby: ['s', 0.3], pods: ['s', 0.12], switchboard: ['s', 0.5], dock: ['s', 0.55], planning: ['s', 0.25], workbench: ['s', 0.25], engine: ['s', 0.75] };
 
 // Unit box whose UVs are scaled by the face size, so textures keep a fixed size in meters on any box.
 const boxUVCache = new Map();
@@ -90,42 +109,128 @@ const G = {
   disc: new THREE.CircleGeometry(1, 40),
   plane: new THREE.PlaneGeometry(1, 1),
 };
-G.post = new THREE.CapsuleGeometry(0.075, WALL_H - 0.08, 4, 14);
-G.shade = new THREE.CylinderGeometry(0.06, 0.2, 0.17, 28, 1, true);
-G.beam = new THREE.CylinderGeometry(0.17, 0.85, 1, 28, 1, true);
 G.ring.rotateX(-Math.PI / 2);
 G.disc.rotateX(-Math.PI / 2);
+
+// ---------- room light ----------
+// Every room is a little lantern: one warm light per room, added in the shader of every material on the open floor
+// (furniture, walls, floors, crew), masked to its room's rectangle so it never leaks into the aisles or the city.
+// Ten cheap unshadowed lights for the price of a loop, instead of ten real PointLights in every shader of the block.
+// uRLPos: world position + intensity; uRLRect: world centre x/z + half size x/z of the room.
+const RL_N = 10;
+const RL = {
+  uRLPos: { value: Array.from({ length: RL_N }, () => new THREE.Vector4()) },
+  uRLRect: { value: Array.from({ length: RL_N }, () => new THREE.Vector4(0, 0, -1, -1)) },
+  uRLColor: { value: new THREE.Color('#ffc98a') },
+};
+function roomLit(m) {
+  if (!m || !m.isMeshStandardMaterial || m.userData.roomLit) return m;
+  m.userData.roomLit = true;
+  const prev = m.onBeforeCompile, prevKey = m.customProgramCacheKey;
+  m.onBeforeCompile = function (sh, r) {
+    prev.call(this, sh, r);
+    Object.assign(sh.uniforms, RL);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRLW;').replace('#include <project_vertex>', `#include <project_vertex>
+      {
+        vec4 rlw = vec4( transformed, 1.0 );
+        #ifdef USE_BATCHING
+          rlw = batchingMatrix * rlw;
+        #endif
+        #ifdef USE_INSTANCING
+          rlw = instanceMatrix * rlw;
+        #endif
+        vRLW = ( modelMatrix * rlw ).xyz;
+      }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vRLW;
+      uniform vec4 uRLPos[ ${RL_N} ];
+      uniform vec4 uRLRect[ ${RL_N} ];
+      uniform vec3 uRLColor;`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      {
+        vec3 rlN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
+        for ( int i = 0; i < ${RL_N}; i ++ ) {
+          vec4 R = uRLRect[ i ];
+          vec2 q = abs( vRLW.xz - R.xy ) - R.zw;
+          float inside = 1.0 - smoothstep( -0.03, 0.12, max( q.x, q.y ) );
+          if ( inside <= 0.0 ) continue;
+          vec3 L = uRLPos[ i ].xyz - vRLW;
+          float d2 = dot( L, L );
+          L *= inversesqrt( d2 );
+          float a = uRLPos[ i ].w * inside / ( 1.0 + d2 * 0.45 );
+          float ndl = clamp( dot( rlN, L ) * 0.7 + 0.3, 0.0, 1.0 );
+          reflectedLight.directDiffuse += a * ndl * uRLColor * BRDF_Lambert( material.diffuseColor );
+        }
+      }`);
+  };
+  m.customProgramCacheKey = function () { return prevKey.call(this) + '|roomlight'; };
+  m.needsUpdate = true;
+  return m;
+}
 
 const matCache = new Map();
 function mat(color, o = {}) {
   const key = color + JSON.stringify(o);
   let m = matCache.get(key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.78, metalness: o.metal ?? 0, emissive: o.emissive || '#000000', emissiveIntensity: o.ei ?? 1, transparent: !!o.opacity, opacity: o.opacity ?? 1, flatShading: !!o.flat });
+    m = roomLit(new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.78, metalness: o.metal ?? 0, emissive: o.emissive || '#000000', emissiveIntensity: o.ei ?? 1, transparent: !!o.opacity, opacity: o.opacity ?? 1, flatShading: !!o.flat }));
     matCache.set(key, m);
   }
   return m;
 }
 const basic = (color, o = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o.opacity ?? 1, depthWrite: false, blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending, side: o.double ? THREE.DoubleSide : THREE.FrontSide });
 
-// Rounded slab: w x d footprint (meters), h tall, bottom at y=0.
+// Rounded slab: w x d footprint (meters), h tall, bottom at y=0. The top and bottom edges are bevelled too, so a
+// desk top or floor plate catches a soft highlight on its rim instead of ending in a razor edge.
 const slabCache = new Map();
 function slabGeo(w, h, d, r) {
   const key = [w, h, d, r].map((v) => v.toFixed(3)).join();
   if (slabCache.has(key)) return slabCache.get(key);
-  r = Math.min(r, w / 2 - 0.001, d / 2 - 0.001);
+  const bs = Math.max(0.002, Math.min(0.02, h * 0.42, w * 0.1, d * 0.1));
+  const iw = w - 2 * bs, id = d - 2 * bs;
+  r = Math.max(0.004, Math.min(r - bs, iw / 2 - 0.001, id / 2 - 0.001));
   const s = new THREE.Shape();
-  const x0 = -w / 2, z0 = -d / 2;
+  const x0 = -iw / 2, z0 = -id / 2;
   s.moveTo(x0 + r, z0);
-  s.lineTo(x0 + w - r, z0); s.quadraticCurveTo(x0 + w, z0, x0 + w, z0 + r);
-  s.lineTo(x0 + w, z0 + d - r); s.quadraticCurveTo(x0 + w, z0 + d, x0 + w - r, z0 + d);
-  s.lineTo(x0 + r, z0 + d); s.quadraticCurveTo(x0, z0 + d, x0, z0 + d - r);
+  s.lineTo(x0 + iw - r, z0); s.quadraticCurveTo(x0 + iw, z0, x0 + iw, z0 + r);
+  s.lineTo(x0 + iw, z0 + id - r); s.quadraticCurveTo(x0 + iw, z0 + id, x0 + iw - r, z0 + id);
+  s.lineTo(x0 + r, z0 + id); s.quadraticCurveTo(x0, z0 + id, x0, z0 + id - r);
   s.lineTo(x0, z0 + r); s.quadraticCurveTo(x0, z0, x0 + r, z0);
-  const g = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 6 });
+  const depth = Math.max(0.0005, h - 2 * bs);
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bs, bevelSize: bs, bevelSegments: 2, curveSegments: 5 });
   g.rotateX(Math.PI / 2);
-  g.translate(0, h, 0);
+  g.translate(0, depth + bs, 0);
   slabCache.set(key, g);
   return g;
+}
+
+// Bevelled box (RoundedBoxGeometry) at its real size, centred on the origin, with UVs scaled by each face's size so
+// textures keep a fixed size in meters (like boxUV). Every box a worker can stand next to uses one (ART_BIBLE 5).
+const rboxCache = new Map();
+function rboxGeo(w, h, d, r, seg = 1, meterUV = true) {
+  const key = [w, h, d, r].map((v) => v.toFixed(3)).join() + ':' + seg + (meterUV ? 'm' : '');
+  let g = rboxCache.get(key);
+  if (g) return g;
+  g = new RoundedBoxGeometry(w, h, d, seg, r);
+  rboxCache.set(key, g);
+  if (!meterUV) return g;
+  const uv = g.attributes.uv, n = uv.count / 6, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let f = 0; f < 6; f++) for (let k = 0; k < n; k++) { const i = f * n + k; uv.setXY(i, uv.getX(i) * dims[f][0], uv.getY(i) * dims[f][1]); }
+  return g;
+}
+const bevelOf = (w, h, d) => Math.min(0.03, Math.min(w, h, d) * 0.3);
+
+// Soft rounded-rectangle shadow for contact decals under furniture (white; the material colour darkens).
+let contactT = null;
+function contactTex() {
+  if (contactT) return contactT;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.filter = 'blur(14px)';
+  g.fillStyle = '#fff';
+  g.beginPath(); g.roundRect(30, 30, 68, 68, 16); g.fill();
+  contactT = new THREE.CanvasTexture(c);
+  return contactT;
 }
 
 function canvasTex(w, h, draw) {
@@ -261,9 +366,11 @@ export class Scene3D {
     this.vises = LOTS.map(() => new Map()); // per building: worker id -> { parts, tag, bubble }
     this.sims = LOTS.map((_, i) => new BuildingSim(this, i, opts));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping; // per theme, see applyTheme()
     this.renderer.shadowMap.enabled = this.quality === 'high';
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // the post stack draws several times per frame: the perf readout counts the whole frame (reset in render())
+    this.renderer.info.autoReset = false;
     this.scene = new THREE.Scene();
     // everything of the open floor hangs off this group, which sits on the shown building's lot. It is only ever
     // translated, so headings inside it (crew facing, head turns) are the simulation's own, whatever the camera does
@@ -286,6 +393,7 @@ export class Scene3D {
     this.buildForeman();
     this.buildArcs();
     this.buildOverlay();
+    this.setupPost();
     this.applyTheme();
     this.placeFloor();
     this.resize();
@@ -345,8 +453,24 @@ export class Scene3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.hemi, this.sun, this.sun.target);
-    this.scene.environment = studioEnvironment(this.renderer);
+    this.studioEnv = studioEnvironment(this.renderer);
+    this.scene.environment = this.studioEnv;
+    this.envs = {};
     this.scene.fog = new THREE.Fog('#000000', 30, 70);
+  }
+  // The theme's sky as a prefiltered environment (soft fill + reflections). Loaded once per theme, on first use.
+  loadEnv(name) {
+    if (this.envs[name]) { this.scene.environment = this.envs[name]; return; }
+    if (this.envs[name] === null) return; // loading, or failed: the studio environment stays
+    this.envs[name] = null;
+    new THREE.TextureLoader().load(ENV_FILES[name], (t) => {
+      t.mapping = THREE.EquirectangularReflectionMapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      this.envs[name] = pm.fromEquirectangular(t).texture;
+      pm.dispose(); t.dispose();
+      if (this.themeName === name) this.scene.environment = this.envs[name];
+    }, undefined, () => {});
   }
 
   // Themed materials are shared so a theme switch is just a recolor.
@@ -355,15 +479,21 @@ export class Scene3D {
     if (!this.themed[key]) {
       const m = new THREE.MeshStandardMaterial({ roughness: 0.85 });
       const t = TM_TEX[key];
-      if (t) { const s = surfaceRepeat(t[0], t[1]); Object.assign(m, { map: s.map, bumpMap: s.bumpMap, bumpScale: t[2], roughnessMap: s.roughnessMap }); m.userData.boost = 1.22; }
+      if (t) { const s = surfaceRepeat(t[0], t[1]); Object.assign(m, { map: s.map, roughnessMap: s.roughnessMap }); if (t[2]) Object.assign(m, { bumpMap: s.bumpMap, bumpScale: t[2] }); m.userData.boost = 1.22; }
+      // cream plaster: a whisper of real trowel relief (ambientCG normal map, very low strength)
+      if (key === 'wall') { m.normalMap = assetMaps('plaster', 0.5).normalMap; m.normalScale = new THREE.Vector2(0.25, 0.25); }
+      roomLit(m);
       this.themed[key] = m;
     }
     return this.themed[key];
   }
 
   B(w, h, d, material, xpx, ypx, elev = 0, o = {}) {
-    const m = new THREE.Mesh(o.r ? slabGeo(w, h, d, o.r) : material.map ? boxUV(w, h, d) : G.box, material);
-    if (!o.r) { m.scale.set(w, h, d); m.position.set(X(xpx), elev + h / 2, Z(ypx)); } else m.position.set(X(xpx), elev, Z(ypx));
+    // o.r: rounded-plan slab; o.sharp (or anything thinner than 1.2 cm): plain box; otherwise a bevelled box
+    const bevel = o.bevel ?? bevelOf(w, h, d);
+    const plain = !o.r && (o.sharp || Math.min(w, h, d) < 0.012);
+    const m = new THREE.Mesh(o.r ? slabGeo(w, h, d, o.r) : plain ? (material.map ? boxUV(w, h, d) : G.box) : rboxGeo(w, h, d, bevel, o.seg || 1, !!(material.map || material.normalMap)), material);
+    if (plain) { m.scale.set(w, h, d); m.position.set(X(xpx), elev + h / 2, Z(ypx)); } else if (o.r) m.position.set(X(xpx), elev, Z(ypx)); else m.position.set(X(xpx), elev + h / 2, Z(ypx));
     if (o.rotY) m.rotation.y = o.rotY;
     m.castShadow = o.cast !== false;
     m.receiveShadow = true;
@@ -406,7 +536,7 @@ export class Scene3D {
     dm.receiveShadow = true;
     world.add(dm);
     // entrance mat outside the lobby door
-    this.B(0.7, 0.01, 0.64, mat('#b8902f', { rough: 1, opacity: 0.55 }), 0, 520, 0.04, { r: 0.12, cast: false });
+    this.B(0.7, 0.01, 0.64, mat('#8a6a58', { rough: 1, opacity: 0.6 }), 0, 520, 0.04, { r: 0.12, cast: false });
 
     // rooms
     this.roomMats = {};
@@ -423,10 +553,34 @@ export class Scene3D {
     this.buildAssembly();
     this.buildEngine();
     this.buildPipes();
+    this.buildContactShadows();
     this.buildOutside();
+    // every lit material on the open floor takes its room's lamp
+    world.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
     world.updateMatrixWorld(true);
     this.mergeStatic(world);
     this.mergeStatic(this.lampGroup);
+  }
+
+  // Soft contact shadows under every piece of furniture (PROPS, the same footprints the sim walks around), one
+  // instanced draw. They ground things on low quality, where there is no AO pass; on high they only deepen it a touch.
+  buildContactShadows() {
+    const list = PROPS.filter((p) => p.view !== '2d');
+    const m = new THREE.InstancedMesh(G.plane, new THREE.MeshBasicMaterial({ map: contactTex(), color: '#120d24', transparent: true, opacity: 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), list.length);
+    const o = new THREE.Object3D();
+    o.rotation.x = -Math.PI / 2;
+    list.forEach((p, i) => {
+      const w = (p.x1 - p.x0) * S, d = (p.y1 - p.y0) * S;
+      // the texture's rounded rect fills about half the quad, so the soft edge spreads a few cm past the footprint
+      o.position.set(X((p.x0 + p.x1) / 2), 0.074, Z((p.y0 + p.y1) / 2));
+      o.scale.set(w * 1.6 + 0.12, d * 1.6 + 0.12, 1);
+      o.updateMatrix();
+      m.setMatrixAt(i, o.matrix);
+    });
+    m.renderOrder = 1;
+    m.frustumCulled = false;
+    this.world.add(m);
+    this.contact = m;
   }
 
   // Bake static meshes that share a material into one mesh each: the same picture in far fewer draw calls.
@@ -474,46 +628,61 @@ export class Scene3D {
     const r = ROOMS[key];
     const st = STATIONS[key];
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-    const fs = surfaceRepeat(ROOM_FLOOR[key] || 'tile', ROOM_FLOOR[key] === 'planks' ? 0.8 : 0.9);
-    const fm = new THREE.MeshStandardMaterial({ roughness: 1, map: fs.map, bumpMap: fs.bumpMap, bumpScale: 1.3, roughnessMap: fs.roughnessMap });
-    this.roomMats[key] = fm;
+    // floor: photo wood (palette tinted) or soft procedural tile / concrete, colour set per theme in applyTheme()
+    const kind = ROOM_FLOOR[key] || 'tile';
+    let fm;
+    if (kind === 'wood') {
+      const a = assetMaps('wood', 0.9);
+      fm = new THREE.MeshStandardMaterial({ roughness: 0.85, map: a.map, roughnessMap: a.roughnessMap });
+    } else {
+      const fs = surfaceRepeat(kind, kind === 'tile' ? 0.75 : 0.6);
+      fm = new THREE.MeshStandardMaterial({ roughness: 0.9, map: fs.map, bumpMap: fs.bumpMap, bumpScale: kind === 'tile' ? 0.5 : 0.3, roughnessMap: fs.roughnessMap });
+    }
+    fm.userData.kind = kind;
+    this.roomMats[key] = roomLit(fm);
     this.B(r.w * S, 0.03, r.h * S, fm, cx, cy, 0.04, { r: 0.22, cast: false });
-    // light pool on the floor: warm gold at rest, leaning to the station color when busy
-    const lampAt = { x: lerp(X(r.x + r.w - 4), X(cx), 0.6), z: lerp(Z(r.y + 4), Z(cy), 0.6) };
+    // the room's lamp: a small sconce on the inside of a wall top, its light a little into the room (roomLight)
+    const [side, k] = SCONCE[key] || ['s', 0.5];
+    const horiz = side === 'n' || side === 's';
+    const sx = horiz ? r.x + 8 + (r.w - 16) * k : side === 'w' ? r.x + 4 : r.x + r.w - 4;
+    const sy = horiz ? (side === 'n' ? r.y + 4 : r.y + r.h - 4) : r.y + 8 + (r.h - 16) * k;
+    const inx = horiz ? 0 : side === 'w' ? 1 : -1, iny = horiz ? (side === 'n' ? 1 : -1) : 0; // into the room
+    this.buildSconce(X(sx), Z(sy), inx, iny);
+    const lx = lerp(X(sx) + inx * 0.6, X(cx), 0.35), lz = lerp(Z(sy) + iny * 0.6, Z(cy), 0.35);
+    this.roomLamps = this.roomLamps || [];
+    this.roomLamps.push({ key, x: lx, y: 1.05, z: lz, rect: [X(cx), Z(cy), (r.w * S) / 2, (r.h * S) / 2] });
+    // the light cookie: a soft warm pool on the floor under the lamp, leaning to the station colour when busy
     const pool = new THREE.Mesh(G.disc, new THREE.MeshBasicMaterial({ map: glowTex(), color: '#ffc46e', transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
-    pool.scale.set(r.w * S * 0.6, 1, r.h * S * 0.66);
-    pool.position.set(lerp(X(cx), lampAt.x, 0.3), 0.075, lerp(Z(cy), lampAt.z, 0.3));
+    pool.scale.set(Math.min(r.w * S * 0.5, 2.4), 1, Math.min(r.h * S * 0.55, 1.7));
+    pool.position.set(lerp(lx, X(cx), 0.2), 0.076, lerp(lz, Z(cy), 0.2));
     pool.renderOrder = 1;
     pool.userData.tint = new THREE.Color(st.tint);
     this.world.add(pool);
     this.pools[key] = pool;
-    // walls with door gaps: smooth plaster with a rounded cap in the station color
+    // walls with door gaps: cream plaster with a fully rounded top, capped by a soft rail in the station colour
     const door = doorOf(key);
     const gaps = { n: [], s: [], w: [], e: [] };
     (door.y === r.y ? gaps.n : gaps.s).push([door.x - 36, door.x + 36]);
     if (key === 'lobby') gaps.w.push([LOBBY_GAP[0], LOBBY_GAP[1]]);
     if (key === 'dock') gaps.e.push([462, 604]);
-    const wallM = this.tm('wall'), topM = new THREE.MeshStandardMaterial({ color: st.tint, roughness: 0.45, emissive: st.tint, emissiveIntensity: 0.18 });
+    const wallM = this.tm('wall'), topM = roomLit(new THREE.MeshStandardMaterial({ color: st.tint, roughness: 0.6, emissive: st.tint, emissiveIntensity: 0.12 }));
+    topM.userData.tint = st.tint;
     this.wallTops = this.wallTops || {};
     this.wallTops[key] = topM;
     const seg = (x1, y1, x2, y2) => {
       const len = Math.hypot(x2 - x1, y2 - y1) * S;
       if (len < 0.05) return;
       const horiz = y1 === y2;
-      const m = this.B(horiz ? len : 0.1, WALL_H, horiz ? 0.1 : len, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04);
+      const m = this.B(horiz ? len + 0.1 : 0.1, WALL_H, horiz ? 0.1 : len + 0.1, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04, { bevel: 0.045, seg: 2 });
       m.userData.wall = key;
       const cap = new THREE.Mesh(G.cyl, topM);
-      cap.scale.set(0.062, len, 0.062);
+      cap.scale.set(0.058, len, 0.058);
       if (horiz) cap.rotation.z = Math.PI / 2; else cap.rotation.x = Math.PI / 2;
-      cap.position.set(X((x1 + x2) / 2), 0.04 + WALL_H, Z((y1 + y2) / 2));
+      cap.position.set(X((x1 + x2) / 2), 0.04 + WALL_H - 0.012, Z((y1 + y2) / 2));
       cap.receiveShadow = true;
       this.world.add(cap);
-      // rounded ends, so a wall that stops at a doorway finishes softly instead of in a sawn-off edge
-      for (const [ex, ey] of [[x1, y1], [x2, y2]]) {
-        add(this.world, G.ball, topM, X(ex), 0.04 + WALL_H, Z(ey), 0.062).receiveShadow = true;
-        const end = add(this.world, G.cyl, wallM, X(ex), 0.04 + WALL_H / 2, Z(ey), [0.05, WALL_H, 0.05]);
-        end.castShadow = true; end.receiveShadow = true;
-      }
+      // rounded ends, so a rail that stops at a doorway finishes softly instead of in a sawn-off edge
+      for (const [ex, ey] of [[x1, y1], [x2, y2]]) add(this.world, G.ball, topM, X(ex), 0.04 + WALL_H - 0.012, Z(ey), 0.058).receiveShadow = true;
     };
     const run = (fixed, from, to, list, horiz) => {
       const gs = list.slice().sort((a, b) => a[0] - b[0]);
@@ -525,31 +694,24 @@ export class Scene3D {
     run(r.y + r.h - 4, r.x + 4, r.x + r.w - 4, gaps.s, true);
     run(r.x + 4, r.y + 4, r.y + r.h - 4, gaps.w, false);
     run(r.x + r.w - 4, r.y + 4, r.y + r.h - 4, gaps.e, false);
-    // rounded corner posts
-    for (const [px, py] of [[r.x + 4, r.y + 4], [r.x + r.w - 4, r.y + 4], [r.x + 4, r.y + r.h - 4], [r.x + r.w - 4, r.y + r.h - 4]]) {
-      const post = new THREE.Mesh(G.post, topM);
-      post.position.set(X(px), 0.04 + (WALL_H + 0.02) / 2, Z(py));
-      post.castShadow = true; post.receiveShadow = true;
-      this.world.add(post);
-    }
-    // arc lamp: a brass stem rising from the back corner and bowing over the room, with a warm shade and bulb
-    const bx = X(r.x + r.w - 4), bz = Z(r.y + 4), LH = 1.28;
-    const at = (k, y) => new THREE.Vector3(lerp(bx, lampAt.x, k), y, lerp(bz, lampAt.z, k));
-    const stem = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([at(0, 0.3), at(0.02, 1.0), at(0.2, LH + 0.3), at(0.6, LH + 0.36), at(0.92, LH + 0.24), at(1, LH + 0.1)]), 28, 0.026, 8), mat('#d9b25f', { metal: 0.55, rough: 0.3, emissive: '#6b4f1c', ei: 0.5 }));
-    const bulbM = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd58a', emissiveIntensity: 2 });
-    const bulb = new THREE.Mesh(G.ball, bulbM);
-    bulb.scale.setScalar(0.07);
-    bulb.position.set(lampAt.x, LH - 0.02, lampAt.z);
-    const shade = new THREE.Mesh(G.shade, this.shadeMat || (this.shadeMat = new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.6, emissive: '#ffcf85', emissiveIntensity: 0.5, side: THREE.DoubleSide })));
-    shade.position.set(lampAt.x, LH + 0.03, lampAt.z);
-    const beam = new THREE.Mesh(G.beam, this.beamMat || (this.beamMat = new THREE.MeshBasicMaterial({ color: '#ffd08a', transparent: true, opacity: 0.05, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })));
-    beam.scale.set(1, LH - 0.1, 1);
-    beam.position.set(lampAt.x, (LH - 0.1) / 2 + 0.08, lampAt.z);
-    beam.renderOrder = 2;
+  }
+
+  // A wall sconce at believable scale: a slim bracket on the wall top, a cream shade and a glowing bulb under it.
+  // Shared materials, so all ten merge into three draw calls.
+  buildSconce(x, z, inx, iny) {
     if (!this.lampGroup) { this.lampGroup = new THREE.Group(); this.world.add(this.lampGroup); }
-    this.lampGroup.add(stem, bulb, shade, beam);
-    this.lamps = this.lamps || [];
-    this.lamps.push(bulb);
+    if (!this.bulbMat) {
+      this.bulbMat = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd08a', emissiveIntensity: 3 });
+      this.shadeMat = roomLit(new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.6, emissive: '#ffcf85', emissiveIntensity: 1, side: THREE.DoubleSide }));
+    }
+    const y = 0.04 + WALL_H + 0.1, ox = inx * 0.07, oz = iny * 0.07;
+    const arm = add(this.lampGroup, G.box, this.tm('metal'), x + ox * 0.5, 0.04 + WALL_H + 0.03, z + oz * 0.5, [Math.abs(inx) * 0.08 + 0.018, 0.018, Math.abs(iny) * 0.08 + 0.018]);
+    const stem = add(this.lampGroup, G.cyl, this.tm('metal'), x + ox, y - 0.04, z + oz, [0.008, 0.07, 0.008]);
+    const shade = add(this.lampGroup, G.dome, this.shadeMat, x + ox, y + 0.005, z + oz, [0.085, 0.065, 0.085]);
+    shade.rotation.x = Math.PI; // open side down
+    shade.position.y = y + 0.05;
+    const bulb = add(this.lampGroup, G.ball, this.bulbMat, x + ox, y + 0.005, z + oz, 0.04);
+    for (const m of [arm, stem, shade, bulb]) m.castShadow = false;
   }
 
   buildArchive() {
@@ -581,7 +743,7 @@ export class Scene3D {
     bm.castShadow = true; bm.receiveShadow = true;
     this.world.add(bm);
     // a reading rug in the middle (flat, so the way in from the door stays open) and a lamp on the east stack
-    this.B(2.2, 0.008, 0.9, mat('#5d6fa8', { rough: 1 }), r.x + r.w / 2, r.y + 190, 0.07, { r: 0.3, cast: false });
+    this.B(2.2, 0.008, 0.9, this.rugMat('#5d6fa8'), r.x + r.w / 2, r.y + 190, 0.07, { r: 0.3, cast: false });
     this.C(0.012, 0.2, mat('#c7cbe0', { metal: 0.6 }), r.x + r.w - 55, r.y + 240, 0.85);
     this.anim.archiveLamp = this.C(0.06, 0.05, new THREE.MeshStandardMaterial({ color: '#ffe3a0', emissive: '#ffd27a', emissiveIntensity: 0.6 }), r.x + r.w - 55, r.y + 240, 1.03, { geo: G.cone });
     // rolling ladder
@@ -610,7 +772,7 @@ export class Scene3D {
       this.B(1.56, 0.04, 0.06, this.tm('wallTop'), wx, r.y + 10, 1.1, { cast: false });
     }
     // rug, desk, monitors, chair
-    this.B(3.4, 0.008, 1.7, mat('#7a4f5c', { rough: 1 }), 900, 190, 0.07, { r: 0.4, cast: false });
+    this.B(3.4, 0.008, 1.7, this.rugMat('#7a4f5c'), 900, 190, 0.07, { r: 0.4, cast: false });
     this.B(2.5, 0.06, 0.62, this.tm('wood'), 900, 192, 0.5, { r: 0.12 });
     this.B(2.4, 0.46, 0.08, this.tm('furniture'), 900, 220, 0.05);
     this.officeScreens = [];
@@ -644,6 +806,12 @@ export class Scene3D {
     // coffee machine
     this.B(0.28, 0.42, 0.25, mat('#2f3345', { rough: 0.4 }), 1150, 60, 0.05, { r: 0.05 });
     this.B(0.1, 0.06, 0.05, mat('#ff7a7a', { emissive: '#ff7a7a', ei: 1 }), 1150, 74, 0.35);
+  }
+
+  // A woven rug (ambientCG fabric: soft weave in the normal and roughness maps, the colour from the palette).
+  rugMat(color) {
+    const a = assetMaps('fabric', 3);
+    return roomLit(new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(1.15), roughness: 1, map: a.map, normalMap: a.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: a.roughnessMap }));
   }
 
   screenTex(seed) {
@@ -1024,6 +1192,11 @@ export class Scene3D {
     this.sun.position.set(l.x - 7, 14, l.z + 9);
     this.sun.target.position.set(l.x, 0, l.z);
     this.shadowDirty = 3;
+    // the room lights move with the floor (the shader works in world space)
+    this.roomLamps.forEach((r, i) => {
+      RL.uRLPos.value[i].set(l.x + r.x, r.y, l.z + r.z, this.T.lampI);
+      RL.uRLRect.value[i].set(l.x + r.rect[0], l.z + r.rect[1], r.rect[2], r.rect[3]);
+    });
   }
 
   // Move the open floor to building i: park the old crew's visuals, bring out (or build) the new crew's, and drop
@@ -1047,6 +1220,7 @@ export class Scene3D {
 
   buildForeman() {
     const parts = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
+    parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
     parts.root.scale.setScalar(1.55);
     parts.root.position.set(X(FOREMAN_POS.x), FOREMAN_Y, Z(FOREMAN_POS.y + FOREMAN_DY));
     this.floor.add(parts.root);
@@ -1179,6 +1353,7 @@ export class Scene3D {
     let v = this.vises[i].get(ent.id);
     if (v) return v;
     const parts = buildAxo(ent.morph, ent.hat, { accent: ent.color }); // vest in the morph's color, same as the portraits
+    parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
     parts.root.visible = false;
     const tag = this.mkTag(ent.name, ent.color, false);
     tag.style.display = 'none';
@@ -1231,38 +1406,58 @@ export class Scene3D {
   // ---------- theme / quality ----------
   setTheme(name) { this.themeName = name; this.T = THEMES[name]; this.applyTheme(); }
   applyTheme() {
-    const T = this.T;
-    this.scene.background = new THREE.Color(T.bg);
-    this.scene.fog.color.set(T.bg);
+    const T = this.T, night = this.themeName === 'night';
+    this.scene.background = new THREE.Color(T.fog); // city.setTheme() below swaps in its sky gradient
+    this.scene.fog.color.set(T.fog);
     this.scene.fog.near = T.fogNear; this.scene.fog.far = T.fogFar;
     this.hemi.color.set(T.hemiSky); this.hemi.groundColor.set(T.hemiGround); this.hemi.intensity = T.hemi;
     this.sun.color.set(T.sun); this.sun.intensity = T.sunI;
     this.renderer.toneMappingExposure = T.exposure;
+    // AgX keeps dusk purples and lamp ambers apart at night; by day it greys the cream, so day uses Neutral
+    if (this.renderer.toneMapping !== T.tone) { this.renderer.toneMapping = T.tone; this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); }
     const set = (k, c, o = {}) => { const m = this.tm(k); m.color.set(c); if (o.rough != null) m.roughness = o.rough; if (o.metal != null) m.metalness = o.metal; if (o.emissive) { m.emissive.set(o.emissive); m.emissiveIntensity = o.ei ?? 1; } };
     set('ground', T.ground); set('base', T.base); set('aisle', T.aisle);
     // the asphalt speckle is fine in the dark but reads as noise in daylight: day gets smooth paving
-    for (const k of ['ground', 'road']) { const m = this.tm(k); if (m.userData.map === undefined) m.userData.map = m.map; const want = this.themeName === 'night' ? m.userData.map : null; if (m.map !== want) { m.map = want; m.needsUpdate = true; } m.bumpScale = this.themeName === 'night' ? TM_TEX[k][2] : 0.25; }
-    set('line', T.line, { emissive: T.line, ei: this.themeName === 'night' ? 0.35 : 0.05 });
-    set('wall', T.wall); set('wallTop', T.wallTop); set('furniture', T.furniture); set('furnitureHi', T.furnitureHi);
-    set('metal', T.metal, { metal: 0.5, rough: 0.4 }); set('wood', T.wood); set('road', this.themeName === 'night' ? '#1c1f2b' : '#a59c8d');
-    for (const [k, m] of Object.entries(this.roomMats)) m.color.set(mix(T.room, STATIONS[k].tint, T.roomTint)).multiplyScalar(1.22);
+    for (const k of ['ground', 'road']) { const m = this.tm(k); if (m.userData.map === undefined) m.userData.map = m.map; const want = night ? m.userData.map : null; if (m.map !== want) { m.map = want; m.needsUpdate = true; } m.bumpScale = night ? TM_TEX[k][2] : 0.25; }
+    set('line', T.line, { emissive: T.line, ei: night ? 0.35 : 0.05 });
+    set('wall', T.wall, { rough: 0.9 }); set('wallTop', T.wallTop); set('furniture', T.furniture, { rough: 0.8 }); set('furnitureHi', T.furnitureHi, { rough: 0.78 });
+    set('metal', T.metal, { metal: 0.5, rough: 0.45 }); set('wood', T.wood, { rough: 0.72 }); set('road', night ? '#1c1f2b' : '#a59c8d');
+    // floors: a warm neutral with the room's identity colour at 20 to 30 percent; photo wood keeps a wood hue
+    for (const [k, m] of Object.entries(this.roomMats)) {
+      const base = m.userData.kind === 'wood' ? mix(T.wood, T.floorBase, 0.55) : T.floorBase;
+      m.color.set(mix(base, STATIONS[k].tint, T.roomTint)).multiplyScalar(m.userData.kind === 'wood' ? 1.15 : 1.12);
+    }
     for (const m of Object.values(this.themed)) if (m.userData.boost) m.color.multiplyScalar(m.userData.boost);
+    for (const m of Object.values(this.wallTops)) m.color.set(mix(T.wallTop, m.userData.tint, T.capTint));
     this.scene.environmentIntensity = T.env;
-    for (const l of this.lamps) l.material.emissiveIntensity = T.lamp;
-    this.shadeMat.emissiveIntensity = T.lamp * 0.22;
-    this.beamMat.opacity = T.beam; this.beamMat.visible = T.beam > 0;
+    this.loadEnv(this.themeName);
+    RL.uRLColor.value.set(T.lampColor);
+    this.bulbMat.emissiveIntensity = T.bulb;
+    this.shadeMat.emissiveIntensity = T.shade;
+    this.contact.material.opacity = T.contact * (this.post ? 0.6 : 1);
     this.poolRest = new THREE.Color(T.poolRest);
+    if (this.post) this.post.setLook(T.post);
     this.shadowDirty = 3;
     if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = T.windowI; }
     if (this.city) this.city.setTheme(this.themeName);
-    if (this.shells) for (const sh of this.shells) sh.setTheme(this.themeName === 'night');
+    if (this.shells) for (const sh of this.shells) sh.setTheme(night);
   }
   setQuality(q) {
     this.quality = q;
     this.renderer.shadowMap.enabled = q === 'high';
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.shadowDirty = 3;
+    this.setupPost();
+    this.applyTheme();
     this.resize();
+  }
+  // High quality gets the post stack (AO, bloom, grade); low renders straight to the canvas. Auto quality's drop to
+  // low goes through setQuality(), so it drops the post stack too.
+  setupPost() {
+    const want = this.quality === 'high';
+    if (want && !this.post) {
+      try { this.post = new Post(this.renderer, this.scene, this.camera); } catch (e) { console.warn('post stack unavailable', e); this.post = null; }
+    } else if (!want && this.post) { this.post.dispose(); this.post = null; }
   }
   // Auto quality is a rolling check: whenever the last 180 frames average under 26 fps, drop to low (and stay there:
   // flipping back and forth would be worse than either). perfChecked is set when the owner picked a quality by hand.
@@ -1292,9 +1487,11 @@ export class Scene3D {
     this.cw = el.clientWidth; this.ch = el.clientHeight;
     if (!this.cw || !this.ch) return;
     // high quality renders slightly above screen resolution on 1x displays for crisper edges
-    const dpr = this.quality === 'high' ? Math.min(2, Math.max(1.25, window.devicePixelRatio || 1)) : Math.min(1, window.devicePixelRatio || 1);
+    // high quality renders through the post stack with 4x MSAA at device resolution (capped at 1.5x); low at 1x
+    const dpr = this.quality === 'high' ? Math.min(1.5, Math.max(1, window.devicePixelRatio || 1)) : Math.min(1, window.devicePixelRatio || 1);
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(this.cw, this.ch, false);
+    if (this.post) this.post.setSize(this.cw, this.ch, dpr);
     this.canvas.style.width = this.cw + 'px';
     this.canvas.style.height = this.ch + 'px';
     this.camera.aspect = this.cw / this.ch;
@@ -1591,7 +1788,8 @@ export class Scene3D {
     const back = Math.max(0, this.cam.r - 20);
     this.scene.fog.near = this.T.fogNear + back * 0.9; this.scene.fog.far = this.T.fogFar + back * 1.4;
     if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; }
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.info.reset();
+    if (this.post) this.post.render(); else this.renderer.render(this.scene, this.camera);
     this.renderOverlay();
   }
 
@@ -1688,11 +1886,9 @@ export class Scene3D {
     this.truckG.visible = tr.x < 1400;
     this.truckCrates.forEach((cm, i) => { cm.visible = i < Math.min(3, tr.crates); });
     // lamps flicker a touch at night
-    if (this.themeName === 'night') this.lamps.forEach((l, i) => { l.material.emissiveIntensity = this.T.lamp * (0.92 + Math.sin(t * 2 + i * 7) * 0.04) + (L[Object.keys(ROOMS)[i]] || 0) * 1.2; });
-
-    // hanging lamps get in the way of close-ups
-    const showLamps = this.cam.r > 8;
-    if (this.lampGroup.visible !== showLamps) this.lampGroup.visible = showLamps;
+    // room lights breathe a touch at night and brighten with their station's work
+    const P = RL.uRLPos.value, night = this.themeName === 'night';
+    this.roomLamps.forEach((l, i) => { P[i].w = this.T.lampI * ((night ? 0.96 + Math.sin(t * 1.3 + i * 7) * 0.025 : 1) + (L[l.key] || 0) * 0.35); });
     this.renderCapsules();
     this.renderArcs(rawDt * this.speed);
     this.renderWorkers();

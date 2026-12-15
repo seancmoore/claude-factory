@@ -4,7 +4,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { morphOf, mix } from './sim.js';
-import { surface, skinTexture, poreBump, vestTexture } from './textures.js';
+import { surface } from './textures.js';
 
 const TAU = Math.PI * 2;
 const SPOTTED = new Set(['wild', 'copper', 'melanoid']);
@@ -76,6 +76,26 @@ const M4 = (x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = sx, sz = s
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
+// A closed cylinder with rounded (bevelled) top and bottom edges, centred on the origin, in real units (no scaling,
+// so the bevel stays round). b is the edge radius; b = h / 2 gives a fully rounded puck.
+function roundedCyl(r, h, b, seg = 20) {
+  return geoOnce(`rcyl:${r}:${h}:${b}:${seg}`, () => {
+    const pts = [new THREE.Vector2(0, -h / 2)], steps = 3;
+    for (let i = 0; i <= steps; i++) { const a = -Math.PI / 2 + (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, -h / 2 + b + Math.sin(a) * b)); }
+    for (let i = 0; i <= steps; i++) { const a = (i / steps) * (Math.PI / 2); pts.push(new THREE.Vector2(r - b + Math.cos(a) * b, h / 2 - b + Math.sin(a) * b)); }
+    pts.push(new THREE.Vector2(0, h / 2));
+    return new THREE.LatheGeometry(pts, seg);
+  });
+}
+// A rounded nub (a crown point with a soft dome instead of a sharp tip), unit radius at its base, unit height.
+function nubGeo() {
+  return geoOnce('nub', () => {
+    const pts = [new THREE.Vector2(0, 0), new THREE.Vector2(1, 0), new THREE.Vector2(0.94, 0.2), new THREE.Vector2(0.82, 0.4)];
+    for (let i = 0; i <= 4; i++) { const a = (i / 4) * (Math.PI / 2); pts.push(new THREE.Vector2(0.72 * Math.cos(a), 0.52 + 0.48 * Math.sin(a))); }
+    return new THREE.LatheGeometry(pts, 10);
+  });
+}
+
 // ---------- shared geometry (built once) ----------
 // The crew is drawn many times a frame, so the model is kept lean: about 10k triangles and 12 draw calls a worker.
 // Parts that never move against each other are merged into one mesh, and small differently colored details share a
@@ -134,7 +154,11 @@ function geo() {
   ]);
   GEO.legs = merge([[-0.085, 0.06], [0.085, 0.06], [-0.085, -0.06], [0.085, -0.06]].map(([lx, lz]) => ({ geo: leg, m: M4(lx, 0.04, lz, 0, lx < 0 ? 0.25 : -0.25, 0), c: limb })));
   // head: broad and flat, with a soft jaw
-  GEO.head = merge([{ geo: GEO.sphere, m: M4(0, 0, 0, 0, 0, 0, 0.218, 0.162, 0.182) }, { geo: GEO.mid, m: M4(0, -0.05, 0.04, 0, 0, 0, 0.175, 0.095, 0.135) }]);
+  // the jaw's skin UVs are squeezed into the lighter lower band of the skin gradient, so it blends into the chin
+  // instead of showing the darker back tone as a patch under the mouth
+  const jaw = GEO.mid.clone(), ju = jaw.attributes.uv;
+  for (let i = 0; i < ju.count; i++) ju.setY(i, 0.2 + ju.getY(i) * 0.22);
+  GEO.head = merge([{ geo: GEO.sphere, m: M4(0, 0, 0, 0, 0, 0, 0.218, 0.162, 0.182) }, { geo: jaw, m: M4(0, -0.05, 0.028, 0, 0, 0, 0.175, 0.095, 0.135) }]);
   // wide axolotl smile
   GEO.mouth = taperTube([V(-0.105, 0.012, 0.0), V(-0.05, -0.008, 0.03), V(0, -0.013, 0.038), V(0.05, -0.008, 0.03), V(0.105, 0.012, 0.0)], 0.0055, 0.0055, { segs: 12, radial: 5, profile: (t) => 0.0035 + Math.sin(t * Math.PI) * 0.0025 });
   GEO.eyeRing = new THREE.TorusGeometry(1, 0.12, 5, 16);
@@ -178,20 +202,81 @@ function cached(key, make) { let m = MC.get(key); if (!m) { m = make(); MC.set(k
 const phys = (o) => new THREE.MeshPhysicalMaterial(o);
 const std = (o) => new THREE.MeshStandardMaterial(o);
 
+// Soft clay skin: a smooth back-to-belly gradient with a few big, faint freckles (spotted morphs get more and darker
+// ones). No fine noise, so nothing reads as blotches at portrait size. Wraps a sphere: the top of the canvas is the
+// top of the head and back, the bottom the chin and belly.
+const SKIN = new Map();
+function clayTexture(body, belly, gill, spots) {
+  const key = `${body}:${belly}:${spots}`;
+  let t = SKIN.get(key);
+  if (t) return t;
+  const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d');
+  const back = mix(mix(body, gill, 0.12), '#000000', 0.06);
+  const gr = g.createLinearGradient(0, 0, 0, n);
+  gr.addColorStop(0, back); gr.addColorStop(0.3, mix(back, body, 0.6)); gr.addColorStop(0.56, body);
+  gr.addColorStop(0.78, mix(body, belly, 0.55)); gr.addColorStop(1, mix(body, belly, 0.8));
+  g.fillStyle = gr; g.fillRect(0, 0, n, n);
+  // freckles: large soft dots on the back half only, 10 to 20 percent strength (seeded, so every build matches)
+  let s = 1234 + (spots ? 77 : 0);
+  const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const dk = new THREE.Color(mix(body, spots ? '#1e1a24' : gill, spots ? 0.55 : 0.4));
+  const rgba = (a) => `rgba(${(dk.r * 255) | 0},${(dk.g * 255) | 0},${(dk.b * 255) | 0},${a})`;
+  const count = spots ? 46 : 22;
+  for (let i = 0; i < count; i++) {
+    const x = r() * n, y = n * (0.06 + r() * 0.46), rad = (spots ? 5 + r() * 9 : 4 + r() * 6), a = spots ? 0.12 + r() * 0.07 : 0.1 + r() * 0.06;
+    for (const ox of [-n, 0, n]) {
+      const rg = g.createRadialGradient(x + ox, y, 0, x + ox, y, rad);
+      rg.addColorStop(0, rgba(a)); rg.addColorStop(0.6, rgba(a * 0.6)); rg.addColorStop(1, rgba(0));
+      g.fillStyle = rg; g.fillRect(x + ox - rad, y - rad, rad * 2, rad * 2);
+    }
+  }
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  SKIN.set(key, t);
+  return t;
+}
+
+// A fresnel rim (colour tinted from the skin) plus a faint warm self-lift, added as emissive so it shows under any
+// light and in both themes: every worker keeps a soft bright outline against the floor, and the shadow side reads
+// as soft translucent clay instead of flat plastic.
+function addRim(mat, color, strength = 0.25, lift = 0.05) {
+  const rimColor = new THREE.Color(color);
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.rimColor = { value: rimColor };
+    sh.uniforms.rimK = { value: new THREE.Vector2(strength, lift) };
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'uniform vec3 rimColor;\nuniform vec2 rimK;\nvoid main() {')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        vec3 rn = normalize( normal );
+        float fr = pow( 1.0 - saturate( dot( rn, normalize( vViewPosition ) ) ), 2.2 );
+        float up = 0.55 + 0.45 * saturate( rn.y * 0.5 + 0.5 );
+        totalEmissiveRadiance += rimColor * fr * up * rimK.x + diffuseColor.rgb * rimK.y;
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'axoRim';
+  return mat;
+}
+
 function morphMats(key) {
   const M = morphOf(key);
   return cached('morph:' + key, () => {
     const spots = SPOTTED.has(key) ? 1 : 0;
-    const pore = poreBump();
     const body = key === 'melanoid' ? mix(M.body, '#aab4dc', 0.2) : M.body; // lifted a touch so the face still reads
     // one skin material for body, head, tail and limbs; vertex colors darken the limbs and tint the fins
-    const skin = phys({ map: skinTexture(body, { spots }), vertexColors: true, bumpMap: pore, bumpScale: 0.16, roughness: 0.4, clearcoat: 0.55, clearcoatRoughness: 0.32, sheen: 0.35, sheenColor: new THREE.Color(M.belly), sheenRoughness: 0.5 });
-    const gill = phys({ color: M.gill, roughness: 0.42, emissive: M.gill, emissiveIntensity: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.3, sheen: 0.6, sheenColor: new THREE.Color(mix(M.gill, '#ffffff', 0.5)) });
+    const skin = addRim(phys({
+      map: clayTexture(body, M.belly, M.gill, spots), vertexColors: true, roughness: 0.56,
+      clearcoat: 0.15, clearcoatRoughness: 0.42, sheen: 0.5, sheenColor: new THREE.Color(mix(M.belly, '#ff9fb4', 0.35)), sheenRoughness: 0.45,
+    }), mix(M.belly, '#ffffff', 0.35), key === 'melanoid' ? 0.34 : 0.25, 0.05);
+    const gill = addRim(phys({ color: '#ffffff', vertexColors: true, roughness: 0.45, emissive: M.gill, emissiveIntensity: 0.16, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.6, sheenColor: new THREE.Color(mix(M.gill, '#ffffff', 0.5)) }), mix(M.gill, '#ffffff', 0.5), 0.2, 0.04);
     const fin = lin(mix('#ffffff', M.gill, 0.45));
     const G = geo();
     const bodyGeo = merge([{ geo: G.sphere, m: M4(0, 0.17, 0, 0, 0, 0, 0.15, 0.138, 0.158) }, { geo: G.dorsal, c: fin }]);
     const tailGeo = merge([{ geo: G.tail }, { geo: G.tailFin, c: fin }]);
-    return { M, skin, gill, bodyGeo, tailGeo };
+    return { M, skin, gill, bodyGeo, tailGeo, gillBase: mix(M.gill, body, 0.5), gillTip: mix(M.gill, '#ffffff', 0.1) };
   });
 }
 // Shared vertex-colored materials: the torso (vest, belly, badge, tie), the face (eyes, mouth, blush) and carried items.
@@ -201,7 +286,8 @@ const VC = {
   get face() { return cached('vc:face', () => phys({ vertexColors: true, transparent: true, roughness: 0.14, clearcoat: 1, clearcoatRoughness: 0.06 })); },
   get carry() { return cached('vc:carry', () => std({ vertexColors: true, roughness: 0.55, metalness: 0.05 })); },
   get gloss() { return cached('vc:gloss', () => phys({ vertexColors: true, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.12 })); },
-  get metal() { return cached('vc:metal', () => phys({ vertexColors: true, metalness: 1, roughness: 0.22, clearcoat: 0.3, side: THREE.DoubleSide })); },
+  // warm polished gold that still reads light against a dusk sky (fully metallic gold mirrors the dark env and goes brown)
+  get metal() { return cached('vc:metal', () => phys({ vertexColors: true, metalness: 0.7, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide })); },
   get silk() { return cached('vc:silk', () => phys({ vertexColors: true, roughness: 0.35, sheen: 1, sheenColor: new THREE.Color('#6a6f88'), sheenRoughness: 0.3, clearcoat: 0.4 })); },
   fabric(kind = 'fabric', o = {}) { return fabricMat('#ffffff', kind, { ...o, extra: { vertexColors: true, ...(o.extra || {}) } }); },
 };
@@ -221,9 +307,6 @@ function fabricMat(color, kind = 'fabric', o = {}) {
     return phys({ color, map: s.map, bumpMap: s.bumpMap, bumpScale: o.bump ?? 0.6, roughness: o.rough ?? 0.9, sheen: o.sheen ?? 0.5, sheenColor: new THREE.Color(mix(color, '#ffffff', 0.4)), ...(o.extra || {}) });
   });
 }
-const glossy = (color, o = {}) => cached(`gl:${color}:${JSON.stringify(o)}`, () => phys({ color, roughness: o.rough ?? 0.28, metalness: o.metal ?? 0, clearcoat: o.cc ?? 0.8, clearcoatRoughness: 0.12, emissive: o.emissive || '#000000', emissiveIntensity: o.ei ?? 1 }));
-const metal = (color, rough = 0.25) => cached(`mt:${color}:${rough}`, () => phys({ color, metalness: 1, roughness: rough, clearcoat: 0.3 }));
-const glow = (color, ei = 2) => cached(`glow:${color}:${ei}`, () => std({ color, emissive: color, emissiveIntensity: ei, roughness: 0.3 }));
 
 function add(parent, geometry, material, x, y, z, s, r) {
   const m = new THREE.Mesh(geometry, material);
@@ -243,13 +326,15 @@ const HATS = {
   hardhat: (G) => [[VC.gloss, [
     { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125, 0.158), c: '#f2c14e' },
     { geo: G.cyl, m: S3(0, 0.004, 0.018, 0.19, 0.01, 0.2), c: '#f2c14e' },
+    // a rolled lip around the brim so its edge reads soft
+    { geo: geoOnce('brimLip', () => new THREE.TorusGeometry(1, 0.055, 6, 32)), m: S3(0, 0.005, 0.018, 0.19, 0.2, 0.2, Math.PI / 2), c: '#e8b544' },
     { geo: geoOnce('ridge', () => new THREE.TorusGeometry(1, 0.12, 6, 16, Math.PI)), m: S3(0, 0, 0, 0.158, 0.127, 0.158, 0, Math.PI / 2, 0), c: '#e2ad3a' },
     { geo: G.cyl, m: S3(0, 0.06, 0.138, 0.022, 0.006, 0.022, Math.PI / 2 - 0.55), c: '#ff8a3d' },
   ]]],
   explorer: (G) => [[VC.fabric('fabric', { bump: 0.5 }), [
     { geo: G.dome, m: S3(0, 0, 0, 0.142, 0.12, 0.142), c: '#a8c286' },
-    { geo: G.cyl, m: S3(0, 0.008, 0, 0.225, 0.01, 0.225), c: '#a8c286' },
-    { geo: G.cyl, m: S3(0, 0.028, 0, 0.145, 0.026, 0.145), c: '#6f8a55' },
+    { geo: roundedCyl(0.225, 0.012, 0.006, 24), m: S3(0, 0.008, 0, 1), c: '#a8c286' },
+    { geo: roundedCyl(0.146, 0.028, 0.009), m: S3(0, 0.028, 0, 1), c: '#6f8a55' },
     { geo: G.cyl, m: S3(0, 0.06, 0.128, 0.03, 0.028, 0.03, Math.PI / 2 - 0.3), c: '#8f96ab' },
     { geo: G.cyl, m: S3(0, 0.064, 0.143, 0.022, 0.004, 0.022, Math.PI / 2 - 0.3), c: [3, 2.8, 2, 1] },
   ]]],
@@ -259,7 +344,7 @@ const HATS = {
     { geo: G.cyl, m: S3(0.02, 0.083, 0, 0.008, 0.03, 0.008), c: '#d45f66' },
   ]]],
   antenna: (G) => [[VC.gloss, [
-    { geo: G.cyl, m: S3(0, 0, 0, 0.12, 0.02, 0.12), c: '#3a3f5c' },
+    { geo: roundedCyl(0.12, 0.022, 0.01), m: S3(0, 0, 0, 1), c: '#3a3f5c' },
     { geo: G.cyl, m: S3(0, 0.1, 0, 0.006, 0.19, 0.006), c: '#c7cbe0' },
     { geo: G.ball, m: S3(0, 0.01, 0, 0.022), c: '#c7cbe0' },
   ]]],
@@ -274,12 +359,13 @@ const HATS = {
     { geo: G.ball, m: S3(0, 0.115, 0, 0.016), c: '#4f84e8' },
   ]]],
   tophat: (G) => [[VC.silk, [
-    { geo: G.cyl, m: S3(0, 0.095, 0, 0.1, 0.18, 0.1), c: '#24262f' },
-    { geo: G.cyl, m: S3(0, 0.005, 0, 0.17, 0.012, 0.17), c: '#24262f' },
-    { geo: G.cyl, m: S3(0, 0.035, 0, 0.102, 0.03, 0.102), c: '#9b2335' },
+    { geo: roundedCyl(0.1, 0.18, 0.02), m: S3(0, 0.095, 0, 1), c: '#24262f' },
+    { geo: roundedCyl(0.17, 0.014, 0.007, 24), m: S3(0, 0.005, 0, 1), c: '#24262f' },
+    // a soft, slightly puffed ribbon band
+    { geo: roundedCyl(0.106, 0.034, 0.014), m: S3(0, 0.036, 0, 1), c: '#a8303f' },
   ]]],
   chef: (G) => [[VC.fabric('fabric', { bump: 0.4, sheen: 0.3 }), [
-    { geo: G.cyl, m: S3(0, 0.04, 0, 0.115, 0.085, 0.115) },
+    { geo: roundedCyl(0.115, 0.085, 0.014), m: S3(0, 0.04, 0, 1) },
     ...[0, 1, 2, 3, 4, 5].map((i) => ({ geo: G.ball, m: S3(Math.cos(i * 1.047) * 0.065, 0.11, Math.sin(i * 1.047) * 0.065, 0.07, 0.06, 0.07) })),
     { geo: G.mid, m: S3(0, 0.14, 0, 0.08, 0.065, 0.08) },
   ]]],
@@ -326,12 +412,14 @@ const HATS = {
     const items = [
       { geo: geoOnce('crownBand', () => new THREE.CylinderGeometry(1, 1, 1, 24, 1, true)), m: S3(0, 0.035, 0, 0.125, 0.07, 0.125), c: gold },
       { geo: geoOnce('crownRim', () => new THREE.TorusGeometry(1, 0.06, 6, 24)), m: S3(0, 0.002, 0, 0.126, 0.126, 0.2, Math.PI / 2), c: gold },
+      // a rolled top edge too, so the band has no razor rim
+      { geo: geoOnce('crownTop', () => new THREE.TorusGeometry(1, 0.05, 5, 20)), m: S3(0, 0.07, 0, 0.125, 0.125, 0.14, Math.PI / 2), c: gold },
     ];
-    const cone = geoOnce('crownSpike', () => new THREE.ConeGeometry(1, 1, 10));
+    // rounded nubs, each topped with a pearl, instead of sharp cones
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * TAU, gx = Math.cos(a + 0.63) * 0.127, gz = Math.sin(a + 0.63) * 0.127;
-      items.push({ geo: cone, m: S3(Math.cos(a) * 0.11, 0.095, Math.sin(a) * 0.11, 0.026, 0.055, 0.026), c: gold });
-      items.push({ geo: G.tip, m: S3(Math.cos(a) * 0.11, 0.124, Math.sin(a) * 0.11, 0.013), c: gold });
+      items.push({ geo: nubGeo(), m: S3(Math.cos(a) * 0.112, 0.064, Math.sin(a) * 0.112, 0.027, 0.05, 0.027), c: gold });
+      items.push({ geo: G.tip, m: S3(Math.cos(a) * 0.112, 0.118, Math.sin(a) * 0.112, 0.012), c: '#ffe7a8' });
       items.push({ geo: G.ball, m: S3(gx, 0.035, gz, 0.016, 0.016, 0.01, 0, Math.atan2(gx, gz), 0), c: i % 2 ? '#3f7bff' : '#ff3d6e' });
     }
     return [[VC.metal, items]];
@@ -376,7 +464,7 @@ function faceGeo(ring, open, frown) {
     for (const side of [-1, 1]) {
       const E = M4(side * 0.098, 0.035, 0.148, 0, side * 0.38, 0, 1, open ? 1 : 0.12, 1);
       const at = (m) => E.clone().multiply(m);
-      items.push({ geo: G.ball, m: at(S3(0, 0, 0, 0.033, 0.035, 0.024)), c: '#14121c' });
+      items.push({ geo: G.ball, m: at(S3(0, 0, 0, 0.035, 0.037, 0.025)), c: '#14121c' });
       if (ring === 'gold') items.push({ geo: G.eyeRing, m: at(S3(0, 0, 0.012, 0.028, 0.03, 0.02)), c: '#c9a24a' });
       if (ring === 'pale') items.push({ geo: G.eyeRing, m: at(S3(0, 0, 0.011, 0.031, 0.033, 0.02)), c: '#aeb7dc' }); // soft eye ring: dark eyes on dark skin
       items.push({ geo: G.tip, m: at(S3(-side * 0.009, 0.012, 0.021, 0.0085)), c: [4, 4, 4, 1] });
@@ -390,14 +478,19 @@ function faceGeo(ring, open, frown) {
 }
 // three feathery fronds a side, merged; they sweep back and stay inside 0.29 m of the center line.
 // With a headset they sit further back so they come out behind the ear cups.
-function gillGeo(headset) {
-  return geoOnce('gills:' + (headset ? 1 : 0), () => merge([0, 1, 2].map((i) => ({ geo: geo().frond, m: M4(0, 0.048 - i * 0.048, 0, 0, headset ? 1.0 : 0.6, 0.7 - i * 0.5, 1.16 - i * 0.07) }))));
+// Each frond fades from a skin-blended base to the full gill colour at the filament tips (vertex colours, per morph).
+function gillGeo(headset, base, tip) {
+  return geoOnce(`gills:${headset ? 1 : 0}:${base}:${tip}`, () => {
+    const F = geo().frond, P = F.attributes.position, a = new THREE.Color(base), b = new THREE.Color(tip), k = new THREE.Color();
+    const col = (i) => { const t = Math.min(1, Math.hypot(P.getX(i), P.getY(i), P.getZ(i)) / 0.12); k.copy(a).lerp(b, Math.pow(t, 0.7)); return [k.r, k.g, k.b, 1]; };
+    return merge([0, 1, 2].map((i) => ({ geo: F, c: col, m: M4(0, 0.048 - i * 0.048, 0, 0, headset ? 1.0 : 0.6, 0.7 - i * 0.5, 1.16 - i * 0.07) })));
+  });
 }
 
 // ---------- the axolotl ----------
 export function buildAxo(morphKey, hat, opts = {}) {
   const G = geo();
-  const { M, skin, gill, bodyGeo, tailGeo } = morphMats(morphKey);
+  const { M, skin, gill, bodyGeo, tailGeo, gillBase, gillTip } = morphMats(morphKey);
   const root = new THREE.Group();
   const bob = new THREE.Group();
   root.add(bob);
@@ -442,7 +535,7 @@ export function buildAxo(morphKey, hat, opts = {}) {
     piv.scale.x = side; // mirror the left side
     piv.userData.base = 0; piv.userData.side = side; piv.userData.i = side < 0 ? 0 : 1.3;
     head.add(piv);
-    add(piv, gillGeo(!!opts.headset), gill, 0, 0, 0).userData.noShadow = true;
+    add(piv, gillGeo(!!opts.headset, gillBase, gillTip), gill, 0, 0, 0).userData.noShadow = true;
     parts.gills.push(piv);
   }
   // hat
@@ -457,9 +550,9 @@ export function buildAxo(morphKey, hat, opts = {}) {
   parts.arms[1].hand.add(parts.carry);
   parts.carryKind = null;
   // soft contact shadow + selection ring on the floor
-  const blob = new THREE.Mesh(G.disc, cached('blob', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: 0.55, color: '#000000' })));
+  const blob = new THREE.Mesh(G.disc, cached('blob', () => new THREE.MeshBasicMaterial({ map: blobTex(), transparent: true, depthWrite: false, opacity: 0.68, color: '#0b0816' })));
   blob.position.y = 0.006;
-  blob.scale.setScalar(0.25);
+  blob.scale.setScalar(0.31);
   blob.renderOrder = 1;
   root.add(blob);
   parts.blob = blob;
@@ -490,30 +583,38 @@ export function buildAxo(morphKey, hat, opts = {}) {
   return parts;
 }
 
-// Foreman's headset: a band arching over the top of the head, ear cups on both sides, a mic boom to the mouth.
+// Foreman's headset: one smooth piece (one draw call). A flat ribbon band arching close over the head into rounded
+// ear cups with soft pads and a light cap, and a slim mic boom to the mouth with a green on-air light.
+function headsetGeo() {
+  return geoOnce('headset', () => {
+    const G = geo(), dark = '#2e3249', pad = '#1c1f2e', cap = '#aeb4c6';
+    const arch = [];
+    for (let i = 0; i <= 12; i++) { const a = (i / 12) * Math.PI; arch.push(V(-0.226 * Math.cos(a), 0.012 + 0.198 * Math.sin(a), -0.03)); }
+    const items = [{ geo: taperTube(arch, 0.012, 0.012, { segs: 20, radial: 6, flat: 0.55 }), c: dark }];
+    const Rz = (x) => M4(x, 0, -0.02, 0, 0, Math.PI / 2);
+    for (const side of [-1, 1]) {
+      items.push({ geo: roundedCyl(0.05, 0.036, 0.014, 14), m: Rz(side * 0.226), c: dark });
+      items.push({ geo: roundedCyl(0.045, 0.02, 0.009, 14), m: Rz(side * 0.207), c: pad });
+      items.push({ geo: roundedCyl(0.032, 0.008, 0.004, 14), m: Rz(side * 0.245), c: cap });
+    }
+    items.push({ geo: taperTube([V(-0.236, -0.012, 0.0), V(-0.222, -0.05, 0.08), V(-0.15, -0.075, 0.15), V(-0.078, -0.068, 0.184)], 0.0062, 0.005, { segs: 16, radial: 6 }), c: dark });
+    items.push({ geo: G.mid, m: M4(-0.07, -0.067, 0.186, 0, 0, 0, 0.018, 0.016, 0.018), c: pad });
+    items.push({ geo: G.tip, m: M4(-0.249, 0.016, -0.02, 0, 0, 0, 0.0065), c: [0.7, 3.2, 1.9, 1] });
+    return merge(items);
+  });
+}
 function buildHeadset(head) {
-  const G = geo();
-  const dark = glossy('#2c3046', { rough: 0.35, cc: 0.6 });
-  const pad = fabricMat('#1d2030', 'fabric', { rough: 0.95 });
-  const band = add(head, new THREE.TorusGeometry(0.212, 0.011, 10, 48, Math.PI), dark, 0, 0.0, -0.035);
-  band.scale.set(1.02, 0.97, 1);
-  for (const side of [-1, 1]) {
-    add(head, G.cyl, dark, side * 0.222, 0.0, -0.02, [0.046, 0.028, 0.046], [0, 0, Math.PI / 2]);
-    add(head, G.cyl, pad, side * 0.205, 0.0, -0.02, [0.04, 0.014, 0.04], [0, 0, Math.PI / 2]);
-    add(head, G.cyl, metal('#c9ced9', 0.3), side * 0.237, 0.0, -0.02, [0.03, 0.004, 0.03], [0, 0, Math.PI / 2]);
-  }
-  const boom = taperTube([V(-0.235, -0.01, 0.0), V(-0.22, -0.05, 0.08), V(-0.15, -0.075, 0.15), V(-0.075, -0.068, 0.185)], 0.006, 0.005, { segs: 16, radial: 6 });
-  add(head, boom, dark, 0, 0, 0);
-  add(head, G.sphere, pad, -0.07, -0.067, 0.186, [0.017, 0.015, 0.017]);
-  add(head, G.ball, glow('#7fe0b0', 2), -0.236, 0.025, 0.012, 0.006);
+  add(head, headsetGeo(), cached('vc:headset', () => phys({ vertexColors: true, roughness: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.25 })), 0, 0, 0);
 }
 
 let blobT = null;
 function blobTex() {
   if (blobT) return blobT;
   const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 4, 64, 64, 63);
-  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.5, 'rgba(255,255,255,0.55)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  const g = c.getContext('2d');
+  // two tones: a dark core right under the feet (about 55 percent of the radius) and a wide faint falloff
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 63);
+  [[0, 1], [0.22, 0.92], [0.38, 0.62], [0.5, 0.34], [0.64, 0.17], [0.8, 0.07], [1, 0]].forEach(([o, a]) => r.addColorStop(o, `rgba(255,255,255,${a})`));
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   blobT = new THREE.CanvasTexture(c); // black tint; the gradient's alpha does the fade
   return blobT;

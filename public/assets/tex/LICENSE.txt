@@ -1,0 +1,10 @@
+Textures (public/assets/tex/)
+
+All from ambientCG (https://ambientcg.com), CC0 1.0 Universal (public domain), author Lennart Demes (ambientCG).
+Prepared with cf-tools/scripts/acg.cjs (outside the repo): 1K-JPG set -> 512 px webp; colour maps are
+desaturated to grey and flattened around a light mean (so the material colour sets the hue), roughness squeezed into
+about 0.55 to 0.9, normal maps (OpenGL convention) resized only.
+
+wood_c.webp, wood_r.webp      WoodFloor051  https://ambientcg.com/view?id=WoodFloor051   (colour x1.1 contrast, roughness)
+plaster_n.webp                Plaster001    https://ambientcg.com/view?id=Plaster001     (normal map only)
+fabric_c.webp, _n, _r         Fabric026     https://ambientcg.com/view?id=Fabric026      (colour x0.6 contrast, normal, roughness)
