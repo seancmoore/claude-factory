@@ -77,9 +77,9 @@ svg.ic { width: 16px; height: 16px; flex: none; display: inline-block; vertical-
 .hg-chev { grid-area: chev; }
 .hg-head:hover { background: var(--wash); }
 .hg-stack { display: flex; align-items: center; flex: none; padding-left: 9px; }
-.hg-stack canvas.av.hs { width: 28px; height: 28px; margin-left: -9px; box-shadow: 0 0 0 2px var(--panel), 0 2px 6px rgba(0, 0, 0, .22); }
+.hg-stack canvas.av.hs { width: 28px; height: 28px; margin-left: -8px; --av-ring: var(--panel); }
 .hire-group:not(.many) .hg-stack { padding-left: 0; }
-.hire-group:not(.many) .hg-stack canvas.av.hs { width: 32px; height: 32px; margin-left: 0; }
+.hire-group:not(.many) .hg-stack canvas.av.hs { width: 32px; height: 32px; margin-left: 0; --av-ring: initial; }
 .hg-stack em { font-style: normal; font-size: 11.5px; font-weight: 650; color: var(--soft); margin-left: 7px; font-variant-numeric: tabular-nums; }
 .hg-chev { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--faint); background: var(--wash); transition: transform .22s var(--pe); }
 .hire-group:not(.many) .hg-chev { display: none; }
@@ -100,7 +100,7 @@ svg.ic { width: 16px; height: 16px; flex: none; display: inline-block; vertical-
 /* a delivered report: portrait, who, and the first two lines */
 .entry.ret { display: flex; align-items: flex-start; gap: 11px; padding: 11px 12px 12px 11px; cursor: pointer; transition: background .15s; }
 .entry.ret:hover { background: var(--pgh); }
-.entry.ret canvas.av.log { width: 32px; height: 32px; margin-top: 1px; }
+.entry.ret canvas.av.log { width: 28px; height: 28px; margin-top: 1px; }
 .entry.ret .line b { font-weight: 650; font-size: 13.5px; }
 .entry.ret .line .sub {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal;
@@ -183,11 +183,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .wcard:hover { background: var(--pgh); }
 .wcard.sel { box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 4px var(--gold-glow); background: var(--pgh); }
 .wcard .row1 { gap: 11px; }
-.wcard canvas.av.rc {
-  width: 40px; height: 40px;
-  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px color-mix(in srgb, var(--wc) 55%, transparent), 0 3px 10px rgba(0, 0, 0, .22);
-}
-.wcard.sel canvas.av.rc { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--gold), 0 3px 10px rgba(0, 0, 0, .22); }
+.wcard canvas.av.rc { width: 36px; height: 36px; }
 .wcard .who { flex: 1; min-width: 0; }
 .wcard .nm { display: flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 650; line-height: 1.25; }
 .wcard .ty { font-size: 11.5px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
@@ -230,10 +226,11 @@ canvas.av.fmini { width: 26px; height: 26px; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .09), inset 0 0 0 1px var(--ring);
 }
 [data-theme="day"] .detail .dh { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), inset 0 0 0 1px var(--ring); }
-.dh-art { position: relative; flex: none; width: 118px; align-self: flex-end; height: 118px; margin-bottom: -4px; }
-.dh-art::after { content: ""; position: absolute; left: 14px; right: 14px; bottom: -6px; height: 18px; border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 0, 0, .28), transparent); }
+/* the banner portrait is framed from the top of the hat to mid-belly (portrait.js tier L): it sits on the bottom edge,
+   which cuts it at the belly, never through the face */
+.dh-art { position: relative; flex: none; width: 120px; align-self: flex-end; height: 120px; margin: 0 0 -2px 6px; }
 .detail .dh canvas.av.hero {
-  position: relative; z-index: 1; width: 118px; height: 118px; border-radius: 0; background: none; box-shadow: none;
+  position: relative; z-index: 1; width: 120px; height: 120px; border-radius: 0; background: none; box-shadow: none;
 }
 .dh-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 7px; padding: 14px 26px 14px 0; }
 .detail .dh h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; line-height: 1.15; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -339,8 +336,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .hl-item.ask { border-color: var(--ring-hi); }
 .hl-item.ask .ic { background: color-mix(in srgb, var(--gold) 12%, var(--wash)); color: var(--gold); }
 .stack { padding-left: 9px; }
-.stack canvas.av.stack { width: 28px; height: 28px; margin-left: -10px; box-shadow: 0 0 0 2px var(--panel), 0 2px 5px rgba(0, 0, 0, .25); }
-.hl-item.on .stack canvas.av.stack, .hl-item:hover .stack canvas.av.stack { box-shadow: 0 0 0 2px var(--panel), 0 2px 5px rgba(0, 0, 0, .25); }
+.stack canvas.av.stack { width: 28px; height: 28px; margin-left: -9px; --av-ring: var(--panel); }
 .hall-note { font-size: 12px; line-height: 1.55; padding: 10px 8px; }
 
 .hall-edit { gap: 14px; padding: 18px 20px; border-radius: 22px; background: var(--pg); box-shadow: inset 0 0 0 1px var(--ring); }
@@ -407,7 +403,9 @@ canvas.av.fmini { width: 26px; height: 26px; }
 }
 .tpl:hover { transform: translateY(-3px); background: var(--pgh); box-shadow: inset 0 0 0 1px var(--ring-hi), 0 12px 26px rgba(0, 0, 0, .22); }
 [data-theme="day"] .tpl:hover { box-shadow: inset 0 0 0 1px var(--ring-hi), 0 12px 26px rgba(80, 60, 30, .12); }
-.tpl canvas.av.tpl { box-shadow: 0 0 0 7px color-mix(in srgb, var(--h-hi) 60%, transparent), 0 6px 18px rgba(0, 0, 0, .24); }
+.tpl canvas.av.tpl { width: 64px; height: 64px; }
+/* the canvas carries the class "tpl" too: undo the card rules (.tpl padding squashed the bitmap into 44 x 28 px) */
+.tpl canvas.av.tpl, .tpl:hover canvas.av.tpl { padding: 0; border-radius: 0; background: none; box-shadow: none; transform: none; transition: none; }
 .tpl b { font-size: 13px; font-weight: 650; }
 .tpl small { font-size: 11.5px; }
 
@@ -461,8 +459,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .srow:hover { background: var(--pg); }
 .srow:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; background: var(--pg); }
 .sl-crew { display: flex; align-items: center; flex: none; width: 98px; padding-left: 11px; }
-.sl-crew canvas.av.hs { width: 30px; height: 30px; margin-left: -11px; box-shadow: 0 0 0 2px var(--panel), 0 2px 5px rgba(0, 0, 0, .22); }
-.srow:hover .sl-crew canvas.av.hs { box-shadow: 0 0 0 2px color-mix(in srgb, var(--card) 72%, var(--panel)), 0 2px 5px rgba(0, 0, 0, .22); }
+.sl-crew canvas.av.hs { width: 30px; height: 30px; margin-left: -10px; --av-ring: var(--panel); }
 .sl-crew em { font-style: normal; font-size: 11px; font-weight: 650; color: var(--faint); margin-left: 5px; font-variant-numeric: tabular-nums; }
 .cs-ph { display: grid; place-items: center; width: 30px; height: 30px; margin-left: -10px; border-radius: 50%; background: var(--wash); color: var(--faint); box-shadow: inset 0 0 0 1px var(--ring); }
 .cs-ph .ic { width: 15px; height: 15px; }
@@ -496,7 +493,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 @media (prefers-reduced-motion: reduce) {
   .entry, .detail { animation: none !important; }
   .hg-list, .hg-chev, .sb-legend, .wcard, .tpl, .cp, .hl-item, .tabs button { transition: none !important; }
-  .wst.working > i, .tl-st.run i { animation: none !important; }
+  .wst.working > i, .tl-st.run i, canvas.av[data-st] { animation: none !important; }
   .tpl:hover, .cp:hover { transform: none; }
 }
 
@@ -506,3 +503,28 @@ canvas.av.fmini { width: 26px; height: 26px; }
 [data-theme="day"] .wst > i { background: color-mix(in srgb, var(--wc, var(--soft)) 80%, #2f2a26); }
 [data-theme="day"] .entry.result { box-shadow: inset 0 0 0 1px var(--ring-hi), 0 10px 28px rgba(90, 66, 34, .08); }
 .detail .kv b span { display: inline; font: inherit; color: inherit; white-space: nowrap; }
+
+/* ================= crew portraits (visual round 6, WS2) =================
+   portrait.js draws the whole sticker into the canvas: a soft disc in the worker's pastel, its inner highlight and
+   1 px --ring, the figure (the hat may break the top of the circle, so the canvas is square and transparent round
+   the disc, never clipped by border-radius), the 2 px sticker ring when --av-ring is set, and a round hole at the
+   lower right when --av-pip is 1. CSS paints the status pip in that hole (8 px dot, 2 px gap) so it can breathe.
+   Size tiers (portrait.js): under 40 px a sticker head, 40 to 80 px head and shoulders, the banner hat to belly. */
+@property --pip-a { syntax: '<number>'; inherits: false; initial-value: 1; }
+canvas.av, canvas.av.fm, canvas.av.big, .wcard canvas.av, .wcard.sel canvas.av, .detail .dh canvas.av { border-radius: 0; background: none; box-shadow: none; padding: 0; }
+/* canvases share a class name with their container (stack, tpl): never inherit its padding; and no square
+   box-shadow from the older round-avatar rules in style.css (the disc's own shadow is drawn in the canvas) */
+.stack canvas.av.stack { padding: 0; }
+[data-theme] canvas.av, .stack canvas.av.stack, .hl-item.on .stack canvas.av.stack, .hl-item:hover .stack canvas.av.stack { box-shadow: none; }
+.wcard canvas.av.rc[data-st]:not([data-st=""]), .entry.ret canvas.av.log[data-st]:not([data-st=""]), .cg canvas.av[data-st]:not([data-st=""]) {
+  --av-pip: 1;
+  background: radial-gradient(circle at calc(100% - 4.5px) calc(100% - 4.5px), color-mix(in srgb, var(--pip) calc(var(--pip-a) * 100%), transparent) 0 3.6px, transparent 4.1px);
+}
+canvas.av[data-st] { --pip: var(--faint); }
+canvas.av[data-st="working"], canvas.av[data-st="running"] { --pip: var(--gold); }
+:is(.wcard canvas.av.rc, .entry.ret canvas.av.log, .cg canvas.av):is([data-st="working"], [data-st="running"]) { animation: av-breathe 2s ease-in-out infinite; }
+canvas.av[data-st="waiting"], canvas.av[data-st="open"] { --pip: var(--ok); }
+canvas.av[data-st="done"], canvas.av[data-st="completed"] { --pip: var(--ok); } /* the same green as the "done" text beside it */
+canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="interrupted"] { --pip: var(--bad); }
+@keyframes av-breathe { 0%, 100% { --pip-a: 1; } 50% { --pip-a: .35; } }
+/* the selected crew card already wears the one gold ring (its border): the portrait stays as it is */

@@ -31,7 +31,17 @@
   /* radii */
   --radius-lg: 24px; --radius-md: 16px; --radius-sm: 12px; --radius-xs: 9px; --radius-pill: 999px;
   /* motion */
-  --ease-out: cubic-bezier(.2, .8, .2, 1); --dur: 180ms; --dur-slow: 220ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1); --dur: 180ms; --dur-slow: 220ms; --dur-view: 260ms;
+  /* drafting table (Blueprint view): deep ink lino; the paper tabs that sit on it */
+  --table-night: #0f1430; --table-day: #c9cdbf;
+  --table: var(--table-night);
+  --table-grain: rgba(255, 255, 255, 0.016); --table-grain-lo: rgba(0, 0, 0, 0.11);
+  --table-lamp: rgba(118, 140, 214, 0.13); --table-edge: rgba(2, 3, 12, 0.62);
+  --tab-glass: rgba(15, 20, 44, 0.84); --tab-ring: rgba(160, 188, 240, 0.13);
+  --tab-shadow: 0 1px 2px rgba(2, 4, 14, 0.4), 0 6px 18px rgba(2, 4, 14, 0.34);
+  --sheet-shadow: 0 0 0 1px rgba(150, 178, 235, 0.24), 0 0 0 5px rgba(150, 178, 235, 0.035), 0 2px 4px rgba(2, 4, 14, 0.55), 0 20px 50px rgba(2, 4, 14, 0.7);
+  --tape: rgba(214, 224, 244, 0.17); --tape-edge: rgba(214, 224, 244, 0.1);
+  --prop-line: rgba(196, 214, 248, 0.42); --prop-fill: rgba(176, 196, 236, 0.09);
   color-scheme: dark;
 }
 [data-theme="day"] {
@@ -47,6 +57,14 @@
   --shadow: 0 1px 2px rgba(90, 66, 34, 0.06), 0 8px 24px rgba(90, 66, 34, 0.08), 0 24px 60px rgba(90, 66, 34, 0.07);
   --shadow-sm: 0 1px 2px rgba(90, 66, 34, 0.07), 0 4px 12px rgba(90, 66, 34, 0.07);
   --shadow-lift: 0 2px 4px rgba(90, 66, 34, 0.08), 0 10px 26px rgba(90, 66, 34, 0.12);
+  --table: var(--table-day);
+  --table-grain: rgba(255, 255, 255, 0.07); --table-grain-lo: rgba(62, 70, 52, 0.03);
+  --table-lamp: rgba(255, 255, 248, 0.34); --table-edge: rgba(70, 78, 60, 0.2);
+  --tab-glass: rgba(251, 248, 240, 0.86); --tab-ring: rgba(60, 66, 50, 0.13);
+  --tab-shadow: 0 1px 2px rgba(50, 58, 44, 0.12), 0 6px 16px rgba(50, 58, 44, 0.12);
+  --sheet-shadow: 0 0 0 1px rgba(62, 70, 52, 0.1), 0 2px 4px rgba(50, 58, 44, 0.16), 0 16px 38px rgba(50, 58, 44, 0.22);
+  --tape: rgba(242, 238, 224, 0.72); --tape-edge: rgba(120, 112, 90, 0.16);
+  --prop-line: rgba(58, 72, 70, 0.4); --prop-fill: rgba(92, 112, 106, 0.1);
   color-scheme: light;
 }
 
@@ -677,6 +695,79 @@ canvas.av.tpl { width: 72px; height: 72px; }
 .entry canvas.av.log { width: 30px; height: 30px; }
 canvas.av { image-rendering: auto; }
 .f3-tag.gold { transition: opacity .3s; }
+
+/* ================= drafting table: the floor panel in Blueprint view (visual round 6, WS3) =================
+   body.view-2d (app.js setView) turns #floor into a table: the table is the .floor::before layer (it fades with the
+   view switch), the 2D canvas sits in .sheet2d, the sheet taped onto it, and two matte props lie in the margin.
+   Geometry: --bp-inset-top/-side/-bottom on .floor are the table margins round the sheet; the bottom one holds the
+   Live feed and the perf readout. The canvas already leaves room for them by being inset, so the canvas element
+   resets --bp-inset-bottom to 0px for any renderer that reads it from the canvas's computed style. */
+.floor { --bp-inset-top: 66px; --bp-inset-side: 18px; --bp-inset-bottom: 100px; }
+.floor:has(.replay:not(.hidden)) { --bp-inset-bottom: 150px; }
+.floor::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  transition: opacity var(--dur-view) var(--ease-out);
+  background:
+    radial-gradient(64% 58% at 50% 40%, var(--table-lamp), transparent 72%),
+    radial-gradient(130% 100% at 50% 45%, transparent 52%, var(--table-edge)),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.09'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(0.7deg, var(--table-grain) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(-0.4deg, var(--table-grain-lo) 0 2px, transparent 2px 13px, var(--table-grain-lo) 13px 14px, transparent 14px 31px),
+    var(--table);
+}
+body.view-2d .floor::before { opacity: 1; }
+body.view-2d .floor { background: var(--table); }
+.sheet2d {
+  position: absolute; display: none; z-index: 0;
+  top: var(--bp-inset-top); left: var(--bp-inset-side); right: var(--bp-inset-side); bottom: var(--bp-inset-bottom);
+  border-radius: 10px; box-shadow: var(--sheet-shadow);
+}
+body.view-2d .sheet2d { display: block; }
+.floor .sheet2d #canvas2d { border-radius: inherit; --bp-inset-bottom: 0px; }
+/* drafting tape over the two top corners */
+.sheet2d::before, .sheet2d::after {
+  content: ""; position: absolute; top: -4px; width: 44px; height: 14px; z-index: 1; pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tape) 100%, transparent), var(--tape));
+  box-shadow: inset 0 0 0 1px var(--tape-edge);
+  clip-path: polygon(0 8%, 4% 0, 9% 10%, 14% 0, 86% 0, 91% 9%, 96% 0, 100% 10%, 100% 92%, 95% 100%, 90% 91%, 85% 100%, 15% 100%, 10% 90%, 5% 100%, 0 90%);
+}
+.sheet2d::before { left: -15px; transform: rotate(-42deg); }
+.sheet2d::after { right: -15px; transform: rotate(42deg); }
+[data-theme="day"] .sheet2d::before, [data-theme="day"] .sheet2d::after { mix-blend-mode: multiply; filter: drop-shadow(0 1px 1px rgba(60, 58, 40, 0.08)); }
+/* props in the bottom margin: a clear set square in the corner and a pencil. Matte, never gold. */
+.table-props { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity var(--dur-view) var(--ease-out); z-index: 0; }
+body.view-2d .table-props { opacity: 1; }
+.table-props svg { position: absolute; overflow: visible; }
+.prop-square { right: 12px; bottom: 9px; width: 132px; height: 77px; transform: rotate(-3deg); transform-origin: 100% 100%; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.14)); }
+.prop-square .sq-body { fill: var(--prop-fill); stroke: var(--prop-line); stroke-width: .8; stroke-opacity: .55; }
+.prop-square .sq-edge { fill: none; stroke: var(--prop-line); stroke-width: 1.2; stroke-linejoin: round; }
+.prop-square .sq-ticks { fill: none; stroke: var(--prop-line); stroke-width: 1; }
+.prop-pencil { right: 168px; bottom: 36px; width: 196px; height: 15px; transform: rotate(-6deg); filter: drop-shadow(0 3px 2px rgba(0, 0, 0, 0.3)); }
+[data-theme="day"] .prop-pencil { filter: drop-shadow(0 3px 2px rgba(50, 58, 44, 0.2)); }
+.prop-pencil .pc-body { fill: #56637f; } .prop-pencil .pc-hi { fill: #6b789a; } .prop-pencil .pc-lo { fill: #46516b; }
+.prop-pencil .pc-wood { fill: #c8bba5; } .prop-pencil .pc-lead { fill: #2c303b; }
+.prop-pencil .pc-band { fill: #9aa0aa; } .prop-pencil .pc-rings { stroke: #7b818c; stroke-width: 1; fill: none; }
+.prop-pencil .pc-eraser { fill: #c09698; }
+[data-theme="day"] .prop-pencil .pc-body { fill: #6d7a94; } [data-theme="day"] .prop-pencil .pc-hi { fill: #808daa; } [data-theme="day"] .prop-pencil .pc-lo { fill: #5d6882; }
+@container floor (max-width: 860px) { .prop-pencil { display: none; } }
+@container floor (max-width: 720px) { .sheet2d { top: 100px; } }
+/* the chrome on the table: paper tabs (ink glass at night, warm cream by day), same radii */
+body.view-2d .bldg-bar, body.view-2d .floor-tools, body.view-2d .legend {
+  background: var(--tab-glass); box-shadow: var(--sheen), inset 0 0 0 1px var(--tab-ring), var(--tab-shadow);
+}
+/* view switch: the outgoing canvas stays for --dur-view while it fades; the incoming one fades in and settles 1.5 % */
+@keyframes vx-in { from { opacity: 0; transform: scale(1.015); } to { opacity: 1; transform: none; } }
+@keyframes vx-out { from { opacity: 1; } to { opacity: 0; } }
+.floor { --ease-view: cubic-bezier(.32, .08, .24, 1); }
+.floor.vx-to2d #canvas3d { display: block !important; animation: vx-out var(--dur-view) var(--ease-view) forwards; }
+.floor.vx-to2d .sheet2d { animation: vx-in var(--dur-view) var(--ease-view) both; }
+.floor.vx-to3d .sheet2d { display: block; animation: vx-out var(--dur-view) var(--ease-view) forwards; }
+.floor.vx-to3d .sheet2d #canvas2d { display: block !important; }
+.floor.vx-to3d #canvas3d, .floor.vx-to3d .overlay3d { animation: vx-in var(--dur-view) var(--ease-view) both; }
+@media (prefers-reduced-motion: reduce) {
+  .floor::before, .table-props { transition: none; }
+  .floor.vx-to2d #canvas3d, .floor.vx-to3d .sheet2d { display: none !important; }
+}
 
 /* ================= motion (visual round 5, WS1) ================= */
 @keyframes sheet-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }

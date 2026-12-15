@@ -69,6 +69,10 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   otherwise). Terminal hires in a row collapse into one `.hire-group` card; the panel header hero uses
   `paintPortrait(..., { bare: true })` (figure only, no disc or pip). In-scene chips (labels, tags, bubbles) are
   placed by one per-frame pass, `layoutOverlay()` in scene3d.js, in priority order so nothing overlaps.
+  In Blueprint mode (visual round 6) the floor panel is a drafting table: `.floor::before` (lamp pool, vignette,
+  grain; tokens `--table-night` / `--table-day`), `#canvas2d` sits in the `.sheet2d` wrapper (the taped sheet;
+  scene2d.js sizes the canvas to it), `.table-props` holds the inline SVG set square and pencil (never gold),
+  and 3D to Blueprint cross-fades over `--dur-view`.
 - Icons: `public/assets/icons/icons.svg` is one sprite of Phosphor Icons (MIT, regular weight; LICENSE.txt beside
   it), one `<symbol id="i-<name>">` per icon, viewBox 0 0 256, fill currentColor. Use it as
   `<svg class="ic"><use href="assets/icons/icons.svg#i-trash"/></svg>` (`.ic` is 1em square and follows the text
@@ -176,8 +180,12 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   nothing reads the camera. Optional joints are guarded. `CLIPS` / `clipPlayer` / `poseClip` drive
   `public/animlab.html`, the motion reference page (each clip side by side, scrubbable).
 - `public/portrait.js` (visual round 2): UI avatars. One shared offscreen WebGLRenderer renders each look once at
-  256 px (head and shoulders, 3/4 turn, art-bible key and rim lights, framed from the head bounds so hats stay in
-  view); sizes, themes and status pips are 2D finishes on top. `paintPortrait(canvas, spec)` (app.js `paintAvatars`
+  256 px with one orthographic camera framed from the model's own vertices (head, eyes, hat, skinned gills, body),
+  so gills and hats are never cut off. Three tiers by drawn size (visual round 6): S under 40 px is a near front-on
+  sticker (head about 77% of the disc, the disc mask bulges up so hat and gill tips break the top), M 40 to 80 px is
+  head plus overall tops at about 15 degrees, L (`bare` banner) is hat to mid-belly. `discTint()` paints the disc
+  (morph pastel radial gradient, top highlight, 1 px `--ring`, baked shadow; night dusky, day lighter);
+  `portraitTint()` still feeds the hero card and panel banner. Sizes, themes and status pips are 2D finishes on top. `paintPortrait(canvas, spec)` (app.js `paintAvatars`
   uses it; canvases carry `data-st`, Foreman `data-fm`/`data-face`), `repaintPortraits()` on theme switch,
   `heroPortrait()`/`stopHero()` for the Saved crew turntable card. Faces follow status via `portraitFace()`.
   Falls back to `drawAxoPreview` without WebGL. The blueprint (scene2d.js) draws crew as small top-down tokens.
@@ -305,9 +313,33 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   passes, their spread re-aimed at runtime from a focus line to a focus band `setBand(lo, hi, ramp)`) -> one grade
   pass (AO multiply, tilt mix, bloom add, tone map, saturation/contrast, indigo lift, warm highlights, vignette,
   dither). `setLook(T.post)` per theme.
-- `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` used by roster/Hiring hall avatars. Draws building
-  `focus` as before (drawing code reads the focused sim through getters; the title block says "BUILDING n OF 3");
-  the block view (`drawBlock()`) is all three plans side by side with crew as dots, and a click picks a building.
+- `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` (portrait.js's no-WebGL fallback; signature and
+  output unchanged, it lives at the end of the file with `drawHat`/`drawAxoFigure`). Draws building `focus` (drawing
+  code reads the focused sim through getters) as an architectural sheet (visual round 6, ART_BIBLE 4b). The canvas
+  is the whole sheet: style.css's `.sheet2d` (WS3) draws the drafting table, tape and shadow round it, so
+  `TOP_STRIP` is 0. Static layers: `static` (whole fitted sheet, capped resolution, shown only while the camera
+  moves) and `detail` (the view plus 160 device px a side at exactly `dpr * cam.z`, rebuilt `SETTLE_MS` (120 ms)
+  after the camera stops, or when a pan or a followed walk leaves its margin, drawn 1:1 on whole device pixels);
+  both are copied into ImageBitmaps (`toBitmap()`), because Chrome replays a canvas full of small paths on every
+  draw (20 fps at DPR 2 before, 60 after). `update()` snaps the camera onto its target so "at rest" is exact.
+  `watchPerf()` drops to DPR 1 only after 3 s under 30 fps with no single stall over 200 ms in those seconds
+  (screenshots and rebuilds are stalls, not a slow machine). Per frame: `layoutCrew()` (display-only separation:
+  `w.dx/w.dy` nudged at most 18 sk so tokens in one room keep 56 sk apart; the sim is never touched; `pick()`,
+  tags and bubbles use the drawn position), `drawTrails()` (footsteps, `w.trail2`), tokens through `tokenBitmap()`
+  (`w.token2`, every other frame), the Foreman at `FOREMAN_SEAT` facing his desk, `drawNameTags()` (greedy
+  non-overlapping pills, returns their rects so `drawBubbles()` collapses bubbles that would cover one), ink
+  balloons. Tubes are in the static layer; only capsules move. Block view (`drawBlock()`): a site plan cached at
+  panel resolution (`site`), plus labels, occupancy glyphs per busy room and the selection ring per frame;
+  `siteLayout()` places it and `pickBuilding()` hit-tests the footprints and their label plates.
+- `public/blueprint-art.js` (visual round 6): pure canvas drawing for the Blueprint, no state. `PAPER` (night and day
+  sheets; `ink(T, a)`), `drawSheet()` (paper gradient, canvas-made grain tile, vignette; `frame` adds desk, shadow
+  and tape for a sheet smaller than its canvas), `drawPlan()` (grid marks, entry and truck lane, corridor, room
+  washes and floor patterns, furniture symbols inside the 2D `PROPS` footprints, poché walls with doors and windows,
+  overhead tubes, dimension strings, room plates; returns the plate rects), `drawTitleBlock()` / `compass()`,
+  `drawAxoToken()` (top-down crew token, faces +x, fits radius 33), `drawSitePlan()` and `SITE` / `siteXY()` (the
+  block in metres, copied from scene3d.js `LOTS` and city.js's ring and river because those modules import three).
+  Units are floor px (1 px = 1 cm) and `px` is one device pixel in them. If furniture moves in `furniture()`, keep
+  it inside its `PROPS` row in sim.js (or change the row; npm test then checks the spots).
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
   `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Settings), replay.
   - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;

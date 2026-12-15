@@ -100,7 +100,26 @@
 
     <section class="floor" id="floor">
       <canvas id="canvas3d"></canvas>
-      <canvas id="canvas2d"></canvas>
+      <!-- Blueprint mode: the floor panel is a drafting table; the 2D canvas is the sheet taped to it.
+           scene2d.js sizes the canvas to its parent, so this wrapper's box is the sheet. -->
+      <div class="table-props" aria-hidden="true">
+        <svg class="prop-square" viewBox="0 0 172 100" focusable="false">
+          <path class="sq-body" fill-rule="evenodd" d="M6 97.5Q2 97.5 4.6 95.4L165 3.2Q169.5 0.8 169.5 6V93.5Q169.5 97.5 165.5 97.5ZM48 86H155.5Q158 86 158 83.5V27.5Q158 23 154.2 25.4L46 83.6Q43.6 86 48 86Z"/>
+          <path class="sq-edge" d="M6 97.5Q2 97.5 4.6 95.4L165 3.2Q169.5 0.8 169.5 6V93.5Q169.5 97.5 165.5 97.5Z"/>
+          <path class="sq-ticks" d="M14 97.5v-5M22 97.5v-3M30 97.5v-3M38 97.5v-5M46 97.5v-3M54 97.5v-3M62 97.5v-5M70 97.5v-3M78 97.5v-3M86 97.5v-5M94 97.5v-3M102 97.5v-3M110 97.5v-5M118 97.5v-3M126 97.5v-3M134 97.5v-5M142 97.5v-3M150 97.5v-3M158 97.5v-5M169.5 90h-5M169.5 82h-3M169.5 74h-3M169.5 66h-5M169.5 58h-3M169.5 50h-3M169.5 42h-5M169.5 34h-3M169.5 26h-3M169.5 18h-5"/>
+        </svg>
+        <svg class="prop-pencil" viewBox="0 0 210 16" focusable="false">
+          <path class="pc-wood" d="M24 2.5L3.5 7.2Q1.6 8 3.5 8.8L24 13.5Z"/>
+          <path class="pc-lead" d="M9.6 5.8L3.5 7.2Q1.6 8 3.5 8.8L9.6 10.2Z"/>
+          <rect class="pc-body" x="24" y="2.5" width="150" height="11"/>
+          <rect class="pc-hi" x="24" y="2.5" width="150" height="3.4"/>
+          <rect class="pc-lo" x="24" y="10.2" width="150" height="3.3"/>
+          <rect class="pc-band" x="174" y="2" width="14" height="12" rx="1"/>
+          <path class="pc-rings" d="M178 2v12M184 2v12"/>
+          <rect class="pc-eraser" x="187.5" y="2.5" width="14" height="11" rx="3.6"/>
+        </svg>
+      </div>
+      <div class="sheet2d" id="sheet2d"><canvas id="canvas2d"></canvas></div>
       <div class="overlay3d" id="overlay3d"></div>
       <div class="bldg-bar" id="bldgBar"></div>
       <div class="live-tabs" id="liveTabs"></div>

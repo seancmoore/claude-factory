@@ -221,6 +221,60 @@
 .floor .live-tabs .lt.on { color: var(--ov-text); box-shadow: inset 0 0 0 1.5px var(--gold), var(--ov-shadow); }
 .floor .live-tabs .lt em { color: var(--ov-faint); font-weight: 600; font-variant-numeric: tabular-nums; }
 
+/* tooltip name: the worker's colour in 3D (a dot plus the name on the paper card, see below) */
+.floor .tooltip .tt-name { color: var(--c, var(--ov-text)); }
+
+/* ---------- Blueprint: the HUD on the drafting table (visual round 6, WS3) ----------
+   The sheet (.sheet2d, style.css) is inset; the Live feed and perf readout live in the table's bottom margin
+   (--bp-inset-bottom) and never sit on the drawing. Feed and tabs are paper tabs: ink glass at night, cream by day. */
+body.view-2d .floor {
+  --ov-glass: var(--tab-glass);
+  --ov-ring: var(--tab-ring);
+  --ov-shadow: var(--tab-shadow);
+}
+body.view-2d .floor .ticker {
+  left: var(--bp-inset-side); bottom: 12px;
+  max-width: min(400px, calc(100% - 430px));
+  padding: 7px 12px 7px 10px;
+  border-radius: 14px;
+}
+body.view-2d .floor .ticker .tick:nth-child(n+3) { display: none; }
+body.view-2d .floor:has(.replay:not(.hidden)) .ticker { bottom: 64px; }
+body.view-2d .floor #perf { right: 14px !important; bottom: 14px !important; z-index: 4; }
+body.view-2d .floor:has(.replay:not(.hidden)) #perf { bottom: 64px !important; }
+@container floor (max-width: 860px) {
+  body.view-2d .floor .ticker { max-width: calc(100% - 230px); }
+}
+
+/* Blueprint hover card: ink on paper, matching the sheet (deep blueprint paper at night, cream drafting paper by day) */
+body.view-2d .floor .tooltip {
+  padding: 9px 13px 10px; border-radius: 10px; max-width: 290px;
+  background:
+    linear-gradient(rgba(160, 188, 240, 0.07) 1px, transparent 1px) 0 0 / 10px 10px,
+    linear-gradient(90deg, rgba(160, 188, 240, 0.07) 1px, transparent 1px) 0 0 / 10px 10px,
+    rgba(16, 27, 54, 0.96);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: inset 0 0 0 1px rgba(160, 188, 240, 0.32), 0 2px 4px rgba(2, 4, 14, 0.35), 0 10px 26px rgba(2, 4, 14, 0.4);
+  color: #e6eefc;
+}
+body.view-2d .floor .tooltip .muted { color: #9fb2d6; }
+body.view-2d .floor .tooltip .tt-name { color: #f2f6ff; }
+body.view-2d .floor .tooltip .tt-name::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 6px 1px 0; border-radius: 50%;
+  background: var(--c); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12); vertical-align: middle;
+}
+[data-theme="day"] body.view-2d .floor .tooltip {
+  background:
+    linear-gradient(rgba(51, 71, 107, 0.06) 1px, transparent 1px) 0 0 / 10px 10px,
+    linear-gradient(90deg, rgba(51, 71, 107, 0.06) 1px, transparent 1px) 0 0 / 10px 10px,
+    rgba(252, 249, 241, 0.98);
+  box-shadow: inset 0 0 0 1px rgba(38, 52, 84, 0.24), 0 2px 4px rgba(50, 58, 44, 0.12), 0 10px 24px rgba(50, 58, 44, 0.18);
+  color: #23304d;
+}
+[data-theme="day"] body.view-2d .floor .tooltip .muted { color: #5b6680; }
+[data-theme="day"] body.view-2d .floor .tooltip .tt-name { color: #1b2742; }
+[data-theme="day"] body.view-2d .floor .tooltip .tt-name::before { box-shadow: 0 0 0 2px rgba(38, 52, 84, 0.12); }
+
 @media (prefers-reduced-motion: reduce) {
   .floor .overlay3d > .f3-tag, .floor .ticker .tick { animation: none; }
 }

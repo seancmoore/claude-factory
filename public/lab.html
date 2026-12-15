@@ -43,6 +43,37 @@
   .close { position: relative; height: 300px; border-radius: 18px; overflow: hidden; }
   .close canvas { display: block; width: 100%; height: 100%; }
   .close span { position: absolute; left: 16px; top: 12px; font-size: 11.5px; color: #5a4a3c; }
+  /* Portrait sheet (?portraits=1): every morph x 4 hats at the three portrait tiers, night and day, on the real
+     panel colours; the avatar CSS below mirrors panels.css (pip hole, sticker ring) so the sheet shows real pixels. */
+  body.sheet .stage, body.sheet main > :not(#sheet) { display: none; }
+  #sheet { display: none; }
+  body.sheet #sheet { display: block; }
+  .sh-theme { margin: 0 0 22px; padding: 18px 20px 20px; border-radius: 22px; background: #1c1934; color: #ece9f6; --pg: #232041; --ring: rgba(255, 255, 255, 0.06); --panel: #1c1934; --gold: #e9c477; --ok: #8ee6a8; --bad: #ff8a80; --done: #8fb3ff; --faint: #8b86aa; }
+  .sh-theme.day { background: #fffcf6; color: #2c2840; --pg: #f7f1e6; --ring: rgba(70, 52, 30, 0.08); --panel: #fffcf6; --gold: #b98d2e; --ok: #2f9e5b; --bad: #c8463c; --done: #4f7fd6; --faint: #8a8173; }
+  .sh-theme h3 { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
+  .sh-theme > p { margin: 0 0 14px; font-size: 12px; color: var(--faint); }
+  .sh-grid { display: grid; grid-template-columns: 76px repeat(4, auto); gap: 6px 22px; align-items: center; }
+  .sh-grid > b { font-size: 12px; font-weight: 600; color: var(--faint); }
+  .sh-grid > i { font-style: normal; font-size: 11px; color: var(--faint); }
+  .sh-cell { display: flex; align-items: flex-end; gap: 12px; }
+  .sh-ban { position: relative; width: 132px; height: 96px; border-radius: 16px; overflow: hidden; display: flex; align-items: flex-end; justify-content: center;
+    background: radial-gradient(120px 90px at 30% 80%, var(--h-hi), transparent 72%), linear-gradient(150deg, var(--h-mid), var(--h-lo)); box-shadow: inset 0 0 0 1px var(--ring); }
+  .sh-ban canvas { width: 92px; height: 92px; margin-bottom: -3px; }
+  .sh-ctx { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 16px; }
+  .sh-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; background: var(--pg); box-shadow: inset 0 0 0 1px var(--ring); font-size: 13px; font-weight: 600; }
+  .sh-card small { display: block; font-weight: 450; font-size: 11px; color: var(--faint); }
+  .sh-stack { display: flex; align-items: center; padding: 10px 12px 10px 22px; border-radius: 16px; background: var(--pg); box-shadow: inset 0 0 0 1px var(--ring); }
+  .sh-stack canvas { width: 28px; height: 28px; margin-left: -10px; --av-ring: var(--pg); }
+  #sheet canvas.av { display: block; flex: none; }
+  #sheet canvas.av.s36 { width: 36px; height: 36px; }
+  #sheet canvas.av.s28 { width: 28px; height: 28px; }
+  #sheet canvas.av.s32 { width: 32px; height: 32px; }
+  #sheet canvas.av.s64 { width: 64px; height: 64px; }
+  #sheet canvas.av.pip { --av-pip: 1; --pip: var(--faint); background: radial-gradient(circle at calc(100% - 4.5px) calc(100% - 4.5px), var(--pip) 0 3.6px, transparent 4.1px); }
+  #sheet canvas.av.pip[data-st="working"] { --pip: var(--gold); }
+  #sheet canvas.av.pip[data-st="done"] { --pip: var(--ok); }
+  #sheet canvas.av.pip[data-st="failed"] { --pip: var(--bad); }
+  #sheet .perf { font: 11.5px/1.6 ui-monospace, Consolas, monospace; color: var(--mute); margin: 0 0 14px; }
   pre#box { margin: 0; padding: 14px 18px; border-radius: 16px; background: rgba(255, 255, 255, 0.035); color: var(--mute); font: 11.5px/1.65 ui-monospace, Consolas, monospace; display: inline-block; }
 </style>
 </head>
@@ -51,7 +82,8 @@
      size and draw cost of every hat. Open /lab.html; ?focus=foreman frames the Foreman; ?spin=1 starts the turntable;
      ?theme=day uses the day lighting; ?tm=aces|agx|neutral picks the tone mapping; ?pose=neutral|happy|focus|sad|
      surprised|blink|step sets every face (setFace / setEyes) or walks the four leg pivots. The close-up strip shows
-     the crew from the floor camera's angle (about 50 degrees down). -->
+     the crew from the floor camera's angle (about 50 degrees down). ?portraits=1 shows only the Portrait sheet: every
+     morph x 4 hats at portrait tiers S, M and L, night and day, plus the roster first-paint time. -->
 <div class="stage">
   <canvas id="c"></canvas>
   <div class="tags off" id="tags"></div>
@@ -64,6 +96,11 @@
   <div class="poses" id="poses"></div>
 </div>
 <main>
+  <section id="sheet">
+    <h2>Portrait sheet</h2>
+    <p class="perf" id="sheetPerf">Rendering...</p>
+    <div id="sheetBody"></div>
+  </section>
   <h2>Floor camera close-up</h2>
   <div class="close"><canvas id="cc"></canvas><span>About 50 degrees down, as the factory floor sees them</span></div>
   <h2>Portraits</h2>
@@ -224,7 +261,8 @@ bTags.onclick = () => { const off = tagBox.classList.toggle('off'); bTags.setAtt
 syncSpin(); applyTheme();
 addEventListener('resize', size); size();
 let last = 0;
-renderer.setAnimationLoop((ms) => {
+if (Q.get('portraits') === '1') { /* the sheet only: no turntable, no close-up */ }
+else renderer.setAnimationLoop((ms) => {
   const t = ms / 1000, dt = Math.min(0.1, t - last); last = t;
   if (spin && !drag) theta += dt * 0.18;
   for (const p of crew) { p.setGills(t * 3, 0.15); p.tail.rotation.y = Math.sin(t * 2) * 0.25; p.tailTip.rotation.y = Math.sin(t * 2 - 0.8) * 0.3; }
@@ -300,6 +338,82 @@ for (const m of morphs) {
 for (const [m, h] of [['pink', 'hardhat'], ['blue', 'beanie'], ['wild', 'explorer'], ['gold', 'crown'], ['melanoid', 'tophat'], ['snow', 'party']]) {
   const c = document.createElement('canvas'); c.className = 'full'; document.getElementById('fulls').appendChild(c);
   renderPortrait(c, m, h, { mode: 'full', wave: true });
+}
+</script>
+<script type="module">
+// ---- Portrait sheet (?portraits=1): the app's own portrait.js at every tier, night and day. Tier S at 36 (roster),
+// 28 (feed) and in a stack, tier M at 64 (templates), tier L in a banner (bare figure on the header tint).
+import { paintPortrait, portraitStats, portraitTint, warmPortraits } from './portrait.js';
+import { MORPHS } from './sim.js';
+const Q = new URLSearchParams(location.search);
+if (Q.get('portraits') === '1') {
+  document.body.classList.add('sheet');
+  const morphs = Object.keys(MORPHS), HATS = ['hardhat', 'explorer', 'tophat', 'flower'];
+  const body = document.getElementById('sheetBody'), perf = document.getElementById('sheetPerf');
+  const jobs = [];
+  const cv = (cls, spec) => { const c = document.createElement('canvas'); c.className = 'av ' + cls; if (spec.status) c.dataset.st = spec.status; jobs.push([c, spec]); return c; };
+  // first paint budget: a roster of 12 (one per morph, working), measured on its own before anything else queues
+  const roster = document.createElement('div'); roster.className = 'sh-ctx';
+  const blocks = {};
+  for (const th of ['night', 'day']) {
+    const sec = document.createElement('div'); sec.className = 'sh-theme ' + th;
+    sec.innerHTML = `<h3>${th === 'day' ? 'Day' : 'Night'}</h3><p>Context row: roster card at 36 px with status pips, feed row at 28 px, an overlapping stack with a 2 px panel ring. Grid: per hat, tier S 32 px, tier M 64 px, tier L banner.</p>`;
+    const ctx = document.createElement('div'); ctx.className = 'sh-ctx';
+    const st = ['working', 'done', 'failed', 'waiting'];
+    morphs.slice(0, 4).forEach((m, i) => {
+      const card = document.createElement('div'); card.className = 'sh-card';
+      card.append(cv('s36 pip', { morph: m, hat: HATS[i], status: st[i], theme: th }));
+      card.insertAdjacentHTML('beforeend', `<span>${m}<small>${st[i]}</small></span>`);
+      ctx.append(card);
+    });
+    const feed = document.createElement('div'); feed.className = 'sh-card';
+    feed.append(cv('s28 pip', { morph: 'sky', hat: 'beanie', status: 'done', theme: th }));
+    feed.insertAdjacentHTML('beforeend', `<span>Sky delivered a report<small>feed row, 28 px</small></span>`);
+    ctx.append(feed);
+    const fm = document.createElement('div'); fm.className = 'sh-card';
+    fm.append(cv('s32', { morph: 'gold', hat: 'crown', foreman: true, face: 'happy', theme: th }), cv('s64', { morph: 'gold', hat: 'crown', foreman: true, face: 'happy', theme: th }));
+    fm.insertAdjacentHTML('beforeend', `<span>Foreman<small>32 and 64 px</small></span>`);
+    ctx.append(fm);
+    const stack = document.createElement('div'); stack.className = 'sh-stack';
+    for (const m of morphs.slice(4, 9)) stack.append(cv('s28', { morph: m, hat: HATS[morphs.indexOf(m) % 4], theme: th }));
+    ctx.append(stack);
+    sec.append(ctx);
+    const grid = document.createElement('div'); grid.className = 'sh-grid';
+    grid.insertAdjacentHTML('beforeend', '<i></i>' + HATS.map((h) => `<i>${h}: S, M, L</i>`).join(''));
+    for (const m of morphs) {
+      grid.insertAdjacentHTML('beforeend', `<b>${m}</b>`);
+      for (const h of HATS) {
+        const cell = document.createElement('div'); cell.className = 'sh-cell';
+        const ban = document.createElement('div'); ban.className = 'sh-ban';
+        const T = portraitTint(m, th); ban.style.cssText = `--h-hi:${T.hi};--h-mid:${T.mid};--h-lo:${T.lo}`;
+        ban.append(cv('ban', { morph: m, hat: h, bare: true, face: 'happy', size: 92, theme: th }));
+        cell.append(cv('s32', { morph: m, hat: h, theme: th }), cv('s64', { morph: m, hat: h, face: 'happy', theme: th }), ban);
+        grid.append(cell);
+      }
+    }
+    sec.append(grid);
+    blocks[th] = sec;
+    body.append(sec);
+  }
+  // 1) the roster budget: 12 tier-S looks (night) painted first, timed by portrait.js itself
+  const rosterJobs = jobs.filter(([c, s]) => c.classList.contains('s32') && s.theme === 'night').slice(0, 48).filter((_, i) => i % 4 === 0).slice(0, 12);
+  // the app warms the portrait stage while the page is idle, long before a roster appears: do the same here
+  await warmPortraits();
+  const t0 = performance.now();
+  for (const [c, s] of rosterJobs) paintPortrait(c, s);
+  const waitIdle = () => new Promise((res) => { const tick = () => (portraitStats().firstMs ? res() : requestAnimationFrame(tick)); tick(); });
+  await waitIdle();
+  const r = portraitStats();
+  const msg = `First paint of a 12 avatar roster (tier S): ${r.looks} renders [build+fit, render ms: ${r.split.map((x) => x.join('+')).join(' ')}], ${r.ms.toFixed(0)} ms of render work, slowest ${r.max.toFixed(1)} ms, done ${(performance.now() - t0).toFixed(0)} ms after the first paint call.`;
+  console.log('[portraits] ' + msg);
+  perf.textContent = msg;
+  // 2) everything else
+  for (const [c, s] of jobs) paintPortrait(c, s);
+  window.sheetReady = () => new Promise((res) => { const tick = () => (portraitStats().pending === 0 ? setTimeout(res, 300) : requestAnimationFrame(tick)); tick(); });
+  const all0 = performance.now();
+  await window.sheetReady();
+  const r2 = portraitStats();
+  perf.textContent += ` Whole sheet: ${r2.looks} renders, ${r2.ms.toFixed(0)} ms of render work (${(r2.ms / r2.looks).toFixed(1)} ms a look), ${(performance.now() - all0).toFixed(0)} ms wall.`;
 }
 </script>
 </body>

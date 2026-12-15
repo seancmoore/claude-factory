@@ -1,12 +1,25 @@
-// Crew portraits for the HTML panels: roster, log, panel headers, Hiring hall. Trading-card style head-and-shoulders
-// renders of the 3D crew model (axo3d.js) on a soft disc in the worker's own tint.
+// Crew portraits for the HTML panels: roster, log, panel headers, Hiring hall. Collectible-figure stickers of the 3D
+// crew model (axo3d.js) on a soft disc in the worker's own pastel.
 //
 // One shared offscreen WebGLRenderer draws every portrait (never a renderer per canvas: browsers cap live WebGL
-// contexts). Each look (morph, hat, face, suit) is rendered in 3D once at 256 px; every size, theme and status pip
-// is then a cheap 2D finish of that render at devicePixelRatio 2, cached and blitted into each <canvas> showing it. Cache misses wait in a queue
-// that renders at most one portrait per animation frame, so a busy roster never costs the floor a frame.
-// The Hiring hall hero is a live mini turntable on the same renderer, paused while it is hidden.
+// contexts). Framing is chosen per size tier and fitted per look from the model's own vertices (head, gills, hat):
+//   S  (under 40 css px: roster, feed, stacks)  a sticker. The head fills about 78 % of the disc, eyes at about 52 %
+//      of the height, the gill crown inside the circle; the disc is a mask with a small overhang at the top, so the
+//      hat (and gill tips) may break the circle by 2 to 3 px.
+//   M  (40 to 80 px: templates, big cards)       head and the top of the overalls, turned about 15 degrees, the whole
+//      crown in view, a soft contact shadow where the bust meets the disc.
+//   L  (bare panel banner)                       the figure from the top of the hat to mid-belly, never cut at the face.
+// Each look (morph, hat, face, suit, tier) is rendered in 3D once; every size, theme, status hole and sticker ring is
+// then a cheap 2D finish of that render at devicePixelRatio 2, cached and blitted into each <canvas> showing it.
+// Cache misses wait in a queue that renders within a small time budget per animation frame, so a busy roster never
+// costs the floor a frame. The Hiring hall hero is a live mini turntable on the same renderer, paused while hidden.
 // Without WebGL the 2D drawing in scene2d.js (drawAxoPreview) stands in.
+//
+// CSS hooks (panels.css), read from the canvas's computed style when it is painted:
+//   --av-pip: 1    cut a round hole at the lower right for the status pip (CSS paints the pip in that hole, so it can
+//                  breathe); the hole leaves a 2 px gap ring of whatever is behind the canvas.
+//   --av-ring: <colour>   a 2 px sticker outline round the whole silhouette (overlapping avatar stacks).
+//   --ring         the 1 px inner ring of the disc (style.css token).
 
 import * as THREE from './vendor/three.module.js';
 import * as AXO from './axo3d.js';
@@ -14,7 +27,6 @@ import { morphOf } from './sim.js';
 import { drawAxoPreview } from './scene2d.js';
 
 const DPR = 2; // portraits are always drawn for a 2x screen; a 1x screen downsamples them crisply
-const PIP = { done: '#8fb3ff', failed: '#ff8a80' }; // the same blue and red as STATUS_COLORS in city.js
 const FACES = { working: 'focus', completed: 'happy', done: 'happy', failed: 'sad', error: 'sad', stopped: 'sad', interrupted: 'sad' };
 
 // The expression a status shows: working = focus, done = happy, failed = sad, anything else (waiting) neutral.
@@ -28,8 +40,10 @@ const theme = () => (document.documentElement.dataset.theme === 'day' ? 'day' : 
 const C1 = new THREE.Color(), C2 = new THREE.Color();
 function mixHex(a, b, t) { C1.set(a); C2.set(b); return '#' + C1.lerp(C2, t).getHexString(); }
 function desat(hex, k) { C1.set(hex); const h = {}; C1.getHSL(h); C1.setHSL(h.h, h.s * k, h.l); return '#' + C1.getHexString(); }
-// The disc behind a portrait: the worker's body colour, desaturated and pushed toward the panel tone so the (light,
-// pastel) axolotl stands off it and the disc stands off the card.
+function hsl(hex) { C1.set(hex); const h = {}; C1.getHSL(h); return h; }
+function hslHex(h, s, l) { C1.setHSL(h, s, l); return '#' + C1.getHexString(); }
+// Panel header and hero card backdrop (app.js tintVars / paintHeroTint): the worker's body colour, desaturated and
+// pushed toward the panel tone. Kept as it was: the hero card is the quality bar.
 function discColors(morph, th) {
   const M = morphOf(morph), base = desat(M.ui || M.body, 0.5);
   return th === 'day'
@@ -38,8 +52,39 @@ function discColors(morph, th) {
 }
 export function portraitTint(morph, th = theme()) { return discColors(morph, th); }
 
+// The avatar disc: a soft radial in the morph's pastel. Night: a dusky mid tone of the hue (light enough to read as
+// colour, dark enough that the pastel figure stands off it). Day: light and warm, pushed toward cream.
+const DISC = new Map();
+function discTint(morph, th) {
+  const k = morph + '|' + th;
+  if (DISC.has(k)) return DISC.get(k);
+  const M = morphOf(morph), H = hsl(M.ui || M.body), body = hsl(M.body);
+  const dark = body.l < 0.42; // melanoid: a dark figure wants a lighter disc
+  const s = Math.min(0.5, H.s * 0.42 + 0.08);
+  let T;
+  if (th === 'day') {
+    T = {
+      hi: mixHex(hslHex(H.h, s + 0.24, 0.84), '#fff1dc', 0.18),
+      mid: mixHex(hslHex(H.h, s + 0.2, 0.73), '#f4d3a8', 0.16),
+      lo: mixHex(hslHex(H.h, s + 0.14, 0.6), '#d9ae80', 0.18),
+      edge: 'rgba(110,80,40,0.22)', shadow: 'rgba(110,80,40,0.28)', hl: 'rgba(255,255,255,0.85)', occl: 'rgba(120,84,40,0.2)',
+    };
+  } else {
+    const L = dark ? 0.68 : 0.46;
+    T = {
+      hi: mixHex(hslHex(H.h, s, L), '#5a5488', 0.22),
+      mid: mixHex(hslHex(H.h, s * 0.9, L - 0.12), '#3a3566', 0.3),
+      lo: mixHex(hslHex(H.h, s * 0.8, L - 0.24), '#211d3d', 0.42),
+      edge: 'rgba(8,6,20,0.4)', shadow: 'rgba(4,2,14,0.45)', hl: 'rgba(255,255,255,0.34)', occl: 'rgba(10,6,26,0.3)',
+    };
+  }
+  DISC.set(k, T);
+  return T;
+}
+
 // ---------- the shared stage ----------
 let ST = null;
+const RIM_DEFAULT = '#ffc79a';
 function stage() {
   if (ST) return ST;
   let renderer;
@@ -54,20 +99,25 @@ function stage() {
   renderer.domElement.addEventListener('webglcontextrestored', () => { ST.lost = false; regen(); });
   const scene = new THREE.Scene();
   try { scene.environment = AXO.studioEnvironment(renderer, '#ffd9ae', '#aab3ec'); scene.environmentIntensity = 0.55; } catch { /* no env: lights alone */ }
-  // Warm key from the front left, a soft sky fill, and a cool rim from behind so skin and gills glow at the edge.
-  const key = new THREE.DirectionalLight('#ffc98a', 2.7); key.position.set(-1.5, 1.7, 2.1);
-  const fill = new THREE.HemisphereLight('#e4e6ff', '#4b3f55', 0.75);
-  const rim = new THREE.DirectionalLight('#8f9ad8', 5.2); rim.position.set(1.7, 1.3, -2.0);
-  const rim2 = new THREE.DirectionalLight('#8f9ad8', 2.6); rim2.position.set(-1.9, 0.9, -1.8);
+  // A soft key from the upper left, a sky fill, a warm rim from the back right (tinted per look) and a faint cool
+  // kicker from the back left, so both edges of the head separate from the disc.
+  const key = new THREE.DirectionalLight('#ffe6c8', 2.5); key.position.set(-1.7, 2.3, 1.7);
+  const fill = new THREE.HemisphereLight('#e4e6ff', '#4b3f55', 0.8);
+  const rim = new THREE.DirectionalLight(RIM_DEFAULT, 5.0); rim.position.set(1.8, 1.2, -1.9);
+  const rim2 = new THREE.DirectionalLight('#9aa4e0', 1.6); rim2.position.set(-1.9, 0.9, -1.8);
   scene.add(key, fill, rim, rim2);
   const camera = new THREE.PerspectiveCamera(22, 1, 0.05, 20);
-  ST = { renderer, scene, camera, lights: { key, fill, rim, rim2 } };
+  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 10);
+  ST = { renderer, scene, camera, ortho, lights: { key, fill, rim, rim2 } };
   return ST;
 }
 export function portraitsAvailable() { return !stage().failed; }
 
-// A posed model for a spec. Heads turn three quarters to the viewer; the Foreman wears his headset and suit.
-function build(spec) {
+// Pose per tier: stickers face almost front on, cards turn about 15 degrees, the banner a little more.
+const POSE = { S: { root: 0.2, head: -0.06, el: 6 }, M: { root: 0.34, head: -0.08, el: 10 }, L: { root: 0.4, head: -0.14, el: 11 } };
+
+// A posed model for a spec. The Foreman wears his headset and suit.
+function build(spec, tier = 'L') {
   const M = morphOf(spec.morph);
   const opts = spec.foreman ? { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' } : { accent: M.ui };
   const parts = AXO.buildAxo(spec.morph, spec.hat || 'hardhat', opts);
@@ -79,19 +129,23 @@ function build(spec) {
   if (typeof parts.setFace === 'function') { try { parts.setFace(face); } catch { /* older model without that face */ } }
   else if (face === 'sad' && parts.setMood) parts.setMood(true);
   if (parts.setGills) parts.setGills(0.6, 0.08);
-  parts.root.rotation.y = 0.4;
-  if (parts.head) parts.head.rotation.y = -0.16;
+  const P = POSE[tier] || POSE.L;
+  parts.root.rotation.y = P.root;
+  if (parts.head) parts.head.rotation.y = P.head;
   if (spec.wave && parts.arms && parts.arms[1]) parts.arms[1].piv.rotation.set(-0.3, 0, 2.3);
   return parts;
 }
-function dropParts(parts) { if (parts.ring && parts.ring.material) parts.ring.material.dispose(); }
+function dropParts(parts) {
+  if (parts.ring && parts.ring.material) parts.ring.material.dispose();
+  if (parts.skeleton && parts.skeleton.dispose) parts.skeleton.dispose();
+}
 
-// World box of the solid model (no shadow blob, ring or lamp beam), or of one subtree.
+// World box of the solid model (no shadow blob, ring or lamp beam), for the hero turntable.
 const BOX = new THREE.Box3(), TMP = new THREE.Box3();
-function solidBox(parts, node) {
+function solidBox(parts) {
   BOX.makeEmpty();
   parts.root.updateMatrixWorld(true);
-  (node || parts.root).traverse((o) => {
+  parts.root.traverse((o) => {
     if (!o.isMesh || o === parts.blob || o === parts.ring || o === parts.beam || !o.visible) return;
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
     TMP.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
@@ -99,102 +153,260 @@ function solidBox(parts, node) {
   });
   return BOX;
 }
-
-// Camera about 15 degrees above eye level, looking at the head and shoulders ('head') or the whole figure ('full').
+// The hero turntable: perspective, about 15 degrees above eye level, the whole figure.
 const EL = (15 * Math.PI) / 180;
-function frame(cam, parts, mode, aspect = 1) {
-  let cx, cy, cz, half;
-  if (mode === 'full') {
-    const b = solidBox(parts);
-    cx = (b.min.x + b.max.x) / 2; cy = (b.min.y + b.max.y) / 2; cz = (b.min.z + b.max.z) / 2;
-    half = Math.max((b.max.y - b.min.y) / 2 * 1.06, ((b.max.x - b.min.x) / 2) / aspect);
-  } else {
-    const b = solidBox(parts, parts.head);
-    const hy = new THREE.Vector3(); parts.head.getWorldPosition(hy);
-    const top = b.max.y + 0.012, bottom = hy.y - 0.18;
-    cx = (b.min.x + b.max.x) / 2; cy = (top + bottom) / 2 + 0.008; cz = (b.min.z + b.max.z) / 2; // a touch high: the circle is narrow at the top, where the hat is
-    half = Math.max((top - bottom) / 2, (b.max.x - b.min.x) / 2 * 0.92) * 1.1; // gill tips may touch the rim: the face matters more
-  }
+function frameFull(cam, parts, aspect = 1) {
+  const b = solidBox(parts);
+  const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2, cz = (b.min.z + b.max.z) / 2;
+  const half = Math.max((b.max.y - b.min.y) / 2 * 1.06, ((b.max.x - b.min.x) / 2) / aspect);
   cam.aspect = aspect;
-  const dist = (half / Math.tan((cam.fov * Math.PI) / 360)) * (mode === 'full' ? 1.08 : 1.02);
+  const dist = (half / Math.tan((cam.fov * Math.PI) / 360)) * 1.08;
   cam.position.set(cx, cy + Math.sin(EL) * dist, cz + Math.cos(EL) * dist);
   cam.lookAt(cx, cy, cz);
   cam.updateProjectionMatrix();
 }
 
-// ---------- the 2D frame around a render ----------
-function decorate(g, px, spec, art, th) {
+// ---------- per-look framing, fitted from the model's own vertices ----------
+// Vertices are sampled (a few hundred a mesh), skinned gills included, and projected onto the view plane of an
+// orthographic camera at the tier's elevation. Classes: skin (head skin), eyes, hat (hat and headset), gills, body.
+const V = new THREE.Vector3();
+function sampleMesh(mesh, out, minY = -Infinity) {
+  const pos = mesh.geometry && mesh.geometry.attributes.position;
+  if (!pos) return;
+  const step = Math.max(1, Math.floor(pos.count / 180));
+  for (let i = 0; i < pos.count; i += step) {
+    if (mesh.isSkinnedMesh) mesh.getVertexPosition(i, V); else V.fromBufferAttribute(pos, i);
+    V.applyMatrix4(mesh.matrixWorld);
+    if (V.y >= minY) out.push(V.x, V.y, V.z);
+  }
+}
+function collect(parts) {
+  parts.root.updateMatrixWorld(true);
+  const C = { skin: [], eyes: [], hat: [], gills: [], body: [] };
+  const skinMat = parts.skin && parts.skin.material;
+  const inHat = (o) => { for (let p = o; p; p = p.parent) { if (p === parts.hat) return true; if (p === parts.head) return false; } return false; };
+  parts.head.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    if (o === parts.face) sampleMesh(o, C.eyes);
+    else if (inHat(o)) sampleMesh(o, C.hat);
+    else if (o.material === skinMat) sampleMesh(o, C.skin);
+    else if (o !== parts.ink) sampleMesh(o, C.hat); // headset and other head gear
+  });
+  for (const o of parts.root.children) if (o.isSkinnedMesh && o !== parts.skin) sampleMesh(o, C.gills);
+  const hy = new THREE.Vector3(); parts.head.getWorldPosition(hy);
+  if (parts.skin) sampleMesh(parts.skin, C.body, hy.y - 0.26);
+  C.headY = hy.y;
+  return C;
+}
+// Project world points to view-plane (x, y) for a camera at elevation el (radians) looking down -z.
+function project(arr, el) {
+  const ce = Math.cos(el), se = Math.sin(el), out = new Float32Array((arr.length / 3) * 2);
+  for (let i = 0, j = 0; i < arr.length; i += 3, j += 2) { out[j] = arr[i]; out[j + 1] = arr[i + 1] * ce - arr[i + 2] * se; }
+  return out;
+}
+function extent(a, axis) { let lo = Infinity, hi = -Infinity; for (let i = axis; i < a.length; i += 2) { if (a[i] < lo) lo = a[i]; if (a[i] > hi) hi = a[i]; } return [lo, hi]; }
+function meanY(a) { let s = 0; for (let i = 1; i < a.length; i += 2) s += a[i]; return a.length ? s / (a.length / 2) : 0; }
+
+// The disc radius in canvas units (canvas half size = 1), per tier: what is left after the overhang band.
+const RHO = { S: 1 - (2 * 2.5) / 32, M: 1 - (2 * 3) / 64 };
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// The mask: the disc, swelling upward to the canvas edge so hats and gill tips can break the top of the circle.
+const maskR = (rho, up) => rho + (1 - rho) * 0.97 * smooth(-0.1, 0.8, up);
+
+// Fit S and M: the largest scale k (canvas units per meter) whose head, gills and hat sit inside the mask with the eyes
+// at the wanted height. Returns { cx, cy, k } in view-plane coordinates.
+function fitDisc(C, tier) {
+  const el = (POSE[tier].el * Math.PI) / 180, rho = RHO[tier];
+  const skin = project(C.skin, el), eyes = project(C.eyes, el), hat = project(C.hat, el), gills = project(C.gills, el);
+  const [sx0, sx1] = extent(skin, 0), [gx0, gx1] = extent(gills, 0);
+  const cx = (Math.min(sx0, gx0) + Math.max(sx1, gx1)) / 2;
+  const eyeY = meanY(eyes.length ? eyes : skin);
+  const skinW = sx1 - sx0;
+  const tier_ = tier === 'S'
+    ? { headFrac: 0.8, eyes: [0.52, 0.54, 0.56, 0.58], gillSlack: 1, skinIn: 0.99 }
+    : { headFrac: 0.64, eyes: [0.47, 0.5, 0.53], gillSlack: 0.45, skinIn: 0.95 };
+  const kCap = (tier_.headFrac * 2 * rho) / skinW;
+  const ok = (k, cy) => {
+    const chk = (a, lim) => {
+      for (let i = 0; i < a.length; i += 2) {
+        const X = (a[i] - cx) * k, Y = (a[i + 1] - cy) * k, d = Math.hypot(X, Y);
+        if (d > lim(Y / (d || 1))) return false;
+      }
+      return true;
+    };
+    return chk(hat, (up) => maskR(rho, up) * 0.985)
+      && chk(gills, (up) => rho + (maskR(rho, up) - rho) * tier_.gillSlack)
+      && chk(skin, (up) => (up > 0.3 && hat.length ? maskR(rho, up) * 0.985 : rho * tier_.skinIn));
+  };
+  // which constraint binds at a scale a touch above the fit (lab diagnostics)
+  const why = (k, cy) => { const k2 = k * 1.03; return k >= kCap ? 'head cap' : ['hat', 'gills', 'skin'].filter((n, i) => !okOne(i, k2, cy)).join('+'); };
+  const okOne = (i, k, cy) => {
+    const a = [hat, gills, skin][i];
+    const lim = [(up) => maskR(rho, up) * 0.985, (up) => rho + (maskR(rho, up) - rho) * tier_.gillSlack, (up) => (up > 0.3 && hat.length ? maskR(rho, up) * 0.985 : rho * tier_.skinIn)][i];
+    for (let j = 0; j < a.length; j += 2) { const X = (a[j] - cx) * k, Y = (a[j + 1] - cy) * k, d = Math.hypot(X, Y); if (d > lim(Y / (d || 1))) return false; }
+    return true;
+  };
+  let best = null;
+  tier_.eyes.forEach((ef, idx) => {
+    const cyFor = (k) => eyeY - (1 - 2 * ef) / k;
+    let lo = kCap * 0.3, hi = kCap;
+    if (ok(hi, cyFor(hi))) lo = hi;
+    else for (let it = 0; it < 13; it++) { const m = (lo + hi) / 2; if (ok(m, cyFor(m))) lo = m; else hi = m; }
+    // prefer the ideal eye height unless a lower one buys a clearly bigger head
+    const score = lo * (1 - idx * 0.035);
+    if (!best || score > best.score) best = { score, k: lo, cy: cyFor(lo), cx, el, head: +(skinW * lo / (2 * rho)).toFixed(3), eye: ef, why: why(lo, cyFor(lo)) };
+  });
+  return best;
+}
+// Fit L (the bare banner): from the top of the hat (or crown of gills) to mid-belly, the head and gills in width.
+function fitBanner(C) {
+  const el = (POSE.L.el * Math.PI) / 180;
+  const top = project([...C.hat, ...C.skin, ...C.gills], el), body = project(C.body, el);
+  const [x0, x1] = extent(top, 0), [, y1] = extent(top, 1);
+  const [bx0, bx1] = extent(body, 0);
+  const belly = (C.headY - 0.13) * Math.cos(el); // mid-belly, in view-plane y
+  const cx = (Math.min(x0, bx0) + Math.max(x1, bx1)) / 2;
+  const k = Math.min(1.9 / (y1 - belly), 1.9 / (Math.max(x1, bx1) - Math.min(x0, bx0)));
+  return { k, cx, cy: y1 - 0.92 / k, el };
+}
+
+function aimOrtho(cam, f) {
+  const ce = Math.cos(f.el), se = Math.sin(f.el);
+  // view basis: right (1,0,0), up (0, ce, -se), toward the camera (0, se, ce)
+  const T = new THREE.Vector3(f.cx, f.cy * ce, -f.cy * se);
+  cam.position.set(T.x, T.y + se * 4, T.z + ce * 4);
+  cam.up.set(0, ce, -se);
+  cam.lookAt(T);
+  const h = 1 / f.k;
+  cam.left = -h; cam.right = h; cam.top = h; cam.bottom = -h; cam.near = 0.5; cam.far = 8;
+  cam.updateProjectionMatrix();
+}
+
+// ---------- the 2D finish ----------
+function eggPath(g, c, R, top) {
+  g.beginPath();
+  for (let i = 0; i <= 96; i++) {
+    const a = (i / 96) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
+    const r = R + (top - R) * 0.97 * smooth(-0.1, 0.8, -dy);
+    if (i) g.lineTo(c + dx * r, c + dy * r); else g.moveTo(c + dx * r, c + dy * r);
+  }
+  g.closePath();
+}
+let scratch = null, scratch2 = null;
+function scratchCanvas(px, which) {
+  let c = which ? scratch2 : scratch;
+  if (!c) { c = document.createElement('canvas'); if (which) scratch2 = c; else scratch = c; }
+  if (c.width !== px || c.height !== px) { c.width = c.height = px; }
+  const g = c.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.filter = 'none';
+  g.clearRect(0, 0, px, px);
+  return [c, g];
+}
+const PIP_R = 4, PIP_GAP = 2, PIP_IN = 4.5; // css px: an 8 px dot, a 2 px gap ring, centred 4.5 px in from the corner
+
+function decorate(g, px, spec, art, th, fx) {
   if (spec.bare) { // just the figure, for a panel header that paints its own tinted backdrop
     if (art) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(art, 0, 0, px, px); }
     return;
   }
-  const r = px / 2, D = discColors(spec.morph, th);
-  // the disc: a soft radial in the worker's tint, lighter up and to the left where the key light comes from
-  const grad = g.createRadialGradient(r * 0.72, r * 0.62, r * 0.05, r, r, r);
-  grad.addColorStop(0, D.hi); grad.addColorStop(0.55, D.mid); grad.addColorStop(1, D.lo);
+  const tier = fx.tier, c = px / 2, R = RHO[tier] * c, D = discTint(spec.morph, th);
+  // the disc, with a soft drop shadow, lighter up and to the left where the key light comes from
   g.save();
-  g.beginPath(); g.arc(r, r, r, 0, Math.PI * 2); g.clip();
-  g.fillStyle = grad; g.fillRect(0, 0, px, px);
-  // a faint warm floor glow behind the shoulders
-  const glow = g.createRadialGradient(r, px * 1.02, 0, r, px * 1.02, r * 1.1);
-  glow.addColorStop(0, th === 'day' ? 'rgba(255,240,215,0.55)' : 'rgba(255,201,138,0.22)'); glow.addColorStop(1, 'rgba(255,201,138,0)');
-  g.fillStyle = glow; g.fillRect(0, 0, px, px);
-  if (art) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(art, 0, 0, px, px); }
-  // inner highlight: 1 css px, bright at the top, fading out by the equator
-  const hl = g.createLinearGradient(0, 0, 0, px);
-  hl.addColorStop(0, th === 'day' ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.42)'); hl.addColorStop(0.5, 'rgba(255,255,255,0.06)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-  g.strokeStyle = hl; g.lineWidth = DPR * 1.6;
-  g.beginPath(); g.arc(r, r, r - DPR * 0.8, 0, Math.PI * 2); g.stroke();
-  g.strokeStyle = D.edge; g.lineWidth = DPR * 0.8;
-  g.beginPath(); g.arc(r, r, r - DPR * 0.2, 0, Math.PI * 2); g.stroke();
+  if (!fx.ring) { g.shadowColor = D.shadow; g.shadowBlur = Math.max(1.5, px * 0.05); g.shadowOffsetY = Math.max(1, px * 0.02); } // a sticker ring replaces the shadow
+  const grad = g.createRadialGradient(c - R * 0.32, c - R * 0.42, R * 0.05, c, c, R * 1.04);
+  grad.addColorStop(0, D.hi); grad.addColorStop(0.45, D.mid); grad.addColorStop(1, D.lo);
+  g.fillStyle = grad;
+  g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.fill();
   g.restore();
-  const pip = spec.status && PIP[portraitPip(spec.status)];
-  if (pip && px >= 40) {
-    // inside the round frame, at its lower right, ringed in the card colour
-    const pr = Math.max(DPR * 2.8, px * 0.1), ring = DPR * 1.2, d = (r - pr - DPR * 0.5) * Math.SQRT1_2, x = r + d, y = r + d;
-    g.fillStyle = th === 'day' ? '#ffffff' : '#20253a';
-    g.beginPath(); g.arc(x, y, pr + ring, 0, Math.PI * 2); g.fill();
-    g.fillStyle = pip;
-    g.beginPath(); g.arc(x, y, pr, 0, Math.PI * 2); g.fill();
+  g.save();
+  g.beginPath(); g.arc(c, c, R, 0, Math.PI * 2); g.clip();
+  if (tier === 'M') { // contact shadow where the bust meets the bottom of the disc
+    const oc = g.createRadialGradient(c, px * 1.02, 0, c, px * 1.02, R * 0.9);
+    oc.addColorStop(0, D.occl); oc.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = oc; g.fillRect(0, 0, px, px);
+  }
+  // inner top highlight (bright at the top, gone by the equator) and the 1 px inner ring
+  const hl = g.createLinearGradient(0, c - R, 0, c + R * 0.2);
+  hl.addColorStop(0, D.hl); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  g.strokeStyle = hl; g.lineWidth = DPR * 1.5;
+  g.beginPath(); g.arc(c, c, R - DPR * 0.75, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+  g.strokeStyle = fx.inner || D.edge; g.lineWidth = DPR;
+  g.beginPath(); g.arc(c, c, R - DPR * 0.5, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = D.edge; g.lineWidth = DPR * 0.6;
+  g.beginPath(); g.arc(c, c, R - DPR * 0.3, 0, Math.PI * 2); g.stroke();
+  g.restore();
+  // the figure, masked by the disc but free to break its top
+  if (art) {
+    const [fc, fg] = scratchCanvas(px, 0);
+    fg.imageSmoothingEnabled = true; fg.imageSmoothingQuality = 'high';
+    fg.drawImage(art, 0, 0, px, px);
+    fg.globalCompositeOperation = 'destination-in';
+    eggPath(fg, c, R, c); fg.fill();
+    g.drawImage(fc, 0, 0);
+  }
+  // sticker outline round the whole silhouette (stacks): the alpha dilated by 2 css px, filled, drawn behind
+  if (fx.ring) {
+    const [rc, rg] = scratchCanvas(px, 1), w = 2 * DPR;
+    for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2; rg.drawImage(g.canvas, Math.cos(a) * w, Math.sin(a) * w); }
+    rg.globalCompositeOperation = 'source-in'; rg.fillStyle = fx.ring; rg.fillRect(0, 0, px, px);
+    g.save(); g.globalCompositeOperation = 'destination-over'; g.drawImage(rc, 0, 0); g.restore();
+  }
+  // a hole for the status pip (CSS paints the dot in it)
+  if (fx.pip) {
+    const pc = px - PIP_IN * DPR;
+    g.save(); g.globalCompositeOperation = 'destination-out';
+    g.beginPath(); g.arc(pc, pc, (PIP_R + PIP_GAP) * DPR, 0, Math.PI * 2); g.fill();
+    g.restore();
   }
 }
 
-// The 3D render of one look (morph, hat, face, suit): ART px square, transparent, shared by every size and theme.
-const ART = 256;
-function makeArt(spec) {
-  const art = document.createElement('canvas');
-  art.width = art.height = ART;
+// The 3D render of one look (morph, hat, face, suit) at one tier: transparent, shared by every size and theme.
+const ART = { S: 128, M: 176, L: 256 };
+const FITS = new Map(); // shape key -> framing
+const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier].join('|');
+const stats = { looks: 0, ms: 0, max: 0, first: 0, firstMs: 0, split: [] };
+export function portraitFits() { return Object.fromEntries([...FITS].map(([k, f]) => [k, { head: f.head, eye: f.eye, why: f.why }])); }
+export function portraitStats() { return { ...stats, pending: waiting.size, warm }; }
+function makeArt(spec, tier) {
+  const t0 = performance.now();
+  const size = ART[tier], art = document.createElement('canvas');
+  art.width = art.height = size;
   const st = stage();
   if (!st.failed && !st.lost) {
-    st.renderer.setSize(ART, ART, false);
-    const parts = build(spec);
+    st.renderer.setSize(size, size, false);
+    const parts = build(spec, tier);
+    // the fit depends on shape only (hat, suit, face, tier), never on the morph's colours: computed once per shape
+    const fk = fitKey(spec, tier);
+    let f = FITS.get(fk);
+    if (!f) { const C = collect(parts); f = tier === 'L' ? fitBanner(C) : fitDisc(C, tier); FITS.set(fk, f); }
+    aimOrtho(st.ortho, f);
+    const M = morphOf(spec.morph);
+    st.lights.rim.color.set(mixHex(RIM_DEFAULT, M.ui || M.body, 0.35));
+    const t1 = performance.now();
     st.scene.add(parts.root);
-    frame(st.camera, parts, 'head');
-    st.renderer.render(st.scene, st.camera);
+    st.renderer.render(st.scene, st.ortho);
+    const t2 = performance.now();
     st.scene.remove(parts.root);
     dropParts(parts);
     art.getContext('2d').drawImage(st.renderer.domElement, 0, 0);
+    if (stats.split.length < 16) stats.split.push([Math.round(t1 - t0), Math.round(t2 - t1), Math.round(performance.now() - t2)]);
   } else {
-    drawAxoPreview(art, spec.morph, spec.hat || 'hardhat', { size: ART, dpr: 1, mode: 'head', face: spec.face, foreman: spec.foreman });
+    drawAxoPreview(art, spec.morph, spec.hat || 'hardhat', { size, dpr: 1, mode: 'head', face: spec.face, foreman: spec.foreman });
   }
+  const ms = performance.now() - t0;
+  stats.looks++; stats.ms += ms; stats.max = Math.max(stats.max, ms);
   return art;
-}
-// A finished portrait: the art on its disc, with highlight and pip, at one size and theme (cheap 2D work).
-function finish(spec, px, th, art) {
-  const out = document.createElement('canvas');
-  out.width = out.height = px;
-  decorate(out.getContext('2d'), px, spec, art, th);
-  return out;
 }
 
 // ---------- cache + queue ----------
 let gen = 0;
-const arts = new Map(); // look key -> 3D render
-const cache = new Map(); // look + size + theme + pip -> finished canvas
-const waiting = new Map(); // look key -> { spec, canvases: Set } (renders still to do, one a frame)
-const tracked = new Set(); // canvases painted since the last regen, for theme switches and the GLB swap
+const arts = new Map(); // look + tier -> 3D render
+const cache = new Map(); // look + tier + size + theme + fx -> finished canvas
+const waiting = new Map(); // art key -> { spec, tier, canvases: Set } (renders still to do)
+const tracked = new Set(); // canvases painted since the last regen, for theme switches
+const tierOf = (spec, size) => (spec.bare ? 'L' : size < 40 ? 'S' : 'M');
 const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, gen].join('|');
-const keyOf = (spec, px, th) => lookOf(spec) + '|' + portraitPip(spec.status) + '|' + px + '|' + th + (spec.bare ? '|bare' : '');
+const artKey = (spec, tier) => lookOf(spec) + '|' + tier;
 
 function blit(canvas, img) {
   if (canvas.width !== img.width) canvas.width = img.width;
@@ -203,25 +415,40 @@ function blit(canvas, img) {
   g.clearRect(0, 0, img.width, img.height);
   g.drawImage(img, 0, 0);
 }
+function finish(spec, px, th, art, fx) {
+  const out = document.createElement('canvas');
+  out.width = out.height = px;
+  decorate(out.getContext('2d'), px, spec, art, th, fx);
+  return out;
+}
+// CSS hooks for this canvas (see the header).
+function hooks(canvas, spec) {
+  let cs = null;
+  try { cs = getComputedStyle(canvas); } catch { /* detached */ }
+  const get = (n) => (cs ? cs.getPropertyValue(n).trim() : '');
+  return { pip: !!spec.status && get('--av-pip') === '1', ring: get('--av-ring'), inner: get('--ring') };
+}
 
-// Paint a portrait into a canvas. spec: { morph, hat, face?, status?, foreman?, size?, bare? } (size in CSS px; default
-// the canvas's laid-out width; bare: the figure alone on a transparent canvas, no disc, highlight or pip). A look already rendered is drawn at once; a new look joins the queue.
+// Paint a portrait into a canvas. spec: { morph, hat, face?, status?, foreman?, size?, bare?, theme? } (size in CSS px;
+// default the canvas's laid-out width; bare: the figure alone on a transparent canvas, no disc; theme: 'night' or
+// 'day' to override the page theme). A look already rendered is drawn at once; a new look joins the queue.
 export function paintPortrait(canvas, spec) {
   const size = spec.size || canvas.clientWidth || parseFloat(canvas.style.width) || 32;
-  const px = Math.round(size * DPR), th = theme();
+  const px = Math.round(size * DPR), th = spec.theme || theme();
   const s = { ...spec, face: spec.face || (spec.status ? portraitFace(spec.status) : 'neutral') };
-  const key = keyOf(s, px, th);
+  const tier = tierOf(s, size), fx = s.bare ? { tier } : { tier, ...hooks(canvas, s) };
+  const ak = artKey(s, tier);
+  const key = [ak, px, th, s.bare ? 'bare' : '', fx.pip ? 'pip' : '', fx.ring || '', fx.inner || ''].join('|');
   canvas._por = { spec: s, size };
   if (canvas._porKey === key && canvas.width === px) return;
   canvas._porKey = key;
   tracked.add(canvas);
   let img = cache.get(key);
-  const art = img ? null : arts.get(lookOf(s));
-  if (!img && art) { img = finish(s, px, th, art); cache.set(key, img); }
+  const art = img ? null : arts.get(ak);
+  if (!img && art) { img = finish(s, px, th, art, fx); cache.set(key, img); }
   if (img) { blit(canvas, img); return; }
-  const look = lookOf(s);
-  let job = waiting.get(look);
-  if (!job) { job = { spec: s, canvases: new Set() }; waiting.set(look, job); }
+  let job = waiting.get(ak);
+  if (!job) { job = { spec: s, tier, canvases: new Set() }; waiting.set(ak, job); }
   job.canvases.add(canvas);
   wake();
 }
@@ -271,12 +498,13 @@ function heroFrame(now) {
   const pw = Math.round(w * DPR), ph = Math.round(hh * DPR);
   if (h.rebuild || !h.parts || h.aspect !== pw / ph) {
     if (h.parts && h.rebuild) { dropParts(h.parts); h.parts = null; }
-    if (!h.parts) h.parts = build({ ...h.spec, face: h.spec.face || 'happy' });
+    if (!h.parts) h.parts = build({ ...h.spec, face: h.spec.face || 'happy' }, 'L');
     h.rebuild = false;
     // frame once, at the middle of the sway, so the camera never breathes with the turn
     h.cam = h.cam || new THREE.PerspectiveCamera(22, 1, 0.05, 20);
     h.parts.root.rotation.y = 0.42;
-    frame(h.cam, h.parts, 'full', (h.aspect = pw / ph));
+    if (h.parts.head) h.parts.head.rotation.y = -0.16;
+    frameFull(h.cam, h.parts, (h.aspect = pw / ph));
   }
   const t = (now - h.t0) / 1000, p = h.parts;
   // idle sway: 0.35 rad either side at 0.43 rad/s, a peak turn speed of 0.15 rad/s
@@ -285,6 +513,8 @@ function heroFrame(now) {
   if (p.setGills) p.setGills(t * 2.2, 0.12);
   if (p.setEyes) p.setEyes(t % 4.2 > 0.12);
   if (h.spec.wave && p.arms && p.arms[1]) p.arms[1].piv.rotation.set(-0.3, 0, 2.2 + Math.sin(t * 3) * 0.18);
+  const M = morphOf(h.spec.morph);
+  st.lights.rim.color.set(mixHex(RIM_DEFAULT, M.ui || M.body, 0.35));
   st.renderer.setSize(pw, ph, false);
   st.scene.add(p.root);
   st.renderer.render(st.scene, h.cam);
@@ -297,24 +527,72 @@ function heroFrame(now) {
   return true;
 }
 
-// One loop for both: at most one queued portrait per frame, plus the hero while it is shown.
+// One loop for both: queued portraits within a small time budget per frame (always at least one), plus the hero.
+const BUDGET_MS = 9;
 let looping = false;
 function wake() { if (!looping) { looping = true; requestAnimationFrame(loop); } }
-function loop(now) {
-  let more = false;
+function renderJob() {
   const it = waiting.entries().next();
-  if (!it.done) {
-    const [look, job] = it.value;
-    waiting.delete(look);
-    const live = [...job.canvases].filter((c) => c._por && lookOf(c._por.spec) === look);
-    if (live.length) {
-      arts.set(look, makeArt(job.spec));
-      for (const c of live) { c._porKey = null; paintPortrait(c, { ...c._por.spec, size: c._por.size }); }
-    }
-    more = waiting.size > 0;
+  if (it.done) return false;
+  const [ak, job] = it.value;
+  waiting.delete(ak);
+  const live = [...job.canvases].filter((c) => c._por && c._porKey && c._porKey.startsWith(ak + '|'));
+  if (live.length) {
+    arts.set(ak, makeArt(job.spec, job.tier));
+    for (const c of live) { c._porKey = null; paintPortrait(c, { ...c._por.spec, size: c._por.size }); }
   }
+  return true;
+}
+function loop(now) {
+  const t0 = performance.now();
+  if (waiting.size && !stats.first) stats.first = t0;
+  if (!warm) { // shaders still compiling in parallel: wait for them rather than block the page on a sync compile
+    warmPortraits();
+    looping = false; // warm-up wakes the loop when it is done
+    return;
+  }
+  while (renderJob() && waiting.size && performance.now() - t0 < BUDGET_MS) { /* next look */ }
+  if (stats.first && !waiting.size && !stats.firstMs) stats.firstMs = performance.now() - stats.first;
+  let more = waiting.size > 0;
   if (hero && heroFrame(now)) more = true;
   looping = false;
   if (more) wake();
 }
+// Warm-up: build the stage and compile the crew's shaders off the critical path, as soon as the page is idle. On
+// Windows (ANGLE) the first compile costs seconds; compileAsync lets the driver do it in parallel, so the first
+// roster paint finds every program ready and costs only a few ms a look.
+let warmed = null, warm = false;
+const WARM_HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party'];
+export function warmPortraits() {
+  if (warmed) return warmed;
+  const st = stage();
+  if (st.failed) { warm = true; return (warmed = Promise.resolve(false)); }
+  // idle slices (an idle deadline, or at most 80 ms of waiting when the page is never idle), several builds a slice
+  const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 16));
+  const step = () => new Promise((res) => idle(res, { timeout: 80 }));
+  const models = [];
+  const run = (async () => {
+    const looks = WARM_HATS.map((hat, i) => ({ morph: i % 2 ? 'melanoid' : 'pink', hat, face: 'focus' }));
+    looks.push({ morph: 'gold', hat: 'crown', foreman: true, face: 'happy' });
+    let dl = await step(), t = performance.now();
+    for (const L of looks) {
+      if (performance.now() - t > Math.max(6, (dl && dl.timeRemaining && dl.timeRemaining()) || 0)) { dl = await step(); t = performance.now(); }
+      const p = build(L, 'S');
+      FITS.set(fitKey(L, 'S'), fitDisc(collect(p), 'S')); // the roster's framings, ready before the roster
+      p.root.position.x = models.length * 0.7; st.scene.add(p.root); models.push(p);
+    }
+    if (st.renderer.compileAsync) await st.renderer.compileAsync(st.scene, st.ortho);
+    else st.renderer.compile(st.scene, st.ortho);
+    // then one tiny real draw: ANGLE (D3D11) builds its per-draw shader variants on first use
+    await step();
+    st.renderer.setSize(32, 32, false);
+    aimOrtho(st.ortho, { cx: models.length * 0.35, cy: 0.45, k: 0.2, el: 0.1 });
+    st.renderer.render(st.scene, st.ortho);
+    const probe = document.createElement('canvas'); probe.width = probe.height = 32;
+    probe.getContext('2d').drawImage(st.renderer.domElement, 0, 0); // and the first WebGL to 2D copy
+  })();
+  const done = () => { for (const p of models) { st.scene.remove(p.root); dropParts(p); } warm = true; if (waiting.size || hero) wake(); return true; };
+  return (warmed = run.then(done, done));
+}
+if (typeof window !== 'undefined') setTimeout(() => { try { warmPortraits(); } catch { /* the queue compiles on demand */ } }, 0);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (hero || waiting.size)) wake(); });

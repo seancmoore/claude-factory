@@ -134,10 +134,30 @@ const views = {
 // Who is on building b's floor right now (walked in, not yet left).
 function onFloor(b) { let n = 0; for (const w of scenes[0].sims[b].workers.values()) if (!w.gone && w.state !== 'hidden') n++; return n; }
 let view = store.get('view', '3d');
+// View switch: body.view-2d turns the floor panel into a drafting table (style.css). A switch after boot also
+// cross-fades: .vx-to2d / .vx-to3d on #floor keep the outgoing canvas on screen for 260 ms while it fades out and
+// the incoming one fades in with a small scale settle (skipped under prefers-reduced-motion).
+let viewShown = false, vxTimer = 0;
+function crossFade(to) {
+  const fl = $('floor');
+  clearTimeout(vxTimer);
+  fl.classList.remove('vx-to2d', 'vx-to3d');
+  if (reduceMotion()) return;
+  void fl.offsetWidth; // restart the animation when switching back mid-fade
+  fl.classList.add('vx-to' + to);
+  const done = () => { clearTimeout(vxTimer); fl.classList.remove('vx-to2d', 'vx-to3d'); };
+  // ends with the incoming layer's fade (a slow first Blueprint frame can push it past 260 ms); the timer is a fallback
+  $(to === '2d' ? 'sheet2d' : 'canvas3d').addEventListener('animationend', done, { once: true });
+  vxTimer = setTimeout(done, 1200);
+}
 function setView(v) {
   if (v === '3d' && !scene3d) v = '2d';
+  const changed = v !== view;
   view = v;
   store.set('view', v);
+  document.body.classList.toggle('view-2d', v === '2d');
+  if (viewShown && changed && scene3d) crossFade(v);
+  viewShown = true;
   if (scene3d) scene3d.setActive(v === '3d');
   scene2d.setActive(v === '2d');
   for (const b of $('viewSeg').children) b.classList.toggle('on', b.dataset.v === v);
@@ -827,12 +847,15 @@ function showTooltip(id, x, y) {
   } else {
     const w = S.workers.get(id);
     if (!w) { tt.classList.add('hidden'); return; }
-    tt.innerHTML = `<b style="color:${w.color}">${esc(w.name)}</b> <span class="muted" style="display:inline">· ${esc(w.hire ? w.title || w.type : w.type)}</span><span class="muted">${esc(w.description)}</span><div style="margin-top:4px;font-family:var(--mono);font-size:11.5px">${esc(w.activity || '')}</div>`;
+    tt.innerHTML = `<b class="tt-name" style="--c:${w.color}">${esc(w.name)}</b> <span class="muted" style="display:inline">· ${esc(w.hire ? w.title || w.type : w.type)}</span><span class="muted">${esc(w.description)}</span><div style="margin-top:4px;font-family:var(--mono);font-size:11.5px">${esc(w.activity || '')}</div>`;
   }
   tt.classList.remove('hidden');
-  const fw = $('floor').clientWidth;
-  tt.style.left = Math.min(x + 16, fw - 290) + 'px';
-  tt.style.top = y + 16 + 'px';
+  // x, y are canvas px; in Blueprint the canvas is the sheet, inset on the drafting table
+  const sh = view === '2d' ? $('sheet2d') : null;
+  if (sh) { x += sh.offsetLeft; y += sh.offsetTop; }
+  const fl = $('floor'), fw = fl.clientWidth, fh = fl.clientHeight;
+  tt.style.left = Math.max(8, Math.min(x + 16, fw - tt.offsetWidth - 10)) + 'px';
+  tt.style.top = (y + 16 + tt.offsetHeight > fh - 8 ? Math.max(8, y - 12 - tt.offsetHeight) : y + 16) + 'px';
 }
 
 // ---------- panels (throttled) ----------

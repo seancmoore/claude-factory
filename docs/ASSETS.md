@@ -3,7 +3,8 @@
 Every file in this repo that was not written for Claude Factory, where it came from, and what was changed. Rules for
 adding more are in `docs/ART_BIBLE.md` section 8 (CC0, MIT, OFL, or CC-BY with attribution here; files under
 `public/assets/<area>/`; addons under `public/vendor/addons/`). Everything else in `public/` (the axolotls, their skin,
-hats and portraits, the canvas textures in `textures.js`, the sounds, the lab cyclorama) is generated in code.
+hats and portraits, the canvas textures in `textures.js`, the sounds, the lab cyclorama, and since visual round 6 the
+whole Blueprint sheet in `blueprint-art.js` including its paper grain tile) is generated in code.
 
 Last updated: visual round 5 (2026-12-15). Round 5 (WS1) added the Fraunces wordmark font and the Phosphor icon
 sprite and wired Inter into the app. Before that, visual round 4 (2026-12-15). Round 4 added the sunny day sky (env map and the backdrop's sky strip,

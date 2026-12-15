@@ -113,6 +113,53 @@ The block view is **a tilt-shift photo of a model town at blue hour**.
   and below it. Gentle: the factories stay sharp, the sky and far city and the foreground street go soft. It fades in
   with the camera flight into the block and out in 0.35 s when leaving.
 
+## 4b. Blueprint (visual round 6)
+
+The Blueprint view is **an architectural drawing pinned to a drafting table at blue hour**. The page draws the table,
+the tape and the sheet's shadow (`style.css` `.sheet2d`); the canvas is the sheet itself. All drawing lives in
+`public/blueprint-art.js` (pure canvas functions); `scene2d.js` only decides what goes where and when.
+
+- **Sheets:** night is a cyanotype sheet (`#1d2855` to `#16203f`) printed in cream ink (`232,226,240`, lines at 30
+  to 92 %); day is cream vellum (`#f7f2e7` to `#f1e9d8`) in indigo ink (`47,58,107`). Both carry a canvas-made
+  paper grain (speckle plus short curled fibres, a 256 px tile per theme, no asset file, drawn at one device pixel
+  per grain pixel) and a soft vignette. Never beige mush: the day sheet stays cream with indigo ink.
+- **Gold** (`#e2bd6a` / `#b8902f`) only on the Foreman (crown, nameplate, his monitor line), on the selected
+  worker's ring and name pill, and on the open building in the site plan. Room labels, notes, arrows, hand-off arcs
+  and the entry mark are ink.
+- **Linework:** walls are poché, a solid paper ring with 45 degree hatch between two ink lines, rounded joints;
+  room partitions 14 cm, the outer wall 18 cm. Doors are gaps with jambs, a leaf and a dashed quarter-circle swing
+  into the room (double leaves at the street door, a dashed roller door at the dock). Windows are three thin lines
+  across the outer wall. The pneumatic tubes are overhead, so they are drawn as hidden lines (long dash, short
+  dash). Dimension strings with slash ticks run along the north and west sides, in metres with tabular digits.
+  Hairlines never drop below one device pixel (`hw(px, w)`).
+- **Rooms:** each has an identity wash at 10 to 18 % (Archive blue, Radio violet, Engine mint, Planning peach,
+  Assembly rose; the rest soft neutrals) and an ink floor pattern matching its 3D floor (planks, herringbone,
+  terrazzo chips, 30 cm tile, concrete stipple with dashed control joints). Label plates (Inter 600 name, sentence
+  case subtitle, area like "12.3 m²") sit just outside the room's wall so workers never cover them.
+- **Furniture:** plan symbols at real size inside each `PROPS` footprint (sim.js): bookcases with a tick per spine
+  and a rolling ladder on its rail, desks with monitors and stools as hidden lines, the round table with six chairs,
+  whiteboard, boiler drum with gauges and pipe runs, server racks, patch panels with drooping cords, conveyors with
+  rollers and drums, crates with crossed diagonals, the roller door and the truck outline, the Foreman's desk on an
+  oval rug, plants as hand-drawn rosettes. Flat things (rugs, mats, safety lines) may go anywhere.
+- **Title block** bottom right, bordered like a real sheet: "Claude Factory" in Fraunces (the only serif), the
+  building and sheet ("Building 1 of 3, Floor plan", A-01), a scale bar, a compass rose, the date (no clock time).
+  No station key: the room plates carry that.
+- **Crew tokens:** a top-down axolotl (head about 37 units wide, three rounded gill stalks a side, pear body, four
+  legs, tail fin), morph fill, ink outline, a soft blurred drop shadow, the hat seen from above at three quarters
+  size so the eyes show, a small status pip (green at work, blue thinking, peach on a break, red on an error, grey
+  otherwise; never gold). At the default fit the head is at least 16 CSS px. The Foreman is 1.42x with the gold
+  crown. Tokens in one room are nudged apart for display only (never in the sim) so they overlap by at most a
+  quarter of their width; name pills are placed so none overlap, with a hairline leader when one had to move;
+  walkers leave a fading dashed trail of footprints about 1.5 m long. Speech is in hand-drawn ink balloons.
+- **Site plan (block view):** the block as the 3D block lays it out: building 1 west between two parks, 2 and 3
+  east, the cross street, the ring road with zebra crossings, the river and its bridge, truck lanes with loading
+  yards, street trees as scalloped canopies. Each roof shows its identity (sawtooth and chimney; monitor roof and
+  water tower; barrel vaults, greenhouse and solar strip), a label plate with a numbered circle, status, title and
+  crew count, and one glyph per busy room. The open building gets a soft gold ring; hover is ink.
+- **Sharpness:** the static drawing is re-rendered for the current zoom and device pixel ratio about 120 ms after
+  the camera stops (the cached whole-sheet bitmap is only shown while it moves), and drawn 1:1 on whole device
+  pixels. The view keeps DPR 2 unless it runs under 30 fps for 3 s without stalls.
+
 ## 5. Shape language
 
 - Proportions are chunky and toy-like: thick walls (cap visibly rounded), fat desk tops, short stubby lamp posts.
@@ -265,3 +312,6 @@ harder to read, and tests are green.
   rule, gold rule, motion), because the chrome moved from a blue-grey dashboard to dusk glass with Inter, a Fraunces
   wordmark and a Phosphor icon sprite; the always-visible checkbox and slider stopped being gold to keep the idle
   screen to two gold elements.
+- 2026-12-15 round 6 (WS1): new section 4b (Blueprint): the 2D view became an architectural drawing (cyanotype
+  night sheet, cream vellum day sheet, poché walls, plan-symbol furniture, title block, top-down axolotl tokens, a
+  site plan for the block view); the canvas Station key is gone.
