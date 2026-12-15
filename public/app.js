@@ -11,6 +11,49 @@ const store = {
   set(k, v) { try { localStorage.setItem('factory.' + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
+// ---------- icons (one SVG sprite; names in assets/icons/icons.svg) ----------
+// The sprite is also put into the page once it has loaded, so icons in panels that re-render point at local
+// symbols: an external <use> blanks for a frame every time its element is rebuilt.
+const SPRITE = 'assets/icons/icons.svg';
+let spriteHere = false;
+fetch(SPRITE).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.statusText)))).then((text) => {
+  const svg = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+  if (svg.nodeName !== 'svg') return;
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden');
+  document.body.prepend(document.importNode(svg, true));
+  spriteHere = true;
+  markDirty();
+}).catch(() => { /* the external references keep working */ });
+const icon = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="${spriteHere ? '' : SPRITE}#i-${name}"/></svg>`;
+const STATION_ICON = { archive: 'file', antenna: 'globe', engine: 'terminal', workbench: 'pencil', planning: 'list', switchboard: 'lightning', office: 'sparkle', dock: 'arrow-right', pods: 'pencil', lobby: 'arrow-right' };
+// The small picture for a tool call: by tool name first, then by the station it walks to.
+function toolIcon(name, station) {
+  const n = String(name || '').replace(/^mcp__/, '');
+  if (n === 'WebSearch' || n === 'WebFetch') return 'globe';
+  if (n === 'Grep' || n === 'Glob' || n === 'ToolSearch') return 'search';
+  if (n === 'Read') return 'file';
+  if (/^(Bash|PowerShell)/.test(n)) return 'terminal';
+  if (/^(Edit|Write|NotebookEdit|MultiEdit)$/.test(n)) return 'pencil';
+  if (n === 'TodoWrite') return 'list';
+  if (n === 'Agent' || n === 'Task') return 'user-plus';
+  return STATION_ICON[station] || 'lightning';
+}
+// Status as one small dot (or icon) plus a word: working, waiting, done, failed.
+function statusWord(s) {
+  if (s === 'working' || s === 'running') return { cls: 'working', word: s === 'running' ? 'running' : 'working' };
+  if (s === 'waiting' || s === 'open') return { cls: 'waiting', word: s === 'open' ? 'open' : 'waiting' };
+  if (s === 'completed' || s === 'done') return { cls: 'done', word: 'done' };
+  if (s === 'stopped') return { cls: 'stopped', word: 'stopped' };
+  return { cls: 'failed', word: s === 'failed' || s === 'error' ? 'failed' : String(s || 'failed') };
+}
+function statusHtml(s, tag = 'span') {
+  const w = statusWord(s);
+  const mark = w.cls === 'done' ? icon('check') : w.cls === 'failed' ? icon('x-circle') : '<i></i>';
+  return `<${tag} class="wst ${w.cls}">${mark}${esc(w.word)}</${tag}>`;
+}
+const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 // ---------- state ----------
 const S = {
   jobs: [], live: new Set(), schedule: [], defaultCwd: '', recentCwds: [], crew: null, settings: {}, options: {},
@@ -123,6 +166,7 @@ function resetPanels() {
   S.lastForeman = null;
   S.toolChips = new Map();
   S.chipRow = null;
+  S.hireGroup = null;
   S.crewSnap = [];
   S.hireCount = {};
   S.paused = null;
@@ -427,7 +471,7 @@ function panelApply(tr, ev) {
       S.meta = { ...(S.jobs.find((j) => j.id === ev.job) || {}), id: ev.job, prompt: ev.prompt, mode: ev.mode, demo: ev.demo, cwd: ev.cwd, status: 'running', profileName: ev.profileName, profileIcon: ev.profileIcon };
       S.crewSnap = ev.crew || [];
       S.stats.startAt = tr.startAt ?? Date.now() - (ev.t || 0);
-      logEntry('user', `<div class="who">You${ev.resumed ? ' · continuing session' : ''}${ev.profileName ? ` · <span class="fac">${esc(ev.profileIcon || '')} ${esc(ev.profileName)}</span>` : ''}</div><div class="body">${esc(ev.prompt)}</div>`);
+      logEntry('user', `<div class="who">You${ev.resumed ? ' · continuing session' : ''}${ev.profileName ? ` · <span class="fac">${ev.profileIcon && ev.profileIcon !== '✨' ? `<span class="fac-ic">${esc(ev.profileIcon)}</span>` : ''}${esc(ev.profileName)}</span>` : ''}</div><div class="body">${esc(ev.prompt)}</div>`);
       if (ev.demo) logSys('Demo shift: scripted events, no tokens used.');
       if (ev.hires && ev.hires.length) logSys(`Saved crew on call: ${ev.hires.map((id) => (S.crewSnap.find((c) => c.id === id) || { name: id }).name).join(', ')}`);
       S.foreman.orders++;
@@ -463,7 +507,7 @@ function panelApply(tr, ev) {
       S.chipRow = null;
       const text = stripSaves(ev.text);
       // Remembered so job.result can turn this entry into the answer card when it carries the same text.
-      S.lastForeman = text ? { text, el: logEntry('', `<div class="who">Foreman</div><div class="mdx">${md(text)}</div>`) } : null;
+      S.lastForeman = text ? { text, el: logEntry('fmsg', `<div class="who">${FOREMAN_MINI}<span class="who-t">Foreman</span></div><div class="mdx">${md(text)}</div>`) } : null;
       S.finalText = text;
       if (text) S.foreman.items.push({ kind: 'note', text, t: ev.t });
       break;
@@ -503,8 +547,7 @@ function panelApply(tr, ev) {
       S.workers.set(w.id, w);
       S.order.push(w.id);
       const parent = w.parent && S.workers.get(w.parent);
-      const role = hire ? `${esc(hire.title || 'saved worker')} <span class="star" title="Saved worker">★</span>` : esc(w.type);
-      logEntry('hire', `${avatarHtml(w, 'working')}<div class="line"><b>${parent ? esc(parent.name) + ' hired' : hire ? 'Rehired' : 'Hired'} ${esc(w.name)}</b> <span class="muted">· ${role}</span><span class="sub">${esc(w.description)}</span></div>`, () => selectWorker(w.id));
+      logHire(w, parent, hire);
       if (!w.parent) S.foreman.items.push({ kind: 'hire', workerId: w.id, t: ev.t });
       ticker(`${hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
       cue('hire');
@@ -541,6 +584,7 @@ function panelApply(tr, ev) {
       w.byStation[ev.station] = (w.byStation[ev.station] || 0) + 1;
       w.tools.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
       w.activity = ev.summary;
+      w.actIcon = toolIcon(ev.name, ev.station);
       ticker(`${w.name} · ${ev.summary}`, w.color);
       stationCue(ev.station);
       break;
@@ -568,8 +612,11 @@ function panelApply(tr, ev) {
       if (ev.tokens != null) w.tokens = ev.tokens;
       if (ev.toolUses != null) w.toolUses = ev.toolUses;
       w.activity = w.status === 'completed' ? 'Report delivered' : `Ended: ${w.status}`;
+      w.actIcon = w.status === 'completed' ? 'check' : 'x-circle';
       for (const t of w.tools) if (t.status === 'running') t.status = 'ok';
-      logEntry('ret', `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${w.status === 'completed' ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(firstLine(w.summary) || w.description)}</span></div>`, () => selectWorker(w.id));
+      S.hireGroup = null;
+      const ok = w.status === 'completed';
+      logEntry('ret' + (ok ? '' : ' stopped'), `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${ok ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(clip(plainText(w.summary) || w.description, 240))}</span></div><span class="ret-go">${icon(ok ? 'file' : 'warning')}</span>`, () => selectWorker(w.id));
       ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color);
       cue(w.status === 'completed' ? 'report' : 'error');
       break;
@@ -600,22 +647,25 @@ function panelApply(tr, ev) {
       for (const x of S.foreman.items) if (x.status === 'running') x.status = 'ok';
       S.finalText = stripSaves(ev.result) || S.finalText;
       const denied = ev.permissionDenials && ev.permissionDenials.length ? `<span>blocked: ${esc([...new Set(ev.permissionDenials)].join(', '))}</span>` : '';
-      const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'Answer';
+      const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'The answer';
       const resText = stripSaves(ev.result);
       const showCost = ev.costUsd != null && !S.meta?.demo;
-      const metaRow = `<div class="result-meta"><span>${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} turns</span><span>${S.order.length} workers</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`;
+      const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'turn' : 'turns'}</span><span>${S.order.length} ${S.order.length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>`;
+      const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : 'From the Foreman'}</span>`;
       const prev = S.lastForeman;
       S.lastForeman = null;
+      S.hireGroup = null;
       if (prev && resText && prev.text === resText && prev.el.isConnected) {
         // The foreman's last message is the answer: promote that entry instead of printing the text twice.
         prev.el.classList.add('result');
+        prev.el.classList.remove('fmsg');
         if (ev.isError) prev.el.classList.add('bad');
-        prev.el.querySelector('.who').textContent = title;
+        prev.el.querySelector('.who-t').innerHTML = `<b>${esc(title)}</b>${sub}`;
         prev.el.insertAdjacentHTML('beforeend', metaRow);
         const log = $('log');
         if (S.instant || log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
       } else {
-        logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${title}</div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
+        logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${FOREMAN_MINI}<span class="who-t"><b>${esc(title)}</b>${sub}</span></div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
       }
       $('btnCopyResult').disabled = !S.finalText;
       if (ev.isError) cue('error'); else if (!ev.limitHit) { cue('whoosh'); cue('chord'); }
@@ -624,8 +674,8 @@ function panelApply(tr, ev) {
     case 'crew.saved': {
       const hires = ev.hires || [];
       const f = ev.factory;
-      const el = logEntry('saved', `<div class="who">★ Saved to the Hiring hall</div>
-        ${f ? `<div class="sv-f"><span>${esc(f.icon || '🏭')}</span><b>${esc(f.name)}</b><span class="muted">factory · ${f.crew} workers</span></div>` : ''}
+      const el = logEntry('saved', `<div class="who">${icon('sparkle')}Saved to the Hiring hall</div>
+        ${f ? `<div class="sv-f"><span class="emo-tile">${esc(f.icon || '🏭')}</span><b>${esc(f.name)}</b><span class="muted">factory · ${f.crew} workers</span></div>` : ''}
         <div class="sv-row">${hires.map((h) => `<div class="sv-h"><canvas class="av" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span></div>`).join('')}</div>
         <div class="sv-a"><button class="ghost small" data-open="${esc(f ? 'factories' : 'crew')}">Open Hiring hall</button>${f ? `<button class="primary small" data-use="${esc(f.id)}">Use this factory</button>` : ''}</div>`);
       paintAvatars(el);
@@ -641,7 +691,7 @@ function panelApply(tr, ev) {
       break;
     case 'job.paused':
       S.paused = ev.resumeAt;
-      logEntry('sys pause', `⏸ Paused for the usage limit. The crew picks this back up automatically at <b>${fmtClock(ev.resumeAt)}</b>.`);
+      logEntry('sys pause', `${icon('pause')} Paused for the usage limit. The crew picks this back up automatically at <b>${fmtClock(ev.resumeAt)}</b>.`);
       break;
     case 'job.closing':
       logSys(ev.reason === 'idle' ? 'No new orders for a while, so the foreman clocked out. Use "Continue this session" to pick it back up.' : 'Clocking out after this turn…');
@@ -673,11 +723,20 @@ function endThinking() {
 }
 
 // ---------- terminal log ----------
+// New entries fade and rise in; several in the same frame follow each other 30 ms apart. History being replayed
+// into the panels (S.instant) appears at once.
+const enter = { n: 0, frame: false };
+function stagger(el) {
+  if (S.instant) { el.classList.add('still'); return; }
+  el.style.animationDelay = Math.min(enter.n++, 6) * 30 + 'ms';
+  if (!enter.frame) { enter.frame = true; requestAnimationFrame(() => { enter.n = 0; enter.frame = false; }); }
+}
 function logEntry(cls, html, onClick) {
   const el = document.createElement('div');
   el.className = 'entry ' + cls;
   el.innerHTML = html;
   if (onClick) el.addEventListener('click', onClick);
+  stagger(el);
   const log = $('log');
   const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.appendChild(el);
@@ -686,11 +745,58 @@ function logEntry(cls, html, onClick) {
   return el;
 }
 function logSys(text) { return logEntry('sys', esc(text)); }
+// Hires in a row by the same hirer share one card: "Foreman hired 9 workers" over an overlapping row of portraits,
+// which opens into the list (each row opens that worker). A single hire reads like a normal line.
+const STACK_MAX = 6;
+function logHire(w, parent, hire) {
+  const by = parent ? parent.id : 'foreman';
+  const log = $('log');
+  let g = S.hireGroup;
+  if (!g || g.by !== by || !g.el.isConnected || log.lastElementChild !== g.el) {
+    const el = logEntry('hire-group', `<button type="button" class="hg-head" aria-expanded="false"><span class="hg-stack"></span><b class="hg-title"></b><span class="hg-sub"></span><span class="hg-chev">${icon('chevron-down')}</span></button><div class="hg-list"><div class="hg-inner"></div></div>`);
+    g = S.hireGroup = { el, by, parent, ids: [], names: [] };
+    const grp = g;
+    el.addEventListener('click', (e) => {
+      const r = e.target.closest('[data-w]');
+      if (r) { selectWorker(r.dataset.w); return; }
+      if (grp.ids.length === 1) { selectWorker(grp.ids[0]); return; }
+      const open = el.classList.toggle('open');
+      el.querySelector('.hg-head').setAttribute('aria-expanded', String(open));
+    });
+  }
+  g.ids.push(w.id);
+  g.names.push(w.name);
+  const n = g.ids.length;
+  const stack = g.el.querySelector('.hg-stack');
+  if (n <= STACK_MAX) {
+    stack.insertAdjacentHTML('beforeend', `<canvas class="av hs" ${avAttrs(w, 'working')}></canvas>`);
+    paintAvatars(wrapOne(stack.lastElementChild));
+  } else {
+    let more = stack.querySelector('em');
+    if (!more) { stack.insertAdjacentHTML('beforeend', '<em></em>'); more = stack.querySelector('em'); }
+    more.textContent = '+' + (n - STACK_MAX);
+  }
+  const role = hire ? hire.title || 'saved worker' : w.type;
+  g.el.querySelector('.hg-inner').insertAdjacentHTML('beforeend', `<button type="button" class="hg-row" data-w="${esc(w.id)}"><canvas class="av" ${avAttrs(w, 'working')}></canvas><span class="hg-r"><b>${esc(w.name)}${hire ? icon('sparkle', 'saved') : ''}<em>${esc(role)}</em></b><span>${esc(w.description)}</span></span></button>`);
+  paintAvatars(wrapOne(g.el.querySelector('.hg-inner').lastElementChild));
+  const who = g.parent ? g.parent.name : 'Foreman';
+  const title = g.el.querySelector('.hg-title'), sub = g.el.querySelector('.hg-sub');
+  g.el.classList.toggle('many', n > 1);
+  if (n === 1) {
+    title.textContent = `${g.parent ? who + ' hired' : hire ? 'Rehired' : 'Hired'} ${w.name}`;
+    sub.textContent = `${role} · ${w.description}`;
+  } else {
+    title.textContent = `${who} hired ${n} workers`;
+    sub.textContent = n <= 3 ? g.names.slice(0, -1).join(', ') + ' and ' + g.names[n - 1] : `${g.names.slice(0, 2).join(', ')} and ${n - 2} more`;
+  }
+}
+// paintAvatars takes a root; this paints just one new canvas (or the canvases inside one new element).
+function wrapOne(el) { return { querySelectorAll: () => (el.matches('canvas.av') ? [el] : el.querySelectorAll('canvas.av')) }; }
 function addChip(ev) {
-  if (!S.chipRow) S.chipRow = logEntry('sys', '<div class="chip-row"></div>').firstChild;
+  if (!S.chipRow) S.chipRow = logEntry('sys tools', '<div class="chip-row"></div>').firstChild;
   const c = document.createElement('span');
   c.className = 'chip';
-  c.innerHTML = `<span class="tn">${esc(ev.name.replace(/^mcp__/, ''))}</span>${esc(ev.summary.length > 46 ? ev.summary.slice(0, 45) + '…' : ev.summary)}`;
+  c.innerHTML = `${icon(toolIcon(ev.name, ev.station))}<span class="tn">${esc(ev.name.replace(/^mcp__/, ''))}</span><span class="cs">${esc(ev.summary.length > 46 ? ev.summary.slice(0, 45) + '…' : ev.summary)}</span>`;
   c.title = JSON.stringify(ev.input || {}, null, 1).slice(0, 800);
   S.chipRow.appendChild(c);
   S.toolChips.set(ev.toolId, c);
@@ -754,7 +860,11 @@ function renderPanels() {
   }
   renderStatus();
   const total = Object.values(st.byStation).reduce((a, b) => a + b, 0);
-  setHTML($('stationBar'), total ? Object.entries(st.byStation).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<i style="width:${(v / total) * 100}%;background:${(STATIONS[k] || STATIONS.switchboard).tint}" title="${esc((STATIONS[k] || STATIONS.switchboard).label)}: ${v}"></i>`).join('') : '');
+  // A soft stacked bar of where the tool calls went; hovering it shows the legend with counts.
+  const byStation = Object.entries(st.byStation).sort((a, b) => b[1] - a[1]);
+  setHTML($('stationBar'), total ? `<div class="sb-bar">${byStation.map(([k, v]) => `<i style="flex:${v};background:${(STATIONS[k] || STATIONS.switchboard).tint}"></i>`).join('')}</div>
+    <div class="sb-legend"><div class="sb-h">Where the tool calls went</div>${byStation.map(([k, v]) => { const s = STATIONS[k] || STATIONS.switchboard; return `<div class="sb-r"><i style="background:${s.tint}"></i><span>${esc(s.label)}</span><b>${v}</b><em>${Math.round((v / total) * 100)}%</em></div>`; }).join('')}</div>` : '');
+  $('stationBar').classList.toggle('empty', !total);
   sound.setBusy(working, S.mode === 'replay' ? !!S.replay?.playing : !!S.meta && !S.ended);
   const done = S.order.length - working;
   $('crewCount').textContent = S.order.length ? `${working} on the floor · ${done} clocked out` : 'Nobody hired yet';
@@ -838,15 +948,18 @@ function renderRoster(working, st) {
     }
     const cls = `wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}`;
     if (c.cls !== cls) { c.el.className = cls; c.cls = cls; }
-    const head = `<div class="row1"><canvas class="av" ${avAttrs(w)}></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? ' <span class="star" title="Saved worker">★</span>' : ''}</div><div class="ty">${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}</div></div><span class="st ${esc(w.status)}">${w.status === 'working' ? 'working' : w.status === 'completed' ? 'done' : esc(w.status)}</span></div>`;
+    const role = `${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}`;
+    const head = `<div class="row1"><canvas class="av rc" ${avAttrs(w)}></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? icon('sparkle', 'saved') : ''}</div><div class="ty">${role}</div></div>${statusHtml(w.status)}</div>`;
     if (setHTML(c.headEl, head)) paintAvatars(c.headEl);
     const tools = w.tools.filter((t) => t.kind === 'tool');
-    const mini = tools.slice(-24).map((t) => `<i style="flex:1;background:${(STATIONS[t.station] || STATIONS.switchboard).tint};opacity:${t.status === 'error' ? 0.35 : 0.9}"></i>`).join('');
+    const mini = tools.slice(-24).map((t) => `<i class="${t.status === 'error' ? 'e' : ''}" style="background:${(STATIONS[t.station] || STATIONS.switchboard).tint}"></i>`).join('');
     const cost = showCost && w.usage.length ? workerCost(w) : null;
+    const act = w.activity || '';
+    const actIc = w.actIcon || (act === 'Clocking in' ? 'arrow-right' : 'sparkle');
     const body = `<div class="task">${esc(w.description)}</div>
-        <div class="now">${esc(w.activity || '')}</div>
+        <div class="now">${icon(actIc)}<span>${esc(act)}</span></div>
         ${mini ? `<div class="mini">${mini}</div>` : ''}
-        <div class="meta"><span>${tools.length} tools</span><span>${w.tokens ? fmtNum(w.tokens) + ' tok' : ''}</span>${cost != null ? `<span title="Estimated share of the shift cost">${S.ended || st.cost != null ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
+        <div class="meta"><span>${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}</span>${w.tokens ? `<span>${fmtNum(w.tokens)} tokens</span>` : ''}${cost != null ? `<span title="Estimated share of the shift cost">${S.ended || st.cost != null ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
     if (setHTML(c.bodyEl, body)) { c.timeEl = c.bodyEl.querySelector('.el'); c.time = null; }
     const time = elapsed(w);
     if (c.time !== time && c.timeEl) { c.timeEl.textContent = time; c.time = time; }
@@ -859,7 +972,7 @@ function renderRoster(working, st) {
 // Crew pictures are trading-card portraits of the 3D model (portrait.js: one shared renderer, cached, queued);
 // it falls back to the 2D drawing without WebGL. A canvas.av carries its look in data attributes: morph, hat,
 // st (worker status: picks the face and the done/failed pip) and fm (the Foreman's suit and headset).
-const AV_SIZE = { big: 56, log: 30, stack: 26, tpl: 72 };
+const AV_SIZE = { hero: 96, big: 56, rc: 40, log: 32, hs: 26, stack: 26, fmini: 26, tpl: 72, pick: 38 };
 function avSize(c) {
   if (c.clientWidth) return c.clientWidth;
   for (const k in AV_SIZE) if (c.classList.contains(k)) return AV_SIZE[k];
@@ -868,13 +981,16 @@ function avSize(c) {
 function paintAvatars(root) {
   for (const c of root.querySelectorAll('canvas.av')) {
     const d = c.dataset;
-    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', size: avSize(c) });
+    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', bare: d.bare === '1', size: avSize(c) });
   }
 }
+const FOREMAN_LOOK = 'data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"';
+const FOREMAN_MINI = `<canvas class="av fmini" ${FOREMAN_LOOK}></canvas>`;
+// A panel header's tinted backdrop: the worker's colour, pushed toward the panel tone (same tint as the hero card).
+function tintVars(morph) { const T = portraitTint(morph); return `--h-hi:${T.hi};--h-mid:${T.mid};--h-lo:${T.lo}`; }
 const hatOf = (w) => w.hat || HAT_OF_TYPE[w.type] || 'hardhat';
 const avAttrs = (w, status = w.status) => `data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"`;
 const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
-const FOREMAN_AV = 'class="av big fm" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"';
 
 function renderStatus() {
   const pill = $('statusPill');
@@ -959,19 +1075,30 @@ function selectWorker(id) {
 }
 
 // Activity list shared by the worker panel and the foreman panel. Items: tool calls, notes, and (foreman) hires.
-function timelineHtml(items, openIds) {
+// Each step has a round icon node on a hairline that runs down the list; notes are soft callouts with the
+// speaker's portrait (speaker: the canvas attributes of whoever is talking).
+function timelineHtml(items, openIds, speaker) {
   return items.map((t, i) => {
-    if (t.kind === 'note') return `<div class="tl note">“${esc(t.text.slice(0, 240))}${t.text.length > 240 ? '…' : ''}”</div>`;
+    if (t.kind === 'note') return `<div class="tl note"><canvas class="av fmini" ${speaker}></canvas><p>${esc(t.text.slice(0, 240))}${t.text.length > 240 ? '…' : ''}</p></div>`;
     if (t.kind === 'hire') {
       const h = S.workers.get(t.workerId);
-      return h ? `<div class="tl" data-w="${esc(h.id)}" style="cursor:pointer"><summary><i class="dot" style="background:${h.color}"></i><span class="nm">Hired</span><span class="sm">${esc(h.name)} · ${esc(h.description)}</span></summary></div>` : '';
+      return h ? `<div class="tl hire" data-w="${esc(h.id)}" role="button" tabindex="0"><div class="tl-sum"><span class="tl-node" style="--tc:${h.color}">${icon('user-plus')}</span><span class="tl-txt"><span class="nm">Hired ${esc(h.name)}</span><span class="sm">${esc(h.description)}</span></span><span class="tl-st go">${icon('arrow-right')}</span></div></div>` : '';
     }
     const stc = (STATIONS[t.station] || STATIONS.switchboard);
-    const stIcon = t.status === 'ok' ? '<span class="ok">✓</span>' : t.status === 'error' ? '<span class="bad">✕</span>' : '<span class="run">…</span>';
-    return `<details class="tl" data-k="${i}" ${openIds.has(String(i)) ? 'open' : ''}><summary><i class="dot" style="background:${stc.tint}"></i><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span>${stIcon}</summary>
-      <pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</details>`;
+    const stIcon = t.status === 'ok' ? `<span class="tl-st ok" title="Done">${icon('check')}</span>` : t.status === 'error' ? `<span class="tl-st bad" title="Failed">${icon('x-circle')}</span>` : '<span class="tl-st run" title="Running"><i></i></span>';
+    return `<details class="tl" data-k="${i}" ${openIds.has(String(i)) ? 'open' : ''}><summary class="tl-sum"><span class="tl-node" style="--tc:${stc.tint}">${icon(toolIcon(t.name, t.station))}</span><span class="tl-txt"><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span></span>${stIcon}</summary>
+      <div class="tl-more"><pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</div></details>`;
   }).join('');
 }
+// The hero header shared by the worker and Foreman panels: a large portrait on a tint of their colour, the name,
+// and role and status as small pills.
+function detailHead(morph, look, name, pills) {
+  return `<div class="dh" style="${tintVars(morph)}">
+      <div class="dh-art"><canvas class="av hero" data-bare="1" ${look}></canvas></div>
+      <div class="dh-info"><h2>${name}</h2><div class="pills">${pills}</div></div>
+      <button class="icon dclose" id="detailClose" title="Close (Esc)" aria-label="Close">${icon('close')}</button></div>`;
+}
+const statTile = (label, value, title = '') => `<div${title ? ` title="${esc(title)}"` : ''}><b>${value}</b><span>${label}</span></div>`;
 
 function renderDetail() {
   const box = $('detail');
@@ -992,21 +1119,24 @@ function renderDetail() {
 
 function renderWorkerDetail(box, w, openIds) {
   const tools = w.tools.filter((t) => t.kind === 'tool');
-  const tl = timelineHtml(w.tools, openIds);
+  const tl = timelineHtml(w.tools, openIds, avAttrs(w));
   const report = w.report || w.summary;
   const cost = !S.meta?.demo && w.usage.length ? workerCost(w) : null;
+  const pills = `<span class="pl">${esc(w.hire ? w.title || w.type : w.type)}</span>${w.hire ? `<span class="pl">${icon('sparkle')}Saved</span>` : ''}${w.background ? '<span class="pl">Background</span>' : ''}<span class="pl">${statusHtml(w.status)}</span>`;
   const html = `
-    <div class="dh"><canvas class="av big" ${avAttrs(w)}></canvas>
-      <div style="flex:1;min-width:0"><h2>${esc(w.name)}${w.hire ? ' <span class="star">★</span>' : ''}</h2><span class="muted">${esc(w.hire ? (w.title || w.type) + ' · saved worker' : w.type)} · ${w.status === 'working' ? 'on the floor' : w.status === 'completed' ? 'clocked out' : esc(w.status)}</span></div>
-      <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
+    ${detailHead(w.morph, avAttrs(w), esc(w.name), pills)}
     <div class="dbody">
-      <div class="kv"><div><span>Tools</span><b>${tools.length}</b></div><div><span>Tokens</span><b>${w.tokens ? fmtNum(w.tokens) : '…'}</b></div><div><span>Cost</span><b>${cost != null ? '$' + cost.toFixed(3) : '–'}</b></div><div><span>Time</span><b>${elapsed(w)}</b></div></div>
-      <div class="sec"><h4>Job ticket</h4><div class="ticket"><b style="color:var(--text)">${esc(w.description)}</b>\n\n${esc(w.prompt || '')}</div></div>
+      <div class="kv">${statTile('Tools', tools.length)}${statTile('Tokens', w.tokens ? fmtNum(w.tokens) : '…')}${statTile('Cost', cost != null ? '$' + cost.toFixed(cost < 0.1 ? 3 : 2) : '–', 'Estimated share of the shift cost')}${statTile('Time', '<span class="el-d"></span>')}</div>
+      <div class="sec"><h4>Job ticket</h4><div class="ticket"><b>${esc(w.description)}</b>${w.prompt && w.prompt.trim() !== w.description.trim() ? `<p>${esc(w.prompt)}</p>` : ''}</div></div>
       <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
       ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
-      ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">★ Save ${esc(w.name)} as a rehire</button></div>` : ''}
+      ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">${icon('user-plus')}Save ${esc(w.name)} as a rehire</button></div>` : ''}
     </div>`;
-  if (!setHTML(box, html)) return false;
+  const changed = setHTML(box, html);
+  // the clock ticks on its own, so the panel is not rebuilt every second
+  const clock = box.querySelector('.el-d'), time = elapsed(w);
+  if (clock && clock.textContent !== time) clock.textContent = time;
+  if (!changed) return false;
   const sv = box.querySelector('#btnSaveHire');
   if (sv) sv.onclick = () => openHall('crew', { draft: { name: w.name, title: w.description, color: w.morph, hat: w.hat || 'hardhat', when: w.description, style: w.prompt ? w.prompt.slice(0, 1500) : '' } });
   return true;
@@ -1030,15 +1160,16 @@ function foremanSummary() {
 }
 function renderForemanDetail(box, openIds) {
   const f = foremanSummary();
-  const tl = timelineHtml(S.foreman.items, openIds);
-  const costText = f.cost == null ? '–' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ' · ' + Math.round(f.share * 100) + '%' : ''}`;
+  const tl = timelineHtml(S.foreman.items, openIds, FOREMAN_LOOK);
+  const costText = f.cost == null ? '–' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
+  const costTitle = f.cost == null ? 'His own share of the shift cost; the rest went to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
+  const fStatus = !S.meta ? 'waiting' : S.ended ? 'done' : S.paused ? 'waiting' : S.meta.status === 'waiting' ? 'waiting' : 'running';
+  const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(f.model)}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
   const html = `
-    <div class="dh"><canvas ${FOREMAN_AV}></canvas>
-      <div style="flex:1;min-width:0"><h2>Foreman</h2><span class="muted">Main agent${f.model ? ' · ' + esc(f.model) : ''} · ${esc(f.status)}</span></div>
-      <button class="icon" id="detailClose" title="Close (Esc)">✕</button></div>
+    ${detailHead('gold', FOREMAN_LOOK, 'Foreman', pills)}
     <div class="dbody">
-      <div class="kv"><div><span>Turns</span><b>${f.turns || 0}</b></div><div><span>Tools</span><b>${f.tools.length}</b></div><div><span>Tokens</span><b>${f.tokens ? fmtNum(f.tokens) : '…'}</b></div><div title="His own share of the shift cost; the rest went to the crew"><span>Cost share</span><b>${costText}</b></div></div>
-      <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="sv-row">${f.hired.map((w) => `<div class="sv-h" data-w="${esc(w.id)}" style="cursor:pointer" title="Open ${esc(w.name)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b><small>${esc(w.status === 'working' ? w.description : w.status === 'completed' ? 'done · ' + w.description : w.status + ' · ' + w.description)}</small></span></div>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
+      <div class="kv">${statTile('Turns', f.turns || 0)}${statTile('Tools', f.tools.length)}${statTile('Tokens', f.tokens ? fmtNum(f.tokens) : '…')}${statTile('Cost share', costText, costTitle)}</div>
+      <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
       <div class="sec"><h4>Activity</h4><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
     </div>`;
@@ -1169,7 +1300,7 @@ opt.profile.onchange = () => { store.set('profile', opt.profile.value); applyPro
 function renderProfiles() {
   if (!S.crew) return;
   const cur = opt.profile.value || store.get('profile', 'auto');
-  opt.profile.innerHTML = `<option value="auto">✨ Auto (foreman picks the crew)</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.icon)} ${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
+  opt.profile.innerHTML = `<option value="auto">Auto (the Foreman picks the crew)</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.icon)} ${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
   opt.profile.value = S.crew.profiles.some((p) => p.id === cur) ? cur : 'auto';
 }
 function applyProfileDefaults() {
@@ -1276,23 +1407,92 @@ $('btnCopyResult').onclick = async () => {
 
 // ---------- shift log + replay ----------
 function renderShifts() {
+  if ($('shifts').classList.contains('hidden')) return; // drawn when it opens
   const list = $('shiftList');
   const sch = $('schedList');
   sch.classList.toggle('hidden', !S.schedule.length);
-  sch.innerHTML = S.schedule.map((s) => `<div class="srow sched-row"><div class="tt"><b>⏸ Auto-resume at ${esc(fmtClock(s.at))}</b><span>${esc(s.title || '')} · waiting for the usage limit to reset</span></div><div class="acts"><button class="ghost small" data-s="now" data-id="${esc(s.id)}">Resume now</button><button class="icon" data-s="del" data-id="${esc(s.id)}" title="Cancel">✕</button></div></div>`).join('');
-  if (!S.jobs.length) { list.innerHTML = '<div class="muted" style="padding:20px;text-align:center">No shifts yet.</div>'; return; }
+  sch.innerHTML = S.schedule.map((s) => `<div class="srow sched-row"><span class="sr-ic">${icon('pause')}</span><div class="tt"><b>Auto-resume at ${esc(fmtClock(s.at))}</b><span class="sr-meta">${esc(s.title || '')} · waiting for the usage limit to reset</span></div><div class="acts"><button class="ghost small" data-s="now" data-id="${esc(s.id)}">Resume now</button><button class="icon qb" data-s="del" data-id="${esc(s.id)}" title="Cancel" aria-label="Cancel">${icon('close')}</button></div></div>`).join('');
+  if (!S.jobs.length) { list.innerHTML = '<div class="sl-empty">No shifts yet.</div>'; return; }
   const shown = S.jobs.filter(shiftMatches);
-  if (!shown.length) { list.innerHTML = '<div class="muted" style="padding:20px;text-align:center">No shifts match. Clear the search or pick All.</div>'; return; }
-  list.innerHTML = shown.map((j) => {
+  if (!shown.length) { list.innerHTML = '<div class="sl-empty">No shifts match. Clear the search or pick All.</div>'; return; }
+  // Grouped by day under sticky headers. The whole row opens the shift (live ones are watched); Replay is the one
+  // quiet button, Run again, Raw and Delete show on hover or focus.
+  let day = '', html = '';
+  for (const j of shown) {
+    const d = dayLabel(j.createdAt);
+    if (d !== day) { day = d; html += `<div class="sl-day">${esc(d)}</div>`; }
     const live = S.live.has(j.id);
-    const when = new Date(j.createdAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
-    return `<div class="srow"><div class="tt"><b>${esc(j.title || '(empty)')}${j.demo ? '<span class="tag">demo</span>' : ''}${live ? `<span class="tag" style="color:var(--gold)">${j.status === 'waiting' ? 'open' : 'live'}</span>` : ''}${j.profileName && j.profileId !== 'general' ? `<span class="tag">${esc(j.profileName)}</span>` : ''}</b>
-      <span>${when} · ${esc(j.status)} · ${j.workers || 0} workers · ${j.tools || 0} tools${j.turns > 1 ? ` · ${j.turns} turns` : ''}${j.durationMs ? ' · ' + fmtDur(j.durationMs) : ''}${j.costUsd ? ' · $' + j.costUsd.toFixed(2) : ''}${j.cwd && j.cwd !== 'demo' ? ' · ' + esc(shortPath(j.cwd)) : ''}</span></div>
-      <div class="acts">${live ? `<button class="primary small" data-a="watch" data-id="${j.id}">Watch</button>` : `<button class="primary small" data-a="replay" data-id="${j.id}">Replay</button><button class="ghost small" data-a="open" data-id="${j.id}" title="Jump to the end">Open</button>`}
-      <button class="ghost small" data-a="again" data-id="${j.id}" title="${j.demo ? 'Load this demo into the terminal' : 'Copy this order, factory, access, model and folder into the terminal. Nothing is sent.'}">Run again</button>
-      ${j.demo ? '' : `<a class="ghost small" style="text-decoration:none;border-radius:999px;padding:5px 12px" href="/api/jobs/${j.id}/raw" title="Raw Claude stream (jsonl)">Raw</a>`}
-      ${live ? '' : `<button class="icon" data-a="del" data-id="${j.id}" title="Delete">🗑</button>`}</div></div>`;
-  }).join('');
+    const when = new Date(j.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+    const status = live ? (j.status === 'waiting' ? 'open' : 'running') : j.status;
+    const tags = `${j.demo ? '<span class="tag">Demo</span>' : ''}${j.profileName && j.profileId !== 'general' && j.profileName !== 'Auto' ? `<span class="tag">${esc(j.profileName)}</span>` : ''}`;
+    const tr = tracks.get(j.id), nw = Math.max(j.workers || 0, tr ? tr.idents.size : 0);
+    const meta = [when, `${nw} ${nw === 1 ? 'worker' : 'workers'}`, `${j.tools || 0} tools`, j.turns > 1 ? `${j.turns} turns` : '', j.durationMs ? fmtDur(j.durationMs) : '', j.costUsd ? '$' + j.costUsd.toFixed(2) : '', j.cwd && j.cwd !== 'demo' ? esc(shortPath(j.cwd)) : ''].filter(Boolean);
+    html += `<div class="srow ${live ? 'live' : ''}" data-id="${esc(j.id)}" data-go="${live ? 'watch' : 'open'}" role="button" tabindex="0" title="${live ? 'Watch this shift' : 'Open this shift at its end'}">
+      <span class="sl-crew" data-crew="${esc(j.id)}">${crewStackHtml(j)}</span>
+      <div class="tt"><b><span class="ttl">${esc(j.title || '(empty)')}</span>${tags}</b>
+        <span class="sr-meta">${statusHtml(status)}<span class="sep"></span>${meta.map((m) => `<span>${m}</span>`).join('')}</span></div>
+      <div class="acts">
+        <span class="more">
+          <button class="icon qb" data-a="again" data-id="${esc(j.id)}" title="${j.demo ? 'Run again: load this demo into the terminal' : 'Run again: copy this order, factory, access, model and folder into the terminal. Nothing is sent.'}" aria-label="Run again">${icon('rotate-right')}</button>
+          ${j.demo ? '' : `<a class="icon qb" href="/api/jobs/${esc(j.id)}/raw" title="Raw Claude stream (jsonl)" aria-label="Raw stream">${icon('file')}</a>`}
+          ${live ? '' : `<button class="icon qb del" data-a="del" data-id="${esc(j.id)}" title="Delete" aria-label="Delete">${icon('trash')}</button>`}
+        </span>
+        ${live ? `<button class="icon qb main" data-a="watch" data-id="${esc(j.id)}" title="Watch live" aria-label="Watch live">${icon('eye')}</button>` : `<button class="icon qb main" data-a="replay" data-id="${esc(j.id)}" title="Replay from the start" aria-label="Replay">${icon('replay')}</button>`}
+      </div></div>`;
+  }
+  list.innerHTML = html;
+  paintAvatars(list);
+  fetchCrews(shown);
+}
+// "Today", "Yesterday", or "Dec 13" (with the year when it is not this year).
+function dayLabel(ms) {
+  const d = new Date(ms), now = new Date();
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(now) - start(d)) / 864e5);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString([], d.getFullYear() === now.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+// The crew of a past shift, as portraits. Known from its track when it is on the block, otherwise read once from
+// its saved events (a few at a time, only for the rows the log shows) and kept for the session.
+const crewLooks = new Map(); // job id -> [{ morph, hat }] | 'loading'
+function looksOfTrack(tr) { return [...tr.idents.values()].map((i) => ({ morph: i.morph, hat: i.hat })); }
+function crewOf(j) {
+  const tr = tracks.get(j.id);
+  if (tr && tr.idents.size) return looksOfTrack(tr);
+  const c = crewLooks.get(j.id);
+  return Array.isArray(c) ? c : null;
+}
+function crewStackHtml(j) {
+  const looks = crewOf(j);
+  if (!looks) return j.workers ? `<span class="cs-ph">${icon('users')}</span>` : `<span class="cs-ph solo">${icon('sparkle')}</span>`;
+  if (!looks.length) return `<span class="cs-ph solo" title="Handled solo">${icon('sparkle')}</span>`;
+  const shown = looks.slice(0, 3);
+  return shown.map((l) => `<canvas class="av hs" data-morph="${esc(l.morph)}" data-hat="${esc(l.hat || 'hardhat')}"></canvas>`).join('') + (looks.length > 3 ? `<em>+${looks.length - 3}</em>` : '');
+}
+let crewQueue = [], crewBusy = 0;
+function fetchCrews(jobs) {
+  crewQueue = jobs.filter((j) => j.workers && !crewOf(j) && !crewLooks.has(j.id)).slice(0, 24).map((j) => j.id);
+  pumpCrews();
+}
+function pumpCrews() {
+  while (crewBusy < 2 && crewQueue.length) {
+    const id = crewQueue.shift();
+    if (crewLooks.has(id)) continue;
+    crewLooks.set(id, 'loading');
+    crewBusy++;
+    api(`/api/jobs/${id}/events`).then(({ events }) => {
+      const tmp = newTrack(id);
+      for (const ev of events) if (ev.kind === 'job.created' || ev.kind === 'worker.spawn') note(tmp, ev);
+      crewLooks.set(id, looksOfTrack(tmp));
+    }).catch(() => crewLooks.delete(id)).finally(() => {
+      crewBusy--;
+      const box = $('shiftList').querySelector(`[data-crew="${CSS.escape(id)}"]`);
+      const j = S.jobs.find((x) => x.id === id);
+      if (box && j && Array.isArray(crewLooks.get(id))) { box.innerHTML = crewStackHtml(j); paintAvatars(box); }
+      pumpCrews();
+    });
+  }
 }
 // Shift log filter: a status chip (all, live, done, failed) plus free text over title, factory and status.
 const shiftFilter = { q: '', status: 'all' };
@@ -1323,19 +1523,28 @@ $('schedList').addEventListener('click', async (e) => {
     else { await api(`/api/schedule/${b.dataset.id}/now`, { method: 'POST' }); closeShifts(); }
   } catch (err) { alertInline(err); }
 });
-$('shiftList').addEventListener('click', async (e) => {
-  const b = e.target.closest('button[data-a]');
-  if (!b) return;
-  const id = b.dataset.id;
-  if (b.dataset.a === 'del') { await api(`/api/jobs/${id}`, { method: 'DELETE' }).catch((err) => alertInline(err)); return; }
-  if (b.dataset.a === 'again') { const j = S.jobs.find((x) => x.id === id); if (j) runAgain(j); return; }
+async function shiftAction(a, id) {
+  if (a === 'del') { await api(`/api/jobs/${id}`, { method: 'DELETE' }).catch((err) => alertInline(err)); return; }
+  if (a === 'again') { const j = S.jobs.find((x) => x.id === id); if (j) runAgain(j); return; }
   closeShifts();
-  if (b.dataset.a === 'watch') await watch(id);
-  if (b.dataset.a === 'replay') await startReplay(id, false);
-  if (b.dataset.a === 'open') await startReplay(id, true);
+  if (a === 'watch') await watch(id);
+  if (a === 'replay') await startReplay(id, false);
+  if (a === 'open') await startReplay(id, true);
+}
+$('shiftList').addEventListener('click', (e) => {
+  if (e.target.closest('a')) return; // the raw stream link
+  const b = e.target.closest('button[data-a]');
+  if (b) { shiftAction(b.dataset.a, b.dataset.id); return; }
+  const row = e.target.closest('.srow[data-go]');
+  if (row) shiftAction(row.dataset.go, row.dataset.id); // the whole row opens the shift
+});
+$('shiftList').addEventListener('keydown', (e) => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || !e.target.matches('.srow[data-go]')) return;
+  e.preventDefault();
+  shiftAction(e.target.dataset.go, e.target.dataset.id);
 });
 function alertInline(err) { logEntry('err', esc(err.message)); }
-function openShifts() { renderShifts(); $('shifts').classList.remove('hidden'); }
+function openShifts() { $('shifts').classList.remove('hidden'); renderShifts(); }
 function closeShifts() { $('shifts').classList.add('hidden'); }
 $('btnShifts').onclick = openShifts;
 $('shiftsClose').onclick = closeShifts;
@@ -1398,7 +1607,8 @@ function updateReplayUI() {
   if (!R || !R.events) return;
   $('rpTime').textContent = fmtDur(R.head);
   if (!S.scrubbing) $('rpScrub').value = Math.round((R.head / R.dur) * 1000);
-  $('rpPlay').textContent = R.playing ? '❚❚' : '▶';
+  const want = R.playing ? 'pause' : 'play';
+  if ($('rpPlay').dataset.ic !== want) { $('rpPlay').dataset.ic = want; $('rpPlay').innerHTML = icon(want); }
 }
 let lastTick = performance.now();
 function replayTick(now) {
@@ -1494,6 +1704,9 @@ function renderHall() {
   else if (hall.tab === 'crew') renderCrewTab(body);
   else renderSettings(body);
   paintPreviews(body);
+  // a tab switch crossfades the panel
+  if (hall.shown !== hall.tab && hall.shown && !reduceMotion()) body.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.7,.2,1)' });
+  hall.shown = hall.tab;
 }
 function paintPreviews(root) {
   const hc = root.querySelector('canvas.hero-cv');
@@ -1533,26 +1746,26 @@ function renderFactories(body) {
   body.innerHTML = `
     <div class="hall-split">
       <div class="hall-list">
-        ${C.profiles.map((x) => `<button class="hl-item ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic">${esc(x.icon)}</span><span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved workers` : 'Built-in workers only'}${x.id === opt.profile.value ? ' · in use' : ''}</small></span>${crewStack(x.crew)}</button>`).join('')}
-        <button class="hl-item add" data-p="__new"><span class="ic">＋</span><span><b>New factory</b><small>e.g. Personal shopping, Research desk</small></span></button>
-        <button class="hl-item add ask" data-ask="factory"><span class="ic">✨</span><span><b>Ask the foreman to build one</b><small>Describe the job, it designs the crew</small></span></button>
-        <div class="hall-note">With <b>✨ Auto</b> selected in the terminal, every saved worker is on call and the foreman picks the right factory for each order.</div>
+        ${C.profiles.map((x) => `<button class="hl-item fac ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}"><span class="ic emo-tile">${esc(x.icon)}</span><span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved ${x.crew.length === 1 ? 'worker' : 'workers'}` : 'Built-in workers only'}</small>${x.id === opt.profile.value ? '<span class="inuse">In use</span>' : ''}</span>${crewStack(x.crew)}</button>`).join('')}
+        <button class="hl-item add" data-p="__new"><span class="ic">${icon('plus')}</span><span><b>New factory</b><small>For example personal shopping or a research desk</small></span></button>
+        <button class="hl-item add ask" data-ask="factory"><span class="ic">${icon('sparkle')}</span><span><b>Ask the Foreman to build one</b><small>Describe the job, he designs the crew</small></span></button>
+        <div class="hall-note">With <b>Auto</b> picked in the terminal, every saved worker is on call and the Foreman picks the right factory for each order.</div>
       </div>
       <div class="hall-edit">
-        <div class="frow"><label class="field" style="width:84px"><span>Icon</span><input id="pfIcon" value="${esc(d.icon)}" maxlength="4"></label><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
-        <label class="field"><span>What this factory is for <em class="muted">· the foreman reads this before every shift</em></span><textarea id="pfBrief" rows="3" placeholder="e.g. This factory handles my personal shopping. Budget matters. Always include links and final prices.">${esc(d.brief)}</textarea></label>
+        <div class="frow"><label class="field emo-field" style="width:84px"><span>Icon</span><input id="pfIcon" value="${esc(d.icon)}" maxlength="4"></label><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
+        <label class="field"><span>What this factory is for <em class="muted">The Foreman reads this before every shift</em></span><textarea id="pfBrief" rows="3" placeholder="For example: this factory handles my personal shopping. Budget matters. Always include links and final prices.">${esc(d.brief)}</textarea></label>
         <div class="frow">
           <label class="field"><span>Default access</span><select id="pfMode">${['readonly', 'edits', 'full'].map((m) => `<option value="${m}" ${d.mode === m ? 'selected' : ''}>${{ readonly: 'Read only', edits: 'Read + edit files', full: 'Full (commands too)' }[m]}</option>`).join('')}</select></label>
           <label class="field"><span>Default model</span><select id="pfModel">${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select></label>
           <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="64" value="${d.maxWorkers}" title="0 = no cap"></label>
         </div>
-        <label class="field"><span>Default folder <em class="muted">· optional</em></span><input id="pfCwd" value="${esc(d.cwd)}" placeholder="${esc(S.defaultCwd)}" spellcheck="false"></label>
-        <div class="sec-h"><b>Saved crew on call</b><label class="toggle small"><input type="checkbox" id="pfOnly" ${d.onlyCrew ? 'checked' : ''}><span>Only hire these</span></label></div>
+        <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(d.cwd)}" placeholder="${esc(S.defaultCwd)}" spellcheck="false"></label>
+        <div class="sec-h"><b>Saved crew on call</b><label class="toggle small sw-toggle"><span>Only hire these</span><span class="switch"><input type="checkbox" id="pfOnly" ${d.onlyCrew ? 'checked' : ''}><i></i></span></label></div>
         <div class="crew-pick">
-          ${C.hires.length ? C.hires.map((h) => `<label class="cp ${d.crew.includes(h.id) ? 'on' : ''}"><input type="checkbox" data-h="${esc(h.id)}" ${d.crew.includes(h.id) ? 'checked' : ''}><canvas class="av" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span></label>`).join('') : '<div class="muted tiny">No saved workers yet. Make some in the Saved crew tab.</div>'}
+          ${C.hires.length ? C.hires.map((h) => `<label class="cp ${d.crew.includes(h.id) ? 'on' : ''}"><input type="checkbox" data-h="${esc(h.id)}" ${d.crew.includes(h.id) ? 'checked' : ''}><canvas class="av pick" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span class="cp-t"><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span><span class="cp-check">${icon('check')}</span></label>`).join('') : '<div class="muted tiny">No saved workers yet. Make some in the Saved crew tab.</div>'}
         </div>
         <div class="hall-actions">
-          ${p && C.profiles.length > 1 ? '<button class="ghost danger-text" id="pfDel">Delete factory</button>' : ''}
+          ${p && C.profiles.length > 1 ? `<button class="quiet-del" id="pfDel">${icon('trash')}<span>Delete factory</span></button>` : ''}
           <span class="spacer"></span>
           <span class="hall-msg" id="pfMsg"></span>
           ${p ? `<button class="ghost" id="pfUse" ${p.id === opt.profile.value ? 'disabled' : ''}>${p.id === opt.profile.value ? 'In use' : 'Use for next shift'}</button>` : ''}
@@ -1584,7 +1797,7 @@ function renderFactories(body) {
   if ($('pfUse')) $('pfUse').onclick = () => { opt.profile.value = p.id; store.set('profile', p.id); applyProfileDefaults(); renderHall(); flashMsg(`${p.name} will run your next shift`); };
   if ($('pfDel')) $('pfDel').onclick = async () => {
     const b = $('pfDel');
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Click again to delete'; return; }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('sure'); b.querySelector('span').textContent = 'Click again to delete'; return; }
     const next = clone(C);
     next.profiles = next.profiles.filter((x) => x.id !== p.id);
     if (next.active === p.id) next.active = next.profiles[0].id;
@@ -1614,9 +1827,9 @@ function renderCrewTab(body) {
   body.innerHTML = `
     <div class="hall-split">
       <div class="hall-list crew-list">
-        ${C.hires.map((h) => `<button class="hl-item ${h.id === hall.hireId ? 'on' : ''}" data-h="${esc(h.id)}"><canvas class="av" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires}×` : ''}</small></span></button>`).join('')}
-        <button class="hl-item add" data-h="__new"><span class="ic">＋</span><span><b>New worker</b><small>Give them a name and a style</small></span></button>
-        <button class="hl-item add ask" data-ask="worker"><span class="ic">✨</span><span><b>Ask the foreman to build one</b><small>Describe the job, it designs the worker</small></span></button>
+        ${C.hires.map((h) => `<button class="hl-item ${h.id === hall.hireId ? 'on' : ''}" data-h="${esc(h.id)}"><canvas class="av pick" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires} ${h.stats.hires === 1 ? 'time' : 'times'}` : ''}</small></span></button>`).join('')}
+        <button class="hl-item add" data-h="__new"><span class="ic">${icon('plus')}</span><span><b>New worker</b><small>Give them a name and a style</small></span></button>
+        <button class="hl-item add ask" data-ask="worker"><span class="ic">${icon('sparkle')}</span><span><b>Ask the Foreman to build one</b><small>Describe the job, he designs the worker</small></span></button>
       </div>
       <div class="hall-edit">${editing ? hireEditor(editing, inFactories(editing.id)) : crewIntro()}</div>
     </div>`;
@@ -1639,7 +1852,7 @@ function crewIntro() {
       <div class="hero-name">${esc(t.name)}</div><div class="hero-role">${esc(t.title)}</div>
       <p>A saved worker keeps their name, look and working style between shifts. Add them to a factory and the foreman rehires them whenever their specialty fits. For example, a personal shopping factory can always send <b>Penny the stingy shopper</b> to find the lowest price.</p>`)}
     <div class="tpl-h">Start from a template</div>
-    <div class="tpl-row">${TEMPLATES.map((t, i) => `<button class="tpl" data-tpl="${i}"><canvas class="av tpl" data-morph="${t.color}" data-hat="${t.hat}" data-face="happy"></canvas><span><b>${esc(t.name)}</b><small>${esc(t.title)}</small></span></button>`).join('')}</div>
+    <div class="tpl-row">${TEMPLATES.map((t, i) => `<button class="tpl" data-tpl="${i}" style="${tintVars(t.color)}"><canvas class="av tpl" data-morph="${t.color}" data-hat="${t.hat}" data-face="happy"></canvas><span><b>${esc(t.name)}</b><small>${esc(t.title)}</small></span></button>`).join('')}</div>
   </div>`;
 }
 // The Hiring hall's trading card: a live figure on the left, the worker's name, role and look on the right.
@@ -1653,13 +1866,13 @@ function hireEditor(h, factories) {
   const morphs = Object.keys(MORPHS);
   const isNew = hall.hireId === '__new';
   return `
-    ${heroCard(h.color, h.hat, `<span class="hero-kicker">${isNew ? 'New hire' : 'Saved worker'}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires}×` : ''}</span>
+    ${heroCard(h.color, h.hat, `<span class="hero-kicker">${isNew ? 'New hire' : 'Saved worker'}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires} ${h.stats.hires === 1 ? 'time' : 'times'}` : ''}</span>
         <div class="hero-name">${esc(h.name || 'New worker')}</div><div class="hero-role">${esc(h.title || 'No role yet')}</div>
         <div class="field"><span>Color</span><div class="swatches">${morphs.map((m) => `<button class="sw ${h.color === m ? 'on' : ''}" data-m="${m}" title="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
         <div class="field"><span>Hat</span><div class="chips">${Object.entries(HAT_LABEL).map(([k, v]) => `<button class="chipb ${h.hat === k ? 'on' : ''}" data-hat="${k}">${v}</button>`).join('')}</div></div>`, 'hePreview')}
     <div class="frow"><label class="field grow"><span>Name</span><input id="heName" value="${esc(h.name)}" maxlength="30"></label><label class="field grow"><span>Role</span><input id="heTitle" value="${esc(h.title)}" maxlength="60" placeholder="e.g. Stingy shopper"></label></div>
-    <label class="field"><span>Hire them for <em class="muted">· the foreman reads this to decide when to rehire</em></span><textarea id="heWhen" rows="2" placeholder="e.g. Finding the lowest real price for something.">${esc(h.when)}</textarea></label>
-    <label class="field"><span>Working style <em class="muted">· their personality and rules</em></span><textarea id="heStyle" rows="5" placeholder="e.g. You are extremely frugal. Always check coupon codes and refurbished options. Report the price with shipping and tax.">${esc(h.style)}</textarea></label>
+    <label class="field"><span>Hire them for <em class="muted">The Foreman reads this to decide when to rehire</em></span><textarea id="heWhen" rows="2" placeholder="e.g. Finding the lowest real price for something.">${esc(h.when)}</textarea></label>
+    <label class="field"><span>Working style <em class="muted">Their personality and rules</em></span><textarea id="heStyle" rows="5" placeholder="e.g. You are extremely frugal. Always check coupon codes and refurbished options. Report the price with shipping and tax.">${esc(h.style)}</textarea></label>
     <div class="frow">
       <label class="field"><span>Tools</span><select id="heTools">${Object.entries(TOOLSET_LABEL).map(([k, v]) => `<option value="${k}" ${h.tools === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <label class="field"><span>Model</span><select id="heModel">${Object.entries(MODEL_LABEL).map(([k, v]) => `<option value="${k}" ${h.model === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -1667,7 +1880,7 @@ function hireEditor(h, factories) {
     </div>
     <div class="muted tiny">${isNew ? 'Not on any factory yet. You can add them right after saving.' : factories.length ? 'On: ' + factories.map(esc).join(', ') : 'Not on any factory yet. Add them in the Factories tab.'}${h.stats && h.stats.hires ? ` · Hired ${h.stats.hires} time${h.stats.hires === 1 ? "" : "s"} across ${h.stats.shifts} shift${h.stats.shifts === 1 ? "" : "s"}` : ''}</div>
     <div class="hall-actions">
-      ${isNew ? '' : '<button class="ghost danger-text" id="heDel">Let go</button>'}
+      ${isNew ? '' : `<button class="quiet-del" id="heDel">${icon('trash')}<span>Let go</span></button>`}
       <span class="spacer"></span>
       <span class="hall-msg" id="heMsg"></span>
       ${isNew && opt.profile.value !== 'auto' ? `<label class="toggle small"><input type="checkbox" id="heAddTo" checked><span>Add to ${esc((S.crew.profiles.find((p) => p.id === opt.profile.value) || {}).name || 'current factory')}</span></label>` : ''}
@@ -1708,7 +1921,7 @@ function bindHireEditor(h) {
   };
   if ($('heDel')) $('heDel').onclick = async () => {
     const b = $('heDel');
-    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = `Click again to let ${h.name} go`; return; }
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.classList.add('sure'); b.querySelector('span').textContent = `Click again to let ${h.name} go`; return; }
     const next = clone(S.crew);
     next.hires = next.hires.filter((x) => x.id !== hall.hireId);
     next.profiles = next.profiles.map((p) => ({ ...p, crew: p.crew.filter((c) => c !== hall.hireId) }));
@@ -1721,16 +1934,22 @@ function renderSettings(body) {
   const q = store.get('quality', 'auto');
   body.innerHTML = `
     <div class="settings">
-      <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 = close right after each answer).</span></div><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"></div>
-      <div class="set-row"><div><b>Auto-resume after usage limits</b><span>If a shift hits your Claude usage limit, the factory pauses and picks it back up on its own when the limit resets.</span></div><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></div>
-      <div class="set-row"><div><b>3D quality</b><span>Auto turns shadows off if the floor runs slowly on this computer.</span></div><select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Low</option></select></div>
-      <div class="set-row"><div><b>Sound</b><span>A soft factory hum that rises as the floor gets busy, plus a short cue for each station, hire, report and the final answer. Off until you turn it on.</span></div><label class="switch"><input type="checkbox" id="setSound" ${sound.on ? 'checked' : ''}><i></i></label></div>
-      <div class="set-row"><div><b>Volume</b><span id="setVolLabel">${Math.round(sound.volume * 100)}%</span></div><input id="setVolume" type="range" min="0" max="100" step="1" value="${Math.round(sound.volume * 100)}" style="width:160px;accent-color:var(--gold)" aria-label="Sound volume"></div>
-      <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><button class="ghost" id="setReset">Reset crew</button></div>
-      <div class="set-row"><div><b>Claude Code</b><span class="mono">${esc(S.claude || '')}</span></div></div>
+      <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
+        <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the Foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 closes it right after each answer).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"><em>min</em></span></div>
+        <div class="set-row"><div><b>Auto-resume after usage limits</b><span>If a shift hits your Claude usage limit, the factory pauses and picks it back up on its own when the limit resets.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
+        <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>
+        <div class="set-row"><div><b>Claude Code</b><span>The command every real shift runs.</span></div><span class="ctl"><button type="button" class="code-chip" id="setClaude" title="Copy the path">${icon('terminal')}<code>${esc(shortPath(S.claude || 'not found'))}</code>${icon('copy')}</button></span></div>
+      </div></section>
+      <section class="set-sec"><h3>${icon('eye')}Look and sound</h3><div class="set-group">
+        <div class="set-row"><div><b>3D quality</b><span>Auto turns shadows off if the floor runs slowly on this computer.</span></div><span class="ctl"><select id="setQuality"><option value="auto">Auto</option><option value="high">High</option><option value="low">Low</option></select></span></div>
+        <div class="set-row"><div><b>Sound</b><span>A soft factory hum that rises as the floor gets busy, plus a short cue for each station, hire, report and the final answer. Off until you turn it on.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setSound" ${sound.on ? 'checked' : ''}><i></i></label></span></div>
+        <div class="set-row"><div><b>Volume</b><span>How loud the hum and cues play.</span></div><span class="ctl vol"><input id="setVolume" type="range" min="0" max="100" step="1" value="${Math.round(sound.volume * 100)}" aria-label="Sound volume"><em id="setVolLabel">${Math.round(sound.volume * 100)}%</em></span></div>
+      </div></section>
       <div class="hall-actions"><span class="spacer"></span><span class="hall-msg" id="setMsg"></span></div>
     </div>`;
   $('setQuality').value = q;
+  $('setClaude').onclick = async () => { try { await navigator.clipboard.writeText(S.claude || ''); flashMsg('Path copied'); } catch { /* clipboard blocked */ } };
+  $('setClaude').title = S.claude ? `Copy ${S.claude}` : 'Claude Code was not found';
   const saveSettings = async () => {
     try {
       const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ idleMinutes: +$('setIdle').value, autoResume: $('setResume').checked }) });
@@ -1763,11 +1982,12 @@ function setTheme(t) {
   document.documentElement.dataset.theme = t;
   if (was && was !== t) { repaintPortraits(); paintHeroTint(); }
   views.call('setTheme', t);
-  $('btnTheme').textContent = t === 'night' ? '☾' : '☀';
+  $('btnTheme').innerHTML = icon(t === 'night' ? 'moon' : 'sun');
+  markDirty();
   store.set('theme', t);
 }
 $('btnTheme').onclick = () => setTheme(document.documentElement.dataset.theme === 'night' ? 'day' : 'night');
-function paintSound() { $('btnSound').textContent = sound.on ? '🔊' : '🔇'; $('btnSound').title = sound.on ? 'Sound is on (volume is in Hiring hall, Settings)' : 'Sound is off'; const sw = $('setSound'); if (sw) sw.checked = sound.on; }
+function paintSound() { $('btnSound').innerHTML = icon(sound.on ? 'sound-on' : 'sound-off'); $('btnSound').title = sound.on ? 'Sound is on (volume is in Hiring hall, Settings)' : 'Sound is off'; const sw = $('setSound'); if (sw) sw.checked = sound.on; }
 paintSound();
 $('btnSound').onclick = () => { setSound(!sound.on); cue('toggle'); };
 // Browsers hold audio until the first click or key press; this wakes it if sound was left on last time.
@@ -1830,6 +2050,8 @@ document.addEventListener('keydown', (e) => {
 function fmtNum(n) { n = n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
 function fmtDur(ms) { ms = Math.max(0, ms || 0); const s = Math.floor(ms / 1000); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; }
 function fmtClock(ms) { const d = new Date(ms); const today = new Date().toDateString() === d.toDateString(); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) + (today ? '' : ' ' + d.toLocaleDateString([], { weekday: 'short' })); }
+// A report as one plain paragraph for a two-line preview: no markdown marks, no harness lines.
+function plainText(s) { return String(s || '').split('\n').map((l) => l.replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s?)/, '').replace(/\*\*|__|[*`]/g, '').trim()).filter((l) => l && !l.startsWith('[harness:') && !/^\|?[\s:|-]+\|?$/.test(l)).join(' '); }
 function firstLine(s) { return String(s || '').replace(/[#*`>]/g, '').split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('[harness:')) || ''; }
 function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filter(Boolean); return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : p; }
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
@@ -1838,6 +2060,10 @@ function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 
 window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound };
 
 // ---------- boot ----------
+// Sheet close buttons and the shift search get the sprite icons (kept if the page already has them).
+$('stationBar').removeAttribute('title'); // its hover legend says it
+for (const id of ['hallClose', 'shiftsClose']) { const b = $(id); if (b && !b.querySelector('svg')) { b.innerHTML = icon('close'); b.setAttribute('aria-label', 'Close'); } }
+{ const f = $('shiftSearch'); if (f && !f.parentNode.querySelector('svg.ic')) { f.insertAdjacentHTML('beforebegin', icon('search', 'search-ic')); f.parentNode.classList.add('search-field'); } }
 (async function boot() {
   await load3D();
   views.call('setFocus', S.focus, { snap: true }); // both scenes start on building 1, not on the block

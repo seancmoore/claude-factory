@@ -1,9 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#1f2437"/>
-  <path d="M12 50V30l10 6v-6l10 6v-6l10 6V18h8v32z" fill="#e2bd6a"/>
-  <rect x="17" y="41" width="6" height="5" rx="1.5" fill="#1f2437"/>
-  <rect x="28" y="41" width="6" height="5" rx="1.5" fill="#1f2437"/>
-  <rect x="39" y="41" width="6" height="5" rx="1.5" fill="#1f2437"/>
-  <circle cx="46" cy="11" r="3.2" fill="#f6f2ea" opacity=".75"/>
-  <circle cx="52" cy="7" r="2.2" fill="#f6f2ea" opacity=".45"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2e2858"/>
+      <stop offset="1" stop-color="#18152f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="1" r="0.75">
+      <stop offset="0" stop-color="#f3b48a" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#f3b48a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4d58e"/>
+      <stop offset="1" stop-color="#d9ae5a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="17" fill="url(#bg)"/>
+  <rect width="64" height="64" rx="17" fill="url(#glow)"/>
+  <!-- axolotl peeking over the roof: head and three gill fronds a side -->
+  <g stroke="#e9c477" stroke-width="3.4" stroke-linecap="round" fill="none">
+    <path d="M20.5 20 L14.5 15.5"/>
+    <path d="M19.5 24 L12.5 23"/>
+    <path d="M20.5 28 L14.5 30"/>
+    <path d="M43.5 20 L49.5 15.5"/>
+    <path d="M44.5 24 L51.5 23"/>
+    <path d="M43.5 28 L49.5 30"/>
+  </g>
+  <ellipse cx="32" cy="25.5" rx="12.5" ry="10" fill="#f6dea4"/>
+  <circle cx="27.2" cy="24" r="1.7" fill="#221d40"/>
+  <circle cx="36.8" cy="24" r="1.7" fill="#221d40"/>
+  <path d="M29.6 28.2 q2.4 1.8 4.8 0" stroke="#221d40" stroke-width="1.3" stroke-linecap="round" fill="none"/>
+  <!-- the factory: sawtooth roof, soft corners -->
+  <path d="M11 51 V40.5 L21.5 34 V40.5 L32 34 V40.5 L42.5 34 V40.5 L53 34 V51 Z"
+        fill="url(#gold)" stroke="url(#gold)" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="18" y="43.5" width="6" height="5" rx="1.8" fill="#221d40"/>
+  <rect x="29" y="43.5" width="6" height="5" rx="1.8" fill="#221d40"/>
+  <rect x="40" y="43.5" width="6" height="5" rx="1.8" fill="#221d40"/>
 </svg>

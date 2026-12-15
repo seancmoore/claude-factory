@@ -171,9 +171,53 @@ The block view is **a tilt-shift photo of a model town at blue hour**.
 
 ## 7. UI chrome (HTML overlay)
 
-- All-sans (Inter / Segoe UI Variable). Serif only for the "Claude Factory" wordmark.
-- Labels and chips: rounded 999 px pills, translucent dark glass (`rgba(20,18,38,0.72)` + backdrop blur 8 px) at night,
-  warm white glass in day. Small (11 to 12 px), never overlapping each other more than one row.
+The HTML chrome is made by the same studio as the diorama: soft, airy, rounded, editorial; translucent dusk glass
+over a dusk gradient; one sparing gold. Tokens live in `public/style.css` (`:root` / `[data-theme]`); `panels.css`
+and `overlay.css` consume them and never redefine them. Keep the token names; add new ones there.
+
+**Type.** All-sans: Inter (`--sans`, vendored variable woff2) for every word of UI. Serif only for the "Claude
+Factory" wordmark (Fraunces, `--serif`, soft axis on, about 22 px weight 560). Numbers that change (stats, timers,
+counters) use tabular figures (`font-variant-numeric: tabular-nums`), in Inter, never monospace; mono is for code,
+file names and tool names only. Scale (`--fs-*`): 11 (captions, stat labels), 12 (chips, meta), 13.5 (body),
+15 (panel titles at weight 650, stat values at 600), 18, 24 (empty-state and sheet heroes, weight 650, -0.02em).
+Labels are sentence case at 11 to 11.5 px in `--faint`: never all caps, never letter-spaced shouting.
+
+**Spacing and shape.** Spacing scale 4 / 8 / 12 / 16 / 24 (`--sp-1..5`). Radii: panels and sheets 22 to 28 px
+(`--radius-lg` 24), cards 16 (`--radius-md`), fields and small buttons 12 (`--radius-sm`), everything that is a
+button, chip or tray is a full pill (`--radius-pill`). No hard 1 px borders: hairline rings are inset box-shadows
+(`--ring` 6 % white at night, `--ring-hi` 11 %), dividers are `--hair`.
+
+**Glass recipe.** Panels, the stats capsule, the floor-tools tray, the building chips tray, the legend, the replay
+bar and the empty-state card are glass: `background: var(--glass)` (night `rgba(26,22,48,0.72)`, day warm white
+`rgba(255,252,246,0.78)`), `backdrop-filter: var(--blur)` (blur 14 px, saturate 1.2), a 1 px top sheen
+(`--sheen`), an inset `--ring`, and the layered soft shadow (`--shadow`: 2 / 24 / 60 px; `--shadow-sm` for
+small floating trays). `--panel`, `--card`, `--term` stay opaque for things that must hide what is under them
+(detail sheet, tooltips, dropdown menus). The page behind is a soft vertical indigo gradient (`#14112a` to
+`#0f0d1f`) with a faint warm peach horizon glow along the bottom; day is cream with the same glow, much softer.
+Inside glass, a segmented control's active segment is a lighter raised pill (`--card-hi` + sheen + `--shadow-sm`),
+not a solid colour block. Inputs are soft wells (`--well`) with a gold focus ring.
+
+**Icons.** Sprite only: `public/assets/icons/icons.svg` (Phosphor, regular weight, rounded caps), used as
+`<svg class="ic"><use href="assets/icons/icons.svg#i-name"/></svg>`, 16 to 17 px in buttons, colour from the text.
+No emoji and no unicode glyph icons (arrows, crosses, play symbols, moons) anywhere in the chrome. User data (a
+factory's own emoji icon) may still show emoji; that is content, not chrome.
+
+**The gold rule.** Gold (`--gold`) is the one accent and it means "this is the thing to press" or "this is the
+boss". Allowed: the Start shift button (the only gold button on screen), the selected building chip's ring, focus
+rings, the running status dot (status colours match `STATUS_COLORS`), the Foreman and his crown. Toggles-on and
+slider thumbs may be gold in the Hiring hall's Settings; in the always-visible composer the checkbox is soft
+lavender (`--lav`) and the slider thumb cream, so the idle screen never shows more than two gold elements besides
+the logo. Everything else is neutral or soft indigo-lavender (`--lav`), with peach (`--peach`) only for warmth
+(the 5-hour limit bar, the horizon glow).
+
+**Motion.** `--ease-out` = cubic-bezier(.2,.8,.2,1). `--dur` 180 ms for hovers and state changes, `--dur-slow`
+220 ms for entrances. Buttons and pills lift 1 px on hover with a slightly larger shadow and settle back on press.
+Sheets and dialogs enter with a fade, an 8 px rise and a scale from 0.98 (220 ms); popovers drop 4 px in; the
+replay bar rises in. Status dots breathe (2.4 s) rather than ping. `prefers-reduced-motion: reduce` turns every
+animation and transition down to 1 ms and removes hover lifts.
+
+- Labels and chips in the 3D overlay: rounded 999 px pills, translucent dark glass (`rgba(20,18,38,0.72)` + backdrop
+  blur 8 px) at night, warm white glass in day. Small (11 to 12 px), never overlapping each other more than one row.
 - No em dashes in any copy. Clock times 12-hour.
 
 ## 8. Assets and licences
@@ -217,3 +261,7 @@ harder to read, and tests are green.
   city, tilt-shift). Section 3: sky and haze rows (day haze is blue-grey, never the ground cream). Section 4: the key
   light comes from the west-south-west (was south-west) so block-view shadows fall where the camera sees them, and the
   block view has its own wide shadow frame; day env is now a sunny sky.
+- 2026-12-15 round 5 (WS1): section 7 is now the full UI spec (tokens, type and spacing scales, glass recipe, icon
+  rule, gold rule, motion), because the chrome moved from a blue-grey dashboard to dusk glass with Inter, a Fraunces
+  wordmark and a Phosphor icon sprite; the always-visible checkbox and slider stopped being gold to keep the idle
+  screen to two gold elements.

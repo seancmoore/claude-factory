@@ -124,6 +124,10 @@ function frame(cam, parts, mode, aspect = 1) {
 
 // ---------- the 2D frame around a render ----------
 function decorate(g, px, spec, art, th) {
+  if (spec.bare) { // just the figure, for a panel header that paints its own tinted backdrop
+    if (art) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(art, 0, 0, px, px); }
+    return;
+  }
   const r = px / 2, D = discColors(spec.morph, th);
   // the disc: a soft radial in the worker's tint, lighter up and to the left where the key light comes from
   const grad = g.createRadialGradient(r * 0.72, r * 0.62, r * 0.05, r, r, r);
@@ -190,7 +194,7 @@ const cache = new Map(); // look + size + theme + pip -> finished canvas
 const waiting = new Map(); // look key -> { spec, canvases: Set } (renders still to do, one a frame)
 const tracked = new Set(); // canvases painted since the last regen, for theme switches and the GLB swap
 const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, gen].join('|');
-const keyOf = (spec, px, th) => lookOf(spec) + '|' + portraitPip(spec.status) + '|' + px + '|' + th;
+const keyOf = (spec, px, th) => lookOf(spec) + '|' + portraitPip(spec.status) + '|' + px + '|' + th + (spec.bare ? '|bare' : '');
 
 function blit(canvas, img) {
   if (canvas.width !== img.width) canvas.width = img.width;
@@ -200,8 +204,8 @@ function blit(canvas, img) {
   g.drawImage(img, 0, 0);
 }
 
-// Paint a portrait into a canvas. spec: { morph, hat, face?, status?, foreman?, size? } (size in CSS px; default
-// the canvas's laid-out width). A look already rendered is drawn at once; a new look joins the queue.
+// Paint a portrait into a canvas. spec: { morph, hat, face?, status?, foreman?, size?, bare? } (size in CSS px; default
+// the canvas's laid-out width; bare: the figure alone on a transparent canvas, no disc, highlight or pip). A look already rendered is drawn at once; a new look joins the queue.
 export function paintPortrait(canvas, spec) {
   const size = spec.size || canvas.clientWidth || parseFloat(canvas.style.width) || 32;
   const px = Math.round(size * DPR), th = theme();

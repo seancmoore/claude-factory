@@ -1,0 +1,226 @@
+/* overlay.css (visual round 5, WS3): the HTML overlay on the 3D floor and the floor HUD.
+   Room labels, shell chips, name tags, speech bubbles, the live feed, tooltip, live tabs and the perf readout.
+   Loads after style.css and panels.css; selectors are scoped under .floor so they win without !important.
+   Placement is scene3d.js's job (layoutOverlay): every chip is positioned by transform with origin 0 0 and never
+   has a margin, so the rects it computes are the rects on screen. One glass recipe (art bible section 7). */
+
+.floor {
+  --ov-glass: var(--glass, rgba(26, 22, 48, 0.72));
+  --ov-glass-hi: rgba(20, 18, 38, 0.8);
+  --ov-ring: rgba(255, 255, 255, 0.11);
+  --ov-ring-hi: rgba(255, 255, 255, 0.2);
+  --ov-shadow: 0 1px 2px rgba(6, 4, 18, 0.28), 0 4px 14px rgba(6, 4, 18, 0.26);
+  --ov-text: var(--text, #f0ebe2);
+  --ov-soft: var(--soft, #bfb8d4);
+  --ov-faint: var(--faint, #8c86aa);
+  --ov-count: rgba(255, 255, 255, 0.1);
+  --ov-lead: rgba(240, 235, 226, 0.45);
+  --ov-err: rgba(255, 138, 128, 0.8);
+  --ov-blur: blur(8px) saturate(1.15);
+}
+[data-theme="day"] .floor {
+  --ov-glass: var(--glass, rgba(255, 252, 246, 0.78));
+  --ov-glass-hi: rgba(255, 252, 246, 0.88);
+  --ov-ring: rgba(60, 50, 30, 0.1);
+  --ov-ring-hi: rgba(60, 50, 30, 0.2);
+  --ov-shadow: 0 1px 2px rgba(80, 60, 30, 0.12), 0 4px 14px rgba(80, 60, 30, 0.14);
+  --ov-count: rgba(60, 50, 30, 0.08);
+  --ov-lead: rgba(60, 50, 30, 0.4);
+  --ov-err: rgba(200, 70, 60, 0.75);
+}
+
+/* ---------- shared chip base ---------- */
+.floor .overlay3d > .f3-label,
+.floor .overlay3d > .f3-tag,
+.floor .overlay3d > .f3-bubble {
+  transform-origin: 0 0 !important;
+  margin: 0;
+  white-space: nowrap;
+  font-family: var(--sans);
+  color: var(--ov-text);
+  background: var(--ov-glass);
+  -webkit-backdrop-filter: var(--ov-blur);
+  backdrop-filter: var(--ov-blur);
+  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
+  transition: opacity .18s ease;
+}
+
+/* ---------- room labels and shell chips ---------- */
+.floor .overlay3d > .f3-label {
+  z-index: 0;
+  display: flex; align-items: center; gap: 6px;
+  padding: 3px 9px 3px 8px;
+  border-radius: 999px;
+  line-height: 16px;
+}
+.floor .overlay3d > .f3-label i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--c, #c9c3b5); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--c, #c9c3b5) 22%, transparent); }
+.floor .overlay3d > .f3-label b { font-size: 12px; font-weight: 600; line-height: 16px; letter-spacing: .005em; }
+.floor .overlay3d > .f3-label span { font-size: 11px; font-weight: 500; color: var(--ov-faint); line-height: 16px; }
+.floor .overlay3d > .f3-label.busy,
+.floor .overlay3d > .f3-label.open { background: var(--ov-glass-hi); box-shadow: inset 0 0 0 1px var(--ov-ring-hi), var(--ov-shadow); }
+.floor .overlay3d > .f3-label .f3-badge {
+  font-style: normal; font-size: 10.5px; font-weight: 600; line-height: 16px;
+  min-width: 16px; height: 16px; padding: 0 5px; margin-right: -4px; box-sizing: border-box; text-align: center;
+  border-radius: 999px; background: var(--ov-count); color: var(--ov-soft);
+  font-variant-numeric: tabular-nums;
+}
+.floor .overlay3d > .f3-label.shell b { font-weight: 650; }
+
+/* ---------- name tags ---------- */
+.floor .overlay3d > .f3-tag {
+  z-index: 1;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 7px 1px 5px;
+  border-radius: 999px;
+  font-size: 11px; font-weight: 600; line-height: 15px;
+  background: var(--ov-glass-hi);
+  animation: ov-tag-in .5s var(--ease-out, ease-out);
+}
+.floor .overlay3d > .f3-tag i { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--c); }
+.floor .overlay3d > .f3-tag svg.ic { width: 10px; height: 10px; color: var(--ov-soft); }
+.floor .overlay3d > .f3-tag.hire::before { content: none; }
+.floor .overlay3d > .f3-tag.gold svg.ic { width: 11px; height: 11px; color: var(--gold); }
+.floor .overlay3d > .f3-tag.gold { padding-left: 6px; }
+.floor .overlay3d > .f3-tag.sel,
+.floor .overlay3d > .f3-tag.gold.sel { color: var(--ov-text); background: var(--ov-glass-hi); box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 3px var(--gold-glow, rgba(233,196,119,.26)), var(--ov-shadow); }
+[data-theme="day"] .floor .overlay3d > .f3-tag:not(.sel):not(.gold) { background: var(--ov-glass-hi); color: var(--ov-text); box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow); }
+/* entry: a soft fade only (an individual `scale` would also scale the translate and fly the tag in from the corner) */
+@keyframes ov-tag-in { from { opacity: 0; } }
+
+/* ---------- speech bubbles ---------- */
+.floor .overlay3d > .f3-bubble {
+  z-index: 2;
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: none;
+  padding: 3px 10px 3px 7px;
+  border-radius: 999px;
+  font-size: 11.5px; font-weight: 550; line-height: 16px;
+  background: rgba(20, 18, 38, 0.78);
+}
+[data-theme="day"] .floor .overlay3d > .f3-bubble { background: rgba(255, 251, 244, 0.86); color: #2f2b25; }
+[data-theme="day"] .floor .overlay3d > .f3-bubble svg.ic { color: color-mix(in srgb, var(--c) 62%, #3a2f20); }
+.floor .overlay3d > .f3-bubble::before { content: none; }
+/* the soft rounded nub: a rotated rounded square, clipped to the half below the pill */
+.floor .overlay3d > .f3-bubble::after {
+  content: ""; position: absolute; left: calc(50% + var(--nx, 0px)); bottom: -4px; width: 8px; height: 8px; margin-left: -4px;
+  border: 0; border-radius: 0 0 3px 0; background: inherit; transform: rotate(45deg);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.floor .overlay3d > .f3-bubble svg.ic { width: 13px; height: 13px; color: var(--c); flex: none; }
+.floor .overlay3d > .f3-bubble .tx { overflow: hidden; text-overflow: ellipsis; }
+.floor .overlay3d > .f3-bubble.err { color: var(--ov-text); background: rgba(20, 18, 38, 0.82); box-shadow: inset 0 0 0 1.5px var(--ov-err), 0 0 14px rgba(255, 120, 110, 0.22), var(--ov-shadow); }
+[data-theme="day"] .floor .overlay3d > .f3-bubble.err { color: #2f2b25; background: rgba(255, 251, 244, 0.9); }
+.floor .overlay3d > .f3-bubble.err svg.ic { color: var(--bad, #ff8a80); }
+.floor .overlay3d > .f3-bubble.think { padding: 4px 8px; gap: 6px; font-size: 11px; }
+.floor .overlay3d > .f3-bubble.think .dots { gap: 3px; }
+.floor .overlay3d > .f3-bubble.think .dots i { width: 4px; height: 4px; background: var(--ov-soft); }
+.floor .overlay3d > .f3-bubble .tk { color: var(--ov-soft); font-weight: 550; font-variant-numeric: tabular-nums; }
+[data-theme="day"] .floor .overlay3d > .f3-bubble.think .dots i { background: #6d665a; }
+[data-theme="day"] .floor .overlay3d > .f3-bubble .tk { color: #5d574c; }
+/* merged bubble: stacked initials and a count */
+.floor .overlay3d > .f3-bubble.merged { padding-left: 4px; }
+.floor .overlay3d > .f3-bubble .avs { display: inline-flex; }
+.floor .overlay3d > .f3-bubble .av {
+  width: 16px; height: 16px; border-radius: 50%; margin-left: -5px;
+  background: var(--c); color: #1c1830; font: 700 9px/16px var(--sans); font-style: normal; text-align: center;
+  box-shadow: 0 0 0 1.5px rgba(20, 18, 38, 0.9);
+}
+[data-theme="day"] .floor .overlay3d > .f3-bubble .av { box-shadow: 0 0 0 1.5px rgba(255, 251, 244, 0.95); }
+.floor .overlay3d > .f3-bubble .av:first-child { margin-left: 0; }
+/* collapsed: a dot in the worker's colour */
+.floor .overlay3d > .f3-bubble.dot {
+  display: block; width: 10px; height: 10px; padding: 0; border-radius: 50%;
+  background: var(--c); -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 0 0 2px rgba(20, 18, 38, 0.55), 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+[data-theme="day"] .floor .overlay3d > .f3-bubble.dot { box-shadow: 0 0 0 2px rgba(255, 251, 244, 0.85), 0 1px 4px rgba(80, 60, 30, 0.2); }
+.floor .overlay3d > .f3-bubble.dot::after { content: none; }
+.floor .overlay3d > .f3-bubble.dot.err { box-shadow: 0 0 0 2px var(--ov-err); }
+.floor .overlay3d > .f3-bubble.dot.think { opacity: .8; }
+
+/* hairline from a nudged chip back to what it names (height comes from scaleY) */
+.floor .overlay3d > .ov-lead { width: 1px; height: 1px; background: var(--ov-lead); z-index: -1; transition: opacity .18s; }
+
+.floor .overlay3d > .f3-float { font-family: var(--sans); font-weight: 750; font-size: 15px; text-shadow: 0 1px 2px rgba(0,0,0,.3), 0 2px 10px rgba(0,0,0,.35); }
+
+/* ---------- live feed ---------- */
+.floor .ticker {
+  left: 14px; bottom: 14px; z-index: 3;
+  gap: 1px;
+  max-width: min(400px, calc(100% - 300px));
+  min-width: 200px;
+  padding: 8px 12px 9px 10px;
+  border-radius: 16px;
+  background: var(--ov-glass);
+  -webkit-backdrop-filter: var(--blur, blur(12px));
+  backdrop-filter: var(--blur, blur(12px));
+  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
+}
+.floor .ticker:empty { display: none; }
+.floor .ticker:not(:empty)::after {
+  content: "Live feed";
+  margin: 0 0 3px 0; padding-left: 13px;
+  font-size: 11px; font-weight: 600; letter-spacing: .01em; color: var(--ov-soft);
+  text-transform: none; text-shadow: none; opacity: 1;
+  background: radial-gradient(circle at 4px 50%, var(--ok, #8ee6a8) 3px, transparent 3.6px) no-repeat;
+}
+.floor .ticker .tick {
+  display: block;
+  padding: 3px 2px 3px 13px; position: relative;
+  border-radius: 0; background: none; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  font-size: 12px; line-height: 17px; color: var(--ov-soft);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-height: 24px;
+  animation: ov-tick-in .35s var(--ease-out, ease-out) both;
+  transition: opacity .5s ease, max-height .3s ease .2s, padding .3s ease .2s;
+}
+.floor .ticker .tick i { position: absolute; left: 2px; top: 8px; width: 7px; height: 7px; border-radius: 50%; }
+.floor .ticker .tick b { font-weight: 600; color: var(--ov-text); }
+.floor .ticker .tick:nth-child(2) { opacity: .82; }
+.floor .ticker .tick:nth-child(3) { opacity: .64; }
+.floor .ticker .tick:nth-child(n+4) { opacity: .48; }
+.floor .ticker .tick.fade { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; }
+@keyframes ov-tick-in { from { opacity: 0; translate: 0 6px; } to { translate: 0 0; } }
+.floor:has(.replay:not(.hidden)) .ticker { bottom: 68px; }
+
+/* ---------- perf readout ---------- */
+.floor #perf {
+  right: 14px !important; bottom: 14px !important; z-index: 3;
+  padding: 6px 11px !important;
+  border-radius: 12px !important;
+  background: var(--ov-glass) !important;
+  color: var(--ov-soft) !important;
+  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
+  font: 500 11px/1.55 var(--sans) !important;
+  font-variant-numeric: tabular-nums;
+  -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
+}
+.floor:has(.replay:not(.hidden)) #perf { bottom: 68px !important; }
+
+/* ---------- tooltip ---------- */
+.floor .tooltip {
+  padding: 8px 12px; border-radius: 14px; max-width: 280px;
+  background: var(--ov-glass-hi);
+  -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
+  box-shadow: inset 0 0 0 1px var(--ov-ring-hi), var(--ov-shadow);
+  color: var(--ov-text); font-size: 12px; line-height: 1.45;
+}
+.floor .tooltip b { font-size: 13px; font-weight: 600; }
+.floor .tooltip .muted { color: var(--ov-soft); }
+
+/* ---------- live tabs ---------- */
+.floor .live-tabs .lt-h { font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: .01em; color: var(--ov-soft); }
+.floor .live-tabs .lt {
+  background: var(--ov-glass);
+  -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
+  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
+  color: var(--ov-soft); font-weight: 550;
+}
+.floor .live-tabs .lt.on { color: var(--ov-text); box-shadow: inset 0 0 0 1.5px var(--gold), var(--ov-shadow); }
+.floor .live-tabs .lt em { color: var(--ov-faint); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) {
+  .floor .overlay3d > .f3-tag, .floor .ticker .tick { animation: none; }
+}

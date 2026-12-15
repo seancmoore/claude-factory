@@ -1528,7 +1528,8 @@ export class Scene3D {
       const st = STATIONS[key];
       const el = document.createElement('div');
       el.className = 'f3-label';
-      el.innerHTML = `<i style="background:${st.tint}"></i><b>${st.label}</b><span>${st.sub}</span><em class="f3-badge hidden" style="background:${st.tint}"></em>`;
+      el.style.setProperty('--c', st.tint);
+      el.innerHTML = `<i></i><b>${st.label}</b><span>${st.sub}</span><em class="f3-badge hidden"></em>`;
       ov.appendChild(el);
       this.labelEls[key] = { el, badge: el.querySelector('em'), last: -1, open: false };
     }
@@ -1537,18 +1538,38 @@ export class Scene3D {
     // one chip per closed building: status dot, name, what it is doing, and how many are on its floor
     this.shellEls = LOTS.map((_, i) => {
       const el = document.createElement('div');
-      el.className = 'f3-label';
+      el.className = 'f3-label shell';
       el.style.display = 'none';
       el.innerHTML = `<i></i><b>Building ${i + 1}</b><span></span><em class="f3-badge hidden"></em>`;
       ov.appendChild(el);
       return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), key: '', on: false, open: false };
     });
+    this.mergeEls = new Map(); // merged bubbles (3+ in one room saying the same thing), key -> element
+    this.leads = []; // pool of hairline leaders from a nudged chip back to its anchor
+    this.meas = null; // hidden twin that measures chips (made on the first frame, after this rebuild)
+    // live feed lines arrive as "Name · what happened": set the name in bold (styling only, overlay.css)
+    const tk = !this.tickObs && ov.parentElement && ov.parentElement.querySelector('#ticker');
+    if (tk && typeof MutationObserver === 'function') {
+      this.tickObs = new MutationObserver((muts) => {
+        for (const m of muts) for (const n of m.addedNodes) {
+          const tx = n.nodeType === 1 && n.classList.contains('tick') && n.lastChild;
+          if (!tx || tx.nodeType !== 3) continue;
+          const at = tx.data.indexOf(' · ');
+          if (at <= 0 || at > 24) continue;
+          const b = document.createElement('b');
+          b.textContent = tx.data.slice(0, at);
+          tx.data = tx.data.slice(at);
+          n.insertBefore(b, tx);
+        }
+      });
+      this.tickObs.observe(tk, { childList: true });
+    }
   }
   mkTag(name, color, gold) {
     const el = document.createElement('div');
     el.className = 'f3-tag' + (gold ? ' gold' : '');
     el.style.setProperty('--c', color);
-    el.textContent = name;
+    el.innerHTML = gold ? `${ICON('crown')}<span>${escapeHtml(name)}</span>` : `<i></i><span>${escapeHtml(name)}</span>`;
     this.overlay.appendChild(el);
     return el;
   }
@@ -1584,7 +1605,7 @@ export class Scene3D {
     parts.root.visible = false;
     const tag = this.mkTag(ent.name, ent.color, false);
     tag.style.display = 'none';
-    if (ent.hire) tag.classList.add('hire');
+    if (ent.hire) { tag.classList.add('hire'); tag.insertAdjacentHTML('beforeend', ICON('star')); }
     v = { parts, tag, bubble: this.mkBubble() };
     this.vises[i].set(ent.id, v);
     return v;
@@ -2281,6 +2302,123 @@ export class Scene3D {
     return [(v.x + 1) / 2 * this.cw, (1 - v.y) / 2 * this.ch];
   }
 
+  // ---------- overlay layout ----------
+  // Every chip on the floor (room labels, shell chips, name tags, speech bubbles) is an item with a wanted screen
+  // rect. layoutOverlay() places them greedily by priority (selected worker, Foreman, fresh bubbles, name tags, stale
+  // bubbles, shell chips, room labels): an item that would land on a placed one nudges up to 18 px (with a hairline
+  // leader back to its anchor), then falls back (a bubble collapses to a dot), else it fades out. No two visible
+  // chips ever overlap. Sizes are measured once per content change on a hidden twin, so the loop never reads layout;
+  // chips move by transform only (origin 0 0) and styles are written only when they change.
+  sizeOf(cls, html) {
+    const k = cls + '\u0001' + html;
+    let s = this.sizeCache.get(k);
+    if (s) return s;
+    if (this.sizeCache.size > 400) this.sizeCache.clear();
+    const m = this.meas;
+    m.className = cls;
+    m.innerHTML = html;
+    s = [m.offsetWidth, m.offsetHeight];
+    // a chip measured while the overlay is hidden reads 0: do not keep that
+    if (s[0] > 0) this.sizeCache.set(k, s);
+    return s;
+  }
+  elSize(el) {
+    const mk = (el.mk | 0) + ':' + this.sizeEpoch;
+    if (el.msz && el.msk === mk) return el.msz;
+    const s = this.sizeOf(el.className.replace(/\bhidden\b/g, ''), el.innerHTML);
+    if (s[0] > 0) { el.msz = s; el.msk = mk; }
+    return s;
+  }
+  ovItem(el, x, y, w, h, s, pri, offs, extra) {
+    const it = this.ovItems[this.ovN] || (this.ovItems[this.ovN] = {});
+    this.ovN++;
+    it.el = el; it.x = x; it.y = y; it.w = w * s; it.h = h * s; it.s = s; it.pri = pri; it.offs = offs;
+    it.force = false; it.quick = false; it.nub = false; it.dot = null; it.lead = null; it.B = null; it.b = null; it.color = ''; it.emph = false; it.alpha = 1;
+    if (extra) Object.assign(it, extra);
+    return it;
+  }
+  layoutOverlay() {
+    const items = this.ovItems.slice(0, this.ovN);
+    items.sort((a, b) => b.pri - a.pri);
+    const placed = this.ovPlaced; placed.length = 0;
+    const hit = (x0, y0, x1, y1, pad) => {
+      for (let i = 0; i < placed.length; i++) { const p = placed[i]; if (x0 < p[2] + pad && x1 > p[0] - pad && y0 < p[3] + pad && y1 > p[1] - pad) return true; }
+      return false;
+    };
+    let nl = 0;
+    const now = performance.now() / 1000;
+    for (const it of items) {
+      const el = it.el;
+      // a chip already on screen keeps its place on a hair less room: no flicker at the edges
+      const pad = el.lshown ? 1 : 4;
+      const offs = it.offs;
+      let oi = -1;
+      if (it.force) oi = 0;
+      else {
+        // keep last frame's nudge while it still fits and the home spot is still taken: chips do not hop about
+        const prev = el.loff;
+        const fits = (i) => i >= 0 && i < offs.length && !hit(it.x + offs[i][0], it.y + offs[i][1], it.x + offs[i][0] + it.w, it.y + offs[i][1] + it.h, pad);
+        if (el.loffs === offs && prev > 0 && fits(prev) && !fits(0)) oi = prev;
+        else for (let i = 0; i < offs.length; i++) if (fits(i)) { oi = i; break; }
+      }
+      // hysteresis: a chip that has to give way goes at once (no overlap, ever), but one that was not shown in full
+      // comes back only after its place has stayed free for SHOW_DELAY (half that for name tags and room labels). The place is not
+      // held meanwhile: a held place would show as a hole with nothing in it
+      let pending = false;
+      if (oi >= 0 && !it.force && el.lmode !== 'full') {
+        if (el.fitT == null) el.fitT = now;
+        if (now - el.fitT < (it.quick ? SHOW_DELAY / 2 : SHOW_DELAY)) pending = true;
+      } else if (oi < 0) el.fitT = null;
+      let mode = oi >= 0 && !pending ? 'full' : 'none';
+      let dOff = 0;
+      if (mode === 'none' && it.dot) {
+        const d = it.dot;
+        for (const o of [0, -6, -12]) if (!hit(d[0], d[1] + o, d[0] + d[2], d[1] + o + d[3], 1)) { mode = 'dot'; dOff = o; break; }
+      }
+      const dx = oi >= 0 ? offs[oi][0] : 0, dy = oi >= 0 ? offs[oi][1] : 0;
+      if (mode === 'full') placed.push([it.x + dx, it.y + dy, it.x + dx + it.w, it.y + dy + it.h]);
+      if (mode === 'dot') placed.push([it.dot[0], it.dot[1] + dOff, it.dot[0] + it.dot[2], it.dot[1] + dOff + it.dot[3]]);
+      el.lmode = mode;
+      el.lshown = mode !== 'none';
+      el.loff = oi; el.loffs = offs;
+      // write: bubbles pick their form now that the layout decided it
+      if (it.B) this.paintBubble(it.B, it.b, it.color, it.emph, mode === 'dot');
+      if (mode === 'full') {
+        setTf(el, it.x + dx, it.y + dy, it.s);
+        setOp(el, it.alpha);
+        // a bubble slid sideways keeps its nub over the head
+        if (it.lead && (it.B || it.nub)) {
+          const nx = Math.max(-(it.w / 2 - 12), Math.min(it.w / 2 - 12, it.lead[0] - (it.x + dx + it.w / 2))) / it.s;
+          const v = Math.abs(nx) < 0.5 ? '' : nx.toFixed(1) + 'px';
+          if (el.lnx !== v) { el.lnx = v; el.style.setProperty('--nx', v || '0px'); }
+        }
+        if (dy && it.lead) {
+          // a hairline from the chip edge nearest the anchor to the anchor itself
+          const top = dy < 0 ? it.y + dy + it.h : it.lead[1];
+          const bot = dy < 0 ? it.lead[1] : it.y + dy;
+          if (bot - top > 1) {
+            const L = this.leads[nl] || (this.leads[nl] = this.mkLead());
+            nl++;
+            setLead(L, it.lead[0], top, bot - top, it.alpha);
+          }
+        }
+      } else if (mode === 'dot') {
+        setTf(el, it.dot[0], it.dot[1] + dOff, 1);
+        setOp(el, it.alpha);
+      } else {
+        setOp(el, 0);
+      }
+    }
+    for (let i = nl; i < this.leads.length; i++) if (this.leads[i].style.opacity !== '0') this.leads[i].style.opacity = '0';
+  }
+  mkLead() {
+    const el = document.createElement('div');
+    el.className = 'ov-lead';
+    el.style.opacity = '0';
+    this.overlay.appendChild(el);
+    return el;
+  }
+
   // Chips over the closed buildings: status, what the shift is, and the crew count from that building's sim.
   renderShellLabels(scale) {
     LOTS.forEach((l, i) => {
@@ -2289,21 +2427,22 @@ export class Scene3D {
       // nothing under the building chips and live tabs at the top of the panel: they say the same thing
       if (!p || p[1] < (this.cw <= NARROW_PANEL ? TOP_STRIP_NARROW : TOP_STRIP)) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
       if (!E.on) { E.on = true; E.el.style.display = ''; }
-      E.el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-100%) scale(${scale.toFixed(3)})`;
       const crew = this.shells[i].crew;
       const key = info.status + '|' + info.title + '|' + crew;
       if (key !== E.key) {
         E.key = key;
-        const col = STATUS_COLORS[info.status];
-        E.dot.style.background = col;
+        E.el.style.setProperty('--c', STATUS_COLORS[info.status]);
         E.sub.textContent = clipText(info.title || STATUS_TEXT[info.status], 30);
-        E.badge.textContent = `${crew} on the floor`;
-        E.badge.style.background = info.status === 'free' ? '#e2bd6a' : col;
+        E.badge.textContent = String(crew);
+        E.badge.title = `${crew} on the floor`;
         E.badge.classList.toggle('hidden', !crew);
         E.el.classList.toggle('busy', info.status !== 'free' || !!crew);
+        E.el.mk = (E.el.mk | 0) + 1;
       }
       const open = i === this.hoverBuilding;
-      if (open !== E.open) { E.open = open; E.el.classList.toggle('open', open); }
+      if (open !== E.open) { E.open = open; E.el.classList.toggle('open', open); E.el.mk = (E.el.mk | 0) + 1; }
+      const [w, h] = this.elSize(E.el);
+      this.ovItem(E.el, Math.round(p[0] - (w * scale) / 2), Math.round(p[1] - h * scale), w, h, scale, open ? 6e6 : 2e6, OFF_SHELL, { lead: [p[0], p[1]] });
     });
   }
   // Take the open floor's labels, tags and bubbles off the screen while it is not drawn.
@@ -2312,48 +2451,70 @@ export class Scene3D {
     this.foremanTag.style.display = 'none';
     this.paintBubble(this.foremanBubble, null);
     for (const v of this.vis.values()) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
+    for (const el of this.mergeEls.values()) el.remove();
+    this.mergeEls.clear();
     for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
   }
 
   renderOverlay() {
+    if (!this.meas) {
+      this.meas = document.createElement('div');
+      this.meas.setAttribute('aria-hidden', 'true');
+      this.meas.style.cssText = 'visibility:hidden;transform:none;left:-2000px;top:0;';
+      this.overlay.appendChild(this.meas);
+      this.meas.dataset.meas = '1';
+      this.sizeCache = new Map();
+      this.ovItems = []; this.ovPlaced = [];
+      this.sizeEpoch = 0;
+      // the UI font arrives after the first frames: measure everything again once it has
+      if (document.fonts && !this.fontHook) { this.fontHook = true; document.fonts.addEventListener('loadingdone', () => { if (this.sizeCache) this.sizeCache.clear(); this.sizeEpoch++; }); }
+    }
+    this.ovN = 0;
     const dist = this.cam.r;
     const up = Math.max(1, Math.min(1.5, this.ch / 760));
     this.renderShellLabels(Math.max(0.85, Math.min(1.15, 30 / dist)) * up);
     // the floor's own labels wait until its lid is most of the way off (and go first when it closes)
-    if (!this.floor.visible || this.lift[this.shown] < 0.6) { if (!this.overlayOff) { this.overlayOff = true; this.hideFloorOverlay(); } return; }
+    if (!this.floor.visible || this.lift[this.shown] < 0.6) {
+      if (!this.overlayOff) { this.overlayOff = true; this.hideFloorOverlay(); }
+      this.layoutOverlay();
+      return;
+    }
     this.overlayOff = false;
     const t = this.time;
-    const tagScale = Math.max(0.78, Math.min(1.1, 11 / dist)) * up;
-    // station labels
+    const tagScale = Math.max(0.86, Math.min(1.1, 11 / dist)) * up;
+    const bs = Math.min(1.2, up);
+    // station labels: a pill centred on top of the back wall; the sub-line shows when the room is busy or hovered
     for (const [key, L] of Object.entries(this.labelEls)) {
       const r = ROOMS[key];
-      // a one-line chip centred on top of the back wall; the sub-line shows when the room is busy or hovered
       const p = this.proj(X(key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));
       if (!p) { L.el.style.display = 'none'; continue; }
-      L.el.style.display = '';
-      L.el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-100%) scale(${tagScale.toFixed(3)})`;
+      if (L.el.style.display) L.el.style.display = '';
       const n = key === 'office' ? 0 : this.occupancy[key] || 0;
-      if (n !== L.last) { L.last = n; L.badge.textContent = `${n} working`; L.badge.classList.toggle('hidden', !n); L.el.classList.toggle('busy', !!n); }
+      if (n !== L.last) { L.last = n; L.badge.textContent = String(n); L.badge.title = `${n} working`; L.badge.classList.toggle('hidden', !n); L.el.classList.toggle('busy', !!n); L.el.mk = (L.el.mk | 0) + 1; }
       const open = this.hoverRoom === key;
-      if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); }
+      if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); L.el.mk = (L.el.mk | 0) + 1; }
+      const [w, h] = this.elSize(L.el);
+      this.ovItem(L.el, Math.round(p[0] - (w * tagScale) / 2), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 6e6 : 1e6) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
     }
-    // foreman first: his bubble always shows, and crew bubbles keep clear of it
-    const placed = [];
+    // the Foreman: his bubble always shows; his name plate fades while someone stands at the inbox in front of the
+    // desk, so it never covers their head
     const fk = 1.55;
     const fp = this.proj(X(FOREMAN_POS.x), 0.3, Z(FOREMAN_POS.y + 76));
-    // the name plate fades while someone stands at the inbox in front of the desk, so it never covers their head
     let crowd = false;
     for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && (Math.hypot(w.x - INBOX.x, w.y - INBOX.y) < 60 || (Math.abs(w.x - FOREMAN_POS.x) < 80 && w.y > FOREMAN_POS.y + 50 && w.y < FOREMAN_POS.y + 150))) { crowd = true; break; }
-    this.foremanTag.style.opacity = crowd ? 0.12 : 1;
-    if (fp) { this.foremanTag.style.display = ''; this.foremanTag.style.transform = `translate(${fp[0].toFixed(1)}px,${fp[1].toFixed(1)}px) translate(-50%,0) scale(${tagScale.toFixed(3)})`; }
+    const fSel = this.selected === 'foreman' || this.hover === 'foreman';
+    if (this.foremanTag.classList.contains('sel') !== fSel) this.foremanTag.classList.toggle('sel', fSel);
+    if (fp && !(crowd && !fSel)) {
+      if (this.foremanTag.style.display) this.foremanTag.style.display = '';
+      const [w, h] = this.elSize(this.foremanTag);
+      this.ovItem(this.foremanTag, Math.round(fp[0] - (w * tagScale) / 2), Math.round(fp[1]), w, h, tagScale, fSel ? 9e6 : 7e6, OFF_DOWN, { lead: [fp[0], fp[1]] });
+    } else setOp(this.foremanTag, 0);
     const fh = this.proj(X(FOREMAN_POS.x), FOREMAN_Y + 0.75 * fk, Z(FOREMAN_POS.y + FOREMAN_DY));
-    if (fh) {
-      this.paintBubble(this.foremanBubble, this.foreman.bubble, fh, '#e2bd6a', true, false);
-      if (this.foreman.bubble) placed.push(bubbleRect(this.foreman.bubble, fh, true));
-    }
-    // workers: name tags always; speech bubbles are rationed so a busy room stays readable.
-    // Per room the newest two show (plus whoever is selected or hovered); any bubble that would land on another
-    // collapses to a small dot in the worker's color above their head.
+    if (fh && this.foreman.bubble) this.bubbleItem(this.foremanBubble, this.foreman.bubble, fh, '#e2bd6a', true, 8e6, bs, false);
+    else this.paintBubble(this.foremanBubble, null);
+    // workers: a name tag each (a walker's tag gives way to the room labels it passes, so labels do not blink); one
+    // bubble each (their latest line). Three or more in one room saying the same
+    // thing share one bubble with their initials and a count.
     const k = this.charScale;
     const cands = [];
     for (const w of this.workers.values()) {
@@ -2364,30 +2525,68 @@ export class Scene3D {
       const head = show && this.proj(X(w.x), 0.78 * k, Z(w.y));
       if (!feet || !head) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       const sel = w.id === this.selected || w.id === this.hover;
-      v.tag.style.display = '';
-      v.tag.style.opacity = w.cur && w.cur.kind === 'exit' ? w.alpha : 1;
-      v.tag.style.transform = `translate(${feet[0].toFixed(1)}px,${(feet[1] + 6).toFixed(1)}px) translate(-50%,0) scale(${tagScale.toFixed(3)})`;
-      v.tag.classList.toggle('sel', sel);
+      if (v.tag.style.display) v.tag.style.display = '';
+      if (v.tag.classList.contains('sel') !== sel) v.tag.classList.toggle('sel', sel);
+      const alpha = w.cur && w.cur.kind === 'exit' ? w.alpha : 1;
+      const [tw, th] = this.elSize(v.tag);
+      this.ovItem(v.tag, Math.round(feet[0] - (tw * tagScale) / 2), Math.round(feet[1] + 6), tw, th, tagScale, sel ? 9.5e6 : (w.state === 'walk' ? 0.8e6 : 3e6) + (v.bShown ? 1 : 0), OFF_DOWN, { lead: [feet[0], feet[1] + 6], alpha, quick: true });
       const b = w.bubble;
       if (!b) { this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       if (!b.since) b.since = t;
-      cands.push({ w, v, b, sel, head: [head[0], head[1]], pri: sel ? 1e9 : b.since + (v.bShown ? 0.8 : 0) + (b.kind === 'err' ? 4 : 0) });
+      cands.push({ w, v, b, sel, head, alpha, room: roomOf(w.x, w.y) });
     }
-    cands.sort((x, y) => y.pri - x.pri);
+    // merge: same room, same words, three or more (never the selected worker, never errors or thinking)
+    const groups = new Map();
+    for (const c of cands) {
+      if (c.sel || c.b.kind !== 'say' || !c.b.text) continue;
+      const gk = c.room + '|' + c.b.text;
+      let g = groups.get(gk);
+      if (!g) groups.set(gk, (g = []));
+      g.push(c);
+    }
+    const seen = new Set();
+    for (const [gk, g] of groups) {
+      if (g.length < 3 || gk.startsWith('aisle|')) continue; // walkers in the aisle are on their way somewhere
+      let lo = Infinity, hi = -Infinity;
+      for (const c of g) { lo = Math.min(lo, c.head[0]); hi = Math.max(hi, c.head[0]); }
+      if (hi - lo > 260) continue; // too spread out to point one bubble at
+      let x = 0, y = Infinity, since = 0;
+      for (const c of g) { c.merged = true; x += c.head[0]; y = Math.min(y, c.head[1]); since = Math.max(since, c.b.since); this.paintBubble(c.v.bubble, null); c.v.bShown = false; }
+      x /= g.length;
+      let el = this.mergeEls.get(gk);
+      if (!el) { el = document.createElement('div'); this.overlay.appendChild(el); this.mergeEls.set(gk, el); el.mkey = ''; }
+      seen.add(gk);
+      g.sort((a, b) => (a.w.name < b.w.name ? -1 : 1));
+      const mkey = g.map((c) => c.w.id).join(',');
+      if (el.mkey !== mkey) {
+        el.mkey = mkey;
+        el.className = 'f3-bubble say merged';
+        const faces = g.slice(0, 3).map((c) => `<i class="av" style="--c:${c.w.color}">${escapeHtml((c.w.name || '?')[0])}</i>`).join('');
+        const text = g[0].b.text;
+        el.innerHTML = `<span class="avs">${faces}</span><span class="tx">${g.length} ${escapeHtml(clipText(lowerFirst(text), 28))}</span>`;
+        el.title = g.map((c) => c.w.name).join(', ') + ': ' + text;
+        el.mk = (el.mk | 0) + 1;
+      }
+      const [w, h] = this.elSize(el);
+      this.ovItem(el, Math.round(x - (w * bs) / 2), Math.round(y - BUBBLE_GAP - h * bs), w, h, bs, 0.9e6 + since, OFF_MERGED, { lead: [x, y - 4], nub: true });
+    }
+    for (const [gk, el] of this.mergeEls) if (!seen.has(gk)) { el.remove(); this.mergeEls.delete(gk); }
+    // the rest: fresh lines outrank name tags, lines older than a few seconds give way to them and to the room labels. At most three
+    // full bubbles per room (the aisle four); the others are dots in the worker's colour.
+    cands.sort((x, y) => (y.sel - x.sel) || (y.b.since - x.b.since));
     const perRoom = {};
     for (const c of cands) {
-      const rect = bubbleRect(c.b, c.head, c.sel);
-      const room = roomOf(c.w.x, c.w.y);
-      let ok = c.sel;
-      if (!ok) {
-        const pad = c.v.bShown ? -3 : 5; // a bubble already on screen holds its place a little longer: no flicker
-        ok = (perRoom[room] || 0) < (room === 'aisle' ? 4 : 2) && !placed.some((p) => rect[0] < p[2] + pad && rect[2] > p[0] - pad && rect[1] < p[3] + pad && rect[3] > p[1] - pad);
-        if (ok) perRoom[room] = (perRoom[room] || 0) + 1;
-      }
-      if (ok) placed.push(rect);
-      c.v.bShown = ok;
-      this.paintBubble(c.v.bubble, c.b, c.head, c.w.color, c.sel, !ok);
+      if (c.merged) continue;
+      const fresh = t - c.b.since < 5 || c.b.kind === 'err';
+      const pri = c.sel ? 9.6e6 : (fresh ? 5e6 : 0.5e6) + c.b.since + (c.b.kind === 'err' ? 4 : 0);
+      const n = perRoom[c.room] || 0;
+      const room = c.sel || n < (c.room === 'aisle' ? 4 : 3);
+      if (room && !c.sel) perRoom[c.room] = n + 1;
+      this.bubbleItem(c.v.bubble, c.b, c.head, c.w.color, c.sel, pri, bs, !room, c.alpha, c.sel);
+      c.v.bShown = true;
     }
+    this.layoutOverlay();
+    for (const c of cands) if (!c.merged) c.v.bShown = !!c.v.bubble.el.lshown && !c.v.bubble.quiet;
     // floaters
     for (const f of this.floaters) {
       let el = this.floaterEls.get(f);
@@ -2409,29 +2608,85 @@ export class Scene3D {
     for (const el of this.overlay.querySelectorAll('.f3-float')) if (!this.floaters.some((f) => f.el === el)) el.remove();
   }
 
-  // quiet = collapsed to a dot in the worker's color.
-  paintBubble(B, b, at, color, emphasize, quiet) {
+  // One speech bubble as a layout item: full form above the head, a dot as the fallback. dotOnly = rationed out.
+  bubbleItem(B, b, head, color, emph, pri, s, dotOnly, alpha = 1, force = false) {
     const el = B.el;
-    if (!b) { if (B.key !== '') { B.key = ''; el.className = 'f3-bubble hidden'; } return; }
-    const key = quiet ? 'dot|' + b.kind : b.kind + '|' + (b.text || '') + '|' + emphasize;
+    if (el.style.display) el.style.display = '';
+    const [cls, html] = bubbleHTML(b, emph);
+    const [w, h] = this.sizeOf(cls, html);
+    const x = Math.round(head[0] - (w * s) / 2), y = Math.round(head[1] - BUBBLE_GAP - h * s);
+    const dot = [Math.round(head[0] - 5), Math.round(head[1] - 16), 10, 10];
+    const it = this.ovItem(el, x, y, w, h, s, pri, dotOnly ? DOT_ONLY : OFF_UP, { B, b, color, emph, dot, lead: [head[0], head[1] - 4], alpha, force });
+    return it;
+  }
+
+  // Paint a bubble's content: full (say / think / err) or quiet (a dot in the worker's colour). Position is set by
+  // the layout. b null hides it.
+  paintBubble(B, b, color, emphasize, quiet) {
+    const el = B.el;
+    if (!b) { if (B.key !== '') { B.key = ''; el.className = 'f3-bubble hidden'; el.lshown = false; } return; }
+    B.quiet = !!quiet;
+    const key = quiet ? 'dot|' + b.kind + '|' + color : b.kind + '|' + (b.text || '') + '|' + emphasize + '|' + color;
     if (B.key !== key) {
       B.key = key;
       el.style.setProperty('--c', color);
       if (quiet) { el.className = 'f3-bubble dot' + (b.kind === 'err' ? ' err' : b.kind === 'think' ? ' think' : ''); el.innerHTML = ''; }
-      else {
-        el.className = 'f3-bubble ' + (b.kind === 'think' ? 'think' : b.kind === 'err' ? 'err' : 'say');
-        el.innerHTML = b.kind === 'think' ? `<span class="dots"><i></i><i></i><i></i></span>${b.text ? `<span class="tk">${escapeHtml(b.text)}</span>` : ''}` : escapeHtml(clipText(b.text || '', emphasize ? 64 : 38));
-      }
+      else { const [cls, html] = bubbleHTML(b, emphasize); el.className = cls; el.innerHTML = html; }
     }
-    el.style.transform = `translate(${at[0].toFixed(1)}px,${at[1].toFixed(1)}px) translate(-50%,-100%)`;
   }
 }
 
-// Screen rectangle a bubble will take, estimated from its text (close enough to keep bubbles off each other).
-function bubbleRect(b, at, emphasize) {
-  const w = b.kind === 'think' ? (b.text ? 52 + b.text.length * 6.2 : 46) : Math.min(260, 30 + clipText(b.text || '', emphasize ? 64 : 38).length * 6.3);
-  return [at[0] - w / 2, at[1] - 40, at[0] + w / 2, at[1] - 10];
+// layout nudges [dx, dy] in px, tried in order (the first one is home)
+const OFF_UP = [[0, 0], [-14, 0], [14, 0], [0, -8], [-28, 0], [28, 0], [-14, -8], [14, -8], [0, -16], [-24, -16], [24, -16]];
+const OFF_DOWN = [[0, 0], [0, 6], [-12, 4], [12, 4], [0, 12], [0, 18]];
+const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 0], [66, 0], [0, -16], [-30, -16], [30, -16], [-90, 0], [90, 0], [0, 8]];
+// a merged bubble sits over a crowd, often right on the room's label: it may climb a little higher
+const OFF_MERGED = [...OFF_UP, [0, -24], [-30, -24], [30, -24], [0, -32], [0, -40], [-40, -40], [40, -40], [0, -48]];
+const OFF_SHELL = [[0, 0], [0, -8], [0, -16], [-30, 0], [30, 0]];
+const SHOW_DELAY = 0.7; // s a chip's place must stay free before it comes back
+const DOT_ONLY = []; // rationed bubbles: a dot or nothing
+const BUBBLE_GAP = 9; // px between the head and the bubble's body (the soft nub sits in it)
+
+function setTf(el, x, y, s) {
+  const tf = s === 1 ? `translate(${x}px,${y}px)` : `translate(${x}px,${y}px) scale(${s.toFixed(3)})`;
+  if (el.ltf !== tf) { el.ltf = tf; el.style.transform = tf; }
 }
+function setOp(el, o) {
+  const v = o >= 0.999 ? '' : o <= 0 ? '0' : o.toFixed(2);
+  if (el.lop !== v) { el.lop = v; el.style.opacity = v; el.style.visibility = v === '0' ? 'hidden' : ''; }
+}
+function setLead(el, x, y, len, a) {
+  const tf = `translate(${Math.round(x)}px,${Math.round(y)}px) scaleY(${len.toFixed(1)})`;
+  if (el.ltf !== tf) { el.ltf = tf; el.style.transform = tf; }
+  const o = a >= 0.999 ? '1' : a.toFixed(2);
+  if (el.style.opacity !== o) el.style.opacity = o;
+}
+function lowerFirst(s) { return /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s; }
+
+// What a line is about, for the small icon in its bubble (sprite names from assets/icons/icons.svg).
+function bubbleIcon(b) {
+  if (b.kind === 'err') return 'warning';
+  const s = b.text || '';
+  if (/^(Reading|Listing)\b/.test(s)) return 'file';
+  if (/^Searching web|^Fetching/.test(s)) return 'globe';
+  if (/^(Searching|Finding)\b/.test(s)) return 'search';
+  if (/^(Editing|Writing)\b/.test(s)) return 'pencil';
+  if (/^\$ /.test(s)) return 'terminal';
+  if (/^Updating plan/.test(s)) return 'list';
+  if (/^Using skill/.test(s)) return 'sparkle';
+  if (/^(Hiring|Calling in|Rehired|New order|Follow-up)/.test(s)) return 'user-plus';
+  if (/report|Shipping/i.test(s)) return 'package';
+  if (/^Clocking out/.test(s)) return 'hand-waving';
+  return 'chat';
+}
+// [className, innerHTML] of a full bubble: one line, about 26 characters (the selected worker and the Foreman get
+// more), an icon in the worker's colour; thinking is three dots in a smaller pill; errors get a soft red ring.
+function bubbleHTML(b, emph) {
+  if (b.kind === 'think') return ['f3-bubble think', `<span class="dots"><i></i><i></i><i></i></span>${b.text ? `<span class="tk">${escapeHtml(b.text)}</span>` : ''}`];
+  const text = (b.text || '').replace(/\s*[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]️?/gu, '').trim();
+  return ['f3-bubble ' + (b.kind === 'err' ? 'err' : 'say'), `${ICON(bubbleIcon(b))}<span class="tx">${escapeHtml(clipText(text, emph ? 46 : 26))}</span>`];
+}
+const ICON = (name) => `<svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-${name}"/></svg>`;
 function roomOf(x, y) {
   for (const key in ROOMS) { const r = ROOMS[key]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return key; }
   return 'aisle';

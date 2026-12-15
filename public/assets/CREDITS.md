@@ -35,6 +35,10 @@ Tools used outside the repo (a local cf-tools folder): @gltf-transform/cli 4 (MI
 |---|---|---|---|---|---|
 | `assets/fonts/inter-latin-var.woff2` | https://fonts.google.com/specimen/Inter (file served by fonts.gstatic.com, Inter v21, latin subset, variable weight 400 to 700) | The Inter Project Authors (Rasmus Andersson), https://github.com/rsms/inter | SIL OFL 1.1 | 48 KB | renamed only |
 | `assets/fonts/OFL.txt` | https://github.com/google/fonts/blob/main/ofl/inter/OFL.txt | The Inter Project Authors | SIL OFL 1.1 (the licence text) | 4 KB | none |
+| `assets/fonts/fraunces-latin.woff2` | https://github.com/google/fonts/tree/main/ofl/fraunces (upstream https://github.com/undercasetype/Fraunces) | The Fraunces Project Authors (Undercase Type) | SIL OFL 1.1 | 21 KB | instanced (SOFT 100, WONK 0, opsz 48, wght 400 to 700), Basic Latin subset, woff2; wordmark only |
+| `assets/fonts/OFL-Fraunces.txt` | https://github.com/google/fonts/blob/main/ofl/fraunces/OFL.txt | The Fraunces Project Authors | SIL OFL 1.1 (the licence text) | 4 KB | none |
+| `assets/icons/icons.svg`, `assets/icons/css/*.svg` | Phosphor Icons core 2.1.1, regular weight, https://github.com/phosphor-icons/core | Phosphor Icons (Helena Zhang, Tobias Fried) | MIT | 32 KB + 1 KB | paths wrapped as `<symbol id="i-<name>">` in one sprite; four single copies for CSS masks |
+| `assets/icons/LICENSE.txt` | https://github.com/phosphor-icons/core/blob/main/LICENSE | Phosphor Icons | MIT (the licence text) | 1 KB | none |
 
 No other third-party files: the axolotl model (sculpted head and body, skinned limbs and tail, gills, overalls,
 the Foreman's suit and crown), its skin texture, hats, headset and contact shadow in `public/axo3d.js`, and the lab

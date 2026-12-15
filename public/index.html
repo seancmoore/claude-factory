@@ -6,7 +6,11 @@
   <title>Claude Factory</title>
   <meta name="description" content="Watch Claude Code subagents work on a 3D factory floor.">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="panels.css">
+  <link rel="stylesheet" href="overlay.css">
 </head>
 <body>
   <header class="top">
@@ -22,15 +26,15 @@
       <div class="stat"><span>On the floor</span><b id="stWorkers">0</b></div>
       <div class="stat"><span>Tool calls</span><b id="stTools">0</b></div>
       <div class="stat"><span>Tokens</span><b id="stTokens">0</b></div>
-      <div class="stat" title="Equivalent API cost reported by Claude Code (subscription plans are not billed this). While a turn is running this is an estimate."><span>Cost (equiv.)</span><b id="stCost">$0.00</b></div>
+      <div class="stat" title="Equivalent API cost reported by Claude Code (subscription plans are not billed this). While a turn is running this is an estimate."><span>Cost</span><b id="stCost">$0.00</b></div>
       <div class="stat"><span>Shift time</span><b id="stTime">0:00</b></div>
       <div class="stat limit" title="5-hour usage window"><span>5h limit</span><b id="stLimit">n/a</b><em><i id="stLimitBar"></i></em></div>
     </div>
     <div class="top-actions">
-      <button class="ghost" id="btnHall" title="Saved workers and factory setups (R)">Hiring hall</button>
-      <button class="ghost" id="btnShifts" title="Past shifts (H)">Shift log</button>
-      <button class="icon" id="btnSound" title="Sound is off">🔇</button>
-      <button class="icon" id="btnTheme" title="Day / night shift">☾</button>
+      <button class="ghost" id="btnHall" title="Saved workers and factory setups (R)"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-user-plus"/></svg>Hiring hall</button>
+      <button class="ghost" id="btnShifts" title="Past shifts (H)"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-clock"/></svg>Shift log</button>
+      <button class="icon" id="btnSound" title="Sound is off" aria-label="Sound"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-sound-off"/></svg></button>
+      <button class="icon" id="btnTheme" title="Day / night shift" aria-label="Day or night"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-moon"/></svg></button>
     </div>
   </header>
 
@@ -53,14 +57,14 @@
               <span>Factory</span>
               <select id="optProfile"></select>
             </label>
+          </div>
+          <div class="controls">
             <label class="field grow" title="Working folder the crew operates in">
               <span>Folder</span>
               <input id="optCwd" list="cwdList" spellcheck="false">
               <datalist id="cwdList"></datalist>
             </label>
-          </div>
-          <div class="controls">
-            <label class="field"><span>Model</span>
+            <label class="field model"><span>Model</span>
               <select id="optModel">
                 <option value="">Default</option>
                 <option value="opus">Opus</option>
@@ -68,7 +72,9 @@
                 <option value="haiku">Haiku</option>
               </select>
             </label>
-            <label class="field"><span>Access</span>
+          </div>
+          <div class="controls">
+            <label class="field grow"><span>Access</span>
               <select id="optMode">
                 <option value="readonly">Read only</option>
                 <option value="edits">Read + edit files</option>
@@ -101,14 +107,14 @@
       <div class="floor-note hidden" id="floorNote"></div>
       <div class="floor-tools">
         <div class="seg" id="viewSeg" title="Switch between the 3D floor and the flat blueprint">
-          <button data-v="3d" class="on">3D</button><button data-v="2d">Blueprint</button>
+          <button data-v="3d" class="on"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-cube"/></svg>3D</button><button data-v="2d"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-blueprint"/></svg>Blueprint</button>
         </div>
-        <button class="icon" id="rotL" title="Rotate left (Q)">⟲</button>
-        <button class="icon" id="rotR" title="Rotate right (E)">⟳</button>
-        <button class="icon" id="zIn" title="Zoom in">＋</button>
-        <button class="icon" id="zOut" title="Zoom out">－</button>
-        <button class="icon" id="zFit" title="Fit floor (F)">⤢</button>
-        <button class="icon" id="btnLegend" title="Station legend">?</button>
+        <button class="icon" id="rotL" title="Rotate left (Q)" aria-label="Rotate left"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-rotate-left"/></svg></button>
+        <button class="icon" id="rotR" title="Rotate right (E)" aria-label="Rotate right"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-rotate-right"/></svg></button>
+        <button class="icon" id="zIn" title="Zoom in" aria-label="Zoom in"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-plus"/></svg></button>
+        <button class="icon" id="zOut" title="Zoom out" aria-label="Zoom out"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-minus"/></svg></button>
+        <button class="icon" id="zFit" title="Fit floor (F)" aria-label="Fit floor"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-fit"/></svg></button>
+        <button class="icon" id="btnLegend" title="Station legend" aria-label="Station legend"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-question"/></svg></button>
       </div>
       <div class="legend hidden" id="legend"></div>
       <div class="ticker" id="ticker"></div>
@@ -116,22 +122,39 @@
       <div class="hidden" id="perf" title="Performance readout (P)"></div>
       <div class="empty" id="empty">
         <div class="empty-card">
+          <svg class="empty-art" viewBox="0 0 132 72" aria-hidden="true">
+            <defs>
+              <linearGradient id="eaWall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f84c9"/><stop offset="1" stop-color="#5e548f"/></linearGradient>
+              <radialGradient id="eaGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f3b48a" stop-opacity=".55"/><stop offset="1" stop-color="#f3b48a" stop-opacity="0"/></radialGradient>
+            </defs>
+            <ellipse cx="66" cy="64" rx="60" ry="9" fill="url(#eaGlow)"/>
+            <circle cx="104" cy="13" r="6" fill="#f6ecd8" opacity=".85"/>
+            <circle cx="22" cy="12" r="1.1" fill="#f6ecd8" opacity=".6"/><circle cx="36" cy="5" r=".9" fill="#f6ecd8" opacity=".5"/><circle cx="118" cy="30" r=".9" fill="#f6ecd8" opacity=".5"/>
+            <g stroke="#f0b7c4" stroke-width="2.4" stroke-linecap="round"><path d="M57 26l-4-3"/><path d="M56.5 29.5l-5-.5"/><path d="M75 26l4-3"/><path d="M75.5 29.5l5-.5"/></g>
+            <ellipse cx="66" cy="29" rx="9.5" ry="7.5" fill="#f6c9d3"/>
+            <circle cx="62.6" cy="28" r="1.2" fill="#2a2347"/><circle cx="69.4" cy="28" r="1.2" fill="#2a2347"/>
+            <path d="M34 62V41l12.5-7v7l12.5-7v7l12.5-7v7l12.5-7v7l12.5-7v28z" fill="url(#eaWall)" stroke="url(#eaWall)" stroke-width="2.5" stroke-linejoin="round"/>
+            <rect x="94" y="24" width="7" height="14" rx="2.5" fill="#6d63a3"/>
+            <g fill="#ffd9a8"><rect x="41" y="47" width="8" height="6" rx="2"/><rect x="54" y="47" width="8" height="6" rx="2" opacity=".55"/><rect x="67" y="47" width="8" height="6" rx="2"/><rect x="80" y="47" width="8" height="6" rx="2" opacity=".55"/></g>
+            <rect x="58" y="55" width="13" height="7" rx="2.5" fill="#3d3566"/>
+            <path d="M14 62h104" stroke="#f3b48a" stroke-opacity=".35" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
           <h3>The floor is quiet</h3>
-          <p>Send an order from the main terminal. The foreman plans it, hires a crew of axolotls for each piece, and you watch them walk to the archive, the engine room, or the radio room as they read, run commands, and search the web.</p>
+          <p>Send an order from the main terminal. The foreman plans it and hires a crew of axolotls, and you watch them walk to the archive, the engine room or the radio room as they read, run commands and search the web.</p>
           <div class="empty-actions">
-            <button class="primary" id="btnDemo2">Watch a demo shift</button>
-            <button class="ghost" id="btnFocusPrompt">Write an order</button>
+            <button class="ghost" id="btnDemo2"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo shift</button>
+            <button class="ghost" id="btnFocusPrompt"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg>Write an order</button>
           </div>
           <p class="muted tiny">Demo shifts are scripted and use no tokens. Try "find me a winter jacket" for the shopping crew, or "rush hour" for a packed floor.</p>
         </div>
       </div>
       <div class="replay hidden" id="replay">
-        <button class="icon" id="rpPlay" title="Play / pause (Space)">❚❚</button>
+        <button class="icon" id="rpPlay" title="Play / pause (Space)" aria-label="Play or pause"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pause"/></svg></button>
         <span class="rp-time" id="rpTime">0:00</span>
         <input type="range" id="rpScrub" min="0" max="1000" value="0">
         <span class="rp-time" id="rpDur">0:00</span>
         <div class="rp-speed" id="rpSpeed">
-          <button data-s="1" class="on">1×</button><button data-s="2">2×</button><button data-s="4">4×</button><button data-s="8">8×</button>
+          <button data-s="1" class="on">1x</button><button data-s="2">2x</button><button data-s="4">4x</button><button data-s="8">8x</button>
         </div>
         <button class="ghost small" id="rpClose">Exit replay</button>
       </div>
@@ -149,7 +172,7 @@
 
   <div class="sheet hidden" id="shifts">
     <div class="sheet-card">
-      <div class="panel-head"><div><h2>Shift log</h2><span class="muted">Every shift is saved. Open one to replay it.</span></div><button class="icon" id="shiftsClose">✕</button></div>
+      <div class="panel-head"><div><h2>Shift log</h2><span class="muted">Every shift is saved. Open one to replay it.</span></div><button class="icon" id="shiftsClose" title="Close (Esc)" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-close"/></svg></button></div>
       <div class="controls" style="padding:0 14px 10px;gap:12px">
         <label class="field grow"><span>Search</span><input id="shiftSearch" type="search" placeholder="Title, factory or status" spellcheck="false" autocomplete="off"></label>
         <div class="chips" id="shiftChips" style="flex:none;padding-bottom:3px">
@@ -166,12 +189,29 @@
       <div class="panel-head">
         <div><h2>Hiring hall</h2><span class="muted">Save workers with their own style, then group them into factories you can switch between.</span></div>
         <div class="tabs" id="hallTabs"><button data-t="factories" class="on">Factories</button><button data-t="crew">Saved crew</button><button data-t="settings">Settings</button></div>
-        <button class="icon" id="hallClose">✕</button>
+        <button class="icon" id="hallClose" title="Close (Esc)" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-close"/></svg></button>
       </div>
       <div class="hall-body" id="hallBody"></div>
     </div>
   </div>
 
+  <script>
+    // app.js writes glyphs into these buttons (textContent); swap them for sprite icons as they arrive.
+    (function () {
+      var MAP = { '\u263E': 'moon', '\u2600': 'sun', '\uD83D\uDD0A': 'sound-on', '\uD83D\uDD07': 'sound-off', '\u275A\u275A': 'pause', '\u25B6': 'play' };
+      function fix(b) {
+        var t = b.textContent.trim();
+        if (!t || !(t in MAP)) return;
+        b.innerHTML = '<svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-' + MAP[t] + '"/></svg>';
+        b.dataset.icon = MAP[t];
+      }
+      ['btnTheme', 'btnSound', 'rpPlay'].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (!b) return;
+        new MutationObserver(function () { fix(b); }).observe(b, { childList: true, characterData: true, subtree: true });
+      });
+    })();
+  </script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

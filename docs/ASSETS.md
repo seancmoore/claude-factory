@@ -5,7 +5,8 @@ adding more are in `docs/ART_BIBLE.md` section 8 (CC0, MIT, OFL, or CC-BY with a
 `public/assets/<area>/`; addons under `public/vendor/addons/`). Everything else in `public/` (the axolotls, their skin,
 hats and portraits, the canvas textures in `textures.js`, the sounds, the lab cyclorama) is generated in code.
 
-Last updated: visual round 4 (2026-12-15). Round 4 added the sunny day sky (env map and the backdrop's sky strip,
+Last updated: visual round 5 (2026-12-15). Round 5 (WS1) added the Fraunces wordmark font and the Phosphor icon
+sprite and wired Inter into the app. Before that, visual round 4 (2026-12-15). Round 4 added the sunny day sky (env map and the backdrop's sky strip,
 WS3), vendored the three.js tilt-shift shaders (WS3), and re-baked `city.glb` smaller (WS2: the far city, trees and
 street furniture are now code; the closed factory shells in `shell.js`, WS1, are code with no asset files). Before that, visual round 3 (2026-12-15). Round 3 added the real-size floor and furniture-wood textures (WS3, below),
 `assets/models/interior.glb` (the warm rooms' furniture: original, generated in code, no third-party geometry) and
@@ -19,9 +20,24 @@ model, texture or reference image was downloaded for it.
 |---|---|---|---|---|
 | `public/assets/fonts/inter-latin-var.woff2` (48 KB) | Google Fonts, Inter v21, latin subset, variable weight 400 to 700 (https://fonts.google.com/specimen/Inter) | The Inter Project Authors (Rasmus Andersson), https://github.com/rsms/inter | SIL OFL 1.1 | renamed only |
 | `public/assets/fonts/OFL.txt` | https://github.com/google/fonts/blob/main/ofl/inter/OFL.txt | The Inter Project Authors | SIL OFL 1.1 text | none |
+| `public/assets/fonts/fraunces-latin.woff2` (21 KB, visual round 5) | Fraunces variable TTF, https://github.com/google/fonts/tree/main/ofl/fraunces (`Fraunces[SOFT,WONK,opsz,wght].ttf`), upstream https://github.com/undercasetype/Fraunces | The Fraunces Project Authors (Undercase Type: Phaedra Charles, Flavia Zimbardi) | SIL OFL 1.1 | instanced with fontTools varLib.instancer (SOFT 100, WONK 0, opsz 48, weight kept variable 400 to 700), subset to Basic Latin plus curly quotes and middle dot with pyftsubset, woff2. Reserved Font Name note: the OFL lets a modified version keep the name only if it has none reserved; Fraunces reserves none, and the CSS family is `Fraunces Factory` anyway. Used for the wordmark only |
+| `public/assets/fonts/OFL-Fraunces.txt` | https://github.com/google/fonts/blob/main/ofl/fraunces/OFL.txt | The Fraunces Project Authors | SIL OFL 1.1 text | none |
 
-Wiring: `public/lab.html` uses it now. For the app, add to `public/style.css`:
-`@font-face { font-family: 'Inter'; font-style: normal; font-weight: 400 700; font-display: swap; src: url(assets/fonts/inter-latin-var.woff2) format('woff2'); }`
+Wiring (visual round 5): `public/style.css` declares both with `@font-face` (`Inter`, weight 100 to 900, and
+`Fraunces Factory` for `.wordmark`), and `index.html` preloads both. Tools used outside the repo: fontTools 4 (MIT)
+installed with `pip --target` into the local cf-tools folder.
+
+## Icons
+
+| local path | source | author | licence | what changed |
+|---|---|---|---|---|
+| `public/assets/icons/icons.svg` (32 KB, 73 symbols, visual round 5) | Phosphor Icons core 2.1.1, regular weight (https://github.com/phosphor-icons/core, npm `@phosphor-icons/core`) | Phosphor Icons (Helena Zhang, Tobias Fried) | MIT | each icon's path wrapped in a `<symbol id="i-<name>" viewBox="0 0 256 256" fill="currentColor">`, renamed to the app's names (for example `caret-down` is `i-chevron-down`, `arrow-counter-clockwise` is `i-rotate-left`, `map-trifold` is `i-blueprint`); built by `cf-tools/scripts/icons/build-sprite.mjs` |
+| `public/assets/icons/css/*.svg` (chevron-down, folder, check, search) | same | same | MIT | single icons for CSS `mask-image` (a mask cannot point into a sprite), black fill |
+| `public/assets/icons/LICENSE.txt` | https://github.com/phosphor-icons/core/blob/main/LICENSE | Phosphor Icons | MIT text | none |
+
+Original, no third-party source: `public/logo.svg` (visual round 5 redraw: an axolotl peeking over a sawtooth-roof
+factory, gold on indigo) and `public/claude-factory.ico` rendered from it at 16 to 256 px
+(`cf-tools/scripts/icons/make-ico.mjs`, PNG-in-ICO); the empty-state illustration is inline SVG in `index.html`.
 
 ## Environment maps
 
