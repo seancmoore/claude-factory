@@ -136,10 +136,10 @@ function paintRoles(geo) {
 // The haze fades everything into the sky colour with distance from the block, so the town dissolves into the dusk and
 // the world never ends in a hard edge. It uses the scene fog colour (copied every frame), so it matches the sky.
 const U = {
-  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) },
+  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) },
   uWinI: { value: 1 }, uGlassMix: { value: 0.75 }, uWinFrac: { value: 0.15 }, uGlass: { value: new THREE.Color('#262a40') }, uGlowI: { value: 1 },
   uWin0: { value: new THREE.Color() }, uWin1: { value: new THREE.Color() }, uWin2: { value: new THREE.Color() }, uWin3: { value: new THREE.Color() },
-  uRoof: { value: new THREE.Color('#3f3d50') },
+  uRoof: { value: new THREE.Color('#3f3d50') }, uTime: { value: 0 },
 };
 // opts: haze (fade with distance), glow (aGlow self-lit vertex colour), windows: 'blocks' (the procedural city blocks:
 // instanced unit prisms, windows laid out per facade in the block's own frame) or 'panes' (models whose small glass
@@ -184,12 +184,12 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
 }`);
     f = f.replace('#include <common>', `#include <common>
 varying vec3 vHzW;
-uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR;
+uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB;
 ${glow || panes ? 'varying float vGlow; uniform float uGlowI;' : ''}
 ${panes || blocks ? `uniform float uWinI; uniform float uGlassMix; uniform float uWinFrac; uniform vec3 uGlass; uniform vec3 uWin0; uniform vec3 uWin1; uniform vec3 uWin2; uniform vec3 uWin3;
 float hzHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }` : ''}
 ${panes ? 'varying vec3 vTint; varying vec3 vHzN; varying float vSeed;' : ''}
-${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; uniform vec3 uRoof;' : ''}`);
+${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; uniform vec3 uRoof; uniform float uTime;' : ''}`);
     if (blocks) {
       // Windows in the block's own frame: whole columns centred on each facade, one row per storey (0.36 m), each a
       // soft rounded rectangle with an analytic edge, so nothing shimmers. A few are lit (pairs of panes, like a
@@ -214,6 +214,8 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
   float bFace = bXf ? ( bN.x > 0.0 ? 1.0 : 2.0 ) : ( bN.z > 0.0 ? 3.0 : 4.0 );
   float wH = hzHash( vec2( floor( bCell.x * 0.5 ) + bFace * 17.0, bCell.y ) + vSeed * 37.0 );
   float wLit = step( wH, uWinFrac * ( 0.5 + vSeed ) );
+  // about 3 % of the windows are somebody's evening: their light goes on and off over a minute or three
+  if ( fract( wH * 53.7 ) < 0.03 ) wLit = smoothstep( -0.04, 0.04, sin( uTime * ( 0.035 + 0.075 * fract( wH * 17.3 ) ) + wH * 40.0 ) );
   float wK = fract( wH * 91.7 );
   vec3 wTint = wK < 0.45 ? uWin0 : wK < 0.75 ? uWin1 : wK < 0.9 ? uWin2 : uWin3;
   float bGlass = bIn * mix( 0.3, bRect, bNear );
@@ -241,7 +243,7 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
   totalEmissiveRadiance += vColor.rgb * vGlow * uGlowI;`);
     }
     if (haze) f = f.replace('#include <fog_fragment>', `#include <fog_fragment>
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( uHazeR.x, uHazeR.y, length( vHzW.xz - uHazeC ) ) );`);
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, smoothstep( ${blocks || panes ? 'uHazeB.x, uHazeB.y' : 'uHazeR.x, uHazeR.y'}, length( vHzW.xz - uHazeC ) ) );`);
     sh.vertexShader = v; sh.fragmentShader = f;
   };
   return mat;
@@ -493,6 +495,7 @@ export class City {
     this.buildStreets();
     this.buildSkyline();
     this.buildCabs();
+    this.buildLife();
     loadModels().then((m) => { if (m) this.useModels(m); });
   }
 
@@ -1006,6 +1009,7 @@ export class City {
     boats.push([slab(0.8, 0.3, 0.1, 0.15, 0.03, 4, 2), TM(rx, -0.03, rz), 'boatWood'], [rbox(0.06, 0.03, 0.26, 0.01, 1), TM(rx - 0.15, 0.07, rz), 'bench'], [rbox(0.06, 0.03, 0.26, 0.01, 1), TM(rx + 0.15, 0.07, rz), 'bench']);
     boats.push([CYL6, TM(rx, 0.09, rz + 0.08, 0.01, 0.6, 0.01, 0.4, 0, Math.PI / 2), 'boatWood']);
     this.boats = this.vc(boats);
+    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0]]; // ripple rings round the moored boats (decals)
     // a little ferry crossing the river
     const ferry = this.vc([[slab(1.4, 0.5, 0.22, 0.24, 0.05, 4, 2), TM(0, -0.05, 0), 'ferry'], [rbox(0.9, 0.22, 0.4, 0.07, 2), TM(-0.1, 0.27, 0), 'ferryDeck'], [rbox(0.82, 0.05, 0.42, 0.02, 1), TM(-0.1, 0.3, 0), 'lampHead', 1.2]]);
     ferry.position.set(-20, -0.05, mid + width * 0.1);
@@ -1089,6 +1093,9 @@ export class City {
     T.win.forEach((c, i) => U[`uWin${i}`].value.set(c));
     U.uGlowI.value = night ? 1 : 0.15;
     this.glows.visible = night;
+    if (this.decals) this.decals.visible = night;
+    // by day the far buildings keep more of their shape (pale blocks with soft shadows); ground and backdrop as before
+    U.uHazeB.value.set(night ? 30 : 37, night ? 60 : 63);
     this.waterMat.color.set(T.water);
     this.waterMat.roughness = night ? 0.3 : 0.7; this.waterMat.metalness = night ? 0.3 : 0; this.waterMat.normalScale.setScalar(night ? 0.35 : 0.2); this.waterMat.envMapIntensity = night ? 1 : 0.35;
     this.streaks.material.color.set(night ? '#ffcf96' : '#fff6e2');
@@ -1099,7 +1106,9 @@ export class City {
     this.time += dt;
     const t = this.time;
     if (this.scene.fog) U.uHaze.value.copy(this.scene.fog.color);
-    const C = this.cabs, o = this.cabO, touched = new Set();
+    const C = this.cabs, o = this.cabO, touched = this.touched || (this.touched = new Set());
+    touched.clear();
+    const dec = this.decals, DM = this.decalM;
     for (let i = 0; i < C.length; i++) {
       const c = C[i], ahead = C[(i + 1) % C.length];
       // each car has its own easy pace, and slows to a stop rather than close on the car ahead
@@ -1110,6 +1119,8 @@ export class City {
       c.mesh.setMatrixAt(c.j, o.matrix); touched.add(c.mesh);
       o.scale.setScalar(c.len / 0.6); o.updateMatrix();
       this.cabLights.setMatrixAt(i, o.matrix);
+      // a soft headlight cone on the asphalt in front of the car (night only: the decal mesh is hidden by day)
+      if (dec) { DM.multiplyMatrices(o.matrix, this.coneLocal); dec.setMatrixAt(i, DM); }
     }
     for (const m of touched) m.instanceMatrix.needsUpdate = true;
     this.cabLights.instanceMatrix.needsUpdate = true;
@@ -1118,6 +1129,92 @@ export class City {
     this.ripple.offset.set((t * 0.012) % 1, (t * 0.02) % 1);
     if (this.boats) this.boats.position.y = Math.sin(t * 1.1) * 0.008;
     if (this.ferry) { this.ferry.position.x = -18 + ((t * 0.5) % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.012; }
+    U.uTime.value = t;
+    if (dec) {
+      const n = this.cabs.length;
+      if (this.ferry) { DM.makeTranslation(this.ferry.position.x - 0.62 - 1.6, -0.004, this.ferry.position.z); DM.scale(this.wakeS); dec.setMatrixAt(n, DM); }
+      dec.instanceMatrix.needsUpdate = true;
+      this.decalU.uT.value = t;
+    }
+    if (this.walkers) {
+      const W = this.walkers, o2 = W.o;
+      for (let i = 0; i < W.list.length; i++) {
+        const w = W.list[i], L = W.xb - W.xa, s = (t * w.v + w.ph) % (2 * L), back = s >= L;
+        const x = back ? W.xb - (s - L) : W.xa + s;
+        o2.position.set(x, W.y + w.h / 2 + Math.abs(Math.sin(t * w.step + w.ph)) * (w.bike ? 0.004 : 0.012), back ? W.z2 : W.z1);
+        o2.rotation.set(0, 0, (back ? 1 : -1) * (w.bike ? 0.18 : 0.06)); o2.scale.set(w.bike ? 1.15 : 1, w.h / 0.19, w.bike ? 0.8 : 1); o2.updateMatrix();
+        W.mesh.setMatrixAt(i, o2.matrix);
+      }
+      W.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.skyline.update(t, dt);
+  }
+
+  // Town life (visual round 7), one draw each: soft headlight cones on the asphalt in front of every car, a warm wake
+  // behind the ferry and slow ripple rings round the moored boats (additive flat decals, drawn in the shader); and a
+  // few tiny rounded walkers and a cyclist along the promenade (instanced capsules).
+  buildLife() {
+    const n = this.cabs.length, rows = n + 1 + this.boatAt.length;
+    const U2 = (this.decalU = { uT: { value: 0 }, uA: { value: 1 } });
+    const mat = new THREE.ShaderMaterial({
+      uniforms: U2, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      vertexShader: `attribute vec4 aD; varying vec4 vD; varying vec2 vUv;
+void main() { vD = aD; vUv = position.xz; gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4( position, 1.0 ); }`,
+      fragmentShader: `uniform float uT; uniform float uA; varying vec4 vD; varying vec2 vUv;
+float sq2( float x ) { return x * x; }
+void main() {
+  float a; vec3 col = vec3( 1.0, 0.8, 0.58 );
+  if ( vD.x < 0.5 ) { // headlight cone: from the nose (u 0) forward
+    float u = vUv.x + 0.5, v = vUv.y;
+    a = smoothstep( 0.0, 0.12, u ) * pow( max( 1.0 - u, 0.0 ), 1.3 ) * exp( -sq2( v / ( 0.1 + 0.32 * u ) ) * 2.2 ) * 0.5;
+  } else if ( vD.x < 1.5 ) { // ferry wake: two spreading arms and a churned trail, from the stern (u 1) back
+    float u = 0.5 - vUv.x, v = vUv.y, sp = 0.05 + u * 0.4;
+    float arms = exp( -sq2( ( abs( v ) - sp ) / ( 0.025 + u * 0.03 ) ) );
+    float trail = exp( -sq2( v / ( 0.04 + u * 0.12 ) ) ) * 0.7;
+    a = ( arms + trail ) * pow( max( 1.0 - u, 0.0 ), 1.6 ) * smoothstep( 0.0, 0.04, u ) * ( 0.65 + 0.35 * sin( u * 46.0 - uT * 5.0 ) );
+    col = vec3( 1.0, 0.86, 0.68 );
+  } else { // slow rings round a moored boat
+    float r = length( vUv ) * 2.0; a = 0.0;
+    for ( int k = 0; k < 2; k++ ) { float ph = fract( uT * 0.11 + vD.z + float( k ) * 0.5 ); float rr = 0.35 + ph * 0.6; a += exp( -sq2( ( r - rr ) / 0.03 ) ) * ( 1.0 - ph ) * smoothstep( 0.0, 0.1, ph ); }
+    a *= 0.6; col = vec3( 1.0, 0.84, 0.64 );
+  }
+  a *= vD.y * uA;
+  if ( a < 0.003 ) discard;
+  gl_FragColor = vec4( col, 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  gl_FragColor = vec4( gl_FragColor.rgb * a, a );
+}`,
+    });
+    const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const aD = new Float32Array(rows * 4);
+    for (let i = 0; i < n; i++) aD.set([0, 1, 0, 0], i * 4);
+    aD.set([1, 0.32, 0, 0], n * 4);
+    this.boatAt.forEach((_, i) => aD.set([2, 0.5, i * 0.37, 0], (n + 1 + i) * 4));
+    geo.setAttribute('aD', new THREE.InstancedBufferAttribute(aD, 4));
+    const dec = new THREE.InstancedMesh(geo, mat, rows);
+    dec.frustumCulled = false;
+    dec.renderOrder = 2;
+    dec.userData.noCast = true;
+    this.coneLocal = new THREE.Matrix4().compose(new THREE.Vector3(0.95, 0.012, 0), new THREE.Quaternion(), new THREE.Vector3(1.3, 1, 0.95));
+    this.decalM = new THREE.Matrix4();
+    this.wakeS = new THREE.Vector3(3.2, 1, 1.5);
+    const o = new THREE.Object3D();
+    this.boatAt.forEach(([x, z, s], i) => { o.position.set(x, -0.004, z); o.scale.set(s * 1.6, 1, s); o.updateMatrix(); dec.setMatrixAt(n + 1 + i, o.matrix); });
+    this.group.add(dec);
+    this.decals = dec;
+    // promenade walkers: three tiny capsules and a cyclist, east of the bridge, keeping right
+    const near = this.river.near, cap = new THREE.CapsuleGeometry(0.045, 0.1, 3, 8);
+    const wm = new THREE.InstancedMesh(cap, lam({}), 4);
+    const tints = ['#c98f7a', '#7d93b8', '#b7c4a0', '#9b86a8'];
+    tints.forEach((c, i) => wm.setColorAt(i, new THREE.Color(c)));
+    wm.frustumCulled = false;
+    wm.userData.noCast = true;
+    this.group.add(wm);
+    this.walkers = {
+      mesh: wm, o: new THREE.Object3D(), xa: this.bridgeX + 1.6, xb: 40, z1: near + 0.74, z2: near + 0.6, y: 0.02,
+      list: [{ v: 0.32, ph: 3, h: 0.19, step: 7 }, { v: 0.27, ph: 31, h: 0.17, step: 6.5 }, { v: 0.3, ph: 52, h: 0.18, step: 7.4 }, { v: 0.9, ph: 12, h: 0.2, step: 3, bike: true }],
+    };
   }
 }
 

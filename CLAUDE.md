@@ -62,7 +62,8 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
     fit a walkway with `CLEAR` on both sides in a 180 px room. `w.desk` is always a valid index; `w.hasDesk` says if it is real.
 - Stylesheets (visual round 5): `public/style.css` owns the design tokens (`:root` / `[data-theme]`), fonts,
   the shell chrome (top bar, layout, composer, floor tools, building chips, replay bar, legend, empty state) and
-  the shared motion; `public/panels.css` (WS2) restyles the panel contents (terminal entries, crew, detail, Shift
+  the shared motion (round 7: `--spring`, the sliding `.seg-pill`, chip ripples, sheet spring and exit, the
+  shift-complete `.toast`, the CSS `.pulse` wash); `public/panels.css` (WS2) restyles the panel contents (terminal entries, crew, detail, Shift
   log, Hiring hall); `public/overlay.css` (WS3) the 3D overlay and floor HUD (labels, tags, bubbles, ticker,
   tooltip, live tabs). They load in that order, so the later files override style.css; all three consume the tokens.
   `#log` is a scrolling flex column: its children are `flex-shrink: 0` (cards with `overflow: hidden` squash
@@ -89,7 +90,9 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
 - Fonts: `public/assets/fonts/` holds Inter (variable, latin) for all UI text and Fraunces (latin subset) for the
   wordmark only; both OFL (`OFL.txt`, `OFL-Fraunces.txt`).
 - `public/sound.js`: WebAudio synth (no audio files), off by default (header button, Settings switch and volume); all
-  tuning lives in its MIX, HUM and CUES tables.
+  tuning lives in its MIX, HUM and CUES tables. Round 7: `hire` is a spawn pop, `report` a parcel whoosh with a
+  landing tick, `done` the shift-complete chime (a major 6th arpeggio over a low C; it replaces `chord` when the
+  toast shows).
 - `test/server.test.js` (normalizer, demos, limits, crew), `test/sim.test.js` (loads `public/sim.js` in node; footprint
   checks for every spot, routes with rooms full, whole seeded demos checking nobody comes within `CLEAR` and every tool
   starts within 6 s), `test/sound.test.js` (fake AudioContext) and `test/block.test.js` (every `block.js` rule: first
@@ -106,7 +109,7 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   `opts.onBlock()` (the scene went to the block view by itself). Still true inside every building: nobody comes within
   `CLEAR`, `squeezes` is 0, and heads never track the camera.
 - Assets: `public/assets/<area>/` (`env/` HDRI-derived environment maps, `tex/` webp textures, `models/` GLB,
-  `fonts/` Inter woff2 + OFL). Three.js addons are vendored unchanged at r187 in `public/vendor/addons/<folder>/` with
+  `fonts/` Inter woff2 + OFL, `fx/` the particle sprite atlas, `icons/` Phosphor sprite). Three.js addons are vendored unchanged at r187 in `public/vendor/addons/<folder>/` with
   their bare `'three'` import rewritten to a relative path to `public/vendor/three.module.js` (no import map, no build
   step; see its README). Post-processing (`public/post.js`: AO, bloom, grade, block-view tilt-shift) runs on high
   quality only; low quality renders without post and must look the same palette-wise. Add every new file to `docs/ASSETS.md` and to the merged
@@ -208,6 +211,16 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
     edge, so sky shows at every aspect. `frame(pts, m, target, phi)` iterates until the frame stops moving (flat tilts
     converge slowly) and leaves `fitCam` at the returned pose; `m.s` is the share of spare height left below the
     points (floor view uses 0.14, so the bottom edge is the slab plus a strip of street, never the south park).
+  - Floor framing (visual round 7): `frameFloor(pts, b, t, target, phi)` replaces `frame()` for the floor view. Nested
+    bisections on distance and target z put the rooms edge to edge across the panel with the lowest point on the
+    bottom edge `b` (only outer walls may be trimmed, never a standing spot); it converges at every tilt and leaves
+    `fitCam` at the pose. At full desktop width the slab fills about 44 % of the panel height, the rest is city.
+  - Effects (visual round 7): `public/fx.js` holds pooled `Particles` (one atlas `assets/fx/fx-atlas.webp`, 4 x 4
+    cells, `FRAME` names them; per-particle spin, size/alpha `CURVE`, gravity, drag, floor bounce; own seeded
+    `mulberry` rng so sim randomness is untouched; 2 draws, 1600 max, low quality halves spawns), `Arcs` (comet
+    ribbons for reports and sub-hires, one draw for all) and the story moments (`popConfetti` on spawn,
+    `finishFlourish`, `errorCloud`, `doorGlow` on clock-out, `confettiShower` over the office when the crew is gone).
+    No allocation per frame.
   - Clicks: a pointer-up picks a worker, the Foreman or a closed building only if the pointer never moved more than
     `CLICK_SLOP` (5 px) from where it went down and the press lasted at most `CLICK_MS` (250 ms); orbit/pan drags and
     long presses never pick. Zooming far into the block (below 0.32 x the block distance) asks for the nearest
@@ -298,6 +311,11 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   courses and corrugation are drawn in the shader from world position and fade with screen size (no shimmer).
   `lift` / `update(t, open, truckX, showTruck)` / `setActivity` / `setStatus` / `setHover` / `setTheme(night)` as
   before. Every truck leaves east from its dock; building 1's runs down the cross street between 2 and 3.
+  Visual round 7 (WS2): the mast lamp is a small lighthouse (halo, roof light pool; running breathes gold with a
+  rotating beam, waiting double-blinks green, done steady blue with two rings on the flip, failed red-peach pulse
+  plus smoke, free unlit); building 1's mast is on its south-west corner. Smoke, steam, exhaust and dust share one
+  camera-facing particle layer (amount follows crew size); lit windows flicker at night with passing silhouettes;
+  the truck blinks amber hazards while reversing. Block view reads about 77 draws at night, 72 by day (budget 92).
 - `public/skyline.js` (visual round 4, WS3): the sky and the far horizon, a painted backdrop on the inside of a tall
   open cylinder (`SKY`: 96 m high from y -2, so no camera sees its top; radius from city.js, 62). Below the painted
   horizon (`SKY.horizon`, 1.6 m) it is all haze; above it three layers of rounded silhouettes that dissolve into the
@@ -307,12 +325,20 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   colour in RGB and the haze amount in alpha (1 - haze), and the shader mixes toward `uHaze` after the fog chunk,
   exactly like city.js's haze, so the 3D town and the backdrop meet with no seam in both qualities. Only the theme on
   screen keeps its texture; the photo arrives a moment later and triggers one repaint.
-- `public/post.js`: high quality post stack. Scene (4x MSAA, depth texture) -> half-res GTAO -> soft bloom (its
-  bright pass drops NaN and caps overflowed pixels, so one bad pixel can never black out the frame) -> block-view
-  tilt-shift (only while `tilt` > 0: the vendored three.js Horizontal/VerticalTiltShiftShader at half resolution, two
-  passes, their spread re-aimed at runtime from a focus line to a focus band `setBand(lo, hi, ramp)`) -> one grade
-  pass (AO multiply, tilt mix, bloom add, tone map, saturation/contrast, indigo lift, warm highlights, vignette,
-  dither). `setLook(T.post)` per theme.
+- `public/post.js`: high quality post stack. Scene (4x MSAA, depth texture) -> half-res GTAO (radius 0.5, the grade
+  applies it with a 1.35 curve so contact shadows read) -> `Glow` (visual round 7; replaced UnrealBloomPass): a
+  dual-filter bloom, bright pass at half resolution (4 bilinear taps each keyed on its own, NaN dropped, overflow
+  capped, soft knee on luminance after a x1.6 `gain`, because the scene's emissives peak near 1.0 linear), five
+  downsamples to 1/64, tent upsamples added back with additive blending (levels 3 to 5 tinted toward lamp amber
+  `#ffc98a`); about 1 ms, a little cheaper than the Unreal pass -> block-view tilt-shift (only while `tilt` > 0: the
+  vendored three.js Horizontal/VerticalTiltShiftShader at half resolution, two passes, their spread re-aimed at
+  runtime from a focus line to a focus band `setBand(lo, hi, ramp)`; also fine at 0.35 to 0.5 on the floor view)
+  -> one grade pass (AO multiply, tilt mix, glow add, tone map, saturation/contrast, indigo lift, warm highlights,
+  vignette, event pulse, dither). `setLook(T.post)` per theme keeps the old knobs: `bloom: [strength, radius,
+  threshold]` (strength x `GLOW_GAIN` 5 over the normalised six-level sum, radius shapes the tail, threshold 0.9
+  night / 1.7 day), optional `glowKnee`, `glowWarmth`. `pulse(hex, strength, seconds)` is the event glow (a
+  screen-blended edge wash plus a bloom boost, 0.2 s rise, quadratic decay; bad input is ignored, never thrown).
+  Bloom targets and the pulse colours are in ART_BIBLE section 4c.
 - `public/scene2d.js`: 2D blueprint renderer + `drawAxoPreview` (portrait.js's no-WebGL fallback; signature and
   output unchanged, it lives at the end of the file with `drawHat`/`drawAxoFigure`). Draws building `focus` (drawing
   code reads the focused sim through getters) as an architectural sheet (visual round 6, ART_BIBLE 4b). The canvas
@@ -360,6 +386,15 @@ performance); every third-party file is listed in `docs/ASSETS.md` (source, auth
   reads "Start shift in building n" and `seat()` passes it to `assign()` as `prefer`. Viewing any shift clears it.
   A building's status (`buildingInfo()`) is its track's status, for a replay the one reached at the
     playhead. `S.focus`/`S.block` mirror the scenes. `window.factory` also exposes `tracks` and `block`.
+  - Chrome motion (visual round 7, ART_BIBLE 4c): `tickText()` counts the stat numbers up (rAF, 300 ms, snaps when
+    a number goes down or during `S.instant`); roster cards carry `data-fx="enter"` (new hire, `--fx-d` stagger) or
+    `data-fx="done"` (1.5 s: drawn tick from `CHECK_SVG`, tool strip fill; `w.fxUntil` keeps the card in place);
+    workers created while replaying history (`w.quiet`) never animate. `shiftDone()` runs once per turn (`S.toasted`,
+    reset by job.created/job.message) on a successful `job.result` or `job.end`: the `#toast` card (Foreman portrait,
+    duration, reports, tool calls, auto-hide 5 s) and `floorPulse()` (post.js `pulse` on the 3D floor, else the CSS
+    `.floor > .pulse` wash). `placeSegPill()` slides the `#viewSeg` pill; `showSheet()`/`hideSheet()` open and close
+    the Hiring hall and Shift log (`.leaving` for 150 ms; test with `sheetOpen()`, not the `hidden` class);
+    `renderBuildings()` adds `.rip` to a chip whose status just changed and keeps running dots on one 2.4 s clock.
   Also: the Foreman panel (click him in either view), shift log search + All/Live/Done/Failed chips + "Run again"
   (a demo re-arms as a demo, never a real shift), `?seed=` for repeatable demos, roster DOM diffing (`setHTML`), the
   P perf readout (`window.factory.perf`), hats incl. bucket/flower/party, and unsaved-edit warnings on every way out of

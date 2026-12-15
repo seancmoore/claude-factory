@@ -6,7 +6,7 @@ adding more are in `docs/ART_BIBLE.md` section 8 (CC0, MIT, OFL, or CC-BY with a
 hats and portraits, the canvas textures in `textures.js`, the sounds, the lab cyclorama, and since visual round 6 the
 whole Blueprint sheet in `blueprint-art.js` including its paper grain tile) is generated in code.
 
-Last updated: visual round 5 (2026-12-15). Round 5 (WS1) added the Fraunces wordmark font and the Phosphor icon
+Last updated: visual round 7 (2026-12-15). Round 7 added no third-party files: `public/assets/fx/fx-atlas.webp` (13 KB, the particle sprites used by `fx.js`) is original, drawn in code by a local cf-tools script; block view beacons, smoke and the new bloom are code. Before that, visual round 5. Round 5 (WS1) added the Fraunces wordmark font and the Phosphor icon
 sprite and wired Inter into the app. Before that, visual round 4 (2026-12-15). Round 4 added the sunny day sky (env map and the backdrop's sky strip,
 WS3), vendored the three.js tilt-shift shaders (WS3), and re-baked `city.glb` smaller (WS2: the far city, trees and
 street furniture are now code; the closed factory shells in `shell.js`, WS1, are code with no asset files). Before that, visual round 3 (2026-12-15). Round 3 added the real-size floor and furniture-wood textures (WS3, below),

@@ -128,10 +128,12 @@ const HALFDISC = new THREE.CircleGeometry(1, 14, 0, Math.PI);
 // ---------- the kit: parts collected per material, merged into one vertex-coloured geometry each ----------
 // part: { geo, m (Matrix4), role (PAL key or '#hex'), glow (self-lit), pat (0 plain, 1 brick, 2 siding ribs across
 // the face, 3 corrugation along world x), ao (function (x, y, z) -> multiplier, false = none, default = kit AO) }
-function mergeKit(list, aoFn) {
+// lidY: parts whose middle stands above it belong to the lid (roof, parapet, roof kit): aLid = 1, so the shader can
+// lift them off as one piece while the walls dissolve from the top down (see shellMat's lid option)
+function mergeKit(list, aoFn, lidY = Infinity) {
   let n = 0;
   const gs = list.map((p) => { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); g.applyMatrix4(p.m); n += g.attributes.position.count; return [g, p]; });
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), glo = new Float32Array(n), pat = new Float32Array(n), ao = new Float32Array(n);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), glo = new Float32Array(n), pat = new Float32Array(n), ao = new Float32Array(n), lid = new Float32Array(n);
   const ranges = [];
   let o = 0;
   for (const [g, p] of gs) {
@@ -139,6 +141,7 @@ function mergeKit(list, aoFn) {
     pos.set(pa, o * 3); nor.set(g.attributes.normal.array, o * 3);
     if (p.glow) glo.fill(p.glow, o, o + c);
     if (p.pat) pat.fill(p.pat, o, o + c);
+    if (lidY < Infinity) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < c * 3; i += 3) { if (pa[i] < lo) lo = pa[i]; if (pa[i] > hi) hi = pa[i]; } if ((lo + hi) / 2 > lidY) lid.fill(1, o, o + c); }
     const ga = g.attributes.ao, fn = p.ao === false ? null : p.ao || aoFn;
     for (let i = 0; i < c; i++) ao[o + i] = ga ? ga.array[i] : fn ? fn(pa[i * 3], pa[i * 3 + 1], pa[i * 3 + 2]) : 1;
     const last = ranges[ranges.length - 1];
@@ -152,6 +155,7 @@ function mergeKit(list, aoFn) {
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   out.setAttribute('aGlow', new THREE.BufferAttribute(glo, 1));
   out.setAttribute('aPat', new THREE.BufferAttribute(pat, 1));
+  out.setAttribute('aLid', new THREE.BufferAttribute(lid, 1));
   out.userData.ranges = ranges;
   out.userData.ao = ao;
   paintRoles(out);
@@ -170,10 +174,37 @@ function paintRoles(geo) {
 
 // ---------- shader: self-lit parts and the procedural surface patterns ----------
 const U = { uGlowI: { value: 1 } };
-function shellMat(mat, { glow = true, pattern = true } = {}) {
-  mat.customProgramCacheKey = () => `shell${+glow}${+pattern}`;
+// The lid (visual round 7): parts with aLid = 1 are moved by uLidM (lifted, tilted and slid off as one piece, in the
+// shell's own frame) and dissolve in a soft dithered wipe from front to back (uWipe, a z in the shell's frame); everything else (walls, windows on them)
+// dissolves from the top down below a cut height uCut with a soft dithered band. No material ever turns transparent,
+// so a half-open building never shows a flat 50 % ghost, and nothing needs sorting.
+function lidUniforms() { return { uLidM: { value: new THREE.Matrix4() }, uCut: { value: 99 }, uWipe: { value: 99 } }; }
+function lidPatch(sh, L, normals) {
+  Object.assign(sh.uniforms, L);
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', `#include <common>
+attribute float aLid; uniform mat4 uLidM; varying float vLid; varying float vLidY; varying float vLidZ;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+  vLid = aLid; vLidY = transformed.y; vLidZ = transformed.z;
+  if ( aLid > 0.5 ) transformed = ( uLidM * vec4( transformed, 1.0 ) ).xyz;`);
+  if (normals) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+  if ( aLid > 0.5 ) objectNormal = mat3( uLidM ) * objectNormal;`);
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+uniform float uCut; uniform float uWipe; varying float vLid; varying float vLidY; varying float vLidZ;`)
+    .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  {
+    float ign = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+    // the lid wipes away from its front (south) edge to the back; the walls from the top down; soft dithered edges
+    float vis = vLid > 0.5 ? clamp( ( uWipe - vLidZ ) / 0.9 + 0.5, 0.0, 1.0 ) : clamp( ( uCut - vLidY ) / 0.45 + 0.5, 0.0, 1.0 );
+    if ( ign >= vis ) discard;
+  }`);
+}
+function shellMat(mat, { glow = true, pattern = true, lid = null } = {}) {
+  mat.customProgramCacheKey = () => `shell${+glow}${+pattern}${lid ? 'L' : ''}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
+    if (lid) lidPatch(sh, lid, true);
     let v = sh.vertexShader, f = sh.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
 attribute float aGlow; varying float vGlow;
@@ -295,6 +326,8 @@ function shellGeometry(d, variant) {
   const wall = `wall${variant}`, wallDk = `wallDk${variant}`, roof = `roof${variant}`, roofDk = `roofDk${variant}`, saw = `saw${variant}`;
   const wallPat = variant === 0 ? 1 : variant === 2 ? 2 : 0;
   const body = [], metal = [], wins = [], signQ = [], pools = [];
+  // smoke and steam sources on the roof: [x, y, z, puffs, kind (0 chimney smoke, 1 vent steam), scale]
+  const emit = [];
   const add = (geo, m, role, o = {}) => (o.metal ? metal : body).push({ geo, m, role, glow: o.glow || 0, pat: o.pat || 0, ao: o.ao });
   // B: a box centred at (x, y, z); rounded when big enough to show it
   const B = (x, y, z, w, h, dd, role, r = 0.03, o = {}) => add(Math.min(w, h, dd) < 0.07 || r <= 0.012 ? BOX : rbox(w, h, dd, r, o.seg || 1), Math.min(w, h, dd) < 0.07 || r <= 0.012 ? TM(x, y, z, w, h, dd, o.ry || 0) : TM(x, y, z, 1, 1, 1, o.ry || 0), role, o);
@@ -345,13 +378,15 @@ function shellGeometry(d, variant) {
   const blocked = (side, a, half) => (side === 'E' && Math.abs(a - dz) < dw / 2 + half + 0.2) || (side === 'W' && Math.abs(a - lz) < lw / 2 + half + 0.3);
   // glass: a convex polygon on a wall (pts in (along, y)), fan-triangulated into the windows mesh
   const glassWall = (side, pts, o, kind = 0) => {
-    const Wl = WALLS[side], ys = pts.map((p) => p[1]), ya = Math.min(...ys), yb = Math.max(...ys);
+    const Wl = WALLS[side], ys = pts.map((p) => p[1]), ya = Math.min(...ys), yb = Math.max(...ys), as = pts.map((p) => p[0]), a0 = Math.min(...as), a1 = Math.max(...as);
+    // u runs across the glass as seen from outside (the WALLS frames face outward, so S/E count one way and N/W the other)
+    const flip = side === 'N' || side === 'W';
     const tris = [];
-    for (let i = 1; i < pts.length - 1; i++) for (const p of [pts[0], pts[i], pts[i + 1]]) tris.push([...Wl.pos(p[0], p[1], o), (p[1] - ya) / (yb - ya)]);
+    for (let i = 1; i < pts.length - 1; i++) for (const p of [pts[0], pts[i], pts[i + 1]]) { const u = (p[0] - a0) / (a1 - a0); tris.push([...Wl.pos(p[0], p[1], o), (p[1] - ya) / (yb - ya), flip ? 1 - u : u]); }
     wins.push({ tris, kind });
   };
   // glass on any plane: quad corners [x, y, z], gy = 0 at the first two, 1 at the last two
-  const glassQuad = (q, kind = 1) => wins.push({ tris: [0, 1, 2, 0, 2, 3].map((k) => [...q[k], k >= 2 ? 1 : 0]), kind });
+  const glassQuad = (q, kind = 1) => wins.push({ tris: [0, 1, 2, 0, 2, 3].map((k) => [...q[k], k >= 2 ? 1 : 0, k === 1 || k === 2 ? 1 : 0]), kind });
   const part = (side, a, y, o, geo, sx, sy, sz, role, opt = {}) => { const Wl = WALLS[side], p = Wl.pos(a, y, o); add(geo, TMY(p[0], p[1], p[2], sx, sy, sz, Wl.ry + (opt.ry || 0), opt.rx || 0, opt.rz || 0), role, opt); };
   const wbox = (side, a, y, o, w, h, dd, role, r = 0.02, opt = {}) => { const Wl = WALLS[side], p = Wl.pos(a, y, o); B(p[0], p[1], p[2], w, h, dd, role, r, { ...opt, ry: Wl.ry }); };
 
@@ -428,15 +463,19 @@ function shellGeometry(d, variant) {
     add(rbox(w + 0.08, h + 0.08, 0.06, 0.03, 1), TM(x, y, z - 0.035, 1, 1, 1, 0, tilt), 'frame');
     signQ.push({ kind: 'board', x, y, z, w, h, tilt });
   };
+  // status lamp: a toy lighthouse head on a slim mast (cream gallery, glass lantern = the beacon mesh, red-plum cap)
   const mast = (x, z) => {
-    ringAt(x, z, 0.22, 0.22);
-    add(CYL, TM(x, rt + 0.06, z, 0.09, 0.12, 0.09), 'frame');
-    add(CYL8, TM(x, rt + 0.5, z, 0.018, 0.9, 0.018), 'metal', { metal: true });
-    add(CYL, TM(x, rt + 0.92, z, 0.07, 0.05, 0.07), 'frame'); // collar under the globe
-    add(DOME, TM(x, rt + 1.1, z, 0.12, 0.08, 0.12), 'frame'); // cap over the globe
-    add(BALL, TM(x, rt + 1.19, z, 0.025, 0.025, 0.025), 'frame');
-    for (let k = 0; k < 4; k++) { const t = (k / 4) * TAU + 0.4; add(BOX, TM(x + Math.cos(t) * 0.118, rt + 1.02, z + Math.sin(t) * 0.118, 0.012, 0.17, 0.012), 'frame'); }
-    return [x, rt + 1.02, z];
+    ringAt(x, z, 0.3, 0.3);
+    add(CYL, TM(x, rt + 0.07, z, 0.12, 0.14, 0.12), 'frame');
+    add(CYL8, TM(x, rt + 0.62, z, 0.03, 1.1, 0.03), 'metal', { metal: true });
+    add(CYL20, TM(x, rt + 1.18, z, 0.2, 0.06, 0.2), 'cap'); // gallery
+    add(CYL20, TM(x, rt + 1.215, z, 0.23, 0.025, 0.23), 'capDk');
+    add(CYL20, TM(x, rt + 1.25, z, 0.15, 0.06, 0.15), 'frame'); // lantern base
+    for (let k = 0; k < 4; k++) { const t = (k / 4) * TAU + 0.4; add(BOX, TM(x + Math.cos(t) * 0.152, rt + 1.43, z + Math.sin(t) * 0.152, 0.022, 0.3, 0.022), 'frame'); }
+    add(CYL20, TM(x, rt + 1.585, z, 0.19, 0.04, 0.19), 'awning'); // cap rim
+    add(DOME, TM(x, rt + 1.6, z, 0.18, 0.16, 0.18), 'awning');
+    add(BALL, TM(x, rt + 1.79, z, 0.045, 0.045, 0.045), 'cap');
+    return [x, rt + 1.43, z];
   };
 
   let mastAt;
@@ -469,7 +508,8 @@ function shellGeometry(d, variant) {
     for (const x of [0.4, 3.3, 8.0]) vent(x, 4.3);
     vent(-5.4, -4.4, 1.2);
     board(2.0);
-    mastAt = mast(-hw + 0.9, -hd + 0.9);
+    mastAt = mast(-hw + 0.85, hd - 0.95); // south-west corner, clear of the chimney from every block camera
+    emit.push([cx, rt + 0.6 + ch + 0.2, cz, 18, 0, 1], [0.4, rt + 0.36, 4.3, 4, 1, 0.6], [3.3, rt + 0.36, 4.3, 4, 1, 0.6], [8.0, rt + 0.36, 4.3, 4, 1, 0.6], [-5.4, rt + 0.42, -4.4, 5, 1, 0.75]);
   } else if (variant === 1) {
     // ----- building 2: a raised monitor roof down the middle, a timber water tower on stilts -----
     const L = 12.4, xc = -1.4, mz = -0.7, mw = 2.4, mh = 0.62;
@@ -516,6 +556,7 @@ function shellGeometry(d, variant) {
     vent(-7.6, 1.6); vent(8.3, 0.2);
     board(-1.8);
     mastAt = mast(hw - 0.9, -hd + 0.9);
+    emit.push([-7.6, rt + 0.36, 1.6, 7, 1, 0.8], [8.3, rt + 0.36, 0.2, 7, 1, 0.8], [-4.2, rt + mh + 0.4, mz, 6, 1, 0.65], [2.0, rt + mh + 0.4, mz, 6, 1, 0.65]);
   } else {
     // ----- building 3: three corrugated barrel vaults, a greenhouse and a solar strip -----
     const L = 11.2, xc = -2.6, rz = 1.42, vh = 0.92;
@@ -571,6 +612,7 @@ function shellGeometry(d, variant) {
     ac(4.6, -4.4);
     board(-2.6);
     mastAt = mast(hw - 0.9, hd - 1.2);
+    emit.push([8.2, rt + 0.36, -1.3, 7, 1, 0.8], [8.2, rt + 0.36, 2.0, 7, 1, 0.8], [gx, g1 + gr + 0.05, gz, 7, 1, 0.7], [xc, rt + vh + 0.1, 0, 5, 1, 0.6]);
   }
 
   {
@@ -636,9 +678,16 @@ function shellGeometry(d, variant) {
   // ----- windows: plain triangles, coloured per shell -----
   let nv = 0;
   for (const w of wins) nv += w.tris.length;
-  const pos = new Float32Array(nv * 3), gy = new Float32Array(nv), start = [], count = [];
+  // per vertex: position, gy (0 at the sill, 1 at the head), aWin (window seed, u across the glass, kind) and aLid
+  // (roof glass lifts off with the lid; wall glass dissolves with the walls)
+  const pos = new Float32Array(nv * 3), gy = new Float32Array(nv), win = new Float32Array(nv * 3), wlid = new Float32Array(nv), start = [], count = [];
+  const wr = mulberry(777 + variant);
   let o = 0;
-  for (const w of wins) { start.push(o); count.push(w.tris.length); for (const t of w.tris) { pos.set(t.slice(0, 3), o * 3); gy[o] = t[3]; o++; } }
+  for (const w of wins) {
+    start.push(o); count.push(w.tris.length);
+    const seed = wr();
+    for (const t of w.tris) { pos.set(t.slice(0, 3), o * 3); gy[o] = t[3]; win[o * 3] = seed; win[o * 3 + 1] = t[4]; win[o * 3 + 2] = w.kind; wlid[o] = w.kind ? 1 : 0; o++; }
+  }
   // sign quads: board face and roof numeral, uv into the sign canvas
   const sp = [], su = [];
   const vB = 1 - BOARD_H / SIGN_H;
@@ -697,10 +746,11 @@ function shellGeometry(d, variant) {
 
   const rnd = mulberry(4242 + variant);
   const geo = {
-    body: mergeKit(body, aoFn), metal: mergeKit(metal, aoFn),
-    winPos: new THREE.BufferAttribute(pos, 3), winVerts: nv, winGY: gy, winStart: start, winLen: count, winCount: wins.length, sky: wins.map((w) => w.kind),
+    body: mergeKit(body, aoFn, top + 0.005), metal: mergeKit(metal, aoFn, top + 0.005),
+    winPos: new THREE.BufferAttribute(pos, 3), winAttr: new THREE.BufferAttribute(win, 3), winLid: new THREE.BufferAttribute(wlid, 1), winGYA: new THREE.BufferAttribute(gy, 1), winVerts: nv, winGY: gy, winStart: start, winLen: count, winCount: wins.length, sky: wins.map((w) => w.kind),
     order: wins.map(() => rnd()), shade: wins.map(() => 0.8 + rnd() * 0.3),
     sign: signGeo, pool: poolGeo, drop: shadeGeo, truck: truckGeometry(), mast: mastAt, height: top + 0.6,
+    emit, top, rt, parapet: top + ph + 0.07, hw, hd,
   };
   shellGeos[variant] = geo;
   return geo;
@@ -743,13 +793,116 @@ function truckGeometry() {
   return truckGeo;
 }
 
+// ---------- shared effects: halos, beams, rings, smoke, steam, dust, exhaust (visual round 7) ----------
+// Two instanced quads shared by every shell: GLOW (additive: beacon halos, the running beam, roof light pools, the
+// done "ding" rings, truck hazards) and PUFF (soft alpha: chimney smoke, vent steam, the failed wisp, lid dust, truck
+// exhaust, the day beacon core). Every instance is a closed-form function of time, so nothing is simulated or
+// allocated per frame: a shell writes its own slot range each update. Shapes are drawn in the fragment shader.
+//   aP = (x, y, z, size)  aC = (r, g, b, a) linear colour  aK = (shape 0 glow / 1 ring / 2 puff / 3 disc, mode 0
+//   camera-facing / 1 flat on the ground / 2 beam along a yaw, angle, seed)
+const FX_VS = `
+attribute vec4 aP; attribute vec4 aC; attribute vec4 aK;
+varying vec2 vUv; varying vec4 vC; varying vec4 vK;
+void main() {
+  vUv = position.xy; vC = aC; vK = aK;
+  vec4 mv;
+  float c = cos( aK.z ), s = sin( aK.z );
+  if ( aK.y < 0.5 ) {
+    mv = viewMatrix * vec4( aP.xyz, 1.0 );
+    mv.xy += vec2( c * position.x - s * position.y, s * position.x + c * position.y ) * aP.w;
+  } else if ( aK.y < 1.5 ) {
+    mv = viewMatrix * vec4( aP.xyz + vec3( c * position.x - s * position.y, 0.0, s * position.x + c * position.y ) * aP.w, 1.0 );
+  } else {
+    vec3 d = normalize( vec3( c, -0.16, s ) );
+    vec3 side = normalize( cross( d, normalize( cameraPosition - aP.xyz ) ) );
+    float u = position.x + 0.5;
+    mv = viewMatrix * vec4( aP.xyz + d * u * aP.w + side * position.y * aP.w * ( 0.06 + 0.42 * u ), 1.0 );
+    vUv = vec2( u, position.y * 2.0 );
+  }
+  if ( aC.a <= 0.0 ) mv = vec4( 0.0, 0.0, 2.0, 1.0 ); // unused slot: behind the camera, clipped
+  gl_Position = projectionMatrix * mv;
+}`;
+const FX_FS = `
+varying vec2 vUv; varying vec4 vC; varying vec4 vK;
+void main() {
+  float a;
+  vec3 col = vC.rgb;
+  if ( vK.y > 1.5 ) {
+    a = smoothstep( 0.0, 0.1, vUv.x ) * pow( max( 1.0 - vUv.x, 0.0 ), 1.7 ) * exp( -vUv.y * vUv.y * 3.0 );
+  } else {
+    float r = length( vUv ) * 2.0;
+    if ( vK.x < 0.5 ) a = exp( -r * r * 30.0 ) * 0.9 + exp( -r * r * 7.0 ) * 0.45 + pow( max( 0.0, 1.0 - r ), 2.0 ) * 0.22;
+    else if ( vK.x < 1.5 ) a = exp( -( r - 0.8 ) * ( r - 0.8 ) / 0.005625 ) * ( 1.0 - smoothstep( 0.92, 1.0, r ) );
+    else if ( vK.x < 2.5 ) {
+      float th = atan( vUv.y, vUv.x ), sd = vK.w * 6.2832;
+      float rr = r * ( 1.0 + 0.1 * sin( 3.0 * th + sd ) + 0.07 * sin( 5.0 * th + sd * 2.3 ) );
+      a = 1.0 - smoothstep( 0.42, 1.0, rr );
+      col *= mix( 1.12, 0.84, clamp( vUv.y + 0.5, 0.0, 1.0 ) ); // lit from below
+    } else a = 1.0 - smoothstep( 0.62, 1.0, r );
+  }
+  a *= vC.a;
+  if ( a < 0.003 ) discard;
+  // premultiplied: the additive layer adds col * a and leaves the target's alpha alone (see FxLayer)
+  gl_FragColor = vec4( col, 1.0 );
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  gl_FragColor = vec4( gl_FragColor.rgb * a, a );
+}`;
+class FxLayer {
+  constructor(parent, n, additive, order) {
+    const g = new THREE.InstancedBufferGeometry();
+    const q = new THREE.PlaneGeometry(1, 1);
+    g.index = q.index; g.setAttribute('position', q.attributes.position);
+    this.P = new Float32Array(n * 4); this.C = new Float32Array(n * 4); this.K = new Float32Array(n * 4);
+    this.aP = new THREE.InstancedBufferAttribute(this.P, 4).setUsage(THREE.DynamicDrawUsage);
+    this.aC = new THREE.InstancedBufferAttribute(this.C, 4).setUsage(THREE.DynamicDrawUsage);
+    this.aK = new THREE.InstancedBufferAttribute(this.K, 4).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('aP', this.aP); g.setAttribute('aC', this.aC); g.setAttribute('aK', this.aK);
+    g.instanceCount = n;
+    const m = new THREE.ShaderMaterial({ vertexShader: FX_VS, fragmentShader: FX_FS, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: additive ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
+    this.mesh = new THREE.Mesh(g, m);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = order;
+    this.mesh.userData.noCast = true;
+    parent.add(this.mesh);
+    this.n = n;
+  }
+  // one instance; colour c is a THREE.Color (linear), k its strength
+  set(i, x, y, z, size, c, a, shape, mode = 0, ang = 0, seed = 0) {
+    const j = i * 4, P = this.P, C = this.C, K = this.K;
+    P[j] = x; P[j + 1] = y; P[j + 2] = z; P[j + 3] = size;
+    C[j] = c.r; C[j + 1] = c.g; C[j + 2] = c.b; C[j + 3] = a;
+    K[j] = shape; K[j + 1] = mode; K[j + 2] = ang; K[j + 3] = seed;
+  }
+  off(i) { this.C[i * 4 + 3] = 0; }
+  flush() { this.aP.needsUpdate = this.aC.needsUpdate = this.aK.needsUpdate = true; }
+}
+const GLOW_N = 8, PUFF_N = 72; // slots per shell
+// glow slots
+const G_HALO = 0, G_BEAM = 1, G_POOL = 2, G_RING = 3, G_HAZ = 5;
+// puff slots: core, failed wisp (6), exhaust (6), lid dust (14), smoke and steam (the rest)
+const P_CORE = 0, P_WISP = 1, P_EXH = 7, P_DUST = 13, P_SMOKE = 27;
+const hash1 = (n) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const ease = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+const STATUS_LIN = {}; // linear colours of STATUS_COLORS, filled lazily
+const statusLin = (s) => STATUS_LIN[s] || (STATUS_LIN[s] = new THREE.Color(STATUS_COLORS[s]));
+const FXC = {
+  smokeN: new THREE.Color('#8f89a6'), smokeWarm: new THREE.Color('#ffb27e'), steamN: new THREE.Color('#a9a6c0'),
+  smokeD: new THREE.Color('#e9e6e2'), steamD: new THREE.Color('#f7f6f3'), wisp: new THREE.Color('#241c2a'), wispD: new THREE.Color('#5a5260'),
+  dustN: new THREE.Color('#8d84a0'), dustD: new THREE.Color('#ddd3c2'), exhN: new THREE.Color('#7a7690'), exhD: new THREE.Color('#cfcac4'),
+  amber: new THREE.Color('#ffae42'), dim: new THREE.Color('#3b3f58'), dimD: new THREE.Color('#8b91a8'),
+};
+
 // ---------- the shell ----------
+let shellCount = 0;
 export class Shell {
   // dims (meters, relative to the lot centre): { w, d, dock: [z0, z1], door: [z0, z1], truckX, truckZ }
   // The style follows the lot: west = building 1 (brick, sawtooth), north-east = 2 (stucco, monitor), south-east = 3
   // (sage, vaults).
   constructor(parent, x, z, dims) {
     this.variant = x < 0 ? 0 : z < 0 ? 1 : 2;
+    this.si = shellCount++ % 3; // slot range in the shared effects
+    if (!Shell.fx || Shell.fx.parent !== parent) Shell.fx = { parent, glow: new FxLayer(parent, GLOW_N * 3, true, 6), puff: new FxLayer(parent, PUFF_N * 3, false, 5) };
     const g = shellGeometry(dims, this.variant);
     this.g = g;
     this.dims = dims;
@@ -757,44 +910,101 @@ export class Shell {
     this.group = new THREE.Group();
     this.group.position.set(x, 0, z);
     parent.add(this.group);
-    // the lid is everything that lifts off and fades when this building is opened up
+    // the lid is everything that lifts off and fades when this building is opened up; the roof parts of the merged
+    // meshes move in the shader (uLidM), the separate roof meshes (beacon, sign) ride on `roof` with the same matrix
     this.lid = new THREE.Group();
     this.group.add(this.lid);
-    this.bodyMat = shellMat(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#e2bd6a', emissiveIntensity: 0 }));
+    this.roof = new THREE.Group();
+    this.roof.matrixAutoUpdate = false;
+    this.lid.add(this.roof);
+    this.LU = lidUniforms();
+    this.bodyMat = shellMat(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#e2bd6a', emissiveIntensity: 0 }), { lid: this.LU });
     this.body = new THREE.Mesh(g.body, this.bodyMat);
     this.body.receiveShadow = true;
-    this.metalMat = shellMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.25, emissive: '#e2bd6a', emissiveIntensity: 0 }));
+    this.metalMat = shellMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.25, emissive: '#e2bd6a', emissiveIntensity: 0 }), { lid: this.LU });
     this.metal = new THREE.Mesh(g.metal, this.metalMat);
     this.metal.receiveShadow = true;
     const wg = new THREE.BufferGeometry();
     wg.setAttribute('position', g.winPos);
+    wg.setAttribute('aWin', g.winAttr);
+    wg.setAttribute('aGY', g.winGYA);
+    wg.setAttribute('aLid', g.winLid);
     this.winCol = new THREE.BufferAttribute(new Float32Array(g.winVerts * 3), 3);
     wg.setAttribute('color', this.winCol);
-    this.winMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    this.winMat = this.windowMaterial();
     this.windows = new THREE.Mesh(wg, this.winMat);
-    this.beaconMat = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.free });
-    this.beacon = new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 12), this.beaconMat);
+    // the beacon: the lantern glass of the toy lighthouse on the mast (status colour, self-lit)
+    this.beaconMat = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.free, transparent: true });
+    this.beacon = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), this.beaconMat);
     this.beacon.position.set(g.mast[0], g.mast[1], g.mast[2]);
+    this.beacon.scale.set(0.14, 0.17, 0.14);
     this.signTex = signTexture(this.variant + 1);
     this.signMat = new THREE.MeshLambertMaterial({ map: this.signTex, emissiveMap: this.signTex, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, alphaTest: 0.01, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.sign = new THREE.Mesh(g.sign, this.signMat);
+    this.roof.add(this.beacon, this.sign);
     this.poolMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: '#ffc98a', transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
     this.pool = new THREE.Mesh(g.pool, this.poolMat);
     this.pool.renderOrder = 1;
     this.shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.shade = new THREE.Mesh(g.drop, this.shadeMat);
-    this.lid.add(this.body, this.metal, this.windows, this.beacon, this.sign, this.pool, this.shade);
-    // per material: its opacity when the lid is fully on (the fade multiplies it)
-    this.fade = [[this.bodyMat, 1], [this.metalMat, 1], [this.winMat, 1], [this.beaconMat, 1], [this.signMat, 1], [this.poolMat, 0.2], [this.shadeMat, 0.36]];
+    this.lid.add(this.body, this.metal, this.windows, this.pool, this.shade);
+    // base opacities of the blended parts (the lid fade multiplies them): light pools, drop shadow
+    this.poolBase = 0.2; this.shadeBase = 0.36;
     this.truck = new THREE.Mesh(g.truck, Shell.truckMat || (Shell.truckMat = shellMat(new THREE.MeshLambertMaterial({ vertexColors: true }), { pattern: false })));
     this.truck.position.set(dims.truckX, 0, dims.truckZ);
     this.group.add(this.truck);
     this.night = true;
     this.status = 'free';
     this.lit = -1;
-    this.open = 0;
-    this.tmp = new THREE.Color(); this.tmp2 = new THREE.Color();
+    this.open = -1;
+    this.crew = 0;
+    this.act = 0; // eased activity 0..1 (drives smoke, steam and the window life)
+    this.lastT = -1;
+    this.dingT = -99; this.dustT = -99; this.settleT = -99; this.closing = false;
+    this.truckPrev = 0; this.revT = -99; this.moveT = -99;
+    this.tmp = new THREE.Color(); this.tmp2 = new THREE.Color(); this.top = new THREE.Color(); this.bot = new THREE.Color(); this.fc = new THREE.Color();
+    this.v = new THREE.Vector3(); this.eul = new THREE.Euler(); this.lidM = this.LU.uLidM.value;
     this.setActivity(0, false);
+    this.update(0, 0, 0, true);
+  }
+
+  // Windows: vertex colours set by setActivity, brought to life in the shader: a slow per-window flicker on lit glass
+  // at night and, now and then, a small dark rounded axolotl silhouette walking past behind it (wall windows only,
+  // more often with a bigger crew). Also carries the lid patch.
+  windowMaterial() {
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const WU = (this.WU = { uT: { value: 0 }, uCrew: { value: 0 }, uNight: { value: 1 } });
+    m.customProgramCacheKey = () => 'shellwin';
+    m.onBeforeCompile = (sh) => {
+      lidPatch(sh, this.LU, false);
+      Object.assign(sh.uniforms, WU);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 aWin; attribute float aGY; varying vec3 vWin; varying float vGY;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vWin = aWin; vGY = aGY;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uT; uniform float uCrew; uniform float uNight; varying vec3 vWin; varying float vGY;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    float h = vWin.x;
+    float lit = smoothstep( 0.28, 0.5, dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ) * uNight;
+    float fl = 1.0 + lit * ( 0.06 * sin( uT * ( 0.9 + h * 1.6 ) + h * 50.0 ) + 0.035 * sin( uT * ( 3.1 + h * 2.7 ) + h * 19.0 ) );
+    float sil = 0.0;
+    if ( vWin.z < 0.5 && uCrew > 0.0 ) {
+      float cyc = uT * ( 0.09 + 0.07 * fract( h * 7.13 ) ) + h * 13.0;
+      float on = step( fract( sin( ( floor( cyc ) + h * 91.0 ) * 12.9898 ) * 43758.5453 ), uCrew * 0.6 );
+      float px = fract( cyc ) * 1.9 - 0.45;
+      if ( fract( h * 3.1 ) > 0.5 ) px = 1.0 - px;
+      vec2 q = vec2( vWin.y - px, vGY );
+      float bob = 0.015 * sin( uT * 9.0 + h * 30.0 );
+      float body = length( vec2( q.x / 0.17, ( q.y - 0.06 ) / 0.26 ) );
+      float head = length( vec2( q.x / 0.21, ( q.y - 0.36 - bob ) / 0.13 ) );
+      float gl = min( length( vec2( ( abs( q.x ) - 0.22 ) / 0.06, ( q.y - 0.42 - bob ) / 0.05 ) ), length( vec2( ( abs( q.x ) - 0.2 ) / 0.06, ( q.y - 0.33 - bob ) / 0.04 ) ) );
+      sil = ( 1.0 - smoothstep( 0.8, 1.0, min( min( body, head ), gl ) ) ) * on * lit;
+    }
+    diffuseColor.rgb *= fl * ( 1.0 - 0.7 * sil );
+  }`);
+    };
+    return m;
   }
 
   setTheme(night) {
@@ -805,33 +1015,38 @@ export class Shell {
     paintRoles(this.g.metal);
     paintRoles(this.g.truck);
     this.signMat.emissiveIntensity = night ? 0.3 : 0;
-    this.fade[5][1] = night ? 0.2 : 0;
-    this.fade[6][1] = night ? 0.36 : 0.42;
-    this.shadeMat.opacity = this.fade[6][1] * (1 - this.open);
-    this.poolMat.opacity = this.fade[5][1] * (1 - this.open);
+    this.poolBase = night ? 0.2 : 0;
+    this.shadeBase = night ? 0.36 : 0.42;
+    this.WU.uNight.value = night ? 1 : 0;
     this.pool.visible = night;
     this.lit = -1;
+    this.open = -1; // re-apply the fade with the new bases
     this.setActivity(this.crew || 0, this.busy);
   }
-  setStatus(status) { this.status = STATUS_COLORS[status] ? status : 'free'; }
+  setStatus(status) {
+    const s = STATUS_COLORS[status] ? status : 'free';
+    if (s === 'done' && this.status !== 'done' && this.status !== 'free') this.dingT = typeof performance !== 'undefined' ? performance.now() / 1000 : 0;
+    this.status = s;
+  }
   setHover(on) { this.bodyMat.emissiveIntensity = this.metalMat.emissiveIntensity = on ? 0.16 : 0; }
 
   // crew: workers on this floor; busy: a shift is running. Windows are relit only when the lit count changes.
+  // A free building is dark and still: no lit windows, low glass, no smoke; the contrast with a busy one is the point.
   setActivity(crew, busy) {
     this.crew = crew; this.busy = busy;
-    const g = this.g, frac = crew > 0 ? Math.min(1, 0.3 + crew * 0.07) : busy ? 0.2 : 0.07;
-    const lit = Math.round(frac * g.winCount) * 100 + Math.min(12, crew) + (this.night ? 0 : 50000);
+    const g = this.g, frac = crew > 0 ? Math.min(1, 0.3 + crew * 0.07) : busy ? 0.2 : 0.03;
+    const lit = Math.round(frac * g.winCount) * 100 + Math.min(12, crew) + (this.night ? 0 : 50000) + (busy ? 0 : 20000);
     if (lit === this.lit) return;
     this.lit = lit;
-    const warm = Math.min(1, crew / 10), a = this.winCol.array, c = this.tmp, c2 = this.tmp2, gy = g.winGY;
-    const top = new THREE.Color(), bot = new THREE.Color();
+    const warm = Math.min(1, crew / 10), a = this.winCol.array, c = this.tmp, c2 = this.tmp2, gy = g.winGY, top = this.top, bot = this.bot;
+    const idle = !busy && crew === 0;
     for (let i = 0; i < g.winCount; i++) {
       const on = g.order[i] < frac, kind = g.sky[i];
       if (kind) {
-        // clerestory and greenhouse glass: always a low warm glow at night, brighter and warmer with the crew
-        const k = Math.min(1, 0.22 + frac * 0.95);
+        // clerestory and greenhouse glass: a low warm glow at night, much brighter and warmer with the crew
+        const k = idle ? 0.06 : Math.min(1, 0.3 + frac * 0.9);
         if (this.night) {
-          c.set('#4a3a40').lerp(c2.set(kind === 2 ? '#f3d9a0' : '#ffc98a'), k).lerp(c2.set('#ffa94d'), warm * 0.45).multiplyScalar(0.85 + g.shade[i] * 0.2);
+          c.set('#3a3040').lerp(c2.set(kind === 2 ? '#f3d9a0' : '#ffc98a'), k).lerp(c2.set('#ffa94d'), warm * 0.45).multiplyScalar((0.85 + g.shade[i] * 0.2) * (idle ? 1 : 1 + warm * 0.35));
           bot.copy(c); top.copy(c).multiplyScalar(0.78);
         } else {
           c.set(kind === 2 ? '#cfe3cf' : '#b9cadb').lerp(c2.set('#f6dfae'), crew > 0 ? 0.3 + warm * 0.3 : 0);
@@ -839,7 +1054,7 @@ export class Shell {
         }
       } else if (this.night) {
         if (on) { c.set('#ffc98a').lerp(c2.set('#ffa94d'), warm * (0.5 + g.order[i] * 0.4)).multiplyScalar(g.shade[i]); bot.copy(c); top.copy(c).lerp(c2.set('#ffe6c2'), 0.25); }
-        else { bot.set('#262a42'); top.set('#363c5c'); }
+        else { bot.set(idle ? '#1f2238' : '#262a42'); top.set(idle ? '#2c3150' : '#363c5c'); }
       } else if (on) { c.set('#f6dfae').lerp(c2.set('#ffc46e'), warm * 0.6); bot.copy(c); top.copy(c).lerp(c2.set('#ffffff'), 0.3); }
       else { bot.set(i % 3 ? '#8ea6c0' : '#7f98b4'); top.set('#d2dfeb'); }
       for (let v = g.winStart[i], e = v + g.winLen[i]; v < e; v++) {
@@ -850,29 +1065,159 @@ export class Shell {
     this.winCol.needsUpdate = true;
   }
 
+  // How much of the lid is left at a z in this shell's frame (the wipe in the shader, without the dither)
+  lidVis(z) { return Math.max(0, Math.min(1, (this.wipe - z) / 0.9 + 0.5)); }
+  // A point in this shell's frame that rides on the lid -> world, into this.v (no allocation)
+  roofPt(x, y, z) { return this.v.set(x, y, z).applyMatrix4(this.lidM).add(this.group.position); }
+
   // open: 0 = closed building, 1 = lid gone (the open floor is shown in its place). truckX: meters driven east.
   update(t, open, truckX, showTruck) {
-    if (open !== this.open) {
-      this.open = open;
-      const k = 1 - open, see = k > 0.01;
-      this.lid.visible = see;
-      this.lid.position.y = open * open * 1.1;
-      for (const [m, base] of this.fade) {
-        m.opacity = base * k;
-        // the sign and pools are always blended; the rest switch to blending only while fading
-        if (m === this.signMat || m === this.poolMat || m === this.shadeMat) continue;
-        const tr = k < 0.999;
-        if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = true; m.needsUpdate = true; }
+    const dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, t - this.lastT));
+    this.lastT = t;
+    const g = this.g, fx = Shell.fx, G = this.si * GLOW_N, PF = this.si * PUFF_N;
+    // ----- the lid: lift, tilt and slide off with an ease-out; the walls dissolve from the top down -----
+    if (open !== this.open || t - this.settleT < 0.5) {
+      const prev = this.open;
+      if (prev >= 0) {
+        if (open > 0 && prev <= 0) this.dustT = t; // the lid leaves the parapet
+        if (open < prev) this.closing = true; else if (open > prev) this.closing = false;
+        if (open <= 0 && prev > 0 && this.closing) { this.settleT = t; this.dustT = t; } // it lands
       }
+      this.open = open;
+      const e = ease(open / 0.8), k = 1 - open;
+      let dy = 1.2 * e;
+      const st = t - this.settleT;
+      if (open <= 0 && st >= 0 && st < 0.45) dy = -0.05 * Math.sin((st / 0.45) * Math.PI * 2) * (1 - st / 0.45); // tiny settle bounce
+      const rx = -0.11 * e, rz = 0.035 * e, sx = 0.45 * e, rt = g.rt;
+      this.eul.set(rx, 0, rz);
+      this.lidM.makeRotationFromEuler(this.eul);
+      this.v.set(0, rt, 0).applyMatrix4(this.lidM); // where the pivot went under the rotation
+      this.lidM.setPosition(sx - this.v.x, rt + dy - this.v.y, -this.v.z);
+      this.roof.matrix.copy(this.lidM);
+      this.roof.matrixWorldNeedsUpdate = true;
+      const wq = smooth(0.08, 0.85, open), wipe = g.hd + 1.0 - (2 * g.hd + 2.0) * wq;
+      const roofA = 1 - wq;
+      this.wipe = open <= 0 ? 99 : wipe;
+      this.LU.uWipe.value = this.wipe;
+      this.roofA = open <= 0 ? 1 : roofA;
+      this.LU.uCut.value = open <= 0 ? 99 : g.top + 0.55 - (g.top + 0.75) * smooth(0.05, 0.9, open);
+      this.lid.visible = k > 0.01;
+      this.signMat.opacity = this.lidVis(g.hd - 0.3);
+      this.beaconMat.opacity = this.lidVis(g.mast[2]);
+      this.poolMat.opacity = this.poolBase * k;
+      this.shadeMat.opacity = this.shadeBase * k * k;
     }
+    // ----- the truck: exhaust while it moves, amber hazards blinking while it reverses -----
     this.truck.visible = showTruck;
     this.truck.position.x = this.dims.truckX + truckX;
-    if (!this.lid.visible) return;
-    // the windows breathe a little when there is a crew inside
-    this.winMat.color.setScalar(this.crew > 0 ? 1 + Math.sin(t * 2.3 + this.group.position.x) * 0.06 : 1);
-    const s = this.status, b = this.beaconMat.color.set(STATUS_COLORS[s]);
-    const pulse = s === 'running' ? 0.75 + Math.sin(t * 4) * 0.35 : s === 'waiting' ? (Math.sin(t * 2.4) > 0 ? 1.15 : 0.45) : s === 'failed' ? 0.9 + Math.sin(t * 7) * 0.25 : s === 'done' ? 1 : 0.7;
-    b.multiplyScalar(pulse);
-    this.beacon.scale.setScalar(s === 'free' ? 0.85 : 1 + (pulse - 0.8) * 0.12);
+    const dx = truckX - this.truckPrev;
+    this.truckPrev = truckX;
+    if (Math.abs(dx) > 1e-5) this.moveT = t;
+    if (dx < -1e-5) this.revT = t;
+    const tx = this.group.position.x + this.truck.position.x, tz = this.group.position.z + this.truck.position.z, night = this.night;
+    const rev = showTruck && t - this.revT < 0.35, moving = showTruck && t - this.moveT < 0.4;
+    const blink = rev && ((t * 1.6) % 1) < 0.55 ? 1 : 0;
+    for (let s = 0; s < 2; s++) {
+      if (blink) fx.glow.set(G + G_HAZ + s, tx - 0.05, 0.32, tz + (s ? 0.33 : -0.33), night ? 0.7 : 0.45, FXC.amber, night ? 1.6 : 1.1, 0);
+      else fx.glow.off(G + G_HAZ + s);
+    }
+    for (let j = 0; j < 6; j++) {
+      const ph = (t * 1.1 + j / 6) % 1;
+      if (!moving) { fx.puff.off(PF + P_EXH + j); continue; }
+      const back = dx < 0 ? 0.25 : -0.35;
+      fx.puff.set(PF + P_EXH + j, tx - 0.06 + back * ph, 0.12 + ph * 0.45, tz - 0.3 - ph * 0.12, 0.14 + ph * 0.38, night ? FXC.exhN : FXC.exhD, (night ? 0.32 : 0.42) * Math.sin(ph * Math.PI), 2, 0, 0, hash1(j + this.si * 9));
+    }
+    // ----- everything on the roof fades with the lid -----
+    const vis = this.lid.visible, roofA = vis ? this.roofA : 0;
+    const want = this.busy || this.crew > 0 ? Math.min(1, 0.3 + this.crew * 0.075) : 0;
+    this.act += (want - this.act) * Math.min(1, dt * 1.2);
+    this.WU.uT.value = t; this.WU.uCrew.value = Math.min(1, this.crew / 8);
+    this.winMat.color.setScalar(1);
+    this.beaconFx(t, roofA, G, PF);
+    this.smokeFx(t, roofA, PF);
+    // lid dust: a soft ring of puffs blowing out from the parapet as the lid leaves or lands
+    const da = t - this.dustT;
+    for (let j = 0; j < 14; j++) {
+      if (!vis || da > 1.1 || da < 0) { fx.puff.off(PF + P_DUST + j); continue; }
+      const u = j / 14, per = 2 * (g.hw + g.hd), d = u * per; // walk the parapet outline
+      let px, pz, nx, nz;
+      if (d < 2 * g.hw) { px = -g.hw + d; pz = g.hd; nx = 0; nz = 1; }
+      else if (d < 2 * g.hw + 2 * g.hd) { px = g.hw; pz = g.hd - (d - 2 * g.hw); nx = 1; nz = 0; }
+      else if (d < 4 * g.hw + 2 * g.hd) { px = g.hw - (d - 2 * g.hw - 2 * g.hd); pz = -g.hd; nx = 0; nz = -1; }
+      else { px = -g.hw; pz = -g.hd + (d - 4 * g.hw - 2 * g.hd); nx = -1; nz = 0; }
+      const q = ease(da / 1.1), out = 0.15 + q * 0.9;
+      fx.puff.set(PF + P_DUST + j, this.group.position.x + px + nx * out, g.parapet + q * 0.35, this.group.position.z + pz + nz * out, 0.45 + q * 1.1, night ? FXC.dustN : FXC.dustD, (night ? 0.36 : 0.5) * Math.sin(Math.min(1, da / 1.1) * Math.PI) ** 0.7, 2, 0, j * 1.7, hash1(j * 3.3 + this.si));
+    }
+    fx.glow.flush(); fx.puff.flush();
+  }
+
+  // The status lamp: a lit lantern, a soft halo, a faint light pool on the roof; running breathes and sweeps a beam,
+  // waiting double-blinks green every 2 s, done glows steady blue (one ring on arrival), failed pulses red-peach with
+  // a small dark wisp, free is an unlit lamp. Only running uses the gold.
+  beaconFx(t, roofA, G, PF) {
+    roofA = Math.min(roofA, this.lid.visible ? this.lidVis(this.g.mast[2]) : 0);
+    const fx = Shell.fx, s = this.status, night = this.night, m = this.g.mast;
+    let k; // brightness 0..1.3
+    if (s === 'running') k = 0.78 + 0.32 * Math.sin(t * 2.1);
+    else if (s === 'waiting') { const p = t % 2; k = 0.22 + 1.0 * (Math.exp(-(((p - 0.12) / 0.07) ** 2)) + Math.exp(-(((p - 0.42) / 0.07) ** 2))); }
+    else if (s === 'failed') k = 0.62 + 0.38 * Math.sin(t * 3.6);
+    else if (s === 'done') k = 0.95;
+    else k = 0;
+    const c = statusLin(s), fc = this.fc;
+    // the lantern glass itself
+    if (s === 'free') this.beaconMat.color.copy(night ? FXC.dim : FXC.dimD);
+    else this.beaconMat.color.copy(c).multiplyScalar(night ? 0.55 + k * 0.75 : 0.75 + k * 0.35);
+    const p = this.roofPt(m[0], m[1], m[2]), x = p.x, y = p.y, z = p.z;
+    const on = s !== 'free' && roofA > 0.01;
+    // halo: big and soft at night, smaller with a solid core by day
+    if (on) fx.glow.set(G + G_HALO, x, y, z, (night ? 5.4 : 3.2) * (0.8 + 0.22 * k), c, (night ? 1.5 : 1.0) * k * roofA, 0);
+    else fx.glow.off(G + G_HALO);
+    if (on && !night) fx.puff.set(PF + P_CORE, x, y, z, 0.85 + 0.12 * k, fc.copy(c).multiplyScalar(0.8 + 0.3 * k), Math.min(1, 0.6 + 0.4 * k) * roofA, 3);
+    else fx.puff.off(PF + P_CORE);
+    // roof pool around the mast
+    if (on && night) { const q = this.roofPt(m[0], this.g.rt + 0.04, m[2]); fx.glow.set(G + G_POOL, q.x, q.y, q.z, 3.6, c, 0.3 * k * roofA, 0, 1); }
+    else fx.glow.off(G + G_POOL);
+    // running: a slow soft beam sweeping round
+    if (on && s === 'running') { const p2 = this.roofPt(m[0], m[1], m[2]); fx.glow.set(G + G_BEAM, p2.x, p2.y, p2.z, night ? 4.2 : 2.8, c, (night ? 0.55 : 0.4) * roofA * (0.7 + 0.3 * k), 0, 2, t * 0.9 + this.si * 2); }
+    else fx.glow.off(G + G_BEAM);
+    // done: one ding, two rings spreading out when the shift has just finished
+    const da = t - this.dingT;
+    for (let r = 0; r < 2; r++) {
+      const a = da - r * 0.28;
+      if (s === 'done' && a >= 0 && a < 1.4 && roofA > 0.01) { const q = ease(a / 1.4); fx.glow.set(G + G_RING + r, x, y, z, 0.8 + q * 5.5, c, (night ? 1.8 : 1.3) * (1 - q) * roofA, 1); }
+      else fx.glow.off(G + G_RING + r);
+    }
+    // failed: a small dark smoke wisp curling up from the lamp
+    for (let j = 0; j < 6; j++) {
+      if (s !== 'failed' || roofA < 0.01) { fx.puff.off(PF + P_WISP + j); continue; }
+      const ph = (t / 3.2 + j / 6) % 1;
+      fx.puff.set(PF + P_WISP + j, x + ph * 0.7 + Math.sin(t * 1.3 + j) * 0.08, y + 0.3 + ph * 2.0, z - ph * 0.2, 0.35 + ph * 0.9, night ? FXC.wisp : FXC.wispD, (night ? 0.75 : 0.55) * Math.sin(ph * Math.PI) ** 0.8 * roofA, 2, 0, j, hash1(j * 5.1));
+    }
+  }
+
+  // Chimney smoke and vent steam, scaled by the crew: puffs rise, drift east, grow and fade; at night the chimney's
+  // are lit warm from below near the mouth. A free building has none.
+  smokeFx(t, roofA, PF) {
+    const fx = Shell.fx, a = this.act * roofA, night = this.night;
+    let slot = PF + P_SMOKE;
+    const end = PF + PUFF_N;
+    for (let e = 0; e < this.g.emit.length; e++) {
+      const [ex, ey, ez, n, kind, sc] = this.g.emit[e];
+      const life = kind ? 3.2 : 5.5;
+      for (let j = 0; j < n && slot < end; j++, slot++) {
+        if (a < 0.01) { fx.puff.off(slot); continue; }
+        const cyc = t / life + j / n + e * 0.37, id = Math.floor(cyc), age = cyc - id;
+        if (hash1(id * 7.31 + j * 1.3 + e * 5.7 + this.si * 11) > 0.35 + a * 0.65) { fx.puff.off(slot); continue; }
+        const tl = age * life, rise = (kind ? 0.32 : 0.5) * tl * (1 - 0.25 * age), drift = (kind ? 0.18 : 0.32) * tl;
+        const p = this.roofPt(ex + drift + Math.sin(tl * 1.7 + j) * 0.08 * sc, ey + rise * sc, ez + Math.sin(tl * 1.1 + j * 2) * 0.12 * sc);
+        const size = sc * (kind ? 0.28 + age * 0.75 : 0.4 + Math.sqrt(age) * 1.5);
+        const alpha = (kind ? 0.34 : 0.5) * Math.min(1, age / 0.1) * Math.pow(1 - age, 1.4) * (0.45 + 0.55 * a) * (night ? 1 : 0.85);
+        const c = this.fc;
+        if (night) { c.copy(kind ? FXC.steamN : FXC.smokeN); if (!kind) c.lerp(FXC.smokeWarm, 0.55 * (1 - smooth(0, 0.3, age))); }
+        else c.copy(kind ? FXC.steamD : FXC.smokeD);
+        fx.puff.set(slot, p.x, p.y, p.z, size, c, alpha, 2, 0, j * 0.9 + e, hash1(j + e * 13));
+      }
+    }
+    for (; slot < end; slot++) fx.puff.off(slot);
   }
 }

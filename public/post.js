@@ -1,6 +1,10 @@
 // Post stack for high quality: scene (MSAA, depth texture) -> GTAO at half resolution (normals rebuilt from depth, so
-// the scene is drawn once) -> soft bloom on emissives only (half resolution and below) -> one full-resolution pass
-// that multiplies the AO, adds the bloom, tone maps, grades and writes to the screen. Low quality never builds this: scene3d renders straight to the canvas with the same palette.
+// the scene is drawn once) -> glow (a dual-filter bloom: soft-knee bright pass at half resolution, five downsamples
+// to 1/64, tent upsamples added back level by level, the wide levels tinted toward lamp amber) -> one full-resolution
+// pass that multiplies the AO, adds the glow, tone maps, grades and writes to the screen. Low quality never builds
+// this: scene3d renders straight to the canvas with the same palette.
+// `pulse(hex, strength, seconds)` is a soft event glow (shift complete): a screen-blended edge wash plus a bloom
+// boost that rises in 0.2 s and decays; never white, never gold (the caller picks the colour).
 // The grade: shadows lifted toward dusk indigo, highlights warmed, a slight vignette, and a little dither so the
 // sky gradient never bands.
 // Block view adds a tilt-shift (the model-town photo look, docs/ART_BIBLE.md section 4): the scene is blurred at half
@@ -10,7 +14,6 @@
 
 import * as THREE from './vendor/three.module.js';
 import { GTAOPass } from './vendor/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from './vendor/addons/postprocessing/UnrealBloomPass.js';
 import { FullScreenQuad } from './vendor/addons/postprocessing/Pass.js';
 import { HorizontalTiltShiftShader } from './vendor/addons/shaders/HorizontalTiltShiftShader.js';
 import { VerticalTiltShiftShader } from './vendor/addons/shaders/VerticalTiltShiftShader.js';
@@ -36,6 +39,8 @@ const GradeShader = {
     tDiffuse: { value: null },
     tAO: { value: null },
     tBloom: { value: null },
+    uBloom: { value: 1 },
+    uPulse: { value: new THREE.Vector4(0, 0, 0, 0) }, // display-space rgb, amount
     uAO: { value: 1 },
     tDepth: { value: null },
     uAOTexel: { value: new THREE.Vector2(1, 1) },
@@ -60,7 +65,7 @@ const GradeShader = {
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
     precision highp float;
-    uniform sampler2D tDiffuse; uniform sampler2D tAO; uniform sampler2D tBloom; uniform float uAO;
+    uniform sampler2D tDiffuse; uniform sampler2D tAO; uniform sampler2D tBloom; uniform float uAO; uniform float uBloom; uniform vec4 uPulse;
     uniform sampler2D tDepth; uniform vec2 uAOTexel; uniform vec2 uNearFar;
     float linZ(vec2 uv) { float d = texture2D(tDepth, uv).x; float n = uNearFar.x, f = uNearFar.y; return n * f / (f - d * (f - n)); }
     // joint-bilateral upsample of the half-resolution AO: taps across a depth edge do not count, so no halo stairs
@@ -80,12 +85,13 @@ const GradeShader = {
     varying vec2 vUv;
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      if (uAO > 0.0) c.rgb *= mix(1.0, aoAt(vUv), uAO);
+      // AO with a slight curve: contact shadows under feet and props read at the default camera, open floor stays clean
+      if (uAO > 0.0) c.rgb *= mix(1.0, pow(aoAt(vUv), 1.35), uAO);
       if (uTilt > 0.0) {
         float tb = clamp(max(uBand.x - vUv.y, vUv.y - uBand.y) / uBand.z, 0.0, 1.0);
         c.rgb = mix(c.rgb, texture2D(tBlur, vUv).rgb, uTilt * smoothstep(0.0, 1.0, tb));
       }
-      c.rgb += texture2D(tBloom, vUv).rgb;
+      c.rgb += texture2D(tBloom, vUv).rgb * uBloom;
       #if defined( AGX_TONE_MAPPING )
         c.rgb = AgXToneMapping(c.rgb);
       #elif defined( NEUTRAL_TONE_MAPPING )
@@ -103,7 +109,10 @@ const GradeShader = {
       c.rgb = mix(c.rgb, max(c.rgb, uLift), uLiftAmt * sh) + uLift * 0.06 * sh;
       c.rgb = mix(c.rgb, c.rgb * uWarm, uWarmAmt * smoothstep(0.35, 0.95, l));
       vec2 d = vUv - 0.5;
-      c.rgb *= 1.0 - uVignette * smoothstep(0.1, 0.55, dot(d, d) * 2.0);
+      float r2 = dot(d, d) * 2.0;
+      c.rgb *= 1.0 - uVignette * smoothstep(0.1, 0.55, r2);
+      // event pulse: a screen-blended wash, strongest at the edges (a glow around the frame, never a flat flash)
+      if (uPulse.a > 0.0) c.rgb = 1.0 - (1.0 - c.rgb) * (1.0 - uPulse.rgb * uPulse.a * (0.1 + 0.9 * smoothstep(0.04, 0.6, r2)));
       // dither (1/255) against banding in the sky and the light pools
       float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
       c.rgb += (n - 0.5) / 255.0;
@@ -128,52 +137,112 @@ class HalfGTAO extends GTAOPass {
   }
 }
 
-// Unreal bloom that stops at its composited mip texture (half resolution): the grade pass adds it, instead of the
-// pass blending it back over the full-resolution scene.
-class SoftBloom extends UnrealBloomPass {
-  constructor(...args) {
-    super(...args);
-    // one NaN or overflowed (half float) pixel anywhere in the scene would smear across the whole frame through the
-    // blur mips and black it out: the bright pass drops NaNs and caps the input
-    const m = this.materialHighPassFilter, find = 'vec4 texel = texture2D( tDiffuse, vUv );';
-    if (m.fragmentShader.includes(find)) {
-      m.fragmentShader = m.fragmentShader.replace(find, find + '\n\t\t\ttexel =( texel.r == texel.r && texel.g == texel.g && texel.b == texel.b ) ? min( texel, vec4( 64.0 ) ) : vec4( 0.0 );');
-      m.needsUpdate = true;
-    }
+// Glow: a dual-filter bloom (Jimenez / Kawase style). Bright pass at half resolution with a soft knee on luminance
+// (4 bilinear taps = a 4x4 box, each tap keyed on its own; NaN dropped, overflow capped). The scene's emissives peak
+// near 1.0 linear (lantern glass, lit windows, clerestories) while lit plaster sits near 0.5, so the key is the scene
+// times `gain` (1.6) before the 0.9 threshold: lamps clear it, walls do not. Then five 5-tap downsamples (1/4 .. 1/64), then tent
+// upsamples added back into each level with additive blending, so the result in level 0 is the sum of blurs at six
+// scales: a tight core round every lamp plus a long soft tail. Levels 3 to 5 are tinted toward lamp amber (#ffc98a)
+// for a halation feel; screens keep their own colour in the tight levels. About 11 tiny passes, cheaper than the
+// UnrealBloomPass it replaces (21 passes, two of them full 9 to 11 tap blurs per level).
+const VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const BRIGHT = /* glsl */`
+  uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform vec4 uKnee; // threshold, knee, cap, gain
+  varying vec2 vUv;
+  // each tap is keyed on its own, so a lamp two pixels wide is not averaged away before the threshold sees it
+  vec3 tap(vec2 uv) {
+    vec3 c = texture2D(tDiffuse, uv).rgb;
+    if (!(c.r == c.r && c.g == c.g && c.b == c.b)) return vec3(0.0);
+    c = min(c * uKnee.w, vec3(uKnee.z));
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float s = clamp(l - uKnee.x + uKnee.y, 0.0, 2.0 * uKnee.y);
+    s = s * s / (4.0 * uKnee.y + 1e-4);
+    return c * (max(s, l - uKnee.x) / max(l, 1e-4));
   }
-  renderBloom(renderer, input) {
-    renderer.getClearColor(this._oldClearColor);
-    this._oldClearAlpha = renderer.getClearAlpha();
-    const oldAutoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    renderer.setClearColor(this.clearColor, 0);
-    this.highPassUniforms.tDiffuse.value = input;
-    this.highPassUniforms.luminosityThreshold.value = this.threshold;
-    this._fsQuad.material = this.materialHighPassFilter;
-    renderer.setRenderTarget(this.renderTargetBright);
-    renderer.clear();
-    this._fsQuad.render(renderer);
-    let inp = this.renderTargetBright;
-    for (let i = 0; i < this.nMips; i++) {
-      const m = this.separableBlurMaterials[i];
-      this._fsQuad.material = m;
-      m.uniforms.colorTexture.value = inp.texture;
-      m.uniforms.direction.value = UnrealBloomPass.BlurDirectionX;
-      renderer.setRenderTarget(this.renderTargetsHorizontal[i]); renderer.clear(); this._fsQuad.render(renderer);
-      m.uniforms.colorTexture.value = this.renderTargetsHorizontal[i].texture;
-      m.uniforms.direction.value = UnrealBloomPass.BlurDirectionY;
-      renderer.setRenderTarget(this.renderTargetsVertical[i]); renderer.clear(); this._fsQuad.render(renderer);
-      inp = this.renderTargetsVertical[i];
-    }
-    this._fsQuad.material = this.compositeMaterial;
-    this.compositeMaterial.uniforms.bloomStrength.value = this.strength;
-    this.compositeMaterial.uniforms.bloomRadius.value = this.radius;
-    this.compositeMaterial.uniforms.bloomTintColors.value = this.bloomTintColors;
-    renderer.setRenderTarget(this.renderTargetsHorizontal[0]); renderer.clear(); this._fsQuad.render(renderer);
-    renderer.setClearColor(this._oldClearColor, this._oldClearAlpha);
-    renderer.autoClear = oldAutoClear;
-    return this.renderTargetsHorizontal[0].texture;
+  void main() {
+    gl_FragColor = vec4(0.25 * (tap(vUv + uTexel * vec2(-1.0, -1.0)) + tap(vUv + uTexel * vec2(1.0, -1.0)) + tap(vUv + uTexel * vec2(-1.0, 1.0)) + tap(vUv + uTexel * vec2(1.0, 1.0))), 1.0);
+  }`;
+const DOWN = /* glsl */`
+  uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+  void main() {
+    vec3 c = texture2D(tSrc, vUv).rgb * 4.0;
+    c += texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb;
+    c += texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+    gl_FragColor = vec4(c / 8.0, 1.0);
+  }`;
+const UP = /* glsl */`
+  uniform sampler2D tSrc; uniform vec2 uTexel; uniform vec3 uTint; varying vec2 vUv;
+  void main() {
+    vec4 d = uTexel.xyxy * vec4(1.0, 1.0, -1.0, 0.0);
+    vec3 c = texture2D(tSrc, vUv - d.xy).rgb + 2.0 * texture2D(tSrc, vUv - d.wy).rgb + texture2D(tSrc, vUv - d.zy).rgb;
+    c += 2.0 * texture2D(tSrc, vUv + d.zw).rgb + 4.0 * texture2D(tSrc, vUv).rgb + 2.0 * texture2D(tSrc, vUv + d.xw).rgb;
+    c += texture2D(tSrc, vUv + d.zy).rgb + 2.0 * texture2D(tSrc, vUv + d.wy).rgb + texture2D(tSrc, vUv + d.xy).rgb;
+    gl_FragColor = vec4(c * (uTint / 16.0), 1.0);
+  }`;
+const LEVELS = 6; // half resolution, then 1/4 .. 1/64
+const GLOW_GAIN = 5; // maps the UnrealBloom-era strength (0.65 at night) onto the normalised sum of six levels
+const HALATION = [1, 0.79, 0.54]; // #ffc98a in display space; applied in linear below, luminance-normalised
+
+class Glow {
+  constructor() {
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.rts = Array.from({ length: LEVELS }, rt);
+    const mat = (fragmentShader, uniforms, o = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false, ...o });
+    this.bright = mat(BRIGHT, { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2() }, uKnee: { value: new THREE.Vector4(0.9, 0.2, 48, 1.6) } });
+    this.down = mat(DOWN, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() } });
+    this.up = mat(UP, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uTint: { value: new THREE.Vector3(1, 1, 1) } },
+      { transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+    this.quad = new FullScreenQuad(this.bright);
+    this.threshold = 0.9; this.knee = 0.2; this.gain = 1.6; this.radius = 0.5; this.warmth = 0.55;
+    this.tints = Array.from({ length: LEVELS }, () => new THREE.Vector3(1, 1, 1));
+    this.norm = 1;
+    this.sizes = [];
+    this.setShape();
   }
+  // radius 0..1 shapes the tail (how much of each wider level is added back); warmth tints the wide levels
+  setShape(radius = this.radius, warmth = this.warmth) {
+    this.radius = radius; this.warmth = warmth;
+    const warm = HALATION.map((v) => Math.pow(v, 2.2));
+    const wl = 0.2126 * warm[0] + 0.7152 * warm[1] + 0.0722 * warm[2];
+    let total = 1, chain = 1;
+    for (let i = 1; i < LEVELS; i++) {
+      const w = 0.55 + 0.5 * radius - 0.04 * i; // each wider level a little fainter: core plus a long soft tail
+      const k = warmth * Math.min(1, Math.max(0, (i - 1) / 3)); // tight levels keep the source colour
+      this.tints[i].set(...warm.map((v) => w * (1 - k + k * v / wl)));
+      chain *= w; total += chain;
+    }
+    this.norm = 1 / total;
+  }
+  setSize(W, H) {
+    let w = Math.max(1, Math.round(W / 2)), h = Math.max(1, Math.round(H / 2));
+    this.sizes = [];
+    for (const r of this.rts) { r.setSize(w, h); this.sizes.push([w, h]); w = Math.max(1, Math.round(w / 2)); h = Math.max(1, Math.round(h / 2)); }
+    this.srcW = W; this.srcH = H;
+  }
+  render(r, input) {
+    const oldAuto = r.autoClear;
+    r.autoClear = false;
+    const q = this.quad, b = this.bright.uniforms;
+    b.tDiffuse.value = input; b.uTexel.value.set(1 / this.srcW, 1 / this.srcH);
+    b.uKnee.value.set(this.threshold, this.knee, 48, this.gain);
+    q.material = this.bright; r.setRenderTarget(this.rts[0]); q.render(r);
+    q.material = this.down;
+    for (let i = 1; i < LEVELS; i++) {
+      const [sw, sh] = this.sizes[i - 1];
+      this.down.uniforms.tSrc.value = this.rts[i - 1].texture; this.down.uniforms.uTexel.value.set(1 / sw, 1 / sh);
+      r.setRenderTarget(this.rts[i]); q.render(r);
+    }
+    q.material = this.up;
+    for (let i = LEVELS - 1; i > 0; i--) {
+      const [sw, sh] = this.sizes[i];
+      this.up.uniforms.tSrc.value = this.rts[i].texture; this.up.uniforms.uTexel.value.set(1 / sw, 1 / sh);
+      this.up.uniforms.uTint.value.copy(this.tints[i]);
+      r.setRenderTarget(this.rts[i - 1]); q.render(r);
+    }
+    r.autoClear = oldAuto;
+    return this.rts[0].texture;
+  }
+  dispose() { for (const t of this.rts) t.dispose(); this.bright.dispose(); this.down.dispose(); this.up.dispose(); }
 }
 
 export class Post {
@@ -185,9 +254,11 @@ export class Post {
     depthTexture.type = THREE.UnsignedIntType;
     this.sceneRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture });
     this.gtao = new HalfGTAO(scene, camera, 1, 1, { depthTexture });
-    this.gtao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1.6, thickness: 1.2, scale: 1.1, samples: 8, distanceFallOff: 1.0, screenSpaceRadius: false });
+    this.gtao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.6, thickness: 1.2, scale: 1.2, samples: 8, distanceFallOff: 1.0, screenSpaceRadius: false });
     this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1.5, rings: 2, samples: 8 });
-    this.bloom = new SoftBloom(new THREE.Vector2(256, 256), 0.5, 0.55, 1.0);
+    this.bloom = new Glow();
+    this.bloomStrength = 0.5;
+    this.pulseState = null;
     this.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     this.white.needsUpdate = true;
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
@@ -223,9 +294,16 @@ export class Post {
   }
   // focus band in screen fractions from the bottom (lo, hi) and the ramp to full blur outside it
   setBand(lo, hi, ramp) { this.band.set(lo, hi, ramp); }
-  // theme knobs: { bloom: [strength, radius, threshold], lift, warm, ao, sat, contrast, vignette }
+  // theme knobs: { bloom: [strength, radius, threshold], lift, warm, ao, sat, contrast, vignette }. The glow keeps
+  // the UnrealBloom-era numbers: strength 0.65 / radius 0.45 / threshold 0.9 at night reads as lamps with soft halos;
+  // day's threshold 1.7 leaves only the sun glints. Optional extras: glowKnee, glowWarmth.
   setLook(o) {
-    if (o.bloom) { this.bloom.strength = o.bloom[0]; this.bloom.radius = o.bloom[1]; this.bloom.threshold = o.bloom[2]; }
+    if (o.bloom) {
+      this.bloomStrength = o.bloom[0];
+      this.bloom.threshold = o.bloom[2];
+      this.bloom.knee = o.glowKnee ?? 0.2;
+      this.bloom.setShape(o.bloom[1], o.glowWarmth ?? (o.bloom[2] < 1.2 ? 0.55 : 0.2));
+    }
     const u = this.grade.uniforms;
     if (o.lift != null) u.uLiftAmt.value = o.lift;
     if (o.warm != null) u.uWarmAmt.value = o.warm;
@@ -233,6 +311,25 @@ export class Post {
     if (o.vignette != null) u.uVignette.value = o.vignette;
     u.uContrast.value = o.contrast ?? 1;
     if (o.ao != null) this.aoLook = o.ao;
+  }
+  // A soft glow for an event (shift complete): colour as a hex number or '#rrggbb', strength 0..1 (0.25 is
+  // plenty), seconds to decay. Bad input is ignored, never thrown.
+  pulse(color, strength = 0.25, seconds = 1.6) {
+    try {
+      const hex = typeof color === 'string' ? parseInt(color.replace('#', ''), 16) : +color;
+      if (!Number.isFinite(hex)) return;
+      const s = Math.min(1, Math.max(0, +strength || 0)), d = Math.min(8, Math.max(0.2, +seconds || 1.6));
+      if (!s) return;
+      this.pulseState = { r: ((hex >> 16) & 255) / 255, g: ((hex >> 8) & 255) / 255, b: (hex & 255) / 255, s, d, t0: performance.now() };
+    } catch { /* never let a decorative call break the frame */ }
+  }
+  pulseAmount() {
+    const p = this.pulseState;
+    if (!p) return 0;
+    const t = (performance.now() - p.t0) / 1000;
+    if (t >= p.d) { this.pulseState = null; return 0; }
+    const rise = Math.min(1, t / 0.2), fall = 1 - Math.max(0, t - 0.2) / Math.max(0.01, p.d - 0.2);
+    return p.s * rise * rise * (3 - 2 * rise) * fall * fall;
   }
   render() {
     const r = this.renderer, u = this.grade.uniforms;
@@ -251,7 +348,11 @@ export class Post {
     u.tDepth.value = this.sceneRT.depthTexture;
     u.uNearFar.value.set(this.camera.near, this.camera.far);
     u.tAO.value = ao ? this.gtao.renderAO(r) : this.white;
-    u.tBloom.value = this.bloom.strength > 0 ? this.bloom.renderBloom(r, this.sceneRT.texture) : this.black;
+    const pa = this.pulseAmount(), ps = this.pulseState;
+    u.uPulse.value.set(ps ? ps.r : 0, ps ? ps.g : 0, ps ? ps.b : 0, pa);
+    const bs = this.bloomStrength * (1 + 1.2 * pa);
+    u.uBloom.value = bs * this.bloom.norm * GLOW_GAIN;
+    u.tBloom.value = bs > 0 ? this.bloom.render(r, this.sceneRT.texture) : this.black;
     u.tDiffuse.value = this.sceneRT.texture;
     u.uTilt.value = this.tilt;
     if (this.tilt > 0.001) {

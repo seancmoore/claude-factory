@@ -71,7 +71,7 @@ Saturation ceiling: no surface (excluding status lights, screens and axolotl ski
   decals under every prop and every axolotl (soft radial blob, multiply). Objects must look like they sit *on* the
   floor.
 - **Post stack (high quality only):** render -> AO -> soft bloom (threshold high, only emissives, lamps and screens
-  bloom) -> colour grade (lift shadows toward `#1f1a3a`, warm the highlights, slight vignette 0.15) -> output.
+  bloom; the glow recipe and its targets are in section 4c) -> colour grade (lift shadows toward `#1f1a3a`, warm the highlights, slight vignette 0.15) -> output.
   Block view adds a gentle tilt-shift (section 4a). Bloom threshold 0.9 at night: lamps, headlights and lit windows
   glow, the far city does not haze over. Any NaN or overflowed pixel is dropped before the bloom. Low quality: no
   post, no tilt-shift, same palette.
@@ -159,6 +159,52 @@ the tape and the sheet's shadow (`style.css` `.sheet2d`); the canvas is the shee
 - **Sharpness:** the static drawing is re-rendered for the current zoom and device pixel ratio about 120 ms after
   the camera stops (the cached whole-sheet bitmap is only shown while it moves), and drawn 1:1 on whole device
   pixels. The view keeps DPR 2 unless it runs under 30 fps for 3 s without stalls.
+
+## 4c. Juice and motion (visual round 7)
+
+The floor should feel alive and rewarding without ever getting loud: small, soft, warm moments that read at a glance.
+Everything here is decoration on top of the sim (it never changes a walk, a spot or a timing) and every piece is
+switched off by `prefers-reduced-motion`.
+
+- **Particles are sprites.** Sparks, dust, steam and confetti are camera-facing soft sprites (round, blurred edge,
+  additive or alpha, one instanced draw per kind), never little boxes or spheres. Few and short-lived: a burst is
+  under 30 sprites and gone in about a second.
+- **Arcs are comet ribbons.** A hand-off (report, sub-hire) flies as a parcel with a tapering ribbon tail that fades
+  along its length (a soft gradient, no hard end), in the sender's colour pushed toward cream; it lands with a small
+  squash and a puff, never a flash.
+- **Story moments** are one beat each, in this order of loudness: hire (spawn pop at the door), report delivered
+  (parcel arc into the inbox), shift complete (Foreman cheer, soft glow, toast). Errors are a gentle droop and a
+  peach tint, never red flashing.
+- **Beacons and smoke.** A closed building's status lamp glows softly (bloom does the halo; the lamp itself stays a
+  small sphere); chimney smoke is a few large soft sprites that rise, widen and fade into the haze.
+- **Lid lift.** Opening a building lifts its roof and fades it with an ease-in-out over about 0.8 s; the interior
+  lights warm up as it opens. Closing reverses it.
+- **Bloom targets.** The glow (post.js) keys on the scene times 1.6 against a 0.9 luminance threshold with a 0.2 knee,
+  because the emissives peak near 1.0 linear: anything meant to glow (lantern glass, lit windows, clerestories,
+  headlights, screens, beacons) should reach at least 0.8 linear luminance at night; lit plaster, floors, the sky
+  and the far city must stay under about 0.5, or they haze over. The glow is six levels (half resolution down to
+  1/64) summed, the wide levels tinted toward lamp amber `#ffc98a` for halation; screens keep their colour in the
+  tight levels. Day: threshold 1.7, so only true highlights glow. Tone mapping stays AgX at night (judged on pixels
+  in round 7: Neutral at night is about 25 % darker and pushes the room tints toward candy) and Neutral by day.
+- **Event glow.** `post.pulse(hex, strength, seconds)`: a screen-blended wash strongest at the frame edges plus a
+  short bloom boost, rising in 0.2 s and decaying. Shift complete is lavender-cream `#e6dcf6` at 0.24 for 2.2 s, a
+  failure peach `#f3c0a0` at 0.14. Never white, never gold. The Blueprint and low quality get the same wash in CSS.
+- **Chrome motion** (HTML, on top of section 7's rules):
+  - Numbers count up over about 300 ms (eased, tabular figures, text only, no reflow); going down snaps.
+  - Crew cards slide in from 14 px right with a fade, 40 ms apart when several arrive together. When a worker
+    finishes, the tick draws itself on (a stroked path), the card's tool strip fills in green and glows once, and
+    the card keeps its place for 1.5 s before it folds into the done list.
+  - Feed cards (hires, reports, the answer, saves) enter like sheets: fade, 8 px rise, scale from 0.98, 220 ms. A
+    hire joining a group card pops its portrait into the stack.
+  - Shift complete: a calm toast with the Foreman's portrait rises from the composer ("Shift done in 1:01 ·
+    11 reports · 49 tool calls"), springs in, auto-hides after 5 s, dismissable. Lavender tint, or peach for a
+    failure. No gold (the gold rule still holds: only Start shift is a gold button).
+  - Building chips: a running dot breathes on one shared 2.4 s clock (re-rendering a chip does not restart it); a
+    status change sends one soft ring out of the dot in the status colour.
+  - Segmented controls: one pill slides between segments on a soft spring (260 ms), never a jump.
+  - Sheets spring in (220 ms, about 4 % overshoot, `--spring`) and fade out in 150 ms.
+- **Sound** matches the visuals and stays off by default: the spawn pop, the parcel whoosh with a landing tick, and
+  a gentle major 6th arpeggio (C E G A over a low C) for shift complete.
 
 ## 5. Shape language
 
@@ -315,3 +361,7 @@ harder to read, and tests are green.
 - 2026-12-15 round 6 (WS1): new section 4b (Blueprint): the 2D view became an architectural drawing (cyanotype
   night sheet, cream vellum day sheet, poché walls, plan-symbol furniture, title block, top-down axolotl tokens, a
   site plan for the block view); the canvas Station key is gone.
+- 2026-12-15 round 7 (WS3): new section 4c (juice and motion: sprite particles, comet-ribbon arcs, story moments,
+  beacons and smoke, lid lift, bloom targets, the event glow, chrome motion, sound). The bloom is now a six-level
+  dual-filter glow with a soft knee and amber halation; AO got a slight curve so contact shadows read; AgX stays the
+  night tone mapping after a pixel comparison with Neutral.

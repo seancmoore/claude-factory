@@ -49,9 +49,11 @@ function statusWord(s) {
 }
 function statusHtml(s, tag = 'span') {
   const w = statusWord(s);
-  const mark = w.cls === 'done' ? icon('check') : w.cls === 'failed' ? icon('x-circle') : '<i></i>';
+  const mark = w.cls === 'done' ? CHECK_SVG : w.cls === 'failed' ? icon('x-circle') : '<i></i>';
   return `<${tag} class="wst ${w.cls}">${mark}${esc(w.word)}</${tag}>`;
 }
+// the done tick is an inline path (not the sprite) so a crew card can draw it on when the worker finishes
+const CHECK_SVG = '<svg class="ic chk" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 8.6l3 2.9 6.2-6.6"/></svg>';
 const reduceMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- state ----------
@@ -160,11 +162,111 @@ function setView(v) {
   viewShown = true;
   if (scene3d) scene3d.setActive(v === '3d');
   scene2d.setActive(v === '2d');
-  for (const b of $('viewSeg').children) b.classList.toggle('on', b.dataset.v === v);
+  for (const b of $('viewSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === v);
+  placeSegPill($('viewSeg'));
   $('rotL').classList.toggle('hidden', v !== '3d');
   $('rotR').classList.toggle('hidden', v !== '3d');
 }
 const activeScene = () => (view === '3d' && scene3d ? scene3d : scene2d);
+// A segmented control's active pill is one element that slides between the segments (style.css .seg-pill).
+function placeSegPill(seg) {
+  if (!seg) return;
+  let pill = seg.querySelector('.seg-pill');
+  if (!pill) { pill = document.createElement('span'); pill.className = 'seg-pill'; pill.setAttribute('aria-hidden', 'true'); seg.prepend(pill); seg.classList.add('has-pill'); }
+  const on = seg.querySelector('button.on');
+  if (!on || !on.offsetWidth) return;
+  const first = !pill.style.width;
+  if (first) pill.style.transition = 'none';
+  pill.style.width = on.offsetWidth + 'px';
+  pill.style.transform = `translateX(${on.offsetLeft}px)`;
+  if (first) { void pill.offsetWidth; pill.style.transition = ''; }
+}
+window.addEventListener('resize', () => placeSegPill($('viewSeg')));
+if (document.fonts) document.fonts.ready.then(() => placeSegPill($('viewSeg')));
+
+// Sheets (Hiring hall, Shift log) spring in (style.css) and fade out in 150 ms before they are hidden.
+const sheetTimers = new WeakMap();
+function showSheet(el) { clearTimeout(sheetTimers.get(el)); el.classList.remove('leaving', 'hidden'); }
+function hideSheet(el) {
+  if (el.classList.contains('hidden')) return;
+  clearTimeout(sheetTimers.get(el));
+  if (reduceMotion()) { el.classList.add('hidden'); return; }
+  el.classList.add('leaving');
+  sheetTimers.set(el, setTimeout(() => { el.classList.add('hidden'); el.classList.remove('leaving'); }, 150));
+}
+const sheetOpen = (el) => !el.classList.contains('hidden') && !el.classList.contains('leaving');
+
+// The stat numbers count up (about 300 ms, eased) instead of jumping: one rAF per stat while it moves, text only,
+// tabular figures, so nothing reflows. Going down (a new shift) snaps.
+const ticks = new Map(); // element -> { key, shown, to }
+function tickText(el, nums, fmt) {
+  const key = nums.join(',');
+  const cur = ticks.get(el);
+  if (cur && cur.key === key) return;
+  const from = cur ? cur.shown : null;
+  if (!from || from.length !== nums.length || nums.some((n, i) => n < from[i]) || S.instant || reduceMotion() || document.hidden) {
+    ticks.set(el, { key, shown: nums.slice(), to: nums });
+    el.textContent = fmt(nums);
+    return;
+  }
+  const st = { key, shown: from.slice(), to: nums, t0: performance.now(), from: from.slice() };
+  ticks.set(el, st);
+  const step = (now) => {
+    if (ticks.get(el) !== st) return;
+    const u = Math.min(1, (now - st.t0) / 300), e = 1 - Math.pow(1 - u, 3);
+    st.shown = st.from.map((f, i) => f + (st.to[i] - f) * e);
+    el.textContent = fmt(u < 1 ? st.shown.map(Math.round) : st.to);
+    if (u < 1) requestAnimationFrame(step); else st.shown = st.to.slice();
+  };
+  requestAnimationFrame(step);
+}
+
+// Event glow (post.js pulse) on the 3D floor; the Blueprint and low quality get the same wash in CSS (#floor .pulse).
+function floorPulse(hex, strength, seconds) {
+  if (S.instant || reduceMotion()) return;
+  const p = view === '3d' && scene3d && scene3d.post;
+  if (p && typeof p.pulse === 'function') { p.pulse(hex, strength, seconds); return; }
+  const fl = $('floor');
+  let el = fl.querySelector(':scope > .pulse');
+  if (!el) { el = document.createElement('div'); el.className = 'pulse'; el.setAttribute('aria-hidden', 'true'); fl.appendChild(el); }
+  el.style.setProperty('--pc', hex);
+  el.style.setProperty('--ps', String(Math.min(1, strength * 2.4)));
+  el.style.animationDuration = seconds + 's';
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+}
+
+// Shift complete: a calm card rises from the composer with the Foreman's portrait, then leaves after 5 s.
+let toastTimer = 0;
+function shiftToast(title, sub, bad) {
+  if (S.instant) return;
+  const t = $('toast');
+  t.classList.toggle('bad', !!bad);
+  t.innerHTML = `<canvas class="av tst" ${FOREMAN_LOOK}></canvas><span class="tt"><b>${esc(title)}</b><span>${esc(sub)}</span></span><button type="button" class="icon small" aria-label="Dismiss">${icon('close')}</button>`;
+  if (bad) t.querySelector('canvas').dataset.face = 'sad';
+  paintAvatars(t);
+  t.querySelector('button').onclick = hideToast;
+  clearTimeout(toastTimer);
+  t.classList.remove('hidden', 'out');
+  t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
+  toastTimer = setTimeout(hideToast, 5000);
+}
+function hideToast() {
+  const t = $('toast');
+  clearTimeout(toastTimer);
+  if (t.classList.contains('hidden')) return;
+  t.classList.add('out');
+  toastTimer = setTimeout(() => t.classList.add('hidden'), reduceMotion() ? 0 : 200);
+}
+function shiftDone(ok, how) {
+  if (S.instant || S.toasted) return;
+  S.toasted = true;
+  const st = S.stats || freshStats();
+  const ms = st.durationMs || ((st.endAt || Date.now()) - (st.startAt || Date.now()));
+  const reports = S.order.filter((id) => S.workers.get(id).status === 'completed').length;
+  const sub = [`${reports} ${reports === 1 ? 'report' : 'reports'}`, `${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`].join(' · ');
+  if (ok) { shiftToast(`${how} in ${fmtDur(ms)}`, sub); floorPulse('#e6dcf6', 0.24, 2.2); cue('done'); }
+  else { shiftToast(how, sub, true); floorPulse('#f3c0a0', 0.14, 1.8); }
+}
 
 // ---------- sound (off by default; the synth and its tuning tables live in sound.js) ----------
 const sound = createSound({ on: store.get('sound', false), volume: store.get('volume', 0.5) });
@@ -495,6 +597,7 @@ function panelApply(tr, ev) {
       if (ev.demo) logSys('Demo shift: scripted events, no tokens used.');
       if (ev.hires && ev.hires.length) logSys(`Saved crew on call: ${ev.hires.map((id) => (S.crewSnap.find((c) => c.id === id) || { name: id }).name).join(', ')}`);
       S.foreman.orders++;
+      S.toasted = false;
       cue('order'); cue('whoosh');
       break;
     case 'job.message':
@@ -506,6 +609,7 @@ function panelApply(tr, ev) {
       if (S.meta) S.meta.status = 'running';
       S.paused = null;
       S.foreman.orders++;
+      S.toasted = false;
       cue('order'); cue('whoosh');
       break;
     case 'job.status':
@@ -562,7 +666,7 @@ function panelApply(tr, ev) {
       const w = {
         id: ev.workerId, name: id.name, color: id.color, morph: id.morph, hat: id.hat, title: id.title, hire: !!hire, type: ev.type, description: ev.description, prompt: ev.prompt, background: ev.background,
         parent: ev.parentWorker, status: 'working', activity: 'Clocking in', tools: [], notes: [], report: '', summary: '',
-        tokens: 0, toolUses: 0, startT: ev.t, endT: null, byStation: {}, model: ev.model, usage: [],
+        tokens: 0, toolUses: 0, startT: ev.t, endT: null, byStation: {}, model: ev.model, usage: [], quiet: !!S.instant,
       };
       S.workers.set(w.id, w);
       S.order.push(w.id);
@@ -628,6 +732,8 @@ function panelApply(tr, ev) {
       if (!w || w.endT != null) break;
       w.status = ev.status || 'completed';
       w.endT = ev.t;
+      w.doneFx = !S.instant;
+      w.fxUntil = S.instant ? 0 : performance.now() + 1500;
       if (ev.summary) w.summary = ev.summary;
       if (ev.tokens != null) w.tokens = ev.tokens;
       if (ev.toolUses != null) w.toolUses = ev.toolUses;
@@ -688,7 +794,9 @@ function panelApply(tr, ev) {
         logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${FOREMAN_MINI}<span class="who-t"><b>${esc(title)}</b>${sub}</span></div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
       }
       $('btnCopyResult').disabled = !S.finalText;
-      if (ev.isError) cue('error'); else if (!ev.limitHit) { cue('whoosh'); cue('chord'); }
+      // a finished turn: the whoosh, then shiftDone() below plays the 'done' chime (the old 'chord' when there is no toast)
+      if (ev.isError) cue('error'); else if (!ev.limitHit) { cue('whoosh'); if (S.toasted) cue('chord'); }
+      if (!ev.limitHit) shiftDone(!ev.isError, ev.isError ? 'Turn ended with an error' : S.meta?.demo ? 'Shift done' : 'Answer ready');
       break;
     }
     case 'crew.saved': {
@@ -728,6 +836,8 @@ function panelApply(tr, ev) {
       if (ev.status === 'stopped') logSys('Shift stopped by you.');
       if (ev.status === 'interrupted') logSys('Shift was interrupted.');
       if (ev.status === 'done') logSys('Shift closed.');
+      if (ev.status === 'done') shiftDone(true, 'Shift done');
+      else if (ev.status === 'failed' || ev.status === 'interrupted') shiftDone(false, ev.status === 'failed' ? 'Shift failed' : 'Shift was interrupted');
       break;
     default:
       break;
@@ -789,7 +899,7 @@ function logHire(w, parent, hire) {
   const n = g.ids.length;
   const stack = g.el.querySelector('.hg-stack');
   if (n <= STACK_MAX) {
-    stack.insertAdjacentHTML('beforeend', `<canvas class="av hs" ${avAttrs(w, 'working')}></canvas>`);
+    stack.insertAdjacentHTML('beforeend', `<canvas class="av hs${S.instant || n === 1 ? '' : ' pop'}" ${avAttrs(w, 'working')}></canvas>`);
     paintAvatars(wrapOne(stack.lastElementChild));
   } else {
     let more = stack.querySelector('em');
@@ -868,10 +978,10 @@ function markDirty() {
 
 function renderPanels() {
   const working = S.order.filter((id) => S.workers.get(id).status === 'working').length;
-  $('stWorkers').textContent = S.order.length ? `${working}/${S.order.length}` : '0';
+  tickText($('stWorkers'), [working, S.order.length], ([a, b]) => (b ? `${a}/${b}` : '0'));
   const st = S.stats || freshStats();
-  $('stTools').textContent = fmtNum(st.tools);
-  $('stTokens').textContent = fmtNum(st.tokensOut + sumWorkerTokens());
+  tickText($('stTools'), [st.tools], ([n]) => fmtNum(n));
+  tickText($('stTokens'), [st.tokensOut + sumWorkerTokens()], ([n]) => fmtNum(n));
   const live = S.meta && !S.ended && S.meta.status === 'running';
   if (S.meta?.demo) $('stCost').textContent = 'demo';
   else if (st.cost != null && !live) $('stCost').textContent = '$' + st.cost.toFixed(2);
@@ -902,17 +1012,23 @@ function renderPanels() {
 
 // The building switch: one chip per building (status light, shift, how many are on its floor) and the block
 // view. Shown over both the 3D floor and the blueprint.
+const chipSeen = []; // building -> { status, rip (ms timestamp until which the ripple class stays) }
 function renderBuildings() {
   syncBuildings();
   const vb = viewedBuilding();
+  const now = performance.now();
   let html = '';
   for (let b = 0; b < BUILDINGS; b++) {
     const info = buildingInfo(b), free = info.status === 'free';
+    const seen = chipSeen[b] || (chipSeen[b] = { status: info.status, rip: 0 });
+    if (seen.status !== info.status) { if (!S.instant && !reduceMotion()) seen.rip = now + 900; seen.status = info.status; }
+    const rip = seen.rip > now ? ' rip' : '';
     const tip = free ? `Building ${b + 1} is free. Click to start a new shift here.` : `Building ${b + 1}: ${info.title}${info.replay ? ' (replay)' : ''}`;
-    html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}"></i><b>${b + 1}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : `<em title="On the floor">${onFloor(b)}</em>`}</button>`;
+    html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}${rip}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}"></i><b>${b + 1}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : `<em title="On the floor">${onFloor(b)}</em>`}</button>`;
   }
   html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="Zoom out to the whole block (B)">Block</button>`;
-  setHTML($('bldgBar'), html);
+  // a rebuilt chip restarts its CSS animation: put each breathing dot back on the shared 2.4 s clock
+  if (setHTML($('bldgBar'), html)) for (const i of $('bldgBar').querySelectorAll('.bc > i.running')) i.style.animationDelay = `-${(now % 2400) / 1000}s`;
   // A viewed shift without a building: say why the floor is not showing it.
   const tr = viewedTrack();
   let note = '';
@@ -955,9 +1071,12 @@ function renderRoster(working, st) {
   if (!rosterCards.size) setHTML(roster, '');
   for (const [id, c] of rosterCards) if (!S.workers.has(id)) { c.el.remove(); rosterCards.delete(id); }
   const showCost = !S.meta?.demo;
-  const rank = (id) => (S.workers.get(id).status === 'working' ? 0 : 1);
+  // a card in its done moment keeps its place until the moment is over (then it folds and moves down)
+  const nowMs = performance.now();
+  const rank = (id) => { const w = S.workers.get(id); return w.status === 'working' || (w.fxUntil || 0) > nowMs ? 0 : 1; };
   const sorted = [...S.order].sort((a, b) => rank(a) - rank(b) || (rank(a) ? (S.workers.get(b).endT ?? 0) - (S.workers.get(a).endT ?? 0) : 0));
-  let prev = null;
+  let prev = null, entering = 0;
+  const calm = reduceMotion();
   for (const id of sorted) {
     const w = S.workers.get(id);
     let c = rosterCards.get(id);
@@ -968,6 +1087,21 @@ function renderRoster(working, st) {
       el.innerHTML = '<div style="display:contents"></div><div style="display:contents"></div>';
       c = { el, headEl: el.children[0], bodyEl: el.children[1], timeEl: null, time: null, cls: null };
       rosterCards.set(id, c);
+      // hired just now (not replayed history): slide and fade in, 40 ms after the card before it
+      if (!w.quiet && !calm) {
+        el.dataset.fx = 'enter';
+        el.style.setProperty('--fx-d', Math.min(entering++, 8) * 40 + 'ms');
+        el.addEventListener('animationend', () => { if (el.dataset.fx === 'enter') delete el.dataset.fx; }, { once: true });
+      }
+    }
+    // finished just now: the tick draws itself and the tool strip fills and glows once, before the card folds
+    if (w.doneFx) {
+      w.doneFx = false;
+      if (!calm) {
+        c.el.dataset.fx = 'done';
+        clearTimeout(c.fxTimer);
+        c.fxTimer = setTimeout(() => { if (c.el.dataset.fx === 'done') delete c.el.dataset.fx; markDirty(); }, 1500);
+      }
     }
     const cls = `wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}`;
     if (c.cls !== cls) { c.el.className = cls; c.cls = cls; }
@@ -1235,7 +1369,7 @@ function connect() {
     // The first hello seats the shifts that are already running (their history is fetched only now, with the
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
-    if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); if (!$('hall').classList.contains('hidden') && !hall.dirty) renderHall(); }
+    if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); if (sheetOpen($('hall')) && !hall.dirty) renderHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
   es.onerror = () => { /* EventSource retries on its own */ };
@@ -1567,8 +1701,8 @@ $('shiftList').addEventListener('keydown', (e) => {
   shiftAction(e.target.dataset.go, e.target.dataset.id);
 });
 function alertInline(err) { logEntry('err', esc(err.message)); }
-function openShifts() { $('shifts').classList.remove('hidden'); renderShifts(); }
-function closeShifts() { $('shifts').classList.add('hidden'); }
+function openShifts() { showSheet($('shifts')); renderShifts(); }
+function closeShifts() { hideSheet($('shifts')); }
 $('btnShifts').onclick = openShifts;
 $('shiftsClose').onclick = closeShifts;
 $('shifts').addEventListener('click', (e) => { if (e.target.id === 'shifts') closeShifts(); });
@@ -1669,7 +1803,7 @@ const hall = { tab: 'factories', profileId: null, hireId: null, draft: null, dir
 function openHall(tab, o = {}) {
   hall.tab = tab || hall.tab;
   if (o.draft) { hall.hireId = '__new'; hall.draft = blankHire(o.draft); hall.dirty = true; }
-  $('hall').classList.remove('hidden');
+  showSheet($('hall'));
   renderHall();
 }
 // Every way out of the Hiring hall (✕, Esc, backdrop) comes through here. Switching tabs and picking another row
@@ -1677,7 +1811,7 @@ function openHall(tab, o = {}) {
 function closeHall() {
   if (hall.dirty && !confirmDiscard('close')) return;
   hall.dirty = false; hall.draft = null; hall.draftProfile = null; hall.warned = false;
-  $('hall').classList.add('hidden');
+  hideSheet($('hall'));
 }
 // First attempt with unsaved edits shows a warning and stays open; a second attempt discards them.
 function confirmDiscard(how) {
@@ -1829,7 +1963,7 @@ function renderFactories(body) {
 }
 function askForemanToBuild(kind) {
   hall.dirty = false;
-  $('hall').classList.add('hidden');
+  hideSheet($('hall'));
   const p = $('prompt');
   p.value = kind === 'worker'
     ? 'Build me a reusable worker I can rehire for: '
@@ -2052,8 +2186,8 @@ function togglePerf() {
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
   if (e.key === 'Escape') {
-    if (!$('hall').classList.contains('hidden')) closeHall();
-    else if (!$('shifts').classList.contains('hidden')) closeShifts();
+    if (sheetOpen($('hall'))) closeHall();
+    else if (sheetOpen($('shifts'))) closeShifts();
     else selectWorker(null);
   }
   if (typing) return;

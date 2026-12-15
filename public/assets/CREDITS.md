@@ -84,3 +84,11 @@ are built in code too, with no asset files.
 Prepared outside the repo with local cf-tools scripts (`scripts/hdr2jpg.cjs`, `scripts/sky-ws3.cjs`). Also looked at
 and not shipped: Poly Haven `qwantani_dusk_2_puresky` and `belfast_sunset_puresky` (CC0).
 
+
+## Floor effects atlas (visual round 7)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `assets/fx/fx-atlas.webp` (256 x 256, 4 x 4 cells of 64 px, 13 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. Soft glow, four-point star, paper page, steam puff, spark streak, ring, confetti rectangle, storm cloud, check mark, dot, confetti disc, eight-ray sparkle, door-glow sweep, drawn in code in a headless Chrome canvas by a local cf-tools script. Used by `fx.js`. |
+
+Visual round 7 block view beacons, smoke and window life, and the new bloom are drawn in code, with no asset files.

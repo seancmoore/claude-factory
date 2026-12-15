@@ -46,6 +46,8 @@
       </div>
       <div class="log" id="log"></div>
       <form class="composer" id="composer">
+        <!-- shift complete: rises from the composer over the end of the log (app.js shiftToast) -->
+        <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
         <div class="resume hidden" id="resumeRow">
           <label><input type="checkbox" id="optResume"> Continue this session <span class="muted" id="resumeHint"></span></label>
         </div>

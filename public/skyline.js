@@ -30,16 +30,18 @@ const rowAt = (m) => HROW - m * PXM; // canvas row m meters above the horizon
 const PALETTES = {
   night: {
     sky: [['#3a2f55', 0], ['#2a2448', 4], ['#211c3c', 10], ['#191630', 22], ['#141128', 45], ['#100d20', 90]],
-    glow: [255, 176, 128, 0.24], stars: 150, moon: '#f6ead2',
+    glow: [255, 176, 128, 0.24], stars: 40, moon: '#f8eedb',
     far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.07, 0.1, 0.12],
     haze: { far: [0.86, 0.46], mid: [0.76, 0.3], near: [0.66, 0.2], win: 0.25 },
-    clouds: { cool: [70, 60, 104], warm: [232, 160, 132], alpha: 0.62 },
+    // painted cloud banks (visual round 7): clean rounded shapes, cool on top, lit peach from below
+    banks: { back: ['#2c2650', '#4a3c66', '#b07a84'], front: ['#383062', '#6a4f74', '#e9a487'] },
   },
   day: {
-    sky: [['#e9eef3', 0], ['#d6e0ea', 5], ['#bccbdc', 16], ['#a3b8d0', 40], ['#8fa9c8', 90]],
-    glow: [255, 232, 204, 0.16], stars: 0, moon: null,
-    far: '#b9c4d2', mid: '#a7b4c6', near: '#9aa8bc', lit: ['#fdf3e2', '#f7e7cd', '#e8eef7'], litChance: [0.02, 0.03, 0.04],
-    haze: { far: [0.86, 0.5], mid: [0.78, 0.36], near: [0.7, 0.26], win: 0.6 },
+    // blue-grey all the way down (never cream or white), with a warmer band low on the horizon
+    sky: [['#d9d6d4', 0], ['#c9d2de', 1.8], ['#b6c5d7', 6], ['#a3b8d0', 22], ['#8fa9c8', 90]],
+    glow: [255, 214, 178, 0.2], stars: 0, moon: null,
+    far: '#a9b6c7', mid: '#97a6ba', near: '#8a9ab0', lit: ['#fdf3e2', '#f7e7cd', '#e8eef7'], litChance: [0.02, 0.03, 0.04],
+    haze: { far: [0.8, 0.42], mid: [0.7, 0.28], near: [0.62, 0.18], win: 0.6 },
     photo: true,
   },
 };
@@ -131,8 +133,12 @@ function paint(theme, radius) {
   h.fillStyle = hz; h.fillRect(0, rowAt(2.2), W, HROW + 1 - rowAt(2.2));
   h.fillStyle = '#fff'; h.fillRect(0, HROW, W, H - HROW);
 
-  if (P.photo || P.clouds) {
-    if (photoState === 2) paintPhoto(g, theme, P, radius);
+  if (P.photo && photoState === 2) {
+    paintPhoto(g, theme, P, radius);
+    // the photo's own horizon is near white: lay the blue-grey gradient back over its lowest metres
+    const lo = g.createLinearGradient(0, rowAt(9), 0, HROW);
+    for (const [c, m] of P.sky) if (m <= 9) lo.addColorStop(1 - m / 9, c);
+    g.globalAlpha = 0.85; g.fillStyle = lo; g.fillRect(0, rowAt(9), W, HROW - rowAt(9)); g.globalAlpha = 1;
   }
   const rnd = mulberry(theme === 'night' ? 11 : 12);
   if (P.stars) {
@@ -142,13 +148,47 @@ function paint(theme, radius) {
     }
   }
   if (P.moon) {
-    // low in the north-west sky, so the block view sees it above the far city
-    const mx = W * 0.535, my = rowAt(8);
-    const halo = g.createRadialGradient(mx, my, 4, mx, my, 70);
-    halo.addColorStop(0, 'rgba(255,236,206,0.32)'); halo.addColorStop(0.35, 'rgba(255,236,206,0.1)'); halo.addColorStop(1, 'rgba(255,236,206,0)');
-    g.fillStyle = halo; g.fillRect(mx - 80, my - 80, 160, 160);
-    g.fillStyle = P.moon; g.beginPath(); g.arc(mx, my, 9, 0, 7); g.fill();
-    g.fillStyle = 'rgba(214,200,186,0.35)'; g.beginPath(); g.arc(mx + 2.5, my - 1.5, 3, 0, 7); g.arc(mx - 3, my + 3, 2, 0, 7); g.fill();
+    // low in the north-west sky, so the block view sees it above the far city: a crisp soft-edged disc, a gentle halo
+    const mx = W * 0.535, my = rowAt(9.2), mr = 22;
+    const halo = g.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 7);
+    halo.addColorStop(0, 'rgba(255,232,204,0.34)'); halo.addColorStop(0.25, 'rgba(255,226,196,0.12)'); halo.addColorStop(1, 'rgba(255,226,196,0)');
+    g.fillStyle = halo; g.fillRect(mx - mr * 7, my - mr * 7, mr * 14, mr * 14);
+    const disc = g.createRadialGradient(mx - mr * 0.3, my - mr * 0.35, 1, mx, my, mr);
+    disc.addColorStop(0, '#fffaf0'); disc.addColorStop(0.75, P.moon); disc.addColorStop(1, '#eadcc4');
+    g.save(); g.filter = 'blur(0.6px)'; g.fillStyle = disc; g.beginPath(); g.arc(mx, my, mr, 0, 7); g.fill(); g.restore();
+    g.fillStyle = 'rgba(214,196,178,0.28)';
+    for (const [dx, dy, r] of [[4, -3, 3.4], [-5, 4, 2.6], [2, 6, 1.8], [-3, -6, 1.6]]) { g.beginPath(); g.arc(mx + dx, my + dy, r, 0, 7); g.fill(); }
+  }
+  if (P.banks) {
+    // cloud banks: flat-bottomed rows of round bumps, cool lavender on top, peach where the city lights them from
+    // below; a back layer (higher, dimmer) and a front layer. Mostly in the block view's slice of the sky.
+    const cr = mulberry(77);
+    const bank = (cx, m, w, h, cols, alpha) => {
+      const base = rowAt(m), hp = h * PXM * 1.3;
+      const path = new Path2D();
+      let x = cx - w / 2;
+      while (x < cx + w / 2) {
+        const edge = Math.min(x - (cx - w / 2), cx + w / 2 - x) / (w / 2);
+        const r = hp * (0.38 + 0.55 * Math.sqrt(Math.max(0.05, edge)) * (0.65 + cr() * 0.35));
+        path.moveTo(x + r, base - r * 0.62); path.arc(x, base - r * 0.62, r, 0, Math.PI * 2);
+        x += r * (0.9 + cr() * 0.5);
+      }
+      path.rect(cx - w / 2, base - hp * 0.42, w, hp * 0.42);
+      g.save();
+      g.beginPath(); g.rect(0, 0, W, base); g.clip(); // a flat underside
+      g.filter = 'blur(1.2px)';
+      const gr2 = g.createLinearGradient(0, base - hp * 1.3, 0, base);
+      gr2.addColorStop(0, cols[0]); gr2.addColorStop(0.55, cols[1]); gr2.addColorStop(1, cols[2]);
+      g.globalAlpha = alpha; g.fillStyle = gr2; g.fill(path);
+      g.restore();
+    };
+    const B = P.banks, u0 = 0.535;
+    // back layer
+    for (const [u, m, w, h] of [[u0 - 0.075, 11.5, 230, 2.4], [u0 + 0.06, 12.5, 260, 2.6], [u0 - 0.01, 13.8, 180, 2.0], [u0 + 0.16, 10.5, 220, 2.2], [u0 - 0.17, 10.8, 240, 2.4]]) bank(u * W, m, w, h, B.back, 0.92);
+    // front layer
+    for (const [u, m, w, h] of [[u0 - 0.045, 5.6, 210, 1.7], [u0 + 0.035, 6.6, 150, 1.4], [u0 + 0.105, 5.2, 240, 1.9], [u0 - 0.12, 6.2, 190, 1.6], [u0 + 0.2, 6.8, 200, 1.6], [u0 - 0.22, 5.4, 220, 1.8]]) bank(u * W, m, w, h, B.front, 0.95);
+    // and a loose ring of smaller banks all the way round
+    for (let i = 0; i < 18; i++) { const u = cr(); if (Math.abs(u - u0) < 0.26) continue; bank(u * W, 5 + cr() * 9, 120 + cr() * 160, 1.2 + cr() * 1.3, cr() < 0.5 ? B.back : B.front, 0.9); }
   }
   // warm city glow along the horizon (night peach, day a pale warm haze)
   const [gr, gg, gb, ga] = P.glow;
@@ -247,12 +287,45 @@ export class Skyline {
     this.haze = opts.haze || { value: new THREE.Color('#191630') };
     const geo = new THREE.CylinderGeometry(this.radius, this.radius, this.height, 128, 1, true);
     this.material = new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
+    // night life drawn in the shader (visual round 7): a field of small stars that twinkle slowly (only where the
+    // painted sky is dark, so never over a cloud or the moon) and, every 40 to 90 s, a shooting star
+    this.U = { uT: { value: 0 }, uStars: { value: 1 }, uShoot: { value: new THREE.Vector4(0, 0, 0, 0) }, uStarV: { value: 1 - rowAt(4.5) / H } };
+    this.nextShoot = 30 + Math.random() * 30;
+    this.shootT = -1;
     this.material.onBeforeCompile = (sh) => {
       sh.uniforms.uHaze = this.haze;
+      Object.assign(sh.uniforms, this.U);
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform vec3 uHaze;\nfloat skyHaze;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\n  skyHaze = 1.0 - diffuseColor.a; diffuseColor.a = 1.0;')
-        .replace('#include <fog_fragment>', '#include <fog_fragment>\n  gl_FragColor = vec4( mix( gl_FragColor.rgb, uHaze, skyHaze ), 1.0 );');
+        .replace('#include <common>', `#include <common>
+uniform vec3 uHaze; uniform float uT; uniform float uStars; uniform vec4 uShoot; uniform float uStarV;
+float skyHaze;
+float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+  skyHaze = 1.0 - diffuseColor.a; diffuseColor.a = 1.0;
+  if ( uStars > 0.0 ) {
+    vec2 tc = vMapUv * vec2( ${W}.0, ${H}.0 );
+    float dark = 1.0 - smoothstep( 0.035, 0.09, dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );
+    float above = smoothstep( uStarV, uStarV + 0.03, vMapUv.y ) * ( 1.0 - skyHaze );
+    vec2 cell = floor( tc / 14.0 );
+    float h = skH( cell );
+    float star = 0.0;
+    if ( h > 0.9 ) {
+      vec2 sp = ( cell + 0.2 + 0.6 * vec2( skH( cell + 3.1 ), skH( cell + 7.7 ) ) ) * 14.0;
+      float tw = 0.5 + 0.5 * sin( uT * ( 0.6 + 2.2 * fract( h * 13.0 ) ) + h * 60.0 );
+      star = ( 1.0 - smoothstep( 0.3, 1.5 + 0.6 * fract( h * 7.0 ), length( tc - sp ) ) ) * ( 0.25 + 0.75 * fract( h * 31.0 ) ) * ( 0.35 + 0.65 * tw );
+    }
+    // the shooting star: a short bright head with a fading tail, travelling down and to the left
+    float sh = 0.0;
+    if ( uShoot.w > 0.0 ) {
+      vec2 dir = normalize( vec2( -0.82, -0.42 ) ), head = uShoot.xy * vec2( ${W}.0, ${H}.0 ) + dir * uShoot.z * 150.0;
+      vec2 d = tc - head; float along = -dot( d, dir ), across = abs( d.x * dir.y - d.y * dir.x );
+      float tail = 34.0 + 30.0 * uShoot.z;
+      sh = step( -1.5, along ) * ( 1.0 - smoothstep( 0.0, tail, along ) ) * ( 1.0 - smoothstep( 0.4, 1.4, across ) ) * uShoot.w;
+    }
+    diffuseColor.rgb += vec3( 1.0, 0.95, 0.88 ) * ( star * dark * 0.55 + sh * 0.9 ) * above * uStars;
+  }`)
+        .replace('#include <fog_fragment>', `#include <fog_fragment>
+  gl_FragColor = vec4( mix( gl_FragColor.rgb, uHaze, skyHaze ), 1.0 );`);
     };
     this.mesh = new THREE.Mesh(geo, this.material);
     this.mesh.position.y = SKY.bottom + this.height / 2;
@@ -279,7 +352,24 @@ export class Skyline {
     for (const k of Object.keys(this.textures)) if (k !== name) { this.textures[k].dispose(); delete this.textures[k]; }
     this.material.map = this.texture(name);
     this.material.needsUpdate = true;
-    // the photo sky arrives a moment later: repaint once it is in
-    if (photoState !== 2) loadPhoto(() => { for (const k of Object.keys(this.textures)) { this.textures[k].dispose(); delete this.textures[k]; } if (this.theme) { this.material.map = this.texture(this.theme); this.material.needsUpdate = true; } });
+    this.U.uStars.value = name === 'night' ? 1 : 0;
+    // the photo sky (day only) arrives a moment later: repaint once it is in
+    if (PALETTES[name].photo && photoState !== 2) loadPhoto(() => { if (this.textures.day) { this.textures.day.dispose(); delete this.textures.day; } if (this.theme === 'day') { this.material.map = this.texture('day'); this.material.needsUpdate = true; } });
+  }
+  // Per frame (from city.js): star twinkle and the rare shooting star (night only; nothing allocated).
+  update(t) {
+    this.U.uT.value = t;
+    const S = this.U.uShoot.value;
+    if (this.theme !== 'night') { S.w = 0; return; }
+    if (this.shootT < 0 && t >= this.nextShoot) {
+      this.shootT = t;
+      // somewhere in the block view's slice of the sky, above the cloud banks or between them
+      S.set(0.47 + Math.random() * 0.14, 1 - rowAt(7 + Math.random() * 7) / H, 0, 0);
+    }
+    if (this.shootT >= 0) {
+      const a = (t - this.shootT) / 0.9;
+      if (a >= 1) { this.shootT = -1; S.w = 0; this.nextShoot = t + 40 + Math.random() * 50; }
+      else { S.z = a; S.w = Math.sin(Math.min(1, a * 1.3) * Math.PI) ** 0.6; }
+    }
   }
 }

@@ -14,8 +14,9 @@ import * as ST from './stations.js';
 import { loadInterior, InteriorMaterials } from './interior.js';
 import { Post } from './post.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
+import * as FX from './fx.js';
 import {
-  FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER,
+  FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix,
 } from './sim.js';
 
@@ -35,7 +36,6 @@ const PIPE_Y = 1.25;
 const TAU = Math.PI * 2;
 const FOREMAN_DY = -26; // floor pixels behind FOREMAN_POS: at full size his belly stops short of the desk edge
 const FOREMAN_Y = 0.2; // seat height: high enough that his face clears the desk console
-const ARC_SEGS = 40;
 const LOBBY_GAP = [474, 576]; // street door: wide and tall enough for gills and a top hat
 const CLEAR = FOOT.front + 1; // floor pixels kept between where a worker stands and the desk they face: just past their footprint
 
@@ -57,8 +57,13 @@ const BLOCK_HORIZON = 0.18, BLOCK_HORIZON_NARROW = 0.25;
 // a pointer-up counts as a click only within this much movement (px) and time (ms) of its pointer-down
 const CLICK_SLOP = 5, CLICK_MS = 250;
 const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
+// floor view framing: the rooms' outer extent (floor px), how much of the outer walls may be cut at the panel's sides,
+// and the CSS px kept free at the top of the panel for the building chips and view controls
+const ROOMS_X0 = 50, ROOMS_X1 = 1750, FIT_TRIM = [26, 58], FIT_TOP = 78, FIT_TOP_NARROW = 120; // trim [west, east]: every standing spot stays inside (x 84 to 1660)
+const FLOOR_TILT = 0.42; // tilt-shift strength on the floor view (the block view uses 1)
 const STATUS_TEXT = { free: 'Free', running: 'Running', waiting: 'Waiting for you', done: 'Done', failed: 'Failed' };
 const smoother = (u) => u * u * u * (u * (u * 6 - 15) + 10);
+const AXES = ['x', 'y', 'z'];
 
 // Night is a lit miniature at blue hour (docs/ART_BIBLE.md): a cool indigo sky fill and a pale moon outside, warm
 // tungsten lamps inside every room (the room light, see roomLight()), cream plaster walls, one wood, soft per-room
@@ -288,66 +293,6 @@ function add(parent, geo, material, x, y, z, s) {
   return m;
 }
 
-// ---------- particles (one draw call, per-particle size + alpha) ----------
-class Particles {
-  constructor(max, additive) {
-    this.max = max;
-    this.list = [];
-    const geo = new THREE.BufferGeometry();
-    this.pos = new Float32Array(max * 3);
-    this.col = new Float32Array(max * 4);
-    this.size = new Float32Array(max);
-    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('rgba', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('psize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
-    this.material = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { scale: { value: 600 } },
-      vertexShader: `attribute float psize; attribute vec4 rgba; varying vec4 vC; uniform float scale;
-        void main(){ vC = rgba; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = psize * scale / -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec4 vC; void main(){ vec2 d = gl_PointCoord - 0.5; float r = length(d); if (r > 0.5) discard;
-        gl_FragColor = vec4(vC.rgb, vC.a * smoothstep(0.5, 0.32, r));
-        #include <colorspace_fragment>
-      }`,
-    });
-    this.points = new THREE.Points(geo, this.material);
-    this.points.frustumCulled = false;
-    this.points.renderOrder = 5;
-    this.geo = geo;
-    this.tmp = new THREE.Color();
-  }
-  spawn(p) {
-    if (this.list.length >= this.max) this.list.shift();
-    this.tmp.set(p.color);
-    p.r = this.tmp.r; p.g = this.tmp.g; p.b = this.tmp.b;
-    p.life = 0;
-    this.list.push(p);
-  }
-  update(dt) {
-    const L = this.list;
-    let n = 0;
-    for (let i = 0; i < L.length; i++) {
-      const p = L[i];
-      p.life += dt;
-      if (p.life >= p.max) continue;
-      p.vy -= (p.grav ?? 0) * dt;
-      if (p.drag) { p.vx *= 1 - p.drag * dt; p.vz *= 1 - p.drag * dt; }
-      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      if (p.y < 0.02 && p.grav) { p.y = 0.02; p.vy *= -0.3; p.vx *= 0.6; p.vz *= 0.6; }
-      const k = p.life / p.max;
-      L[n++] = p;
-      const o = (n - 1) * 3, c = (n - 1) * 4;
-      this.pos[o] = p.x; this.pos[o + 1] = p.y; this.pos[o + 2] = p.z;
-      this.col[c] = p.r; this.col[c + 1] = p.g; this.col[c + 2] = p.b; this.col[c + 3] = (p.alpha ?? 1) * (k > 0.6 ? (1 - k) / 0.4 : 1);
-      this.size[n - 1] = p.size * (p.grow ? 1 + k * p.grow : 1);
-    }
-    L.length = n;
-    this.geo.setDrawRange(0, n);
-    for (const a of ['position', 'rgba', 'psize']) this.geo.attributes[a].needsUpdate = true;
-  }
-}
-
 // ---------- one building's simulation ----------
 // sim.js stays as it is: this only forwards the hooks a renderer cares about to the scene, tagged with the
 // building's index. The scene draws effects for the building it is showing and ignores the rest.
@@ -408,9 +353,14 @@ export class Scene3D {
 
     this.buildLights();
     this.buildWorld();
-    this.sparks = new Particles(900, true);
-    this.bits = new Particles(700, false);
-    this.floor.add(this.sparks.points, this.bits.points);
+    // sprite particles (fx.js): one additive system for glows, sparks and twinkles, one normal for paper, steam
+    // and confetti; 1600 at most between them, two draws
+    if (FX.Particles) {
+      this.sparks = new FX.Particles(900, true);
+      this.bits = new FX.Particles(700, false);
+      this.floor.add(this.sparks.points, this.bits.points);
+      if (this.quality === 'low') this.sparks.keep = this.bits.keep = 0.5;
+    }
     this.buildForeman();
     this.buildArcs();
     this.buildOverlay();
@@ -1389,11 +1339,13 @@ export class Scene3D {
       [PIPE_TICKETS, mk(PIPE_TICKETS.map((p, i) => (i === PIPE_TICKETS.length - 1 ? [p[0], this.dispenserY] : p)), 0.55, 0.72)],
       [PIPE_SHIP, mk(PIPE_SHIP, 0.55, 0.55)],
       [PIPE_INTAKE, (() => {
-        const a = new THREE.Vector3(X(900), 4.5, Z(62)), b = new THREE.Vector3(X(900), 0.97, Z(62));
+        // a short drop from the overhead run (a tube up to 4.5 m read as a pale streak climbing the park path)
+        const a = new THREE.Vector3(X(900), PIPE_Y + 0.32, Z(62)), b = new THREE.Vector3(X(900), 0.97, Z(62));
         const path = new THREE.CurvePath();
         path.add(new THREE.LineCurve3(a, b));
         const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 20, 0.055, 10, false), glass);
         this.world.add(tube);
+        add(this.world, G.ball, brass, a.x, a.y, a.z, 0.075).castShadow = false; // a brass cap where it leaves the run
         return { path };
       })()],
     ]);
@@ -1438,8 +1390,9 @@ export class Scene3D {
     this.capsuleMeshes.clear();
     if (this.overlay) for (const el of this.overlay.querySelectorAll('.f3-float')) el.remove();
     this.floaterEls = new WeakMap(); // a floater still alive when this floor is shown again gets a new element
-    if (this.sparks) { this.sparks.list.length = 0; this.bits.list.length = 0; }
-    if (this.arcs) for (const a of this.arcs) { a.h = null; a.line.visible = a.parcel.visible = a.ring.visible = false; }
+    if (this.sparks) { this.sparks.clear(); this.bits.clear(); }
+    if (this.arcFx) this.arcFx.clear();
+    this.shower = 0; this.inboxBounce = -1;
   }
 
   buildForeman() {
@@ -1453,70 +1406,51 @@ export class Scene3D {
     this.foremanAnim = createAnim('foreman', parts);
   }
 
-  // Hand-off arcs (sim.handoffs): a glowing arc with a parcel or ticket riding it and a soft landing ring.
+  // Hand-off arcs (sim.handoffs), drawn by fx.js: a comet ribbon readable from the fitted camera, a parcel riding its
+  // head (a rounded envelope for a report, a fluttering paper plane for a sub-hire ticket) with a sparkle stream,
+  // and on arrival a soft ring, sparkles, a squash-bounce on the inbox pile and the Foreman's receive beat.
   // A fixed pool, so nothing is allocated while a shift runs.
   buildArcs() {
-    const pts = [];
-    for (let i = 0; i <= 16; i++) { const u = i / 16; pts.push(new THREE.Vector3(u, 4 * u * (1 - u), 0)); }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    this.arcs = [];
-    for (let i = 0; i < 8; i++) {
-      const line = new THREE.Mesh(new THREE.TubeGeometry(curve, ARC_SEGS, 0.02, 5, false), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }));
-      const parcel = new THREE.Mesh(G.box, new THREE.MeshStandardMaterial({ roughness: 0.5 }));
-      const ring = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
-      line.renderOrder = 4; ring.renderOrder = 2;
-      for (const m of [line, parcel, ring]) { m.visible = false; m.frustumCulled = false; this.floor.add(m); }
-      this.arcs.push({ line, parcel, ring, h: null, age: 0 });
-    }
+    if (!FX.Arcs || !this.sparks) return;
+    this.arcFx = new FX.Arcs(this.floor, this.sparks, (a) => this.arcLanded(a));
+    this.camLocal = new THREE.Vector3();
   }
   renderArcs(dt) {
+    if (!this.arcFx) return;
     for (const h of this.handoffs || []) {
       if (h.seen3d) continue;
       h.seen3d = true;
-      const a = this.arcs.find((x) => !x.h) || this.arcs.reduce((p, c) => (c.age > p.age ? c : p));
-      const k = this.charScale || 1;
       const fx0 = X(h.from.x), fz0 = Z(h.from.y), tx = X(h.to.x), tz = Z(h.to.y);
-      // a report leaves from the sender's hands, a step toward the inbox so it never passes through their head;
-      // a sub-hire ticket hops from above one head to above the other
+      // a report leaves from the sender's hands, a step toward the inbox so it never passes through their head, and
+      // lands on top of the inbox pile; a sub-hire ticket hops from above one head to above the other
       const hire = h.kind === 'hire';
       let fx = fx0, fz = fz0;
       const d0 = Math.max(0.05, Math.hypot(tx - fx0, tz - fz0));
-      if (!hire) { const step = Math.min(0.3 * k, d0 * 0.6); fx += ((tx - fx0) / d0) * step; fz += ((tz - fz0) / d0) * step; }
+      if (!hire) { const step = Math.min(0.22, d0 * 0.4); fx += ((tx - fx0) / d0) * step; fz += ((tz - fz0) / d0) * step; }
       const dist = Math.max(0.05, Math.hypot(tx - fx, tz - fz));
-      const y0 = hire ? 0.92 * k : 0.36 * k;
-      Object.assign(a, { h, age: 0, fx, fz, tx, tz, dist, y0, peak: hire ? y0 + 0.4 : dist < 1 ? y0 + 0.5 : Math.max(1.2, y0 + 0.55), life: Math.max(1.35, (h.dur || 0.9) * 1.5) });
-      a.line.position.set(fx, a.y0, fz);
-      a.line.rotation.y = Math.atan2(-(tz - fz), tx - fx);
-      a.line.scale.set(dist, a.peak - a.y0, 1);
-      a.line.material.color.set(mix(h.color || '#e2bd6a', '#ffd98a', 0.4));
-      a.ring.material.color.set(h.color || '#e2bd6a');
-      a.ring.position.set(tx, hire ? y0 : 0.3, tz);
-      const report = h.kind !== 'hire';
-      a.parcel.scale.set(report ? 0.15 : 0.14, report ? 0.11 : 0.09, report ? 0.12 : 0.014);
-      a.parcel.material.color.set(report ? '#e6c27a' : '#f6f2ea');
-      a.parcel.material.emissive.set(report ? '#b8862a' : h.color || '#e2bd6a');
-      a.parcel.material.emissiveIntensity = report ? 0.55 : 0.7;
+      const y0 = hire ? 0.9 : 0.42;
+      const y1 = hire ? 0.9 : this.inboxTop();
+      // tall enough to read from the fitted camera, even on the short hop from the inbox queue
+      const peak = Math.max(y0, y1) + (hire ? 0.7 + dist * 0.14 : Math.max(1.25, dist * 0.5));
+      this.arcFx.launch({ fx, fz, tx, tz, y0, y1, peak, life: hire ? 2.1 : Math.max(2.4, (h.dur || 0.9) * 2.6), color: h.color || '#c9c3b5', warm: hire ? '#fff3dc' : '#ffc98a', kind: hire ? 'hire' : 'report' });
     }
-    for (const a of this.arcs) {
-      if (!a.h) continue;
-      a.age += dt;
-      const n = a.age / a.life;
-      if (n >= 1) { a.h = null; a.line.visible = a.parcel.visible = a.ring.visible = false; continue; }
-      // the arc draws on from the sender, then its tail follows the parcel in
-      const head = ease(Math.min(1, n / 0.36)), tail = ease(Math.max(0, Math.min(1, (n - 0.52) / 0.4)));
-      const i0 = Math.floor(tail * ARC_SEGS), i1 = Math.ceil(head * ARC_SEGS);
-      a.line.visible = i1 > i0;
-      a.line.geometry.setDrawRange(i0 * 30, (i1 - i0) * 30);
-      a.line.material.opacity = 0.92;
-      const u = ease(Math.max(0, Math.min(1, (n - 0.06) / 0.62)));
-      a.parcel.visible = n > 0.04 && u < 1;
-      a.parcel.position.set(lerp(a.fx, a.tx, u), a.y0 + (a.peak - a.y0) * 4 * u * (1 - u), lerp(a.fz, a.tz, u));
-      a.parcel.rotation.set(a.age * 5, a.age * 7, 0);
-      const rk = Math.max(0, (n - 0.62) / 0.38);
-      a.ring.visible = rk > 0;
-      a.ring.scale.setScalar(0.1 + ease(rk) * 0.42);
-      a.ring.material.opacity = (1 - rk) * 0.9;
+    this.camLocal.copy(this.camera.position).sub(this.floor.position);
+    this.arcFx.update(dt, this.camLocal, this.time);
+  }
+  // the top of the Foreman's inbox pile (the parcel lands on it)
+  inboxTop() { const n = Math.min(this.inboxCount, 12); return 0.24 + Math.floor(Math.max(0, n - 1) / 2) * 0.05 + 0.04; }
+  arcLanded(a) {
+    if (!this.sparks) return;
+    const y = a.y1;
+    if (a.kind === 'hire') {
+      FX.ring(this.sparks, a.tx, y, a.tz, a.color, 0.55, 0.6);
+      FX.sparkles(this.sparks, a.tx, y, a.tz, 7, a.color, 0.22, 0.5);
+      return;
     }
+    FX.ring(this.sparks, a.tx, y, a.tz, '#ffd9a8', 0.7, 0.65);
+    FX.sparkles(this.sparks, a.tx, y + 0.04, a.tz, 8, a.color, 0.24, 0.7);
+    this.inboxBounce = 0; // the pile squashes and bounces (renderFloor)
+    this.fmReport = true; // the Foreman's receive beat (renderForeman)
   }
 
   // ---------- overlay ----------
@@ -1616,38 +1550,61 @@ export class Scene3D {
     this.floor.add(this.ensureVis(i, ent).parts.root);
   }
 
+  // Bursts the sim asks for: paper confetti with a soft ring (sub-hire arrivals, reports, shipments), an error's
+  // red-peach puff and storm cloud, or a grey puff for a failed shipment. Looks only (fx.js draws from its own random).
   simBurst(i, x, y, kind, n, h) {
     if (i !== this.shown || !this.floor.visible || !this.sparks) return;
     const px = X(x), pz = Z(y), py = h * S;
-    for (let k = 0; k < n; k++) {
-      const a = Math.random() * TAU, sp = 0.6 + Math.random() * 1.6;
-      if (kind === 'smoke') this.bits.spawn({ x: px, y: py, z: pz, vx: (Math.random() - 0.5) * 0.3, vy: 0.3 + Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.3, size: 0.14, grow: 2, alpha: 0.45, max: 1.3, color: '#9a9cab' });
-      else this.bits.spawn({ x: px, y: py, z: pz, vx: Math.cos(a) * sp, vy: 1.5 + Math.random() * 2, vz: Math.sin(a) * sp, grav: 6, drag: 0.8, size: 0.05, max: 1.4 + Math.random() * 0.6, color: Object.values(MORPHS)[(Math.random() * 12) | 0].ui });
+    if (kind === 'smoke') {
+      if (n <= 10) { FX.errorCloud(this.bits, px, 0.98, pz); return; }
+      for (let k = 0; k < Math.min(n, 14); k++) {
+        const j = this.bits.spawn(FX.FRAME.puff, px + (FX.rnd() - 0.5) * 0.4, py, pz + (FX.rnd() - 0.5) * 0.4, (FX.rnd() - 0.5) * 0.3, 0.35 + FX.rnd() * 0.3, (FX.rnd() - 0.5) * 0.3, 0.38, 1.4, '#a7a3b8', 0.45);
+        this.bits.curve[j] = FX.CURVE.puff; this.bits.spin[j] = (FX.rnd() - 0.5);
+      }
+      return;
     }
+    if (!n) return;
+    FX.popConfetti(this.bits, this.sparks, px, Math.max(0.3, py), pz, Math.min(n, 16));
   }
 
-  // Sparks, pages and steam for the floor that is shown. Plans pinned to the board are sim state, so they
-  // pile up in every building.
+  // Station effects while someone works, for the floor that is shown: Archive pages that drift and flutter, Engine
+  // steam puffs, Assembly spark streaks with a hot glow, Switchboard electric twinkles, Radio signal rings off the
+  // dish. Plans pinned to the board are sim state, so they pile up in every building.
   simAmbient(sim, dt) {
     const fx3d = sim === this.sim && this.floor.visible && this.sparks;
+    const R = FX.rnd, F = FX.FRAME, C = FX.CURVE, A = this.sparks, B = this.bits;
     for (const w of sim.workers.values()) {
       if (w.state !== 'work' || !w.cur || w.path.length || w.gone) continue;
       const st = w.cur.station;
-      const r = Math.random();
+      const r = Math.random(); // sim state below: keep the draw the sim has always made
       if (st === 'planning' && r < dt * 1.2) sim.stickies = Math.min(24, sim.stickies + 1);
       if (!fx3d) continue;
       const fx = Math.sin(w.face), fz = Math.cos(w.face);
       const hx = X(w.x) + fx * 0.22, hz = Z(w.y) + fz * 0.22;
-      if (st === 'workbench' && r < dt * 22) this.sparks.spawn({ x: hx, y: 0.48, z: hz, vx: (Math.random() - 0.5) * 1.6, vy: 0.8 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 1.6, grav: 7, size: 0.035, max: 0.5, color: Math.random() < 0.5 ? '#ffd27a' : '#ff9a3c' });
-      if (st === 'archive' && r < dt * 2.2) this.bits.spawn({ x: hx, y: 0.55, z: hz, vx: (Math.random() - 0.5) * 0.3, vy: 0.25, vz: (Math.random() - 0.5) * 0.3, size: 0.07, max: 1.4, color: '#f4efe2' });
-      if (st === 'engine' && r < dt * 6) this.sparks.spawn({ x: X(w.x) + (Math.random() - 0.5) * 0.2, y: 0.6, z: Z(w.y) + (Math.random() - 0.5) * 0.2, vx: 0, vy: 0.45, vz: 0, size: 0.04, max: 1.1, color: '#7fe0b0' });
-      if (st === 'switchboard' && r < dt * 5) this.sparks.spawn({ x: hx + (Math.random() - 0.5) * 0.3, y: 0.55, z: hz, vx: (Math.random() - 0.5) * 0.3, vy: 0.3, vz: 0, size: 0.035, max: 0.6, color: '#7ad3e8' });
-      if (st === 'antenna' && r < dt * 3) this.sparks.spawn({ x: X(w.x), y: 0.7, z: Z(w.y), vx: 0, vy: 0.35, vz: 0, size: 0.06, grow: 2.5, alpha: 0.6, max: 1.0, color: '#b59cff' });
+      const q = R();
+      if (st === 'workbench') {
+        if (q < dt * 20) { const i = A.spawn(F.streak, hx, 0.46, hz, (R() - 0.5) * 1.8, 0.9 + R() * 1.3, (R() - 0.5) * 1.8, 0.2 + R() * 0.07, 0.38 + R() * 0.15, R() < 0.5 ? '#ffd27a' : '#ffad66'); A.align[i] = 1; A.grav[i] = 7; A.floorY[i] = 0.07; }
+        if (q < dt * 5) { const i = A.spawn(F.glow, hx, 0.46, hz, 0, 0, 0, 0.32, 0.24, '#ffcf8a', 0.75); A.curve[i] = C.pop; }
+      } else if (st === 'archive') {
+        if (q < dt * 1.6) { const i = B.spawn(F.page, hx + (R() - 0.5) * 0.2, 0.62, hz, (R() - 0.5) * 0.12, 0.28 + R() * 0.12, (R() - 0.5) * 0.12, 0.2, 2.2, '#f6f0e2'); B.curve[i] = C.hold; B.spin[i] = (R() - 0.5) * 3; B.wob[i] = 0.3; B.wobF[i] = 5 + R() * 3; B.grav[i] = 0.32; B.floorY[i] = 0.075; }
+      } else if (st === 'engine') {
+        if (q < dt * 2.5) { const i = B.spawn(F.puff, hx, 0.5, hz, (R() - 0.5) * 0.1, 0.32, (R() - 0.5) * 0.1, 0.26, 1.3, '#e3e9f0', 0.42); B.curve[i] = C.puff; B.spin[i] = (R() - 0.5) * 0.8; }
+      } else if (st === 'switchboard') {
+        if (q < dt * 7) { const i = A.spawn(R() < 0.5 ? F.sparkle : F.dot, hx + (R() - 0.5) * 0.35, 0.42 + R() * 0.3, hz + (R() - 0.5) * 0.1, (R() - 0.5) * 0.2, 0.15, 0, 0.13 + R() * 0.06, 0.3 + R() * 0.2, R() < 0.8 ? '#8fe3f5' : '#d6f6ff', 0.95); A.curve[i] = C.twinkle; }
+      } else if (st === 'antenna') {
+        if (q < dt * 1.4 && this.anim.dish) {
+          const v = this.anim.dish.getWorldPosition(this.tmpV2);
+          const i = FX.ring(A, v.x - this.ox, v.y + 0.25, v.z - this.oz, '#b9a3ff', 1.35, 1.3, 0.6);
+          A.vy[i] = 0.25;
+        }
+        if (q < dt * 3) { const i = A.spawn(F.dot, X(w.x), 0.7, Z(w.y), 0, 0.35, 0, 0.11, 0.9, '#c4b0ff', 0.8); A.curve[i] = C.twinkle; }
+      }
     }
-    // steam from the engine when busy
-    if (fx3d && sim.stationLight.engine > 0.1 && Math.random() < dt * 8 * sim.stationLight.engine) {
+    // steam from the engine's boiler when busy: soft puffs that swell as they rise
+    if (fx3d && sim.stationLight.engine > 0.1 && R() < dt * 6 * sim.stationLight.engine) {
       const r = ROOMS.engine;
-      this.bits.spawn({ x: X(r.x + 46 + ((Math.random() * 4) | 0) * 36), y: 0.9, z: Z(r.y + 60), vx: (Math.random() - 0.5) * 0.1, vy: 0.5, vz: 0.05, size: 0.12, grow: 2.5, alpha: 0.35, max: 1.6, color: '#c8d0dc' });
+      const i = B.spawn(F.puff, X(r.x + 46 + ((R() * 4) | 0) * 36), 0.9, Z(r.y + 60), (R() - 0.5) * 0.12, 0.42, 0.05, 0.34, 1.9, '#d9dfe8', 0.4);
+      B.curve[i] = C.puff; B.spin[i] = (R() - 0.5) * 0.6; B.drag[i] = 0.4;
     }
   }
 
@@ -1694,6 +1651,7 @@ export class Scene3D {
   }
   setQuality(q) {
     this.quality = q;
+    if (this.sparks) this.sparks.keep = this.bits.keep = q === 'low' ? 0.5 : 1; // low quality: half the particles
     this.renderer.shadowMap.enabled = q === 'high';
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     this.shadowDirty = 3;
@@ -1746,7 +1704,9 @@ export class Scene3D {
     this.canvas.style.height = this.ch + 'px';
     this.camera.aspect = this.cw / this.ch;
     this.camera.updateProjectionMatrix();
-    for (const p of [this.sparks, this.bits]) if (p) p.material.uniforms.scale.value = this.ch * dpr * 0.9;
+    // sprite sizes are in meters: pixels per meter at distance 1 for this projection
+    const pxm = (this.ch * dpr) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    for (const p of [this.sparks, this.bits]) if (p) { p.material.uniforms.scale.value = pxm; p.material.uniforms.aspect.value = this.cw / this.ch; }
     if (this.cam.fitted) this.fit(true);
   }
   // Camera pose that frames a set of points inside screen margins m (NDC: l, r, b, t; s = share of any spare height
@@ -1777,6 +1737,36 @@ export class Scene3D {
     place(); // fitCam now shows the returned pose (callers may project with it)
     return { target, r, theta: 0, phi };
   }
+  // Floor framing: the points span the full width (or the height between b and t, if that is the tighter one) with
+  // their lowest point on b, looking north from tilt phi. Nested bisections on the distance and the target's z (both
+  // move the frame monotonically), so it converges at every tilt; frame()'s fixed-point step can run away at steep
+  // tilts with the spare all above. Leaves fitCam at the returned pose.
+  frameFloor(pts, b, t, target, phi) {
+    const cam = this.fitCam || (this.fitCam = new THREE.PerspectiveCamera());
+    cam.fov = this.camera.fov; cam.aspect = (this.cw || 1) / (this.ch || 1); cam.near = 0.1; cam.far = 300; cam.updateProjectionMatrix();
+    const v = this.tmpV;
+    const ext = { x0: 0, x1: 0, y0: 0, y1: 0 };
+    const place = (r, tz) => {
+      cam.position.set(target.x, r * Math.cos(phi), tz + r * Math.sin(phi)); cam.lookAt(target.x, 0, tz); cam.updateMatrixWorld(true);
+      ext.x0 = 9; ext.x1 = -9; ext.y0 = 9; ext.y1 = -9;
+      for (const p of pts) { v.set(p[0], p[1], p[2]).project(cam); ext.x0 = Math.min(ext.x0, v.x); ext.x1 = Math.max(ext.x1, v.x); ext.y0 = Math.min(ext.y0, v.y); ext.y1 = Math.max(ext.y1, v.y); }
+    };
+    // for a distance r: the target z that puts the lowest point on b
+    const seat = (r) => {
+      let lo = target.z - 25, hi = target.z + 25;
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; place(r, m); if (ext.y0 > b) hi = m; else lo = m; }
+      return (lo + hi) / 2;
+    };
+    let rlo = 3, rhi = 140;
+    for (let i = 0; i < 36; i++) {
+      const r = (rlo + rhi) / 2;
+      place(r, seat(r));
+      if (ext.x1 - ext.x0 > 2 || ext.y1 > t) rlo = r; else rhi = r;
+    }
+    const r = rhi, tz = seat(r);
+    place(r, tz);
+    return { target: new THREE.Vector3(target.x, 0, tz), r, theta: 0, phi };
+  }
   // Frame the focused factory as large as the panel allows, leaving a band on top for the river and skyline.
   // In block view: frame all three buildings.
   fit(snap) {
@@ -1799,28 +1789,42 @@ export class Scene3D {
       pose = best.pose;
       this.blockR = pose.r;
     } else {
-      // wide panels can afford a lower, more cinematic angle; squarer ones look down more so the floor fills the height
-      const phi = Math.max(0.7, Math.min(1.0, 0.5 + aspect * 0.2));
+      // Hero framing (visual round 7): the ten rooms fill the panel's width. The decorative margins (slab border, the
+      // lobby door apron, the truck) are left out and the outer walls may be trimmed by FIT_TRIM, never a standing spot.
+      // The floor is 1.7:1, so on a squarish panel it cannot also fill the height, and the crew's size is set by the
+      // width: a lower, model-photo angle (phi up to 0.92) makes them stand taller (about 24 px at 1600 x 1000) while
+      // the spare height goes above the slab (street, park and river, soft under the floor tilt-shift) and the bottom
+      // edge stays on the slab. Wide panels are limited by height and look further down, so the floor fills it.
+      const phi = Math.max(0.72, Math.min(0.92, 1.02 - aspect * 0.13));
       const l = LOTS[this.focus];
-      const xa = l.x + X(-40), xb = l.x + X(W) + 1.3, za = l.z + Z(-36), zb = l.z + Z(H + 36);
-      const pts = [[xa, 0, za], [xb, 0, za], [xa, 0, zb], [xb, 0, zb], [xa, 1.6, za + 0.4], [xb, 1.6, za + 0.4]];
-      // spare height goes above (river, far city), so the bottom edge is the slab and a strip of street, not the park
-      pose = this.frame(pts, { l: -0.985, r: 0.985, b: -0.95, t: 0.72, s: 0.14 }, new THREE.Vector3(l.x + 0.4, 0, l.z + 0.3), phi);
+      const xa = l.x + X(ROOMS_X0 + FIT_TRIM[0]), xb = l.x + X(ROOMS_X1 - FIT_TRIM[1]), za = l.z + Z(ROOMS.office.y), zb = l.z + Z(ROOMS.planning.y + ROOMS.planning.h + 14);
+      // the back wall's tops with the room labels just above them must clear the controls at the top of the panel
+      const pts = [[xa, 0, za], [xb, 0, za], [xa, 0, zb], [xb, 0, zb], [xa, WALL_H + 0.2, za], [xb, WALL_H + 0.2, za]];
+      const top = 1 - (2 * (this.cw <= NARROW_PANEL ? FIT_TOP_NARROW : FIT_TOP)) / Math.max(1, this.ch);
+      pose = this.frameFloor(pts, -1 + 10 / Math.max(1, this.ch), top, new THREE.Vector3((xa + xb) / 2, 0, l.z), phi);
       this.fitR = pose.r;
     }
     this.flyTo(pose, snap);
     this.cam.fitted = true;
     this.followMode = false;
   }
-  // Glide the camera to a pose: eased in and out along the whole way, however far it is. snap: be there now.
+  // Glide the camera to a pose (visual round 7): a breath of anticipation (it eases back a hair first), then a
+  // critically damped glide that settles without overshoot. Long flights (between buildings, into or out of the block)
+  // rise and look further down in the middle, then come down into the building; looking down never shows the sky
+  // cylinder's rim. snap: be there now.
   flyTo(pose, snap) {
     const c = this.cam;
     Object.assign(c.t, { r: pose.r, theta: pose.theta, phi: pose.phi });
     c.t.target.copy(pose.target);
+    c.vr = c.vth = c.vph = 0; (c.vt || (c.vt = new THREE.Vector3())).set(0, 0, 0);
     if (snap) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
     c.theta = pose.theta + Math.atan2(Math.sin(c.theta - pose.theta), Math.cos(c.theta - pose.theta)); // turn the short way round
-    const far = c.target.distanceTo(pose.target) * 0.02 + Math.abs(Math.log(c.r / pose.r)) * 0.3;
-    c.flight = { u: 0, dur: Math.max(0.7, Math.min(1.5, 0.7 + far)), target: c.target.clone(), r: c.r, theta: c.theta, phi: c.phi };
+    const dist = c.target.distanceTo(pose.target);
+    const far = dist * 0.02 + Math.abs(Math.log(c.r / pose.r)) * 0.3;
+    const fl = c.fl || (c.fl = { target: new THREE.Vector3() });
+    fl.target.copy(c.target);
+    Object.assign(fl, { u: 0, dur: Math.max(0.8, Math.min(1.7, 0.85 + far)), r: c.r, theta: c.theta, phi: c.phi, lift: dist > 5 ? Math.min(0.3, dist * 0.012) : 0 });
+    c.flight = fl;
   }
 
   // ---------- buildings ----------
@@ -1949,10 +1953,18 @@ export class Scene3D {
   }
   rotateBy(a) { this.cam.t.theta += a; this.cam.fitted = false; }
   tiltBy(a) { this.cam.t.phi = Math.max(0.25, Math.min(1.35, this.cam.t.phi + a)); this.cam.fitted = false; }
+  // Follow a worker: a readable medium shot of them and their room (never closer than about 0.45 of the fitted
+  // distance), eased rather than locked (updateCamera).
   focusOn(id) {
     const w = this.sims[this.focus].workers.get(id);
     this.selected = id;
-    if (w && !w.gone && !this.blockView) { this.followMode = true; this.cam.t.r = Math.min(this.cam.t.r, 6.5); this.cam.fitted = false; }
+    if (w && !w.gone && !this.blockView) {
+      const fitR = this.fitR || 30;
+      this.followMode = true;
+      this.cam.t.r = Math.max(fitR * 0.45, Math.min(this.cam.t.r, fitR * 0.55));
+      this.cam.flight = null;
+      this.cam.fitted = false;
+    }
   }
   floorAt(sx, sy) {
     const ndc = new THREE.Vector2((sx / this.cw) * 2 - 1, -(sy / this.ch) * 2 + 1);
@@ -1972,25 +1984,47 @@ export class Scene3D {
   updateCamera(rawDt) {
     const c = this.cam;
     const follow = this.selected && !this.blockView && this.sims[this.focus].workers.get(this.selected);
-    if (follow && !follow.gone && this.followMode && follow.state !== 'hidden') c.t.target.set(LOTS[this.focus].x + X(follow.x), 0, LOTS[this.focus].z + Z(follow.y));
+    const following = follow && !follow.gone && this.followMode && follow.state !== 'hidden';
+    if (following) {
+      // the worker plus a third of the way to their room's centre, so the room stays in the shot
+      const rk = roomOf(follow.x, follow.y), R = ROOMS[rk];
+      const fx = R ? lerp(follow.x, R.x + R.w / 2, 0.35) : follow.x, fy = R ? lerp(follow.y, R.y + R.h / 2, 0.35) : follow.y;
+      c.t.target.set(LOTS[this.focus].x + X(fx), 0, LOTS[this.focus].z + Z(fy));
+    }
     const fl = c.flight;
     if (fl) {
-      // a flight: one eased glide from where the camera was to wherever the destination is by now
       fl.u = Math.min(1, fl.u + rawDt / fl.dur);
-      const u = smoother(fl.u);
+      // critically damped from rest to rest, with a small anticipation dip at the start
+      const a = 7, cd = (x) => 1 - (1 + a * x) * Math.exp(-a * x);
+      const ant = fl.u < 0.16 ? Math.sin((fl.u / 0.16) * Math.PI) * 0.018 : 0;
+      const u = fl.u >= 1 ? 1 : cd(fl.u) / cd(1) - ant;
+      const arc = Math.sin(Math.PI * Math.min(1, fl.u)) * fl.lift;
       c.target.lerpVectors(fl.target, c.t.target, u);
-      c.r = Math.exp(lerp(Math.log(fl.r), Math.log(c.t.r), u)); c.theta = lerp(fl.theta, c.t.theta, u); c.phi = lerp(fl.phi, c.t.phi, u);
+      c.r = Math.exp(lerp(Math.log(fl.r), Math.log(c.t.r), u)) * (1 + arc);
+      c.theta = lerp(fl.theta, c.t.theta, u);
+      c.phi = Math.max(0.25, lerp(fl.phi, c.t.phi, u) - arc * 0.9);
       if (fl.u >= 1) c.flight = null;
     } else {
-      const k = 1 - Math.pow(0.002, rawDt);
-      c.r = lerp(c.r, c.t.r, k); c.theta = lerp(c.theta, c.t.theta, k); c.phi = lerp(c.phi, c.t.phi, k);
-      c.target.lerp(c.t.target, k);
+      // critically damped springs: a manual zoom or orbit settles about 0.25 s after the input stops; a followed
+      // worker is eased in more slowly, so the shot glides instead of locking onto every step
+      const w0 = 20, dt = rawDt;
+      this.spring(c, 'r', 'vr', c.t.r, w0, dt);
+      this.spring(c, 'theta', 'vth', c.t.theta, w0, dt);
+      this.spring(c, 'phi', 'vph', c.t.phi, w0, dt);
+      const vt = c.vt || (c.vt = new THREE.Vector3()), wt = following ? 4.5 : w0;
+      for (const k of AXES) { const st = this.springTmp || (this.springTmp = { x: 0, v: 0 }); st.x = c.target[k]; st.v = vt[k]; this.spring(st, 'x', 'v', c.t.target[k], wt, dt); c.target[k] = st.x; vt[k] = st.v; }
     }
     const sp = Math.sin(c.phi), cp = Math.cos(c.phi);
     this.camera.position.set(c.target.x + c.r * sp * Math.sin(c.theta), c.target.y + c.r * cp, c.target.z + c.r * sp * Math.cos(c.theta));
     this.camera.lookAt(c.target);
     // characters get a little bigger when the camera is far away so they stay readable
     this.charScale = 1; // the crew is the same size at every zoom, so each worker fits the floor footprint (FOOT in sim.js)
+  }
+  // One step of a critically damped spring (exact solution, stable for any dt): o[k] toward target, velocity in o[kv].
+  spring(o, k, kv, target, w, dt) {
+    const x0 = o[k] - target, v0 = o[kv] || 0, e = Math.exp(-w * dt), b = v0 + w * x0;
+    o[k] = target + (x0 + b * dt) * e;
+    o[kv] = (v0 - w * b * dt) * e;
   }
   pick(sx, sy) {
     let best = null, bd = 34;
@@ -2046,6 +2080,7 @@ export class Scene3D {
           const fwd = this.tmpV2.set(-Math.sin(c.theta), 0, -Math.cos(c.theta));
           c.t.target.addScaledVector(right, -dx * scale).addScaledVector(fwd, dy * scale / Math.max(0.35, Math.cos(c.phi)));
           c.target.copy(c.t.target);
+          if (c.vt) c.vt.set(0, 0, 0);
           c.flight = null;
           this.followMode = false;
         }
@@ -2096,43 +2131,66 @@ export class Scene3D {
     this.renderOverlay();
   }
 
-  // Block view tilt-shift (high quality only, see post.js): it rises with the flight into the block and fades out
-  // fast when leaving it. The focus band is the screen extent of the three factories, recomputed every frame so it
-  // follows orbit and zoom.
+  // Tilt-shift (high quality only, see post.js). Block view: it rises with the flight into the block and fades out
+  // fast when leaving it; the focus band is the screen extent of the three factories. Floor view (visual round 7): a
+  // gentler FLOOR_TILT whose sharp band is the open slab, so the park, river and street go soft and the floor reads
+  // as a miniature. Both bands are recomputed every frame, so they follow orbit and zoom.
   updateTilt(rawDt) {
     const fl = this.cam.flight;
     const cur = this.tiltAmt || 0;
     this.tiltAmt = this.blockView && this.post ? Math.min(fl ? smoother(fl.u) : 1, cur + rawDt / 0.6) : Math.max(0, cur - rawDt / 0.35);
+    const fcur = this.floorTilt || 0;
+    const fwant = !this.blockView && this.post && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT : 0;
+    this.floorTilt = fwant > fcur ? Math.min(fwant, fcur + (rawDt / 0.8) * FLOOR_TILT) : Math.max(fwant, fcur - rawDt / 0.35);
     if (!this.post) return;
-    this.post.tilt = this.tiltAmt;
-    if (this.tiltAmt <= 0) return;
+    const block = this.tiltAmt >= this.floorTilt;
+    const amt = block ? this.tiltAmt : this.floorTilt;
+    this.post.tilt = amt;
+    if (amt <= 0) return;
     const v = this.tmpV2;
     let y0 = 9, y1 = -9;
-    LOTS.forEach((l, i) => {
-      const hgt = this.shells[i].height;
+    if (block) {
+      LOTS.forEach((l, i) => {
+        const hgt = this.shells[i].height;
+        for (let k = 0; k < 8; k++) {
+          v.set(l.x + (k & 1 ? 1 : -1) * SHELL.w / 2, k & 4 ? hgt : 0, l.z + (k & 2 ? 1 : -1) * SHELL.d / 2).project(this.camera);
+          if (v.z < 1) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
+        }
+      });
+    } else {
+      const l = LOTS[this.shown];
       for (let k = 0; k < 8; k++) {
-        v.set(l.x + (k & 1 ? 1 : -1) * SHELL.w / 2, k & 4 ? hgt : 0, l.z + (k & 2 ? 1 : -1) * SHELL.d / 2).project(this.camera);
+        v.set(l.x + (k & 1 ? X(W + 20) : X(-20)), k & 4 ? WALL_H + 0.25 : 0, l.z + (k & 2 ? Z(H + 20) : Z(-20))).project(this.camera);
         if (v.z < 1) { y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
       }
-    });
+    }
     if (y0 > y1) return;
-    // NDC -> uv; a little room around the roofs, a gentle ramp to full blur
-    this.post.setBand(Math.max(0, (y0 + 1) / 2 - 0.03), Math.min(1, (y1 + 1) / 2 + 0.02), 0.28);
+    // NDC -> uv; a little room around the roofs (or the slab), a gentle ramp to full blur
+    if (block) this.post.setBand(Math.max(0, (y0 + 1) / 2 - 0.03), Math.min(1, (y1 + 1) / 2 + 0.02), 0.28);
+    else this.post.setBand(Math.max(0, (y0 + 1) / 2 - 0.02), Math.min(1, (y1 + 1) / 2 + 0.015), 0.2);
   }
 
   // The open floor of the shown building: machines, lights, truck, crew and effects.
   renderFloor(rawDt) {
     const t = this.time;
     const L = this.stationLight;
-    this.sparks.update(rawDt * this.speed);
-    this.bits.update(rawDt * this.speed);
+    if (this.sparks) {
+      // shift complete: two seconds of confetti over the Foreman's office
+      if (this.shower > 0) {
+        this.shower -= rawDt;
+        const r = ROOMS.office;
+        FX.confettiShower(this.bits, X(r.x + 40), X(r.x + r.w - 40), Z(r.y + 30), Z(r.y + r.h - 40), 1.7, this.quality === 'high' ? 60 : 30, rawDt);
+      }
+      this.sparks.update(rawDt * this.speed);
+      this.bits.update(rawDt * this.speed);
+    }
 
     // light pools + wall trims
     for (const [k, pool] of Object.entries(this.pools)) {
       const v = L[k] || 0;
       pool.material.opacity = this.T.pool * (0.94 + Math.sin(t * 1.7 + pool.position.x * 3) * 0.06) + v * 0.3;
       pool.material.color.copy(this.poolRest).lerp(pool.userData.tint, Math.min(0.85, v));
-      if (this.wallTops[k]) this.wallTops[k].emissiveIntensity = 0.15 + v * 1.2;
+      if (this.wallTops[k]) this.wallTops[k].emissiveIntensity = 0.15 + v * 0.6; // a busy room's wall caps glow, softly (1.2 read as a neon frame)
     }
     // archive
     this.anim.archiveLamp.material.emissiveIntensity = 0.4 + L.archive * 2.5;
@@ -2150,11 +2208,22 @@ export class Scene3D {
     const f = this.foreman;
     const fActive = f.state !== 'idle';
     this.officeScreens.forEach((s, i) => { s.material.emissiveIntensity = fActive ? 0.8 + Math.sin(t * 9 + i) * 0.25 : 0.3; s.material.emissive.set(fActive && i === 1 ? '#e2bd6a' : '#8fb3ff'); s.material.emissiveMap.offset.y = fActive ? (t * 0.5) % 1 : 0; });
-    // inbox pile
-    const pile = Math.min(this.inboxCount, 12);
-    if (this.inboxStack.count !== pile) {
-      const o = new THREE.Object3D();
-      for (let i = 0; i < pile; i++) { o.position.set(X(INBOX.x) + ((i % 2) - 0.5) * 0.16, 0.24 + Math.floor(i / 2) * 0.05, Z(INBOX.y) + (i % 3) * 0.02); o.rotation.y = Math.sin(i * 3.1) * 0.2; o.scale.set(0.2, 0.045, 0.14); o.updateMatrix(); this.inboxStack.setMatrixAt(i, o.matrix); }
+    // inbox pile: a report joins it when its parcel lands (reports still in the air are not on it yet), and the pile
+    // squashes and bounces for a moment
+    const pile = Math.max(0, Math.min(this.inboxCount - (this.arcFx ? this.arcFx.pending('report') : 0), 12));
+    const bouncing = this.inboxBounce >= 0;
+    if (this.inboxStack.count !== pile || bouncing) {
+      const o = this.pileObj || (this.pileObj = new THREE.Object3D());
+      let sq = 0;
+      if (bouncing) { this.inboxBounce += rawDt; const b = this.inboxBounce; sq = Math.exp(-b * 9) * Math.sin(b * 26) * 0.32; if (b > 0.6) { this.inboxBounce = -1; sq = 0; } }
+      for (let i = 0; i < pile; i++) {
+        const top = i >= pile - 2 ? 1 : 0.4;
+        const row = Math.floor(i / 2) * 0.05 * (1 - sq * 0.6);
+        o.position.set(X(INBOX.x) + ((i % 2) - 0.5) * 0.16, 0.24 + row, Z(INBOX.y) + (i % 3) * 0.02);
+        o.rotation.y = Math.sin(i * 3.1) * 0.2;
+        o.scale.set(0.2 * (1 + sq * top * 0.5), 0.045 * (1 - sq * top), 0.14 * (1 + sq * top * 0.5));
+        o.updateMatrix(); this.inboxStack.setMatrixAt(i, o.matrix);
+      }
       this.inboxStack.count = pile;
       this.inboxStack.instanceMatrix.needsUpdate = true;
     }
@@ -2190,9 +2259,10 @@ export class Scene3D {
       a.upper.rotation.x = 0.35 + Math.sin(s * 1.3) * 0.25;
       a.elbow.rotation.x = 0.9 + Math.sin(s * 1.7) * 0.35;
       a.tip.material.emissiveIntensity = wb > 0.1 ? 0.5 + Math.abs(Math.sin(s * 9)) * 2.5 : 0.2;
-      if (wb > 0.2 && Math.random() < rawDt * 30 * wb) {
+      if (wb > 0.2 && this.sparks && FX.rnd() < rawDt * 26 * wb) {
         a.tip.getWorldPosition(this.tmpV);
-        this.sparks.spawn({ x: this.tmpV.x - this.ox, y: this.tmpV.y, z: this.tmpV.z - this.oz, vx: (Math.random() - 0.5) * 1.5, vy: Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.5, grav: 7, size: 0.03, max: 0.45, color: '#ffd27a' });
+        const R = FX.rnd, i = this.sparks.spawn(FX.FRAME.streak, this.tmpV.x - this.ox, this.tmpV.y, this.tmpV.z - this.oz, (R() - 0.5) * 1.5, R() * 1.2, (R() - 0.5) * 1.5, 0.17, 0.4, '#ffd27a');
+        this.sparks.align[i] = 1; this.sparks.grav[i] = 7; this.sparks.floorY[i] = 0.07;
       }
     });
     // planning: stickies pile up as plans are written
@@ -2254,11 +2324,14 @@ export class Scene3D {
     const t = this.time, dt = this.animT == null ? 0 : Math.max(0, Math.min(0.1, t - this.animT));
     this.animT = t;
     const k = this.charScale;
+    let alive = 0;
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
       const P = v.parts;
       if (w.gone) { P.root.visible = false; continue; }
+      if (w.state !== 'hidden') alive++;
+      this.storyBeats(w, v);
       P.root.visible = w.state !== 'hidden';
       if (!P.root.visible) continue;
       if (!v.anim) v.anim = createAnim(w.id, P);
@@ -2276,6 +2349,30 @@ export class Scene3D {
         P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
       }
     }
+    // the whole crew has clocked out: the shift is done, a gentle confetti shower over the Foreman's office
+    if (this.aliveSim === this.sim && this.lastAlive > 0 && alive === 0 && this.sim.order.length && this.sim.shift.state !== 'failed') this.shower = 2;
+    this.aliveSim = this.sim; this.lastAlive = alive;
+  }
+  // One cheap effect per story moment, each fired once per worker: stepping in at the street door, finishing (a
+  // star and a check over the head), clocking out (a warm glow where the door swings). Errors come through
+  // simBurst. Flags start from the worker's state when their visuals are first seen, so a floor switch replays nothing.
+  storyBeats(w, v) {
+    if (!this.sparks) return;
+    const cur = w.cur;
+    if (v.fxInit !== true) { v.fxInit = true; v.popped = (w.appear || 0) > 0.05 || w.state !== 'hidden'; v.finished = !!w.doneQueued && !(cur && cur.kind === 'deliver' && !cur.dropped); v.out = !!(cur && cur.kind === 'exit' && w.alpha < 1); }
+    if (!v.popped && w.state !== 'hidden') {
+      v.popped = true;
+      if (!w.parent) FX.popConfetti(this.bits, this.sparks, X(LOBBY_GATE.x - 46), 0.42, Z(LOBBY_GATE.y), 8);
+    }
+    if (!v.finished && cur && cur.kind === 'deliver' && cur.dropped) {
+      v.finished = true;
+      if (w.status === 'completed') FX.finishFlourish(this.bits, this.sparks, X(w.x), 0.98, Z(w.y), '#8ee6a8');
+      else FX.errorCloud(this.bits, X(w.x), 0.98, Z(w.y));
+    }
+    if (!v.out && cur && cur.kind === 'exit' && w.alpha < 0.98) {
+      v.out = true;
+      FX.doorGlow(this.sparks, X(LOBBY_GATE.x - 50), 0.32, Z(LOBBY_GATE.y));
+    }
   }
 
   renderForeman() {
@@ -2284,8 +2381,10 @@ export class Scene3D {
     const dt = A.lastT == null ? 0 : Math.max(0, Math.min(0.1, t - A.lastT));
     A.lastT = t;
     // a report landing in the inbox makes him happy for a moment (per building: a floor switch is not a report)
+    // with the arcs on, he reacts when the parcel lands on the pile, not when it leaves the sender's hands
     const sim = this.sim, n = this.inboxCount;
-    const report = A.sim === sim && n > A.inbox;
+    let report = !this.arcFx && A.sim === sim && n > A.inbox;
+    if (this.fmReport) { this.fmReport = false; report = true; }
     A.sim = sim; A.inbox = n;
     P.root.scale.setScalar(1.55);
     animateForeman(P, A, f, t, dt, report);
@@ -2325,7 +2424,7 @@ export class Scene3D {
   elSize(el) {
     const mk = (el.mk | 0) + ':' + this.sizeEpoch;
     if (el.msz && el.msk === mk) return el.msz;
-    const s = this.sizeOf(el.className.replace(/\bhidden\b/g, ''), el.innerHTML);
+    const s = this.sizeOf(el.className.replace(/\b(hidden|pip-\w+)\b/g, ''), el.innerHTML);
     if (s[0] > 0) { el.msz = s; el.msk = mk; }
     return s;
   }
@@ -2378,14 +2477,27 @@ export class Scene3D {
       const dx = oi >= 0 ? offs[oi][0] : 0, dy = oi >= 0 ? offs[oi][1] : 0;
       if (mode === 'full') placed.push([it.x + dx, it.y + dy, it.x + dx + it.w, it.y + dy + it.h]);
       if (mode === 'dot') placed.push([it.dot[0], it.dot[1] + dOff, it.dot[0] + it.dot[2], it.dot[1] + dOff + it.dot[3]]);
+      const was = el.lmode;
       el.lmode = mode;
       el.lshown = mode !== 'none';
       el.loff = oi; el.loffs = offs;
       // write: bubbles pick their form now that the layout decided it
       if (it.B) this.paintBubble(it.B, it.b, it.color, it.emph, mode === 'dot');
       if (mode === 'full') {
-        setTf(el, it.x + dx, it.y + dy, it.s);
-        setOp(el, it.alpha);
+        // entrance: 160 ms from 0.9 scale and transparent, about the chip's centre; a fresh speech bubble also rises
+        // a few px into place. Leaving is the opacity fade (overlay.css transition; setOp keeps it visible meanwhile)
+        if (was !== 'full' && !REDUCED_MOTION) el.enterT = now;
+        let k = 1, rise = 0;
+        if (el.enterT != null) { const e = (now - el.enterT) / ENTER_S; if (e < 1) k = 1 - (1 - e) * (1 - e); else el.enterT = null; }
+        if (el.riseT != null) { const e = (now - el.riseT) / ENTER_S; if (e < 1) rise = (1 - e) * (1 - e) * BUBBLE_RISE; else el.riseT = null; }
+        if (k < 1 || rise) {
+          const sc = 0.9 + 0.1 * k;
+          setTf(el, +(it.x + dx + (it.w * (1 - sc)) / 2).toFixed(1), +(it.y + dy + (it.h * (1 - sc)) / 2 + rise).toFixed(1), it.s * sc);
+          setOp(el, it.alpha * k);
+        } else {
+          setTf(el, it.x + dx, it.y + dy, it.s);
+          setOp(el, it.alpha);
+        }
         // a bubble slid sideways keeps its nub over the head
         if (it.lead && (it.B || it.nub)) {
           const nx = Math.max(-(it.w / 2 - 12), Math.min(it.w / 2 - 12, it.lead[0] - (it.x + dx + it.w / 2))) / it.s;
@@ -2433,6 +2545,8 @@ export class Scene3D {
         E.key = key;
         E.el.style.setProperty('--c', STATUS_COLORS[info.status]);
         E.sub.textContent = clipText(info.title || STATUS_TEXT[info.status], 30);
+        if (crew && E.crew > 0 && crew !== E.crew) pulseBadge(E.badge);
+        E.crew = crew;
         E.badge.textContent = String(crew);
         E.badge.title = `${crew} on the floor`;
         E.badge.classList.toggle('hidden', !crew);
@@ -2470,6 +2584,7 @@ export class Scene3D {
       if (document.fonts && !this.fontHook) { this.fontHook = true; document.fonts.addEventListener('loadingdone', () => { if (this.sizeCache) this.sizeCache.clear(); this.sizeEpoch++; }); }
     }
     this.ovN = 0;
+    OV_NOW = performance.now() / 1000;
     const dist = this.cam.r;
     const up = Math.max(1, Math.min(1.5, this.ch / 760));
     this.renderShellLabels(Math.max(0.85, Math.min(1.15, 30 / dist)) * up);
@@ -2490,7 +2605,10 @@ export class Scene3D {
       if (!p) { L.el.style.display = 'none'; continue; }
       if (L.el.style.display) L.el.style.display = '';
       const n = key === 'office' ? 0 : this.occupancy[key] || 0;
-      if (n !== L.last) { L.last = n; L.badge.textContent = String(n); L.badge.title = `${n} working`; L.badge.classList.toggle('hidden', !n); L.el.classList.toggle('busy', !!n); L.el.mk = (L.el.mk | 0) + 1; }
+      if (n !== L.last) {
+        if (n && L.last > 0) pulseBadge(L.badge); // the count changed while the room was busy: one soft pulse
+        L.last = n; L.badge.textContent = String(n); L.badge.title = `${n} working`; L.badge.classList.toggle('hidden', !n); L.el.classList.toggle('busy', !!n); L.el.mk = (L.el.mk | 0) + 1;
+      }
       const open = this.hoverRoom === key;
       if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); L.el.mk = (L.el.mk | 0) + 1; }
       const [w, h] = this.elSize(L.el);
@@ -2587,6 +2705,15 @@ export class Scene3D {
     }
     this.layoutOverlay();
     for (const c of cands) if (!c.merged) c.v.bShown = !!c.v.bubble.el.lshown && !c.v.bubble.quiet;
+    // a worker whose line has no room (or is folded into a merged bubble) shows a pip inside their name tag: a ring
+    // for a line, a soft pulse while thinking, peach-red for an error. Never a dot floating on its own
+    for (const w of this.workers.values()) {
+      const v = this.vis.get(w.id);
+      if (!v) continue;
+      const b = !w.gone && w.state !== 'hidden' && w.bubble;
+      const pip = b && !v.bShown ? (b.kind === 'err' ? 'pip-err' : b.kind === 'think' ? 'pip-think' : 'pip-say') : '';
+      if (v.pip !== pip) { if (v.pip) v.tag.classList.remove(v.pip); if (pip) v.tag.classList.add(pip); v.pip = pip; }
+    }
     // floaters
     for (const f of this.floaters) {
       let el = this.floaterEls.get(f);
@@ -2615,8 +2742,9 @@ export class Scene3D {
     const [cls, html] = bubbleHTML(b, emph);
     const [w, h] = this.sizeOf(cls, html);
     const x = Math.round(head[0] - (w * s) / 2), y = Math.round(head[1] - BUBBLE_GAP - h * s);
-    const dot = [Math.round(head[0] - 5), Math.round(head[1] - 16), 10, 10];
-    const it = this.ovItem(el, x, y, w, h, s, pri, dotOnly ? DOT_ONLY : OFF_UP, { B, b, color, emph, dot, lead: [head[0], head[1] - 4], alpha, force });
+    // no collapsed dot floating over the head any more (it read as a lollipop): a bubble with no room is not shown
+    // and the worker's name tag carries a pip instead (renderOverlay)
+    const it = this.ovItem(el, x, y, w, h, s, pri, dotOnly ? DOT_ONLY : OFF_UP, { B, b, color, emph, dot: null, lead: [head[0], head[1] - 4], alpha, force });
     return it;
   }
 
@@ -2631,7 +2759,7 @@ export class Scene3D {
       B.key = key;
       el.style.setProperty('--c', color);
       if (quiet) { el.className = 'f3-bubble dot' + (b.kind === 'err' ? ' err' : b.kind === 'think' ? ' think' : ''); el.innerHTML = ''; }
-      else { const [cls, html] = bubbleHTML(b, emphasize); el.className = cls; el.innerHTML = html; }
+      else { const [cls, html] = bubbleHTML(b, emphasize); el.className = cls; el.innerHTML = html; if (el.lmode === 'full' && !REDUCED_MOTION) el.riseT = OV_NOW; }
     }
   }
 }
@@ -2644,6 +2772,11 @@ const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 
 const OFF_MERGED = [...OFF_UP, [0, -24], [-30, -24], [30, -24], [0, -32], [0, -40], [-40, -40], [40, -40], [0, -48]];
 const OFF_SHELL = [[0, 0], [0, -8], [0, -16], [-30, 0], [30, 0]];
 const SHOW_DELAY = 0.7; // s a chip's place must stay free before it comes back
+const ENTER_S = 0.16; // chip entrance (scale from 0.9 plus fade)
+const BUBBLE_RISE = 3; // px a new speech bubble rises into place
+const HIDE_AFTER = 0.22; // s after a chip fades to 0 before it is made visibility: hidden (the fade runs meanwhile)
+let OV_NOW = 0; // overlay clock (s), set once per frame by renderOverlay
+const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DOT_ONLY = []; // rationed bubbles: a dot or nothing
 const BUBBLE_GAP = 9; // px between the head and the bubble's body (the soft nub sits in it)
 
@@ -2653,13 +2786,19 @@ function setTf(el, x, y, s) {
 }
 function setOp(el, o) {
   const v = o >= 0.999 ? '' : o <= 0 ? '0' : o.toFixed(2);
-  if (el.lop !== v) { el.lop = v; el.style.opacity = v; el.style.visibility = v === '0' ? 'hidden' : ''; }
+  if (el.lop !== v) {
+    el.lop = v; el.style.opacity = v;
+    if (v === '0') el.hideT = OV_NOW; else if (el.style.visibility) el.style.visibility = '';
+  } else if (v === '0' && el.style.visibility !== 'hidden' && OV_NOW - (el.hideT || 0) > HIDE_AFTER) el.style.visibility = 'hidden';
 }
 function setLead(el, x, y, len, a) {
   const tf = `translate(${Math.round(x)}px,${Math.round(y)}px) scaleY(${len.toFixed(1)})`;
   if (el.ltf !== tf) { el.ltf = tf; el.style.transform = tf; }
   const o = a >= 0.999 ? '1' : a.toFixed(2);
   if (el.style.opacity !== o) el.style.opacity = o;
+}
+function pulseBadge(el) {
+  if (el.animate && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.32)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' });
 }
 function lowerFirst(s) { return /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s; }
 

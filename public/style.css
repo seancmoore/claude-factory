@@ -781,3 +781,86 @@ body.view-2d .bldg-bar, body.view-2d .floor-tools, body.view-2d .legend {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
   .primary:hover, .ghost:hover, .danger:hover, .icon:hover { transform: none !important; }
 }
+
+/* ================= chrome motion (visual round 7, WS3) =================
+   Linear / Things-style micro-motion inside the section 7 rules: 180 ms state changes, 220 ms entrances, soft
+   springs only where something arrives. Every rule here is switched off by prefers-reduced-motion (global rule above
+   plus the block at the end). */
+:root {
+  /* a gentle spring: about 4 % overshoot, settled by 70 %; falls back to --ease-out where linear() is unknown */
+  --spring: cubic-bezier(.2, .8, .2, 1);
+  --spring: linear(0, .09 4%, .32 10%, .62 18%, .84 27%, .97 36%, 1.035 46%, 1.04 54%, 1.02 64%, 1.005 76%, 1);
+}
+
+/* stats capsule: numbers count up in app.js (tickText); tabular figures keep the capsule from twitching */
+.stat b { font-variant-numeric: tabular-nums; }
+
+/* view switch: one pill slides between the segments */
+.seg.has-pill { position: relative; isolation: isolate; }
+.seg-pill {
+  position: absolute; left: 0; top: 3px; bottom: 3px; width: 0; z-index: -1; border-radius: var(--radius-pill); pointer-events: none;
+  background: var(--card-hi); box-shadow: var(--sheen), inset 0 0 0 1px var(--ring-hi), var(--shadow-sm);
+  transition: transform 260ms var(--spring), width 260ms var(--spring);
+}
+[data-theme="day"] .seg-pill { background: #fff; }
+.seg.has-pill button.on { background: transparent; box-shadow: none; }
+
+/* building chips: a running dot breathes (shared clock, see renderBuildings); a status change sends one soft ring */
+.bc > i { position: relative; }
+.bc.rip > i::after {
+  content: ""; position: absolute; inset: -1px; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--rip, var(--lav)) 70%, transparent);
+  animation: chip-ripple 900ms var(--ease-out) both;
+}
+.bc.rip > i.running { --rip: var(--gold); } .bc.rip > i.waiting { --rip: var(--ok); }
+.bc.rip > i.done { --rip: #8fb3ff; } .bc.rip > i.failed { --rip: var(--bad); }
+@keyframes chip-ripple { from { transform: scale(1); opacity: .9; } to { transform: scale(3.1); opacity: 0; } }
+
+/* sheets (Hiring hall, Shift log): the card springs up in 220 ms, the scrim fades; leaving takes 150 ms */
+.sheet:not(.hidden) > .sheet-card, .sheet:not(.hidden) > .hall-card {
+  animation: sheet-spring var(--dur-slow) var(--spring) both, fade-in 160ms var(--ease-out) both;
+  transform-origin: 50% 60%;
+}
+@keyframes sheet-spring { from { transform: translateY(10px) scale(0.975); } to { transform: none; } }
+.sheet.leaving { animation: fade-out 150ms var(--ease-out) both; pointer-events: none; }
+.sheet.leaving > .sheet-card, .sheet.leaving > .hall-card { animation: sheet-out 150ms var(--ease-out) both; }
+@keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(0.985); } }
+
+/* shift complete toast: a calm card that rises from the composer, Foreman portrait, auto-hides after 5 s */
+.composer { position: relative; }
+.toast {
+  position: absolute; left: 14px; right: 14px; bottom: calc(100% + 10px); z-index: 4;
+  display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 20px;
+  background: color-mix(in srgb, var(--panel) 90%, var(--lav) 10%); backdrop-filter: var(--blur);
+  box-shadow: var(--shadow), var(--sheen), inset 0 0 0 1px color-mix(in srgb, var(--lav) 26%, var(--ring));
+}
+.toast.bad { background: color-mix(in srgb, var(--panel) 92%, var(--peach) 8%); box-shadow: var(--shadow), var(--sheen), inset 0 0 0 1px color-mix(in srgb, var(--peach) 26%, var(--ring)); }
+.toast canvas.av.tst { width: 40px; height: 40px; flex: none; }
+.toast .tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.toast .tt b { font-size: var(--fs-m); font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.toast .tt span { font-size: var(--fs-s); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast .icon { width: 28px; height: 28px; border-radius: 50%; color: var(--faint); background: transparent; box-shadow: none; flex: none; }
+.toast .icon:hover { color: var(--text); background: var(--ring-hi); }
+.toast .icon svg.ic { width: 14px; height: 14px; }
+.toast.in { animation: toast-in 320ms var(--spring) both; }
+.toast.in canvas.av.tst { animation: toast-av 420ms var(--spring) 60ms both; }
+.toast.out { animation: toast-out 200ms var(--ease-out) both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes toast-av { from { transform: scale(0.6) rotate(-8deg); } to { transform: none; } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+/* event wash for the Blueprint and low quality (the 3D high-quality floor uses post.js pulse instead) */
+.floor > .pulse {
+  position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; border-radius: inherit;
+  box-shadow: inset 0 0 90px 18px color-mix(in srgb, var(--pc, #e6dcf6) 55%, transparent);
+  background: radial-gradient(120% 90% at 50% 55%, transparent 55%, color-mix(in srgb, var(--pc, #e6dcf6) 16%, transparent));
+}
+.floor > .pulse.on { animation: floor-pulse 2s var(--ease-out) both; }
+@keyframes floor-pulse { 0% { opacity: 0; } 12% { opacity: var(--ps, .5); } 100% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .seg-pill { transition: none; }
+  .bc.rip > i::after, .floor > .pulse { display: none; }
+  .toast.in, .toast.in canvas.av.tst, .toast.out { animation: none; }
+}

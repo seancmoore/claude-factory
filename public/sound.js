@@ -44,12 +44,16 @@ export const CUES = {
   // events
   order: { always: true, voices: [{ wave: 'triangle', f: 392, at: 0, a: 0.01, d: 0.16, g: 0.11 }, { wave: 'triangle', f: 523, at: 0.09, a: 0.01, d: 0.2, g: 0.1 }] },
   whoosh: { voices: [{ wave: 'noise', at: 0, a: 0.12, d: 0.5, g: 0.16, bp: 500, to: 1900, q: 1.1 }] }, // tube
-  hire: { voices: [{ wave: 'sine', f: 660, at: 0, a: 0.008, d: 0.11, g: 0.1 }, { wave: 'sine', f: 880, at: 0.08, a: 0.008, d: 0.14, g: 0.09 }] },
-  report: { voices: [{ wave: 'triangle', f: 784, at: 0, a: 0.006, d: 0.13, g: 0.1 }, { wave: 'triangle', f: 1175, at: 0.1, a: 0.006, d: 0.2, g: 0.09 }] },
+  // spawn pop (visual round 7): a soft rising bubble with a tiny click on top, then the old two-note hello, quieter
+  hire: { voices: [{ wave: 'sine', f: 420, to: 860, at: 0, a: 0.004, d: 0.07, g: 0.12 }, { wave: 'noise', at: 0, a: 0.001, d: 0.012, g: 0.035, bp: 3200, q: 1.2 }, { wave: 'sine', f: 660, at: 0.07, a: 0.008, d: 0.1, g: 0.06 }, { wave: 'sine', f: 880, at: 0.14, a: 0.008, d: 0.14, g: 0.055 }] },
+  // a report: the parcel's whoosh along its arc, then a soft landing tick and the two-note "delivered"
+  report: { voices: [{ wave: 'noise', at: 0, a: 0.09, d: 0.22, g: 0.07, bp: 900, to: 2400, q: 1.4 }, { wave: 'triangle', f: 1900, at: 0.3, a: 0.001, d: 0.045, g: 0.06, lp: 3000 }, { wave: 'sine', f: 240, to: 170, at: 0.3, a: 0.002, d: 0.06, g: 0.08 }, { wave: 'triangle', f: 784, at: 0.36, a: 0.006, d: 0.13, g: 0.08 }, { wave: 'triangle', f: 1175, at: 0.45, a: 0.006, d: 0.2, g: 0.07 }] },
   error: { always: true, voices: [{ wave: 'triangle', f: 233, to: 185, at: 0, a: 0.01, d: 0.22, g: 0.13, lp: 900 }, { wave: 'triangle', f: 196, to: 155, at: 0.16, a: 0.01, d: 0.26, g: 0.11, lp: 900 }] },
   saved: { always: true, voices: [{ wave: 'sine', f: 659, at: 0, a: 0.01, d: 0.2, g: 0.08 }, { wave: 'sine', f: 784, at: 0.09, a: 0.01, d: 0.2, g: 0.08 }, { wave: 'sine', f: 988, at: 0.18, a: 0.01, d: 0.3, g: 0.08 }] },
   // warm final chord: C major 9 spread, slow attack, long tail
   chord: { always: true, voices: [[130.8, 0], [196, 0.03], [261.6, 0.06], [329.6, 0.1], [392, 0.14], [587.3, 0.2]].map(([f, at]) => ({ wave: 'triangle', f, at, a: 0.06, d: 1.5, g: 0.075, lp: 2200 })) },
+  // shift complete (visual round 7): a gentle major 6th arpeggio (C E G A) over a low C, bell-soft, long tail
+  done: { always: true, voices: [{ wave: 'triangle', f: 130.8, at: 0, a: 0.12, d: 1.8, g: 0.06, lp: 900 }, ...[[523.3, 0], [659.3, 0.11], [784, 0.22], [880, 0.34]].flatMap(([f, at]) => [{ wave: 'sine', f, at, a: 0.012, d: 1.2, g: 0.07 }, { wave: 'sine', f: f * 2, at, a: 0.006, d: 0.35, g: 0.012 }])] },
   toggle: { always: true, voices: [{ wave: 'sine', f: 660, at: 0, a: 0.008, d: 0.12, g: 0.1 }] },
 };
 
