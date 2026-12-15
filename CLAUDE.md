@@ -65,6 +65,53 @@ imports from app.js (they read `window.factory` and click existing controls):
   `public/insights.js` (`#btnInsights`, key I, SVG bar chart; blocks app shortcuts while open).
 - Overlay key handling: each sheet listens on `window` in the capture phase, so its Esc closes only itself and app.js
   single-key shortcuts do not fire underneath. Tests: `test/{transcript,attention,palette,insights}.test.js`.
+- Files changed: `public/changes-data.js` (pure: `collectChanges(transcripts)` turns Edit/MultiEdit/Write/NotebookEdit
+  calls into ops paired with their results (ok true/false/null), grouped per normalized path, `conflict` when 2+
+  workers have non-failed ops on a file; `lineDiff()` LCS line diff with a 250k-cell fallback; `countEventPaths()`
+  for the badge) + `public/changes.js` (`#btnChanges` in the Main terminal head with a count badge read from the
+  track's events, key C, `#changesSheet`; fetches the foreman then worker transcripts 4 at a time, caches ended
+  shifts, refetches a live one on open/Refresh and on new edits no faster than every 5 s; no own EventSource).
+  Tests: `test/changes.test.js`.
+- Problems: `public/problems-data.js` (pure: `collectProblems(events, meta)` -> `{ items, counts }` from tool errors
+  joined to their tool by `toolId`, failed workers (handback + done folded into one row), turn errors, the usage
+  limit, permission denials (one row per tool with a count), stderr ('Heads up' lines are warnings) and failed or
+  interrupted ends; identical rows merge by kind + tool + first 80 chars of detail; sorted by severity then time;
+  `hintFor(item, meta)` is the fix table, e.g. Read only blocking Bash) + `public/problems.js` (`#btnProblems` pill in
+  the Crew panel head, hidden as `.pr-none` but still listed by the palette; recount at most once a second from the
+  viewed track's events or the replay up to its playhead; key X opens `#problems` with Show worker / Transcript /
+  Copy all; no own EventSource). Tests: `test/problems.test.js`.
+- Replay chapters: `public/replay-marks-data.js` (pure: `buildMarks(events, { names })` -> `[{ t, kind, label,
+  workerId }]` for shift start, user orders (`job.message` without `auto`), hires, failed workers, hand-backs (a
+  background worker's completed `worker.done` counts as its report), answers / turn errors / usage limit, stderr and the
+  end; `inferNames()` names workers the way app.js does; `clusterMarks(marks, dur, widthPx, minGapPx)` chains marks
+  closer than the gap into one tick, "Hired 11 workers"; `nextMark(marks, head, dir)` with +250 ms / -750 ms slack;
+  `toScrub(t, dur)` rounds up so a seek always applies the event) + `public/replay-marks.js` (`#rpMarks` pill ticks
+  over `#rpScrub`, colored by kind, the answer tick is the gold one; hover tooltip, click seeks by setting
+  `#rpScrub` and firing input + change, keeping play/pause; `#rpChapters` ghost button with a keyboard-navigable
+  `#rpChaptersPop` list; keys `]` / `[` next / previous tick, Home / End, capture phase, only while the replay bar shows
+  and nothing covers it; a merged tick seeks to its last mark; MutationObservers on `#replay` class and `#rpDur`, a
+  ResizeObserver on the slider, no rAF loop; everything is removed when the replay closes). Tests:
+  `test/replay-marks.test.js`.
+- Shift limits: `server/guard.js` (pure: `normalizeGuard(g)` -> `{ maxCostUsd 0..1000, maxTokens 0..50e6, maxMinutes
+  0..1440 }`, 0 = off, junk -> 0; `estimateCost(usage)` with app.js RATES (cache write 1.25x, read 0.1x input);
+  `createTally()` / `addEvent()` sum tokens + estimated cost from worker/foreman.usage, a `job.result` with costUsd > 0
+  (cumulative per session) becomes reportedCost and resets the since-result estimate; `check(guard, tally, elapsedMs)`
+  -> null or `{ level: warn|stop, limit, value, cap }`, warn once per limit at 80%, stop at 100%, never again after a
+  stop; `updateGuard` re-arms warnings of raised caps; warn/stop copy). Setting `config.guard` (data/config.json, all 0
+  by default) via GET /api/state `settings.guard` and PUT /api/settings `{ guard }`. `newMeta` snapshots `meta.guard`
+  for real shifts (request's guard or the saved one) and for demos only when the request sends `guard` (so the tour and
+  tests are unchanged); `meta.stopReason = 'guard'` after a limit stop; scheduled auto-resumes carry the shift's guard.
+  index.js wiring: `guardTick` after usage/result events in `emit`, a 5 s interval per live run (cleared in `endRun`)
+  for minutes, which count always for demos and only while `turnActive` for real shifts. Warn emits `job.guard` +
+  a `job.stderr` "Heads up" line; stop emits both, sets `run.guardStopped` (handleRaw drops further output) and calls
+  `stopRun` on a microtask. `PUT /api/jobs/:id/guard` changes a live shift's caps (404 if not live; emits
+  `job.guardSet`; a lowered cap can trip at once). `public/guard.js`: `#btnLimits` ghost button after `#btnDemo`
+  (summary label, popover `#gdPop` with three number inputs, Save -> PUT /api/settings), `#guardMeter` above
+  `#prompt` while the viewed live shift has caps (closest-to-cap bar, amber at warn, "Raise 50%" after a warn), and
+  after a limit stop "Stopped by its limit" + "Continue with a higher limit" (raises the saved caps 50%, checks
+  `#optResume`, focuses `#prompt`). It also adds the limit lines to `#log` (app.js only shows error-looking stderr).
+  Reads the viewed track's events, polls once a second, no own EventSource. Tests: `test/guard.test.js` (pure +
+  spawned-server demos with `guard`).
 
 ## Run
 - `npm start` (bin/claude-factory.js) starts the server and opens the browser. `npm test` runs node:test suites.

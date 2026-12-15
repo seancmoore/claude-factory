@@ -141,6 +141,9 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 | **Space** | Play or pause a replay |
 | **P** | Performance readout |
 | **I** | Shift insights |
+| **C** | Files changed in the shift |
+| **X** | Problems |
+| **]** / **[** | Next / previous chapter in a replay |
 | **Ctrl+K** | Command palette: jump to any command, building, worker or past shift |
 | **?** | All keyboard shortcuts |
 | **Esc** | Close the open panel |
@@ -174,6 +177,10 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Inbox.** The bell in the header collects what needs you: an answer that is ready, a shift waiting for your next order, a usage limit, a failed worker. Turn on desktop notifications there to hear about it while the tab is in the background.
 - **Command palette.** Press **Ctrl+K** and type to run any command, open a building, a worker or a past shift. Press **?** for every shortcut.
 - **Shift insights.** Press **I** (or the Insights button) for cost, time and shift counts by day, factory and model, the most expensive and longest shifts, and how often each saved worker was hired.
+- **Files changed.** Press **C** (or **Files changed** in the Main terminal) for every file the shift edited or wrote, with a line diff per change, which worker made it, and whether it applied or failed. A file that two workers both changed is flagged as a possible conflict.
+- **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. The Problems pill appears in the Crew panel only when something went wrong; press **X** to open it.
+- **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
+- **Shift limits.** Set a cost, token or time limit with the **Limits** button next to Demo. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
 ## Access levels

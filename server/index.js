@@ -16,6 +16,7 @@ const crewLib = require('./crew');
 const { buildTranscript, listWorkers } = require('./transcript');
 const { parseReset } = require('./limits');
 const { buildMarkdown } = require('./export');
+const guardLib = require('./guard');
 
 const PORT = Number(process.env.FACTORY_PORT || 8795);
 const HOST = process.env.FACTORY_HOST || '127.0.0.1';
@@ -93,6 +94,7 @@ const flushSync = (f, v) => { try { writeJSONSync(f, v); } catch (e) { console.e
 let jobs = readJSON(INDEX, []);
 for (const j of jobs) if (j.status === 'running' || j.status === 'waiting') j.status = 'interrupted';
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 30, autoResume: true, ...readJSON(CONFIG, {}) };
+config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
 let crew = crewLib.loadCrew(CREW);
 if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
@@ -159,6 +161,42 @@ function emit(run, ev) {
   run.eventsStream.write(JSON.stringify(ev) + '\n');
   tally(run, ev);
   broadcast({ type: 'event', event: ev });
+  if (ev.kind === 'worker.usage' || ev.kind === 'foreman.usage' || ev.kind === 'job.result') guardTick(run, ev);
+}
+
+// ---------- shift limits (logic in guard.js) ----------
+// Time only counts while the shift works: always for a demo, for a real shift while a turn is active.
+function guardElapsed(run, now = Date.now()) {
+  return run.guardMs + (run.meta.demo || run.turnActive ? now - run.guardAt : 0);
+}
+function guardTick(run, ev) {
+  if (!run.meta.guard || run.guardStopped || run.ended) return;
+  if (ev) guardLib.addEvent(run.guardTally, ev);
+  const hit = guardLib.check(run.meta.guard, run.guardTally, guardElapsed(run));
+  if (!hit) return;
+  const { level, limit, value, cap } = hit;
+  if (level === 'warn') {
+    emit(run, { kind: 'job.guard', level, limit, value, cap });
+    emit(run, { kind: 'job.stderr', text: guardLib.warnText(hit) });
+    return;
+  }
+  // Stop: nothing more from this shift reaches the floor (handleRaw drops it), and the stop itself runs once the
+  // current event is handled, so a half-handled stream line never writes after job.end.
+  run.guardStopped = true;
+  run.meta.stopReason = 'guard';
+  emit(run, { kind: 'job.guard', level, limit, value, cap });
+  emit(run, { kind: 'job.stderr', text: guardLib.stopText(hit) });
+  queueMicrotask(() => stopRun(run.meta.id));
+}
+function armGuardClock(run) {
+  clearInterval(run.guardTimer);
+  run.guardTimer = setInterval(() => {
+    const now = Date.now();
+    run.guardMs = guardElapsed(run, now);
+    run.guardAt = now;
+    guardTick(run, null);
+  }, 5000);
+  run.guardTimer.unref?.();
 }
 
 function tally(run, ev) {
@@ -220,6 +258,8 @@ function newMeta(body, demo) {
     maxWorkers: Math.max(0, Math.min(64, Number(body.maxWorkers) || 0)),
     delegate: body.delegate !== false,
     autoResume: body.autoResume ?? config.autoResume,
+    // Shift limits: a real shift gets the request's or the saved ones; a demo none unless the request sets them.
+    guard: demo && body.guard == null ? null : guardLib.normalizeGuard(body.guard ?? config.guard),
     workers: 0, tools: 0, turns: 0,
   };
 }
@@ -241,7 +281,9 @@ function startRun(meta, extraCreated = {}) {
     rawStream: fs.createWriteStream(path.join(JOBS, meta.id + '.raw.jsonl')),
     turnActive: true, idleTimer: null,
     pendingTurns: 0, // user lines written whose `result` has not come back yet
+    guardTally: guardLib.createTally(), guardMs: 0, guardAt: Date.now(), guardTimer: null, guardStopped: false,
   };
+  if (meta.guard) armGuardClock(run);
   live.set(meta.id, run);
   jobs.unshift(meta);
   pruneJobs();
@@ -259,6 +301,7 @@ function startRun(meta, extraCreated = {}) {
 function handleRaw(run, raw) {
   run.rawStream.write(JSON.stringify(raw) + '\n');
   run.lastRawAt = Date.now();
+  if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
   // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
   if (run.proc && !run.closing && run.meta.status === 'waiting' && (raw.type === 'assistant' || (raw.type === 'system' && raw.subtype === 'init'))) {
     clearTimeout(run.idleTimer);
@@ -266,6 +309,7 @@ function handleRaw(run, raw) {
     setStatus(run, 'running');
   }
   for (const ev of run.norm.feed(raw)) {
+    if (run.guardStopped) break;
     emit(run, ev);
     if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
@@ -368,6 +412,7 @@ function endRun(run, status, extra = {}) {
   run.ended = true;
   clearTimeout(run.idleTimer);
   clearTimeout(run.settleTimer);
+  clearInterval(run.guardTimer);
   // A shift the owner stopped stays stopped. (Server shutdown also stops shifts, but keeps their pending resumes.)
   if (status === 'stopped' && !shuttingDown) cancelSchedule(run.meta.id);
   run.timers.forEach(clearTimeout);
@@ -575,7 +620,7 @@ function scheduleResume(run, resetAt, text) {
   const entry = {
     id: 'r-' + crypto.randomBytes(3).toString('hex'), at, jobId: run.meta.id, sessionId: run.meta.sessionId,
     title: run.meta.title, cwd: run.meta.cwd, mode: run.meta.mode, model: run.meta.model, profileId: run.meta.profileId,
-    maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate, attempt,
+    maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate, guard: run.meta.guard, attempt,
   };
   schedule = schedule.filter((s) => s.jobId !== run.meta.id);
   schedule.push(entry);
@@ -623,7 +668,7 @@ function fireSchedule(entry) {
   } else {
     const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
     runReal(
-      { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, resumeSessionId: entry.sessionId, autoResume: true },
+      { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, guard: entry.guard ?? undefined, resumeSessionId: entry.sessionId, autoResume: true },
       { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId, resumeAttempt: attempt },
     );
   }
@@ -730,7 +775,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/state' && req.method === 'GET') {
       return send(res, 200, {
         ...publicState(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
-        settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume },
+        settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard },
         options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
         platform: process.platform,
       });
@@ -835,10 +880,26 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         if (body.idleMinutes != null) config.idleMinutes = Math.max(0, Math.min(1440, Number(body.idleMinutes) || 0));
         if (body.autoResume != null) config.autoResume = !!body.autoResume;
+        if (body.guard != null) config.guard = guardLib.normalizeGuard(body.guard);
         saveConfig();
         // Re-arm the idle close of shifts that are already waiting, so the new setting applies to them too.
         if (body.idleMinutes != null) for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing && !r.ended) armIdle(r);
-        return send(res, 200, { settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume } });
+        return send(res, 200, { settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard } });
+      }
+      // Change a live shift's limits (raise them after a warning, say). Warnings re-arm for raised limits.
+      if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/guard$/)) && req.method === 'PUT') {
+        const run = live.get(m[1]);
+        if (!run || run.ended || run.guardStopped) return send(res, 404, { error: 'That shift is not running' });
+        const body = await readBody(req);
+        const next = guardLib.normalizeGuard(body.guard ?? body);
+        guardLib.updateGuard(run.guardTally, run.meta.guard, next);
+        run.meta.guard = next;
+        if (!run.guardTimer) armGuardClock(run);
+        emit(run, { kind: 'job.guardSet', guard: next });
+        saveIndex();
+        pushJobs();
+        guardTick(run, null); // a lowered cap can trip at once
+        return send(res, 200, { guard: next });
       }
       if ((m = p.match(/^\/api\/schedule\/([\w-]+)$/)) && req.method === 'DELETE') {
         const e = schedule.find((s) => s.id === m[1]);
