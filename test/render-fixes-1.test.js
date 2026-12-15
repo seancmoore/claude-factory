@@ -90,7 +90,7 @@ soundTest('the audio context is suspended after a quiet spell, and wakes for the
 });
 
 // scene3d/scene2d need a browser and WebGL; these check that the fixes are wired in the source.
-const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8').replace(/\r\n/g, '\n');
 test('3D: perf check gets the real frame time, env map is rebuilt after context restore, DPR is watched', () => {
   const s = src('scene3d.js');
   assert.match(s, /this\.watchPerf\(realDt\)/, 'watchPerf is fed the unclamped frame time');

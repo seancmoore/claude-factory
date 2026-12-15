@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const APP = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+const APP = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
 const BLOCK = path.join(__dirname, '..', 'public', 'block.js');
 const loadBlock = () => import('data:text/javascript;base64,' + fs.readFileSync(BLOCK).toString('base64'));
 

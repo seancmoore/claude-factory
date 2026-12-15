@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8').replace(/\r\n/g, '\n');
 // The body of the block that starts at `head` (a method or function header ending in `{`).
 function body(file, head, open = head.length - 1) {
   const s = src(file);

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8').replace(/\r\n/g, '\n');
 // The body of a class method `name(args) {` (first match after an indented start), as a function of
 // (...free, ...args) where free are module-level names the body uses.
 function method(file, head, free, args) {

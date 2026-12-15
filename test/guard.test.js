@@ -146,7 +146,7 @@ test('copy has no em dashes', () => {
   for (const s of texts) assert.ok(!/—/.test(s), s);
   assert.equal(g.fmtTokens(2.5e6), '2.5M');
   assert.equal(g.fmtTokens(999), '999');
-  const ui = fs.readFileSync(path.join(ROOT, 'public', 'guard.js'), 'utf8');
+  const ui = fs.readFileSync(path.join(ROOT, 'public', 'guard.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(!/—/.test(ui), 'public/guard.js copy has no em dashes');
 });
 
