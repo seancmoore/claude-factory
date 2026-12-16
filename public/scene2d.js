@@ -2,7 +2,7 @@
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
 import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
-import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH } from './blueprint-art.js';
+import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
 const THEMES = {
@@ -559,10 +559,23 @@ export class Scene2D {
       const sel = w.id === this.selected || w.id === this.hover;
       cands.push({ w, b, sel, pri: sel ? 1e9 : b.since2 + (w.bShown ? 0.8 : 0) + (b.kind === 'err' ? 4 : 0) });
     }
+    // Polish round 2 (WS1): everyone clocking out walks to the one street door, so their "Clocking out" balloons
+    // piled up over the names in the corridor. They fold into one balloon ("3 clocking out") over the leaver
+    // nearest the door; the others show none (not even the collapsed dot). A selected leaver keeps their own.
+    const outs = cands.filter((c) => !c.sel && c.b.kind === 'say' && /^Clocking out/.test(c.b.text || ''));
+    if (outs.length > 1) {
+      const door = this.lobbyDoor || (this.lobbyDoor = { x: ROOMS.lobby.x, y: ROOMS.lobby.y + ROOMS.lobby.h / 2 });
+      const lead = outs.reduce((a, c) => (Math.hypot(c.w.x - door.x, c.w.y - door.y) < Math.hypot(a.w.x - door.x, a.w.y - door.y) ? c : a));
+      const folds = this.outFolds || (this.outFolds = new Map()); // one balloon object per count, so its stamp is cached
+      if (!folds.has(outs.length)) folds.set(outs.length, { kind: 'say', text: `${outs.length} clocking out 👋`, since2: t });
+      lead.b = folds.get(outs.length);
+      for (const c of outs) if (c !== lead) { c.w.bShown = false; c.skip = true; }
+    }
     cands.sort((x, y) => y.pri - x.pri);
     const perRoom = {};
     const shown = [];
     for (const c of cands) {
+      if (c.skip) continue;
       const { w, b, sel } = c;
       let rect = this.bubbleRect(ctx, b, w.dx, w.dy, up, k, sel);
       let lift = 0;
@@ -777,9 +790,9 @@ export class Scene2D {
     // pod desk screens light up for occupied desks
     for (const w of this.workers.values()) {
       if (w.gone || w.hasDesk === false || !(w.desk < DESKS.length)) continue; // spare places along the wall have no screen
-      const d = DESKS[w.desk];
+      const P = deskPlan(w.desk); // the monitor at the desk's far edge (deskPlan, blueprint-art.js)
       ctx.fillStyle = alpha(w.color, w.state === 'think' ? 0.95 : 0.6);
-      rr(ctx, d.x - 14, d.y - 20, 28, 4, 1.5); ctx.fill();
+      rr(ctx, P.x - 14, P.dir > 0 ? P.far - 8 : P.far + 4, 28, 4, 1.5); ctx.fill();
     }
     // the truck waits on the lane outside the dock: a plan outline (box body, cab, mirrors)
     const dk = ROOMS.dock;
@@ -1013,6 +1026,8 @@ export class Scene2D {
         if (s === 0) { best = rc; bestS = 0; break; }
         if (s < bestS - 1) { best = rc; bestS = s; }
       }
+      // a leaver's tag that would overlap another tag or token is left off (the corridor to the street door crowds)
+      if (bestS > 0 && !sel && w.bubble && /^Clocking out/.test(w.bubble.text || '')) continue;
       placed.push({ id: w.id, r: best });
       // a tag that drifts across a room plate goes faint so the plate stays readable
       let onTitle = false;

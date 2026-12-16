@@ -67,6 +67,7 @@ const GradeShader = {
     uVignette: { value: 0.15 },
     uSat: { value: 1.0 },
     uContrast: { value: 1.0 },
+    uPivot: { value: 0.5 }, // polish round 2: the contrast pivot (sRGB); night sets it low so the darks deepen
     tBlur: { value: null },
     uTilt: { value: 0 },
     uBand: { value: new THREE.Vector3(0.2, 0.6, 0.25) }, // lo, hi, ramp (vUv.y)
@@ -129,7 +130,7 @@ const GradeShader = {
       vec3 o = (w * (a + b + d + e) + c) / (1.0 + 4.0 * w);
       return max(o, vec3(0.0));
     }
-    uniform vec3 uLift; uniform float uLiftAmt; uniform vec3 uWarm; uniform float uWarmAmt; uniform float uVignette; uniform float uSat; uniform float uContrast;
+    uniform vec3 uLift; uniform float uLiftAmt; uniform vec3 uWarm; uniform float uWarmAmt; uniform float uVignette; uniform float uSat; uniform float uContrast; uniform float uPivot;
     #include <tonemapping_pars_fragment>
     #include <colorspace_pars_fragment>
     void main() {
@@ -155,7 +156,7 @@ const GradeShader = {
       c = sRGBTransferOETF(c);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       c.rgb = mix(vec3(l), c.rgb, uSat);
-      c.rgb = clamp((c.rgb - 0.5) * uContrast + 0.5, 0.0, 1.0);
+      c.rgb = clamp((c.rgb - uPivot) * uContrast + uPivot, 0.0, 1.0);
       l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       // lift the darks toward dusk indigo (never toward grey), warm the lit parts
       float sh = 1.0 - smoothstep(0.0, 0.42, l);
@@ -395,6 +396,7 @@ export class Post {
     if (o.sat != null) u.uSat.value = o.sat;
     if (o.vignette != null) u.uVignette.value = o.vignette;
     u.uContrast.value = o.contrast ?? 1;
+    u.uPivot.value = o.pivot ?? 0.5;
     if (o.ao != null) this.aoLook = o.ao;
   }
   // A soft glow for an event (shift complete): colour as a hex number or '#rrggbb', strength 0..1 (0.25 is

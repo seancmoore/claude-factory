@@ -179,7 +179,7 @@ button svg.ic { pointer-events: none; }
 .top-actions .icon { border-radius: var(--radius-pill); background: var(--glass); backdrop-filter: var(--blur); }
 
 /* ---------- layout ---------- */
-.grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 360px 1fr 312px; gap: 14px; padding: 0 14px 14px; }
+.grid { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 324px 1fr 284px; gap: 12px; padding: 0 12px 12px; }
 .panel {
   background: var(--glass); backdrop-filter: var(--blur); border-radius: var(--radius-lg);
   box-shadow: var(--shadow), var(--sheen), inset 0 0 0 1px var(--ring);
@@ -322,7 +322,8 @@ button svg.ic { pointer-events: none; }
 .composer .actions .ghost, .composer .actions .danger { background: transparent; box-shadow: inset 0 0 0 1px var(--ring-hi); }
 .composer .actions .ghost:hover:not(:disabled) { background: var(--glass-hi); }
 .composer .actions .danger { color: var(--bad); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 30%, transparent); }
-.composer .actions .primary { padding: 9px 20px; }
+.composer .actions .primary { padding: 9px 18px; white-space: nowrap; flex: none; }
+.composer .actions { gap: 6px; }
 
 /* ---------- floor ---------- */
 .floor { position: relative; border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow), inset 0 0 0 1px var(--ring); min-width: 0; min-height: 0; background: var(--bg0); }
@@ -359,37 +360,24 @@ button svg.ic { pointer-events: none; }
 .tooltip { position: absolute; pointer-events: none; padding: 9px 12px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); font-size: 12px; max-width: 280px; z-index: 5; }
 .tooltip b { font-size: 13px; }
 .tooltip .muted { display: block; }
-/* idle invitation (visual round 10): a compact glass card docked bottom-centre over the street strip (it must never
-   cover a room label at 1280x800, 1600x1000 or 1920x1080). The Foreman waves from its left edge, his head breaking
-   the card's top; title, one line, two buttons (lavender: Start shift is the gold one on screen) and sample orders. */
-.empty {
-  position: absolute; inset: auto 0 0 0; height: 46%; display: flex; align-items: flex-end; justify-content: center; padding: 0 16px 16px;
-  pointer-events: none; background: radial-gradient(70% 70% at 50% 100%, color-mix(in srgb, var(--bg0) 52%, transparent), transparent 75%);
+/* idle floor (polish round 2): one slim glass chip bottom-centre over the street strip, never a card over a room.
+   The invitation itself (the waving Foreman, the two actions, the sample orders) is the Main terminal's empty state. */
+.empty { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 2; pointer-events: none; display: flex; }
+.quiet-chip {
+  pointer-events: auto; display: inline-flex; align-items: center; gap: 9px; height: 34px; padding: 0 5px 0 13px; border-radius: var(--radius-pill);
+  font-size: var(--fs-s); font-weight: 550; color: var(--soft); white-space: nowrap;
+  background: var(--glass); backdrop-filter: var(--blur); box-shadow: var(--sheen), inset 0 0 0 1px var(--ring), var(--shadow-sm);
+  animation: rise-in-chip var(--dur-slow) var(--ease-out) both; transition: transform var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
-.empty-card {
-  position: relative; pointer-events: auto; width: min(700px, 100%); display: grid; grid-template-columns: 118px 1fr; column-gap: 14px; align-items: end;
-  padding: 14px 18px 14px 8px; border-radius: 26px; text-align: left;
-  background: var(--glass); backdrop-filter: var(--blur); box-shadow: var(--shadow), var(--sheen), inset 0 0 0 1px var(--ring);
-  animation: sheet-in var(--dur-slow) var(--ease-out);
-}
-/* the portrait's stage: a soft dusk pool behind the figure, open at the top so the crown and the waving hand break out */
-.empty-fm { position: relative; align-self: stretch; min-height: 108px; }
-.empty-fm::before {
-  content: ""; position: absolute; left: 10px; right: 6px; bottom: 0; height: 96px; border-radius: 20px 20px 18px 18px;
-  background: radial-gradient(90% 80% at 50% 100%, color-mix(in srgb, var(--peach) 30%, transparent), transparent 70%),
-    linear-gradient(180deg, color-mix(in srgb, var(--lav) 16%, transparent), color-mix(in srgb, var(--lav) 6%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 16%, transparent);
-}
-.empty-fm canvas.av.hero-fm { position: absolute; left: 50%; bottom: 0; width: 124px; height: 124px; transform: translateX(-50%); filter: drop-shadow(0 6px 10px rgba(6, 4, 18, .28)); }
-/* before portrait.js has painted it (the first moments of a load) the shipped still stands in: never an empty box */
-.empty-fm canvas.av.hero-fm:not([data-por]) { background: url(assets/ui/por-foreman-wave-L.webp) center / contain no-repeat; }
-.empty-body { min-width: 0; padding-top: 2px; }
-.empty-card h3 { margin: 0 0 3px; font-size: var(--fs-xl); line-height: 1.25; font-weight: 680; letter-spacing: -0.018em; }
-.empty-card p { color: var(--soft); margin: 0 0 10px; font-size: var(--fs-m); line-height: 1.5; text-wrap: pretty; }
-.empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-.empty-actions button { padding: 8px 16px 8px 14px; }
-.empty-actions svg.ic { width: 15px; height: 15px; }
-/* soft lavender button: the idle card's main action when Start shift already wears the gold */
+.quiet-chip > i { width: 7px; height: 7px; border-radius: 50%; background: var(--lav); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--lav) 18%, transparent); }
+.quiet-chip > b { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px 0 10px; border-radius: var(--radius-pill); font-weight: 600; color: var(--text);
+  background: color-mix(in srgb, var(--lav) 20%, var(--glass-hi)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 38%, transparent); }
+.quiet-chip > b svg.ic { width: 12px; height: 12px; color: color-mix(in srgb, var(--lav) 70%, var(--text)); }
+.quiet-chip:hover:not(:disabled) { transform: translateY(-1px); box-shadow: var(--sheen), inset 0 0 0 1px var(--ring-hi), var(--shadow-lift); }
+@keyframes rise-in-chip { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+body.view-2d .empty { display: none; }
+.floor:has(.replay:not(.hidden)) .empty { display: none; }
+/* soft lavender button: the main action when Start shift already wears the gold */
 .soft {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; border-radius: var(--radius-pill); font-weight: 600; letter-spacing: -0.005em;
   background: color-mix(in srgb, var(--lav) 24%, var(--glass-hi)); color: var(--text);
@@ -407,16 +395,6 @@ button svg.ic { pointer-events: none; }
   background: var(--well); box-shadow: inset 0 0 0 1px var(--ring-hi); transition: color var(--dur), background var(--dur), box-shadow var(--dur);
 }
 .empty-try button:hover, .empty-try button.on { color: var(--text); background: color-mix(in srgb, var(--lav) 16%, var(--well)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 40%, transparent); }
-@container floor (max-width: 680px) {
-  .empty-card { grid-template-columns: 104px 1fr; column-gap: 12px; padding: 14px 16px 14px 6px; }
-  .empty-fm canvas.av.hero-fm { width: 112px; height: 112px; }
-  .empty-fm::before { left: 6px; right: 2px; height: 92px; }
-  .empty-try button[data-order^="find"] { display: none; }
-  /* narrow floor panels (1280 px windows): the title and the buttons say it; the card stays below every room label */
-  .empty-card p { display: none; }
-  .empty-card h3 { margin-bottom: 10px; }
-  .empty { padding-bottom: 12px; }
-}
 /* the floor's first paint (polish round 1): until the 3D canvas has drawn, a dusk gradient over a blurred still of
    the fitted floor (assets/ui/floor-veil-*.webp, baked by a cf-tools script) and a small quiet chip. app.js sets
    data-state="out" after the first frame; it fades over 400 ms and is removed. */
@@ -482,20 +460,55 @@ button svg.ic { pointer-events: none; }
 .wcard .mini { display: flex; gap: 2px; margin-top: 7px; height: 5px; }
 .wcard .mini i { border-radius: 3px; height: 100%; }
 .roster .none { color: var(--faint); text-align: center; padding: 30px 10px; font-size: 12.5px; }
-/* empty Main terminal (visual round 10): the Foreman, a greeting by the time of day, and how a shift works */
-.welcome { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: safe center; gap: 18px; padding: 4px 26px 56px; }
-@media (max-height: 860px) { .welcome { gap: 12px; padding-bottom: 20px; } .welcome canvas.av.wl { width: 60px; height: 60px; } .wl-hi h3 { font-size: var(--fs-xl); } .wl-how { padding-top: 10px; gap: 8px; } }
-.welcome canvas.av.wl { width: 76px; height: 76px; display: block; margin-left: -4px; }
-.wl-hi h3 { margin: 6px 0 2px; font-size: var(--fs-xxl); line-height: 1.15; font-weight: 680; letter-spacing: -0.024em; }
-.wl-hi p { margin: 0; font-size: var(--fs-l); line-height: 1.4; color: var(--soft); }
+/* empty Main terminal (polish round 2): the idle invitation, top-aligned under the head with no dead band. The hero
+   card (the Foreman waving on his stage, the shift chip, the greeting) grows up to 186 px, then the rest of the height
+   is shared out between the blocks (space-between), so no gap passes about 36 px at 1280 x 800 to 1920 x 1080; the
+   how-it-works list shows its third line only on tall columns and drops out on short ones. */
+.welcome { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 2px 16px 16px; container: welcome / size; }
+.wl-hero {
+  position: relative; flex: 1 1 auto; min-height: 136px; max-height: 186px; display: grid; grid-template-columns: 108px minmax(0, 1fr); column-gap: 10px;
+  align-items: center; padding: 14px 14px 14px 0; border-radius: 22px; isolation: isolate;
+  background:
+    radial-gradient(70% 80% at 16% 100%, color-mix(in srgb, var(--peach) 22%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--lav) 13%, transparent), color-mix(in srgb, var(--lav) 5%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 15%, transparent), var(--sheen);
+}
+[data-theme="day"] .wl-hero {
+  background:
+    radial-gradient(70% 80% at 16% 100%, color-mix(in srgb, var(--peach) 16%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--lav) 9%, #fff), color-mix(in srgb, var(--lav) 4%, #fff));
+}
+/* the Foreman stands on the card's floor; his crown and waving hand may break the stage's top */
+.wl-stage { position: relative; align-self: stretch; }
+.wl-stage::after { content: ""; position: absolute; left: 14px; right: 2px; bottom: -6px; height: 12px; border-radius: 50%; background: radial-gradient(closest-side, rgba(10, 6, 26, .32), transparent); z-index: -1; }
+[data-theme="day"] .wl-stage::after { background: radial-gradient(closest-side, rgba(110, 80, 40, .2), transparent); }
+.wl-stage canvas.av.hero-fm { position: absolute; left: 2px; bottom: -14px; width: 118px; height: 118px; background: transparent; box-shadow: none; filter: drop-shadow(0 6px 10px rgba(6, 4, 18, .22)); }
+/* before portrait.js has painted it (the first moments of a load) the shipped still stands in: never an empty box */
+.wl-stage canvas.av.hero-fm:not([data-por]) { background: url(assets/ui/por-foreman-wave-L.webp) center / contain no-repeat; }
+.wl-hi { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.wl-hi h3 { margin: 6px 0 2px; font-size: var(--fs-xxl); line-height: 1.12; font-weight: 680; letter-spacing: -0.024em; text-wrap: balance; }
+.wl-hi p { margin: 0; font-size: var(--fs-m); line-height: 1.45; color: var(--soft); text-wrap: pretty; }
+.wl-hi p b { color: var(--text); font-weight: 620; }
 .wl-shift { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border-radius: var(--radius-pill); font-size: var(--fs-xs); font-weight: 600; color: var(--soft); background: var(--well); box-shadow: inset 0 0 0 1px var(--ring); }
 .wl-shift svg.ic { width: 13px; height: 13px; color: var(--lav); }
-.wl-how { list-style: none; margin: 0; padding: 14px 0 0; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--hair); }
+.wl-actions { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
+.wl-actions button { flex: 1 1 auto; gap: 5px; padding: 7px 9px 7px 8px; font-size: 12.5px; white-space: nowrap; }
+.wl-actions svg.ic { width: 14px; height: 14px; }
+.welcome .empty-try { flex: none; margin-top: -2px; }
+.wl-how { flex: none; list-style: none; margin: 0; padding: 14px 0 0; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--hair); }
 .wl-how li { display: flex; gap: 12px; align-items: flex-start; font-size: var(--fs-m); line-height: 1.45; color: var(--soft); }
 .wl-how b { color: var(--text); font-weight: 620; }
 .wl-ic { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; color: var(--lav); background: color-mix(in srgb, var(--lav) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 22%, transparent); }
 .wl-ic svg.ic { width: 15px; height: 15px; }
 .welcome:not(.hidden) + #log { display: none; }
+/* by height: the third line only when there is room, then the list, then the longest sample order */
+@container welcome (max-height: 569px) { .wl-how .wl-how3 { display: none; } }
+@container welcome (max-height: 430px) { .wl-how { display: none; } }
+@container welcome (max-height: 300px) { .empty-try button[data-order^="find"] { display: none; } }
+/* tall columns: a larger Foreman and a looser rhythm instead of a dead band under the list */
+@container welcome (min-height: 520px) { .wl-hero { grid-template-columns: 120px minmax(0, 1fr); } .wl-stage canvas.av.hero-fm { width: 132px; height: 132px; } }
+/* tall terminals (1920x1080): the hero and the steps take the spare height so no gap tops 40 px */
+@container welcome (min-height: 550px) { .wl-hero { max-height: 260px; grid-template-columns: 140px minmax(0, 1fr); } .wl-stage canvas.av.hero-fm { width: 156px; height: 156px; } .wl-how { gap: 20px; padding-top: 20px; } }
 
 .detail { position: absolute; inset: 0; background: var(--panel); display: flex; flex-direction: column; animation: slide .25s ease-out; z-index: 3; }
 @keyframes slide { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -532,11 +545,18 @@ button svg.ic { pointer-events: none; }
 .srow .acts { display: flex; gap: 6px; flex: none; }
 .tag { font-size: 10.5px; padding: 1px 8px; border-radius: 99px; background: var(--card); color: var(--soft); margin-left: 6px; font-family: var(--sans); }
 
+/* polish round 2: a wider floor. 1600 x 1000 gives the floor panel 944 px (was 872); 1366 and below fold the Crew
+   column into an 84 px rail of portraits (panels.css "crew rail") so 1280 x 800 still gives it 832 px. */
+@media (min-width: 1760px) {
+  .grid { grid-template-columns: 340px 1fr 300px; }
+}
 @media (max-width: 1500px) {
-  .grid { grid-template-columns: 340px 1fr 296px; }
+  .grid { grid-template-columns: 316px 1fr 276px; }
+}
+@media (max-width: 1366px) {
+  .grid { grid-template-columns: 316px 1fr 84px; }
 }
 @media (max-width: 1360px) {
-  .grid { grid-template-columns: 330px 1fr 284px; }
   .top { gap: 14px; }
   .stat { padding: 2px 11px; }
   .stats .stat:nth-child(5) { display: none; }
@@ -931,26 +951,27 @@ body.view-2d .bldg-bar, body.view-2d .floor-tools, body.view-2d .legend {
 @keyframes fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes sheet-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px) scale(0.985); } }
 
-/* shift complete toast: a calm card that rises from the composer, Foreman portrait, auto-hides after 5 s */
+/* shift complete (polish round 2): a slim banner docked at the top of the composer, in flow, so it never covers a
+   terminal card; Foreman portrait, one line, auto-hides after 6 s. Only once the shift is done and its floor empty. */
 .composer { position: relative; }
 .toast {
-  position: absolute; left: 14px; right: 14px; bottom: calc(100% + 10px); z-index: 4;
-  display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 20px;
+  position: relative; z-index: 4; margin: -2px 0 0;
+  display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 5px 6px 5px 7px; border-radius: 16px;
   background: color-mix(in srgb, var(--panel) 90%, var(--lav) 10%); backdrop-filter: var(--blur);
   box-shadow: var(--shadow), var(--sheen), inset 0 0 0 1px color-mix(in srgb, var(--lav) 26%, var(--ring));
 }
 .toast.bad { background: color-mix(in srgb, var(--panel) 92%, var(--peach) 8%); box-shadow: var(--shadow), var(--sheen), inset 0 0 0 1px color-mix(in srgb, var(--peach) 26%, var(--ring)); }
-.toast canvas.av.tst { width: 40px; height: 40px; flex: none; }
-.toast .tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.toast .tt b { font-size: var(--fs-m); font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-.toast .tt span { font-size: var(--fs-s); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toast canvas.av.tst { width: 30px; height: 30px; flex: none; }
+.toast .tt { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; overflow: hidden; }
+.toast .tt b { flex: none; font-size: 13px; font-weight: 650; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.toast .tt span { min-width: 0; font-size: var(--fs-xs); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toast .icon { width: 28px; height: 28px; border-radius: 50%; color: var(--faint); background: transparent; box-shadow: none; flex: none; }
 .toast .icon:hover { color: var(--text); background: var(--ring-hi); }
 .toast .icon svg.ic { width: 14px; height: 14px; }
 .toast.in { animation: toast-in 320ms var(--spring) both; }
 .toast.in canvas.av.tst { animation: toast-av 420ms var(--spring) 60ms both; }
 .toast.out { animation: toast-out 200ms var(--ease-out) both; }
-@keyframes toast-in { from { opacity: 0; transform: translateY(14px) scale(0.97); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(6px) scale(0.98); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
 @keyframes toast-av { from { transform: scale(0.6) rotate(-8deg); } to { transform: none; } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(8px) scale(0.98); } }
 

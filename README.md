@@ -51,9 +51,9 @@ Every picture below comes from demo shifts, so you can follow along without spen
 
 ### 1. Start it
 
-Run `npm start`. The page opens on a quiet floor. The terminal for your orders is on the left, the factory is in the middle and the crew list is on the right. The Foreman waves from a small card at the bottom of the floor: click one of its sample orders to put it in the terminal.
+Run `npm start`. The page opens on a quiet floor. The terminal for your orders is on the left, the factory is in the middle and the crew list is on the right. The Foreman waves from the top of the terminal: click one of the sample orders under him to put it in the order box, or press Watch a demo shift. On windows 1366 px wide or less the crew list folds into a narrow strip of portraits; hover it to open it.
 
-![The start screen: the Foreman's greeting in the terminal, empty crew slots on the right, and a card at the foot of the quiet floor with a waving Foreman, Watch a demo shift and three sample orders](docs/start.jpg)
+![The start screen: in the terminal the waving Foreman's greeting, Watch a demo shift, Write an order and three sample orders; the quiet factory floor in the middle; three sleeping axolotls on a rug in the crew panel](docs/start.jpg)
 
 ### 2. Watch a demo shift
 

@@ -46,11 +46,15 @@ export const CLEAR = 40;
 // Every spot here and in OVERFLOW, POOLS, BREAK_SPOTS and deskSpot() has a footprint that touches no furniture in
 // either view (see PROPS), no wall (4 px margin) and no other footprint, and can be reached from the room's door
 // without passing within CLEAR of any other spot, so a full room never traps anyone. test/sim.test.js checks it.
+// Polish round 2 (WS1): every spot whose work does not need a wall in front of it faces the open side of the floor
+// (+z, south, where the default camera stands), within 50 degrees: readers turn out of the shelves with the book,
+// Radio and Engine crew face the room, Planning faces the table three-quarter. Only the ticket machine, the patch
+// panels, the conveyor, the whiteboard and the Foreman's visitor spot still face their machine.
 export const SLOTS = {
   archive: [[270, 136], [208, 136], [332, 136], [146, 136], [394, 136], [84, 136], [210, 234], [330, 234]],
-  antenna: [[1400, 150], [1660, 150], [1400, 258], [1660, 258]],
-  planning: [[112, 824], [428, 824], [112, 900, 270, 900]],
-  workbench: [[850, 860], [950, 860], [838, 962], [962, 962]],
+  antenna: [[1400, 150], [1660, 150], [1400, 252], [1660, 252]],
+  planning: [[112, 824, 112, 924], [428, 824, 428, 924], [112, 900, 112, 1000]],
+  workbench: [[850, 860], [950, 860], [838, 962, 838, 1062], [962, 962, 962, 1062]],
   engine: [[1482, 866], [1578, 866], [1420, 974], [1640, 974]],
   switchboard: [[1184, 516], [1336, 516], [1198, 578], [1322, 578]],
   office: [[722, 200, 900, 200]],
@@ -61,8 +65,8 @@ export const SLOTS = {
 export const OVERFLOW = {
   archive: [[148, 234], [392, 234], [86, 234], [454, 234]],
   antenna: [[1464, 258], [1596, 258]],
-  planning: [[112, 962, 270, 962], [428, 960, 428, 890]],
-  workbench: [[900, 954]],
+  planning: [[112, 962, 112, 1062], [428, 960, 428, 890]],
+  workbench: [[900, 952, 900, 1052]],
   engine: [[1530, 968]],
   switchboard: [[1260, 578]],
   office: [],
@@ -70,19 +74,21 @@ export const OVERFLOW = {
 
 // What a worker faces while working at a station (the machine), unless the spot names its own facing.
 export const FACE = {
-  archive: (x) => [x, 90], antenna: (x, y) => [x, y < 200 ? 90 : 140], planning: (x) => [x, 760],
-  workbench: (x) => [x, 800], engine: (x) => [x, 790], switchboard: (x) => [x, 445], office: () => [900, 150],
+  archive: (x, y) => [x, y + 100], antenna: (x, y) => [x, y + 100], planning: (x) => [x, 760],
+  workbench: (x) => [x, 800], engine: (x, y) => [x, y + 100], switchboard: (x) => [x, 445], office: () => [900, 150],
 };
 const faceOf = (station, s) => (s.length > 2 ? [s[2], s[3]] : FACE[station](s[0], s[1]));
 
-// One row of six standing desks along the north wall, with a gap in line with the room's door. Both renderers
-// draw desks and screens from this list. (Two facing rows do not fit: the room is 180 px deep, and a walkway
-// between two rows of people needs CLEAR on each side of it.)
-export const DESK_COLS = [467, 569, 671, 789, 891, 978];
-export const DESK_AISLE_Y = 536; // the walkway through the room; everyone reaches their place along it
-export const DESKS = DESK_COLS.map((x) => ({ x, y: 460, row: 0 }));
-// Workers past the last desk get a place along the south wall, back to the wall, nearest the door first.
-export const DESK_SPARE = [726, 662, 790, 598, 854, 534, 918, 470, 982].map((x) => [x, 580]);
+// One row of six standing desks along the south wall (polish round 2: the classic sim-game layout). Each worker
+// stands on the NORTH side of their desk facing +z (south, toward the camera) over the back of their monitor. d.y is
+// the line the worker faces (the desk row). Both renderers draw desks and screens from this list. (Two facing rows
+// do not fit: the room is 180 px deep, and a walkway between two rows of people needs CLEAR on each side of it.)
+export const DESK_COLS = [480, 580, 680, 780, 880, 980];
+export const DESK_AISLE_Y = 504; // the walkway through the room; everyone reaches their place along it
+export const DESKS = DESK_COLS.map((x) => ({ x, y: 580, row: 0 }));
+// Workers past the last desk get a place along the north wall, back to the wall, facing south, nearest the door
+// first; the door (x 730) stays clear, and the water cooler by the east wall bounds the row.
+export const DESK_SPARE = [668, 792, 606, 854, 544, 916, 482, 978].map((x) => [x, 460]);
 // How many workers have somewhere to stand in Crew Desks. Past this, new hires wait outside for a place.
 export const DESK_PLACES = DESKS.length + DESK_SPARE.length;
 
@@ -96,14 +102,15 @@ export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually dra
 // Spots are [x, y, faceX, faceY]. A full pool means waiting (outside for tickets, at the desk for the inbox).
 export const POOLS = {
   pickup: { room: 'lobby', spots: [[187, 534, 187, 490], [125, 534, 125, 490]] },
-  inbox: { room: 'office', spots: [[951, 292, 951, 230], [847, 292, 847, 230], [785, 292, 785, 230], [723, 292, 723, 230]] },
+  // the report is held up for the camera while waiting to hand it in (the arc flies back to the tray)
+  inbox: { room: 'office', spots: [[951, 292, 951, 392], [847, 292, 847, 392], [785, 292, 785, 392], [723, 292, 723, 392]] },
 };
 
 // Where an idle worker takes a break. One worker per spot. (There is no spot at the water cooler: nobody fits
 // between it, the wall and the desks without touching one of them.)
 export const BREAK_SPOTS = [
-  { key: 'lobby-a', x: 254, y: 548, room: 'lobby', face: [254, 440], say: 'Quick breather' },
-  { key: 'lobby-b', x: 316, y: 548, room: 'lobby', face: [316, 440], say: 'Stretching my gills' },
+  { key: 'lobby-a', x: 254, y: 548, room: 'lobby', face: [254, 648], say: 'Quick breather' },
+  { key: 'lobby-b', x: 316, y: 544, room: 'lobby', face: [316, 644], say: 'Stretching my gills' },
 ];
 export const BREAK_AFTER = 12; // seconds idle at the desk before a break
 export const BREAK_LENGTH = 16; // seconds spent at the spot before heading back
@@ -181,7 +188,7 @@ const DESK_CLEAR = FOOT.front + 1, DESK_DEPTH = 24;
 DESKS.forEach((d, i) => {
   const sp = deskSpot(i), dir = Math.sign(sp.face[1] - sp.y) || -1, r = ROOMS.pods;
   const top = Math.max(r.y + 8 + DESK_DEPTH / 2, Math.min(r.y + r.h - 8 - DESK_DEPTH / 2, sp.y + dir * (DESK_CLEAR + DESK_DEPTH / 2)));
-  const top2 = d.row === 0 ? d.y - 24 : d.y - 16;
+  const top2 = top - DESK_DEPTH / 2; // the blueprint desk: 26 px deep from the 3D desk's north edge, inside the room
   PROP_ROWS.push(['pods', '3d', 'desk', d.x - 37, top - DESK_DEPTH / 2, d.x + 37, top + DESK_DEPTH / 2], ['pods', '2d', 'desk', d.x - 36, top2, d.x + 36, Math.min(top2 + 26, r.y + r.h)]);
 });
 export const PROPS = PROP_ROWS.map(([room, view, name, x0, y0, x1, y1]) => ({ room, view, name, x0, y0, x1, y1 }));
@@ -195,7 +202,7 @@ export function footprint(s) {
   return [c(FOOT.front, -FOOT.half), c(FOOT.front, FOOT.half), c(-FOOT.back, FOOT.half), c(-FOOT.back, -FOOT.half)];
 }
 // Every place a character can be told to stand: [{ x, y, room, kind, face }]. Desk spots cover the desks and
-// the places along the south wall.
+// the places along the north wall.
 export function standSpots() {
   const out = [{ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, room: 'office', kind: 'foreman', face: [FOREMAN_SEAT.x, 200] }];
   for (const [room, list] of Object.entries(SLOTS)) for (const s of list) out.push({ x: s[0], y: s[1], room, kind: 'slot', face: faceOf(room, s) });
@@ -286,16 +293,16 @@ function spot(room, x, y) {
   const r = ROOMS[room];
   return { x, y, room, door: doorOf(room), aisle: r.aisle };
 }
-// A worker's own place in Crew Desks: desks first, then the places along the south wall. null past the last one.
+// A worker's own place in Crew Desks: desks first, then the places along the north wall. null past the last one.
 // Everyone comes in by the room's one door and walks the middle of the room, CLEAR away from both rows.
 export function deskSpot(i) {
   const base = { room: 'pods', door: doorOf('pods'), aisle: ROOMS.pods.aisle, desk: i };
   if (i < DESKS.length) {
     const d = DESKS[i];
-    return { ...base, x: d.x, y: d.y + 32, face: [d.x, d.y] };
+    return { ...base, x: d.x, y: d.y - 32, face: [d.x, d.y + 100] };
   }
   const s = DESK_SPARE[i - DESKS.length];
-  return s ? { ...base, x: s[0], y: s[1], face: [s[0], 460] } : null;
+  return s ? { ...base, x: s[0], y: s[1], face: [s[0], s[1] + 100] } : null;
 }
 
 // ---------- walking between rooms: keep right ----------

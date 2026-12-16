@@ -262,7 +262,8 @@ function floorPulse(hex, strength, seconds) {
   el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
 }
 
-// Shift complete: a calm card rises from the composer with the Foreman's portrait, then leaves after 5 s.
+// Shift complete: a slim banner docks at the top of the composer (in flow, so it never covers a terminal card) with
+// the Foreman's portrait, then leaves after 6 s.
 let toastTimer = 0;
 function shiftToast(title, sub, bad) {
   if (S.instant) return;
@@ -275,7 +276,7 @@ function shiftToast(title, sub, bad) {
   clearTimeout(toastTimer);
   t.classList.remove('hidden', 'out');
   t.classList.remove('in'); void t.offsetWidth; t.classList.add('in');
-  toastTimer = setTimeout(hideToast, 5000);
+  toastTimer = setTimeout(hideToast, 6000);
 }
 function hideToast() {
   const t = $('toast');
@@ -284,15 +285,31 @@ function hideToast() {
   t.classList.add('out');
   toastTimer = setTimeout(() => t.classList.add('hidden'), reduceMotion() ? 0 : 200);
 }
+// Polish round 2: the "Shift done" toast only once the shift's status is done AND its floor is empty (the crew has
+// walked out), never while a background worker is still on the floor. A failed or interrupted shift says so at once.
+let doneWait = 0;
 function shiftDone(ok, how) {
   if (S.instant || S.toasted) return;
   S.toasted = true;
-  const st = S.stats || freshStats();
-  const ms = st.durationMs || ((st.endAt || Date.now()) - (st.startAt || Date.now()));
-  const reports = S.order.filter((id) => S.workers.get(id).status === 'completed').length;
-  const sub = [`${reports} ${reports === 1 ? 'report' : 'reports'}`, `${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`].join(' · ');
-  if (ok) { shiftToast(`${how} in ${fmtDur(ms)}`, sub); floorPulse('#e6dcf6', 0.24, 2.2); cue('done'); }
-  else { shiftToast(how, sub, true); floorPulse('#f3c0a0', 0.14, 1.8); }
+  clearInterval(doneWait);
+  const jobId = S.viewing;
+  const show = () => {
+    const st = S.stats || freshStats();
+    const ms = st.durationMs || ((st.endAt || Date.now()) - (st.startAt || Date.now()));
+    const reports = S.order.filter((id) => S.workers.get(id).status === 'completed').length;
+    const sub = [`${reports} ${reports === 1 ? 'report' : 'reports'}`, `${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`].join(' · ');
+    if (ok) { shiftToast(`${how} in ${fmtDur(ms)}`, sub); floorPulse('#e6dcf6', 0.24, 2.2); cue('done'); }
+    else { shiftToast(how, sub, true); floorPulse('#f3c0a0', 0.14, 1.8); }
+  };
+  if (!ok) { show(); return; }
+  const floorCount = () => { const tr = viewedTrack(); return tr && tr.b >= 0 ? onFloor(tr.b) : 0; };
+  const ready = () => S.meta && S.meta.status === 'done' && floorCount() === 0;
+  if (ready()) { show(); return; }
+  const t0 = Date.now();
+  doneWait = setInterval(() => {
+    if (S.viewing !== jobId || !S.meta || S.meta.status !== 'done' || Date.now() - t0 > 60000) { clearInterval(doneWait); return; }
+    if (floorCount() === 0) { clearInterval(doneWait); show(); }
+  }, 400);
 }
 
 // ---------- sound (off by default; the synth and its tuning tables live in sound.js) ----------
@@ -848,8 +865,9 @@ function panelApply(tr, ev) {
       }
       $('btnCopyResult').disabled = !S.finalText;
       // a finished turn: the whoosh, then shiftDone() below plays the 'done' chime (the old 'chord' when there is no toast)
-      if (ev.isError) cue('error'); else if (!ev.limitHit) { cue('whoosh'); if (S.toasted) cue('chord'); }
-      if (!ev.limitHit) shiftDone(!ev.isError, ev.isError ? 'Turn ended with an error' : S.meta?.demo ? 'Shift done' : 'Answer ready');
+      // (polish round 2: the toast waits for the shift to close with an empty floor, see shiftDone)
+      if (ev.isError) cue('error'); else if (!ev.limitHit) { cue('whoosh'); cue('chord'); }
+      if (ev.isError && !ev.limitHit) shiftDone(false, 'Turn ended with an error');
       break;
     }
     case 'crew.saved': {
@@ -1001,7 +1019,8 @@ function ticker(text, color) {
   el.className = 'tick';
   el.innerHTML = `<i style="background:${color}"></i>${esc(text)}`;
   t.prepend(el);
-  while (t.children.length > 4) t.lastChild.remove();
+  // three lines at most: a fourth, hidden but not yet faded line kept the empty "Live feed" card on screen
+  while (t.children.length > 3) t.lastChild.remove();
   setTimeout(() => el.classList.add('fade'), 5200);
   setTimeout(() => el.remove(), 6000);
 }
@@ -1185,10 +1204,19 @@ function renderRoster(working, st) {
   }
 }
 
-// The empty Crew panel (visual round 10): three dashed card slots, each holding a faint sleeping axolotl.
-const CREW_GHOSTS = `<div class="ghosts" aria-hidden="true">${[['pink', 'hardhat'], ['sky', 'beanie'], ['mint', 'cap']].map(([m, h], i) =>
-  `<div class="ghost-slot" style="--gi:${i}"><canvas class="av gs" data-morph="${m}" data-hat="${h}" data-face="sleep"></canvas><span class="gl"><i></i><i></i></span></div>`).join('')}</div>
-  <div class="none ghost-note">Workers show up here when the Foreman hires them.</div>`;
+// Crew rail (polish round 2): at 1366 px wide and below the Crew column is an 84 px rail of portraits (panels.css).
+// Hovering opens it as an overlay sheet; a tap (no hover on touch screens) pins it open until a tap outside.
+{
+  const crewEl = document.querySelector('.panel.crew');
+  const rail = matchMedia('(max-width: 1366px) and (min-width: 1101px)');
+  crewEl.addEventListener('pointerup', (e) => { if (rail.matches && e.pointerType !== 'mouse') crewEl.classList.add('open'); });
+  document.addEventListener('pointerdown', (e) => { if (!crewEl.contains(e.target)) crewEl.classList.remove('open'); });
+}
+// The empty Crew panel (polish round 2): the three sleepers dozing on a soft rug, small z marks drifting up (CSS),
+// then the copy. Nothing that reads as loading. In the narrow rail they stack.
+const CREW_GHOSTS = `<div class="nap" aria-hidden="true"><span class="nap-rug"></span>${[['pink', 'hardhat'], ['sky', 'beanie'], ['mint', 'cap']].map(([m, h], i) =>
+  `<span class="nap-z nz${i}"><canvas class="av gs" data-morph="${m}" data-hat="${h}" data-face="sleep"></canvas><i>z</i><i>z</i></span>`).join('')}</div>
+  <div class="none ghost-note"><b>The crew is off the clock</b>Workers show up here when the Foreman hires them.</div>`;
 
 // Crew pictures are trading-card portraits of the 3D model (portrait.js: one shared renderer, cached, queued);
 // it falls back to the 2D drawing without WebGL. A canvas.av carries its look in data attributes: morph, hat,
@@ -1547,7 +1575,19 @@ opt.cwd.onchange = () => store.set('cwd', realCwd(opt.cwd.value));
 // starts with "/" or "~" would show that mark at the wrong end, so an unfocused field starts with an invisible
 // left-to-right mark; realCwd() drops it again.
 const LRM = String.fromCharCode(0x200e);
-function markCwd() { const v = opt.cwd.value.split(LRM).join(''); opt.cwd.value = document.activeElement === opt.cwd || !v ? v : LRM + v; }
+function markCwd() { const v = tildify(opt.cwd.value.split(LRM).join('')); opt.cwd.value = document.activeElement === opt.cwd || !v ? v : LRM + v; }
+// Display only (polish round 2): the home folder shows as ~ in every folder field and placeholder (for example
+// ~\code\my-app), so no screen shows a user's path; realCwd() and expandHome() put the real path back before
+// anything is stored or sent to the server.
+const HOME_RE = /^(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/]+|\/Users\/[^/]+|\/home\/[^/]+)(?=[\\/]|$)/i;
+let homeDir = '';
+function tildify(p) { p = String(p || ''); const m = p.match(HOME_RE); if (!m) return p; homeDir = m[0]; return '~' + p.slice(m[0].length); }
+function expandHome(p) {
+  p = String(p || '').trim();
+  if (!/^~(?=[\\/]|$)/.test(p)) return p;
+  const h = homeDir || (String(S.defaultCwd || store.get('defaultCwd', '') || '').match(HOME_RE) || [''])[0];
+  return h ? h + p.slice(1) : p;
+}
 opt.cwd.addEventListener('focus', markCwd);
 opt.cwd.addEventListener('blur', markCwd);
 opt.profile.onchange = () => { store.set('profile', opt.profile.value); applyProfileDefaults(); };
@@ -1649,10 +1689,10 @@ let demoStarting = false;
 async function startDemo(o = {}) {
   if (demoStarting) return;
   demoStarting = true;
-  for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = true;
+  for (const id of ['btnDemo', 'btnDemo2', 'btnQuietDemo']) $(id).disabled = true;
   try { await startDemoOnce(o); } finally {
     demoStarting = false;
-    for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = false;
+    for (const id of ['btnDemo', 'btnDemo2', 'btnQuietDemo']) $(id).disabled = false;
   }
 }
 async function startDemoOnce(o) {
@@ -1709,17 +1749,21 @@ $('emptyTry').addEventListener('click', (e) => {
   p.setSelectionRange(p.value.length, p.value.length);
   for (const x of $('emptyTry').querySelectorAll('button')) x.classList.toggle('on', x === b);
 });
-// The empty Main terminal greets by the local time of day and names the shift the theme is showing.
+// The empty Main terminal names the shift the theme is showing, and the greeting always agrees with that chip
+// (polish round 2): Day shift says Morning or Afternoon, Night shift Evening or Late one tonight, by the local hour.
+function greeting(day, h) {
+  if (day) return h < 12 ? 'Morning.' : 'Afternoon.';
+  return h >= 4 && h < 22 ? 'Evening.' : 'Late one tonight.';
+}
 function paintWelcome() {
-  const h = new Date().getHours();
-  $('welcomeHi').textContent = h >= 5 && h < 12 ? 'Morning.' : h >= 12 && h < 17 ? 'Afternoon.' : h >= 17 && h < 22 ? 'Evening.' : 'Late one tonight.';
   const day = document.documentElement.dataset.theme === 'day';
+  $('welcomeHi').textContent = greeting(day, new Date().getHours());
   $('welcomeShift').innerHTML = `${icon(day ? 'sun' : 'moon')}<span>${day ? 'Day shift' : 'Night shift'}</span>`;
 }
 paintWelcome();
 setInterval(paintWelcome, 60000);
 paintAvatars($('welcome'));
-paintAvatars($('empty'));
+$('btnQuietDemo').onclick = () => startDemo();
 $('btnStop').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/stop`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnEnd').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/end`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnCopyResult').onclick = async () => {
@@ -2023,7 +2067,12 @@ $('hallTabs').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b.dataset.t === hall.tab) return;
   if (hall.dirty && !confirmDiscard('tab')) return;
-  hall.tab = b.dataset.t; hall.dirty = false; hall.draft = null; hall.draftProfile = null; renderHall();
+  hall.tab = b.dataset.t; hall.dirty = false; hall.draft = null; hall.draftProfile = null;
+  // the highlight moves at once (polish round 2); the tab body (portraits, the hero render) builds a frame later, so
+  // a slow render never holds the click's paint
+  for (const x of $('hallTabs').children) x.classList.toggle('on', x.dataset.t === hall.tab);
+  const want = hall.tab;
+  requestAnimationFrame(() => setTimeout(() => { if (hall.tab === want && sheetOpen($('hall'))) renderHall(); }, 0));
 });
 
 function slugify(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^(\d)/, 'w-$1').slice(0, 40) || 'worker'; }
@@ -2111,11 +2160,17 @@ function facTile(x) {
   const hires = x.crew.map((id) => S.crew.hires.find((h) => h.id === id)).filter(Boolean).slice(0, 3);
   let hash = 0;
   for (const ch of String(x.id)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  const T = portraitTint(hires.length ? hires[0].color : TILE_MORPHS[hash % TILE_MORPHS.length]);
+  // The built-in General factory (no saved crew, its stock icon) shows who it hires (polish round 2): the Foreman
+  // and two built-in crew looks, the same stack as the other tiles.
+  const looks = hires.length ? hires.map((h) => `data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"`)
+    : builtinStack(x) ? [FOREMAN_LOOK, ...BUILTIN_LOOKS.map(([m, h]) => `data-morph="${m}" data-hat="${h}"`)] : [];
+  const T = portraitTint(hires.length ? hires[0].color : looks.length ? 'lavender' : TILE_MORPHS[hash % TILE_MORPHS.length]);
   const style = `--t-hi:${T.hi};--t-mid:${T.mid};--t-lo:${T.lo}`;
-  if (!hires.length) return `<span class="fac-tile" style="${style}" aria-hidden="true">${facIconBig(x.icon)}</span>`;
-  return `<span class="fac-tile crew n${hires.length}" style="${style}" aria-hidden="true">${hires.map((h, i) => `<canvas class="av ft ft${i}" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas>`).join('')}</span>`;
+  if (!looks.length) return `<span class="fac-tile" style="${style}" aria-hidden="true">${facIconBig(x.icon)}</span>`;
+  return `<span class="fac-tile crew n${looks.length}" style="${style}" aria-hidden="true">${looks.map((a, i) => `<canvas class="av ft ft${i}" ${a}></canvas>`).join('')}</span>`;
 }
+const BUILTIN_LOOKS = [['pink', 'hardhat'], ['sky', 'beanie']];
+const builtinStack = (x) => !!x && x.id === 'general' && !(x.crew || []).length && facIconName(x.icon) === 'factory';
 
 function renderFactories(body) {
   const C = S.crew;
@@ -2131,7 +2186,7 @@ function renderFactories(body) {
         <div class="hall-note">With <b>Auto</b> picked in the terminal, every saved worker is on call and the Foreman picks the right factory for each order.</div>
       </div>
       <div class="hall-edit">
-        <div class="frow"><div class="field icon-field" style="width:84px"><span>Icon</span><button type="button" class="icon-pick" id="pfIconBtn" aria-haspopup="true" aria-expanded="false" title="Pick an icon">${facIconBig(d.icon)}</button><input type="hidden" id="pfIcon" value="${facIconName(d.icon)}"></div><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
+        <div class="frow"><div class="field icon-field" style="width:84px"><span>Icon</span><button type="button" class="icon-pick" id="pfIconBtn" aria-haspopup="true" aria-expanded="false" title="Pick an icon">${p && builtinStack(d) ? facTile(p) : facIconBig(d.icon)}</button><input type="hidden" id="pfIcon" value="${facIconName(d.icon)}"></div><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
         <div class="icon-menu hidden" id="pfIconMenu" role="group" aria-label="Factory icon">${FAC_ICONS.map((n) => `<button type="button" data-ic="${n}" class="${n === facIconName(d.icon) ? 'on' : ''}" title="${n[0].toUpperCase() + n.slice(1)}" aria-label="${n}">${icon(n + '-fill')}</button>`).join('')}</div>
         <label class="field"><span>What this factory is for <em class="muted">The Foreman reads this before every shift</em></span><textarea id="pfBrief" rows="3" placeholder="For example: this factory handles my personal shopping. Budget matters. Always include links and final prices.">${esc(d.brief)}</textarea></label>
         <div class="frow">
@@ -2139,7 +2194,7 @@ function renderFactories(body) {
           <label class="field"><span>Default model</span><select id="pfModel">${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select></label>
           <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="32" value="${d.maxWorkers}" title="0 = no cap"></label>
         </div>
-        <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(d.cwd)}" placeholder="${esc(SHOW_FOLDER || S.defaultCwd)}" spellcheck="false"></label>
+        <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(tildify(d.cwd))}" placeholder="${esc(tildify(SHOW_FOLDER || S.defaultCwd))}" spellcheck="false"></label>
         <div class="sec-h"><b>Saved crew on call</b><label class="toggle small sw-toggle"><span>Only hire these</span><span class="switch"><input type="checkbox" id="pfOnly" ${d.onlyCrew ? 'checked' : ''}><i></i></span></label></div>
         <div class="crew-pick">
           ${C.hires.length ? C.hires.map((h) => `<label class="cp ${d.crew.includes(h.id) ? 'on' : ''}"><input type="checkbox" data-h="${esc(h.id)}" ${d.crew.includes(h.id) ? 'checked' : ''}><canvas class="av pick" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span class="cp-t"><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span><span class="cp-check">${icon('check')}</span></label>`).join('') : '<div class="muted tiny">No saved workers yet. Make some in the Saved crew tab.</div>'}
@@ -2160,7 +2215,7 @@ function renderFactories(body) {
   const read = () => {
     markHallDirty();
     d.icon = $('pfIcon').value || 'factory'; d.name = $('pfName').value.trim(); d.brief = $('pfBrief').value; d.mode = $('pfMode').value; d.model = $('pfModel').value;
-    d.maxWorkers = Math.max(0, Math.min(32, +$('pfMax').value || 0)); d.cwd = $('pfCwd').value.trim(); d.onlyCrew = $('pfOnly').checked;
+    d.maxWorkers = Math.max(0, Math.min(32, +$('pfMax').value || 0)); d.cwd = expandHome($('pfCwd').value.trim()); d.onlyCrew = $('pfOnly').checked;
     d.crew = [...body.querySelectorAll('.crew-pick input:checked')].map((i) => i.dataset.h);
   };
   body.querySelectorAll('.crew-pick input').forEach((i) => (i.onchange = () => { i.closest('.cp').classList.toggle('on', i.checked); read(); }));
@@ -2480,7 +2535,7 @@ document.addEventListener('keydown', (e) => {
 // screenshots and screen recordings; README media are taken this way). Display only: a shift still runs in the
 // real default folder while the field holds the stand-in.
 const SHOW_FOLDER = (() => { try { return (new URLSearchParams(location.search).get('showFolder') || '').slice(0, 80); } catch { return ''; } })();
-function realCwd(v) { v = String(v || '').split(String.fromCharCode(0x200e)).join('').trim(); return SHOW_FOLDER && v === SHOW_FOLDER ? '' : v; }
+function realCwd(v) { v = String(v || '').split(String.fromCharCode(0x200e)).join('').trim(); return SHOW_FOLDER && v === SHOW_FOLDER ? '' : expandHome(v); }
 function fmtNum(n) { n = n || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n); }
 function fmtDur(ms) { ms = Math.max(0, ms || 0); const s = Math.floor(ms / 1000); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; }
 function fmtClock(ms) { const d = new Date(ms); const today = new Date().toDateString() === d.toDateString(); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) + (today ? '' : ' ' + d.toLocaleDateString([], { weekday: 'short' })); }
@@ -2545,7 +2600,7 @@ function veilAfterFirstFrame() {
     opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;
     markCwd();
     store.set('defaultCwd', s.defaultCwd);
-    $('cwdList').innerHTML = (SHOW_FOLDER ? [SHOW_FOLDER] : [s.defaultCwd, ...s.recentCwds]).filter((v, i, a) => a.indexOf(v) === i).map((c) => `<option value="${esc(c)}">`).join('');
+    $('cwdList').innerHTML = (SHOW_FOLDER ? [SHOW_FOLDER] : [s.defaultCwd, ...s.recentCwds]).filter((v, i, a) => a.indexOf(v) === i).map((c) => `<option value="${esc(tildify(c))}">`).join('');
     resetPanels();
     S.meta = null;
     syncBuildings();

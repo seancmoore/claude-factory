@@ -20,7 +20,7 @@
 // The printed things (plaques, prints, clock faces, pegboard, corkboard, notice) share ONE canvas atlas.
 
 import * as THREE from './vendor/three.module.js';
-import { ROOMS, STATIONS, W, H, UA, LA, CORRIDORS, SLOTS, OVERFLOW, DESK_AISLE_Y, PROPS, doorOf, mix } from './sim.js';
+import { ROOMS, STATIONS, W, H, UA, LA, CORRIDORS, SLOTS, OVERFLOW, DESK_AISLE_Y, DESKS, PROPS, doorOf, mix } from './sim.js';
 import { assetMaps } from './textures.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 
@@ -665,10 +665,10 @@ class Kit {
   at(base) { this.base = base; return this; }
   m(x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) { const mm = M(x, y, z, sx, sy, sz, rx, ry, rz); return this.base ? this.base.clone().multiply(mm) : mm; }
   box(x, y, z, w, h, d, c, o = {}) {
-    if (o.r && Math.min(w, h, d) >= 0.08) this.b.add(rbox(w, h, d, o.r), this.m(x, y, z, 1, 1, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao);
+    if (o.r && Math.min(w, h, d) >= 0.12) this.b.add(rbox(w, h, d, o.r), this.m(x, y, z, 1, 1, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao);
     else this.b.add(GEO.box, this.m(x, y, z, w, h, d, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao);
   }
-  cyl(x, y, z, r, h, c, o = {}) { this.b.add(cylG(o.top ?? 1, Math.max(6, Math.round((o.seg || 12) * (r < 0.03 ? 0.6 : 0.75))), !!o.open), this.m(x, y, z, r, h, o.rz2 ?? r, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao); }
+  cyl(x, y, z, r, h, c, o = {}) { this.b.add(cylG(o.top ?? 1, Math.max(6, Math.round((o.seg || 12) * (r < 0.03 ? 0.5 : 0.6))), !!o.open), this.m(x, y, z, r, h, o.rz2 ?? r, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao); }
   ball(x, y, z, sx, sy, sz, c, o = {}) { this.b.add(ballG(Math.max(6, Math.round((o.seg || 8) * 0.75))), this.m(x, y, z, sx, sy, sz, o.rx || 0, o.ry || 0, o.rz || 0), c, 1, null, this.ao); }
   geo(g, mm, c, alpha = 1, uv = null) { this.b.add(g, this.base ? this.base.clone().multiply(mm) : mm, c, alpha, uv, this.ao); }
 }
@@ -1491,10 +1491,10 @@ export function buildDecor(scene) {
   const pool = (x, z, w, d, tint) => pools.add(GEO.flat, M(x, PY, z, w, 1, d), mix('#ffc98a', tint, 0.22));
   for (const [room, px, py, kind] of PEND) {
     const x = X(px), z = Z(py), c = shadeCol[room];
-    if (kind === 'drum') { kS.geo(latheG('drum', [[0.07, 0], [0.07, 0.07], [0.012, 0.074], [0, 0.074]], 24), M(x, PH, z), c); kR.geo(torusG(0.07, 24), M(x, PH, z, 0.07, 0.07, 0.07, Math.PI / 2, 0, 0), '#ffffff'); }
-    else if (kind === 'globe') { kS.geo(latheG('globe', [[0.05, 0], [0.065, 0.025], [0.064, 0.05], [0.045, 0.075], [0.012, 0.085], [0, 0.086]], 20), M(x, PH, z), c); kR.geo(torusG(0.09, 20), M(x, PH, z, 0.05, 0.05, 0.05, Math.PI / 2, 0, 0), '#ffffff'); }
+    if (kind === 'drum') { kS.geo(latheG('drum', [[0.07, 0], [0.07, 0.07], [0.012, 0.074], [0, 0.074]], 14), M(x, PH, z), c); kR.geo(torusG(0.07, 14), M(x, PH, z, 0.07, 0.07, 0.07, Math.PI / 2, 0, 0), '#ffffff'); }
+    else if (kind === 'globe') { kS.geo(latheG('globe', [[0.05, 0], [0.065, 0.025], [0.064, 0.05], [0.045, 0.075], [0.012, 0.085], [0, 0.086]], 14), M(x, PH, z), c); kR.geo(torusG(0.09, 14), M(x, PH, z, 0.05, 0.05, 0.05, Math.PI / 2, 0, 0), '#ffffff'); }
     else if (kind === 'cage') { kS.geo(latheG('cage', [[0.055, 0], [0.058, 0.04], [0.035, 0.07], [0.01, 0.075], [0, 0.076]], 16), M(x, PH, z), c); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; kS.box(x + Math.cos(a) * 0.058, PH - 0.02, z + Math.sin(a) * 0.058, 0.005, 0.05, 0.005, '#5f5c74'); } kR.geo(torusG(0.1, 16), M(x, PH, z, 0.056, 0.056, 0.056, Math.PI / 2, 0, 0), '#ffffff'); }
-    else { kS.geo(latheG('dome', [[0.08, 0], [0.074, 0.018], [0.058, 0.042], [0.034, 0.058], [0.012, 0.066], [0, 0.067]], 22), M(x, PH, z), c); kR.geo(torusG(0.07, 22), M(x, PH, z, 0.079, 0.079, 0.079, Math.PI / 2, 0, 0), '#ffffff'); }
+    else { kS.geo(latheG('dome', [[0.08, 0], [0.074, 0.018], [0.058, 0.042], [0.034, 0.058], [0.012, 0.066], [0, 0.067]], 14), M(x, PH, z), c); kR.geo(torusG(0.07, 14), M(x, PH, z, 0.079, 0.079, 0.079, Math.PI / 2, 0, 0), '#ffffff'); }
     kS.cyl(x, PH + 0.085, z, 0.012, 0.025, '#5f5c74', { seg: 8 });
     pool(x, z + 0.04, 2.4, 2.1, shadeCol[room]);
   }
@@ -1507,7 +1507,7 @@ export function buildDecor(scene) {
   // Foreman's desk lamp, the Archive reading lamp, and the three desk lamps in Crew Desks
   pool(X(872), Z(214), 1.9, 1.4, '#ffd9b0');
   pool(X(160), Z(286), 1.7, 1.3, '#ffd9b0');
-  for (const px of [569, 789, 978]) pool(X(px), Z(484), 1.35, 1.0, '#ffd9b0');
+  for (const i of [1, 3, 5]) pool(X(DESKS[i].x), Z(556), 1.35, 1.0, '#ffd9b0'); // polish round 2: the desks face +z now (sim.js), lamps on the worker side
 
   // --- meshes
   const out = [];

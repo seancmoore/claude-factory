@@ -342,9 +342,10 @@ simTest('floor data: every standing footprint is clear of furniture in both view
     for (const c of fp) assert.ok(c.x >= r.x + WALL && c.x <= r.x + r.w - WALL && c.y >= r.y + WALL && c.y <= r.y + r.h - WALL, `${s.kind} spot ${s.x},${s.y} in ${s.room}: the footprint keeps ${WALL} px off the walls (corner ${c.x.toFixed(0)},${c.y.toFixed(0)})`);
     for (const p of PROPS) {
       if (p.room !== s.room || !overlap(fp, rectOf(p))) continue;
-      // The one allowance: a worker at a standing desk has their hands on it. scene3d.js puts the near edge of the
-      // desk 27 px from the worker's centre, 3 px inside FOOT.front.
-      const ownDesk = s.kind === 'desk' && s.desk < DESKS.length && p.name === 'desk' && Math.abs((p.x0 + p.x1) / 2 - s.x) < 1 && s.y - FOOT.front >= p.y1 - 6;
+      // The one allowance: a worker at a standing desk has their hands on it. The desk is on the side they face
+      // (south since polish round 2) and its near edge is at most 6 px inside FOOT.front.
+      const ownDesk = s.kind === 'desk' && s.desk < DESKS.length && p.name === 'desk' && Math.abs((p.x0 + p.x1) / 2 - s.x) < 1 &&
+        (s.face[1] > s.y ? s.y + FOOT.front <= p.y0 + 6 : s.y - FOOT.front >= p.y1 - 6);
       assert.ok(ownDesk, `${s.kind} spot ${s.x},${s.y} in ${s.room}: the footprint touches ${p.name} (${p.view})`);
     }
   }
@@ -359,10 +360,33 @@ simTest('floor data: every standing footprint is clear of furniture in both view
     assert.ok(['3d', '2d', 'both'].includes(p.view) && p.x1 > p.x0 && p.y1 > p.y0, p.name);
     assert.ok(p.x0 >= r.x && p.x1 <= r.x + r.w && p.y0 >= r.y && p.y1 <= r.y + r.h, `${p.name} (${p.view}) lies inside ${p.room}`);
   }
-  // Desks: one row drawn by both views; past the last desk and the places by the south wall there is nowhere.
+  // Desks: one row drawn by both views; past the last desk and the places by the north wall there is nowhere.
   assert.equal(PROPS.filter((p) => p.name === 'desk').length, DESKS.length * 2);
   assert.equal(deskSpot(DESK_PLACES), null);
-  assert.ok(deskSpot(DESKS.length).y - deskSpot(0).y >= 2 * (CLEAR + 4), 'there is a walkway between the desks and the places by the wall');
+  assert.ok(Math.abs(deskSpot(DESKS.length).y - deskSpot(0).y) >= 2 * (CLEAR + 4), 'there is a walkway between the desks and the places by the wall');
+});
+
+simTest('Crew Desks faces the camera: every desk worker stands north of their desk facing +z, spare places face +z too', ({ DESKS, DESK_PLACES, DESK_AISLE_Y, deskSpot, PROPS, ROOMS }) => {
+  const r = ROOMS.pods;
+  for (let i = 0; i < DESK_PLACES; i++) {
+    const s = deskSpot(i);
+    const a = Math.atan2(s.face[0] - s.x, s.face[1] - s.y);
+    assert.ok(Math.abs(a) < 1e-9, `desk place ${i} at ${s.x},${s.y} faces due south (+z), not ${(a * 180 / Math.PI).toFixed(0)} degrees`);
+    if (i < DESKS.length) {
+      const desk = PROPS.find((p) => p.room === 'pods' && p.view === '3d' && p.name === 'desk' && Math.abs((p.x0 + p.x1) / 2 - s.x) < 1);
+      assert.ok(desk && desk.y0 > s.y, `desk ${i} sits south of its worker`);
+      assert.ok(s.y > DESK_AISLE_Y, 'desk workers stand south of the walkway');
+    } else {
+      assert.ok(s.y < DESK_AISLE_Y && s.y - 26 >= r.y + 4, 'spare places stand along the north wall, back to it');
+    }
+  }
+});
+
+simTest('most standing spots face the open side of the floor (+z) within 50 degrees', ({ standSpots }) => {
+  const spots = standSpots().filter((s) => s.kind !== 'foreman');
+  const open = spots.filter((s) => Math.abs(Math.atan2(s.face[0] - s.x, s.face[1] - s.y)) <= (50 * Math.PI) / 180);
+  assert.ok(open.length / spots.length >= 0.8, `${open.length} of ${spots.length} spots face within 50 degrees of +z`);
+  for (const s of spots) if (s.room === 'archive' || s.room === 'engine' || s.room === 'antenna') assert.ok(open.includes(s), `${s.room} ${s.x},${s.y} faces the open side`);
 });
 
 const crossed = (pts) => [...new Set(pts.map((p) => `${p.room}: ${p.name} (${p.view})`))].sort();

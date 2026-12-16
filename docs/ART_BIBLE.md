@@ -72,6 +72,10 @@ Saturation ceiling: no surface (excluding status lights, screens and axolotl ski
   floor.
 - **Post stack (high quality only):** render -> AO -> soft bloom (threshold high, only emissives, lamps and screens
   bloom; the glow recipe and its targets are in section 4c) -> colour grade (lift shadows toward `#1f1a3a`, warm the highlights, slight vignette 0.15) -> output.
+  Night numbers since polish round 2: lift 0.12, contrast 1.2 about a pivot of 0.42, saturation 1.12, bloom strength
+  0.4 / radius 0.45 / threshold 1.0, hemisphere 0.5 (ground `#17142a`, sky `#8e9ad8`), room lamps 4.3, slab `#463d52`,
+  walkway `#5c5066`; AgX stays. The floor camera is a composed diorama of the whole building at 32 degrees of yaw and
+  49 to 55 degrees above the floor, every room label kept 24 px inside the panel.
   Block view adds a gentle tilt-shift (section 4a). Bloom threshold 0.9 at night: lamps, headlights and lit windows
   glow, the far city does not haze over. Any NaN or overflowed pixel is dropped before the bloom. Low quality: no
   post, no tilt-shift, same palette.
@@ -321,23 +325,40 @@ it must read as an axolotl at 16 px in a browser tab. `claude-factory.ico` is re
 entries). In the header it shows at 32 px with radius 10; the wordmark beside it stays the only serif.
 
 **Empty states (visual round 10).** Nothing in the chrome may look unfinished while nothing is happening:
-- Idle floor: one compact glass card docked bottom-centre over the street strip (`.empty-card`, at most 700 px wide,
-  about 155 px tall); it never covers a room label at 1280 x 800, 1600 x 1000 or 1920 x 1080 and never covers the
-  Foreman's office or Crew Desks. The Foreman (L portrait, bare, waving) stands at its left on a soft lavender pool,
-  his crown breaking the card's top edge. Title, one line, the main action as the lavender `.soft` button (Start
-  shift already wears the gold), a quiet ghost button, and sample-order pills that fill the composer.
-- Main terminal: the Foreman's M portrait, a shift chip (sun or moon, from the theme), a greeting by the local time of
-  day ("Morning.", "Afternoon.", "Evening.", "Late one tonight.") over "What should the crew build?", then a two-line
-  how-it-works list with lavender sprite tiles, separated by a hairline.
-- Crew panel: three dashed card slots fading gently down the column (72 px tall), each with a 38 px S portrait asleep
-  (eyes shut, 45 % opacity since polish round 1, a slow doze) and two placeholder bars, then one line of copy.
+- Idle floor (polish round 2): nothing floats over a room. At most one slim glass chip (34 px) bottom-centre over the
+  street strip, "Quiet floor" with a lavender "Watch a demo" pill; hidden in the Blueprint and during a replay.
+- Main terminal (polish round 2): the invitation lives here, top-aligned under the head with no gap over about 36 px
+  at 1280 x 800 to 1920 x 1080. A hero card (lavender wash, a peach pool at the Foreman's feet, 22 px radius, up to
+  186 px tall) holds the Foreman (L portrait, bare, waving, 118 to 132 px) standing on its floor with his crown and
+  hand free to break the edge, the shift chip (sun or moon, from the theme), the greeting and "The floor is quiet.
+  What should the crew build?". Then the two actions in one row (lavender `.soft` "Watch a demo shift", ghost "Write
+  an order"; Start shift keeps the gold), the sample-order pills that fill the composer, and the how-it-works list
+  with lavender sprite tiles under a hairline (a third line on tall columns, none on short ones). The greeting always
+  agrees with the chip: Day shift says "Morning." or "Afternoon.", Night shift "Evening." or "Late one tonight.".
+- Crew panel (polish round 2): an illustration, never anything that reads as loading. The three sleepers (S portraits,
+  eyes shut) doze on a soft oval lavender rug with a stitched ring, small z marks drifting up out of each, then "The
+  crew is off the clock" and one line of copy. In the narrow rail they stack on a tall rug.
 - Shift log: an icon tile, a title and one line; with no shifts at all, a lavender "Watch a demo shift" button.
 - Errors in the terminal are soft peach cards with a warning icon in the UI font, never a raw red monospace block.
 - Without WebGL the 3D button says why in its tooltip and the live feed says the floor is drawn as a Blueprint.
 - Hiring hall factory tiles are 44 px squircles in the factory's tint (its first saved worker's pastel, or one picked
-  from its id) holding its first three crew portraits, or its icon at 26 px when it has no saved crew. Icons shown
+  from its id) holding its first three crew portraits, or its icon at 26 px when it has no saved crew. The built-in
+  General factory (no saved crew, stock icon) shows the Foreman and two built-in crew looks instead, in its list tile
+  and in its Icon field (the tile at 78 %) until another icon is picked. Icons shown
   large (the tile, the Icon field at 24 px, its menu at 20 px) use Phosphor's fill weight (`i-<name>-fill`), never
   the regular hairline.
+
+**Layout and folder display (polish round 2).** The floor panel is the hero: the columns are 324 / 1fr / 284 px with
+12 px gutters (340 / 300 from 1760 px, 316 / 276 at 1500 px and below), so the floor is at least 940 px at 1600 x
+1000. At 1366 px and below the Crew column is an 84 px rail (the word Crew, the station bar, a column of 36 px
+portraits whose status pip is drawn on the canvas); hovering it, tapping it or opening a worker or Foreman panel
+brings the full panel in as a 300 px overlay sheet over the floor's right edge, so the floor is still at least 800 px
+at 1280 x 800 and never changes size. The Main terminal head keeps the title whole: Copy folds to its icon in a column
+under 360 px and the actions wrap under the title rather than ride over it. A folder never shows a user's path on
+screen: the home folder reads as `~` (for example `~\code\my-app`) in the Folder field, its list and the factory
+placeholder; the real path is restored before it is stored or sent. The shift-complete note is a slim banner docked
+at the top of the composer (in flow, never over a terminal card) that appears only when the shift is done and its
+floor is empty, and leaves after 6 s. The Live feed heading shows only with a visible line under it.
 
 **First paint (polish round 1).** Nothing is ever blank or an empty box, not even for a frame:
 - The floor panel shows its veil until the 3D canvas has drawn: the dusk gradient over a blurred still of the fitted
@@ -385,7 +406,7 @@ Four choices in the Hiring hall Settings (a segmented control, sprite icons, sav
 
 | tier | post | AO | glow | tilt-shift | shadow map | DPR cap |
 |---|---|---|---|---|---|---|
-| High | yes | half resolution | 6 levels | block and floor | 2048 | 1.5 |
+| High | yes | half resolution | 5 levels | block and floor | 2048 | 1.5 |
 | Balanced | yes | quarter resolution | 5 levels | block only | 1024 | 1 |
 | Low | no | baked contact shadows only | none | none | off | 1 |
 
@@ -484,3 +505,22 @@ harder to read, and tests are green.
   `#6b5a48`) so they read as the lab's characters on the floor; a worker standing at a station turns its face toward
   the open south side (display only); four or more in one room fold into one room chip with three tiny portraits;
   head puffs never cover a face. Because most of the crew showed their backs and read as hats on cups.
+- 2026-12-15 polish round 2 (WS1): the crew read as characters: Crew Desks along the south wall facing the camera, 82 %
+  of standing spots within 50 degrees of the open side, the open-side turn capped at 50 degrees, floor crew x1.28 (the
+  Foreman x1.15 more), larger floor faces and darker ink (floor LOD only). Because most of the crew still showed the
+  backs of their hats.
+- 2026-12-15 polish round 2 (WS2): section 4 gains the night grade numbers (lift 0.12, contrast 1.2 about 0.42,
+  saturation 1.12, bloom 0.4 with threshold 1.0, hemisphere 0.5) and the diorama fit (yaw 32 degrees, 49 to 55 degrees
+  above the floor, labels 24 px inside); section 9a High glow is 5 levels; floaters are icon chips, never free text,
+  and three or more touching name tags fold into one chip. Because the night floor read grey and milky and the
+  overlay text piled up.
+- 2026-12-15 polish round 2 (WS3): the block sits in a near residential town (terrace rows, gabled and hipped roofs,
+  lane lamps, parked cars), lights glimmer through the haze, Building 1 has a true sawtooth with lit glazing, Building
+  2 a gravel deck and monitor with a baked shadow, the night sky soft wisp clouds and the day skyline a pastel town.
+  Because the block view still read as boxes on a void.
+- 2026-12-15 polish round 2 (WS4): section 7 gains "Layout and folder display" (columns 324 / 1fr / 284, the 84 px Crew
+  rail at 1366 px and below, the title-safe terminal head, `~` for the home folder, the shift-complete banner only when
+  the floor is empty) and rewrites the idle floor, Main terminal and Crew panel empty states (the invitation moves into
+  the terminal, the floor keeps one slim chip, the sleepers doze on a rug), and the General factory shows its crew.
+  Because the idle card covered the hero building, the floor panel was squeezed by a mostly empty Crew column and the
+  empty states read as loading.

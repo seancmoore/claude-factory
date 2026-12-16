@@ -192,14 +192,17 @@ function gesture(A, station, u) {
   switch (station) {
     case 'archive': {
       // every few seconds: reach high to the shelf; between: book held out, the other hand flips pages, head down.
-      // Round 10: after taking a book down they turn round to read it, facing the room (A.turnWant, a half turn on
-      // the spot about the floor point, so the footprint is the same either way; see turnOf()), then turn back.
-      const c = fract(u / 7 + s);
-      const reach = smooth(0, 0.05, c) * (1 - smooth(0.14, 0.21, c));
-      A.turnWant = (s < 0.5 ? Math.PI : -Math.PI) * smooth(0.26, 0.34, c) * (1 - smooth(0.86, 0.94, c));
+      // Polish round 2: the Archive spots face the room (+z), so a reader stands facing out with the book and only
+      // turns round to the shelf for the reach (A.turnWant, a half turn on the spot about the floor point, so the
+      // footprint is the same either way), then turns back to read toward the camera.
+      // A trip to the shelf every 36 s takes about 2.5 s of it (turn round 0.4 s, reach, turn back), so a reader
+      // shows the face about 93 % of the time.
+      const c = fract(u / 36 + s);
+      const reach = smooth(0, 0.012, c) * (1 - smooth(0.03, 0.045, c));
+      A.turnWant = (s < 0.5 ? Math.PI : -Math.PI) * (1 - smooth(0.05, 0.062, c) * (1 - smooth(0.985, 0.996, c)));
       const fl = fract(u * 0.8), flip = smooth(0, 0.3, fl) * (1 - smooth(0.4, 0.75, fl));
       limbs(A, 0.5 + flip * 0.7 + reach * 0.85, -1.2 + flip * 0.3 - reach * 0.5, 0.7, -1.25);
-      Q.headX = 0.3 - reach * 0.6; Q.headZ = -0.08 * flip + reach * 0.1;
+      Q.headX = 0.22 - reach * 0.6; Q.headZ = -0.08 * flip + reach * 0.1;
       Q.bobY = reach * 0.03; Q.sy = 1 + reach * 0.04; Q.sxz = 1 - reach * 0.02;
       Q.roll = reach * 0.08 - flip * 0.03; Q.pitch = 0.05 - reach * 0.08;
       return;
@@ -461,19 +464,21 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
     sc *= al > 0.45 ? 1 : smooth(0, 0.45, al);
     if (al < 0.45) { Q.sy *= 1 + (0.45 - al) * 0.5; Q.sxz *= 1 - (0.45 - al) * 0.4; }
   }
-  P.root.scale.setScalar(k * sc);
+  P.root.scale.setScalar(k * sc * (simNow != null ? FLOOR_SCALE : 1)); // visual only: the sim footprint is unchanged
   if (P.carry) P.carry.position.x = carry === 'package' ? -0.07 : 0; // the report sits between both hands
 
-  setFace(P, A, face);
+  // on the floor (simNow given) the narrowed 'focus' eyes and small mouth vanish at 28 px: the floor shows the
+  // neutral face (open eyes, smile) instead; the lab and animlab poses keep 'focus'
+  setFace(P, A, simNow != null && face === 'focus' ? 'neutral' : face);
   if (P.setEyes) P.setEyes(!(w.blink < 0));
   // the reading turn (archive): eased, back to the sim's heading the moment anything else happens or they walk
   const read = walking ? (A.read = 0) : (A.read += (A.turnWant - A.read) * (1 - Math.exp(-wallDt / 0.16))); // wall clock, like the open-side turn
   // the open side (polish round 1): standing still, a worker whose heading points away from +z (the floor's south,
-  // where the default camera stands; a fixed direction, never the camera) turns toward it (showTurn: up to 50 degrees, or
-  // as far as it takes to stand within 66 degrees of +z), plus up to SHOW_HEAD more in the head, so the face reads three-quarter while the hands stay at the station. Eased in about
+  // where the default camera stands; a fixed direction, never the camera) turns toward it (showTurn: at most 50
+  // degrees), plus up to SHOW_HEAD more in the head, so the face reads three-quarter while the hands stay at the station. Eased in about
   // 0.4 s after arriving, eased out in the last 0.3 s before a planned walk sets off (simNow, the sim clock). Display only: w.face is untouched.
   const soon = w.walk && !w.walk.started && (simNow == null || w.walk.t0 - simNow < 0.3); // a planned walk about to start
-  const want = walking || soon ? null : showTurn(A, w.face + A.turnWant);
+  const want = walking || soon ? null : showTurn(A, w.face); // the reading turn is its own (A.read); this is the sim heading only
   const ek = 1 - Math.exp(-wallDt / (want ? 0.14 : 0.08)); // in: about 0.4 s to 95 %, out: about 0.25 s
   A.show += ((want ? want[0] : 0) - A.show) * ek;
   A.showH += ((want ? want[1] : 0) - A.showH) * ek;
@@ -482,26 +487,35 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
   // on the floor (simNow given) a standing worker holds the chin up a touch while turned out, so the face reads
   // from above; the lab and animlab poses are unchanged
   if (simNow != null) Q.headX -= SHOW_CHIN * Math.min(1, (Math.abs(A.show) + Math.abs(A.showH)) / 0.6);
+  // polish round 2: standing on the floor, every head-down gesture (typing, reading, tightening) is cut to a third and the
+  // chin lifted a touch (FLOOR_CHIN), so from the camera's height the eyes and smile stay under the hat brim
+  if (simNow != null && !walking) Q.headX = Q.headX * 0.35 - FLOOR_CHIN;
   A.turnWant = 0;
   apply(P, A);
 }
 
-// Turn toward +z (the open side of the floor) for a standing heading h: [root, head] in radians, signed. A heading
-// within SHOW_FREE of +z needs nothing; others turn up to SHOW_EASY (50 degrees), and one facing well away turns as
-// far as it takes (at most SHOW_ROOT) to stand no more than SHOW_AWAY from +z, so the face always reads
-// three-quarter. A worker facing nearly straight away keeps the side it picked (A.showSide, seeded) while the heading
-// stays within 0.12 rad of due north, so a wobble never flips the turn; the far side is counted in full.
-export const SHOW_CHIN = 0.14, SHOW_ROOT = 2.0, SHOW_EASY = 0.87, SHOW_AWAY = 1.15, SHOW_HEAD = 0.45, SHOW_FREE = 0.3;
+// Turn toward the open side of the floor (OPEN_HEADING, near +z) for a standing heading h: [root, head] in radians,
+// signed. A heading within SHOW_FREE of it needs nothing; others turn the root at most SHOW_ROOT (50 degrees; polish round 2: the
+// standing spots now face +z themselves, so a big twist is never needed and would read as a body twisted off its
+// station), plus up to SHOW_HEAD in the head. A worker facing nearly straight away keeps the side it picked
+// (A.showSide, seeded) while the heading stays within 0.12 rad of facing straight away, so a wobble never flips it.
+// OPEN_HEADING is the open side as a fixed heading: +z turned 0.56 rad toward +x, the yaw of the default fitted
+// camera (scene3d.js HERO_THETA, polish round 2). A fixed direction, never read from the camera: an orbit does not
+// change it. The standing spots themselves face +z (sim.js); this display turn only covers the last 32 degrees.
+export const SHOW_CHIN = 0.14, SHOW_ROOT = 0.87, SHOW_HEAD = 0.45, SHOW_FREE = 0.15, OPEN_HEADING = 0.56;
+// Polish round 2: the floor draws the crew this much larger than the sim footprint scale (display only; FOOT, CLEAR
+// and every spot are unchanged). The Foreman gets FOREMAN_FLOOR_SCALE on top of scene3d's 1.55.
+export const FLOOR_SCALE = 1.28, FOREMAN_FLOOR_SCALE = 1.15, FLOOR_CHIN = 0.08;
 const SHOW_OUT = [0, 0];
 function showTurn(A, h) {
-  let d = -h;
+  let d = OPEN_HEADING - h;
   while (d > Math.PI) d -= TAU;
   while (d < -Math.PI) d += TAU;
   const ad = Math.abs(d);
   if (ad < SHOW_FREE) { SHOW_OUT[0] = SHOW_OUT[1] = 0; return SHOW_OUT; }
   if (!A.showSide || ad < Math.PI - 0.12) A.showSide = ad >= Math.PI - 0.12 ? (A.seed < 0.5 ? 1 : -1) : Math.sign(d) || 1;
-  const s = A.showSide, eff = s === Math.sign(d) ? ad : TAU - ad; // how far +z is, the way this worker turns
-  const r = clamp(Math.max(Math.min(eff - SHOW_FREE, SHOW_EASY), eff - SHOW_AWAY), 0, SHOW_ROOT);
+  const s = A.showSide, eff = s === Math.sign(d) ? ad : TAU - ad; // how far the open side is, the way this worker turns
+  const r = clamp(eff - SHOW_FREE, 0, SHOW_ROOT);
   SHOW_OUT[0] = s * r;
   SHOW_OUT[1] = s * Math.min(SHOW_HEAD, Math.max(0, eff - r - 0.6));
   return SHOW_OUT;
@@ -570,6 +584,13 @@ export function animateForeman(P, A, f, t, dt, report) {
   Q.gillLift += Math.sin(u * 2.2) * 0.08;
   setFace(P, A, face);
   if (P.setEyes) P.setEyes(!(f.blink < 0));
+  // on the floor he reads FOREMAN_FLOOR_SCALE larger than the scale scene3d sets each frame (never compounded, even
+  // if a caller stops resetting it); the animation lab keeps the model's own size
+  if (!A.lab) {
+    const sx = P.root.scale.x;
+    if (A.fmBase == null || Math.abs(sx - A.fmBase * FOREMAN_FLOOR_SCALE) > 1e-6) A.fmBase = sx;
+    P.root.scale.setScalar(A.fmBase * FOREMAN_FLOOR_SCALE);
+  }
   apply(P, A);
 }
 
@@ -689,6 +710,7 @@ export function clipWorker(name, t, w) {
 export function clipPlayer(P, name, id = 'lab') {
   const C = CLIPS[name] || {};
   const A = createAnim(id + ':' + name, P);
+  A.lab = true; // the animation lab keeps the model's own scale (no FOREMAN_FLOOR_SCALE)
   const w = { x: 0, y: 0 }, f = { state: C.foreman || 'idle', blink: 1 };
   let fired = false;
   return {

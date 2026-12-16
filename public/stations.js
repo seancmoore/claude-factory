@@ -350,6 +350,24 @@ function waveTex() {
 // RADIO ROOM: a parabolic dish on a yoke that turns, feed horn on three struts, a lattice mast with a beacon, and
 // four radio desks (radio set with a scope, dials and knobs, a desk mic, headphones).
 // =====================================================================================================
+// Polish round 2: the dish's wave rings stay inside the Radio Room. The ring is a unit ring scaled about the dish,
+// so the shader takes its offset from the dish (object x/z times the mesh scale) and fades it out at the room's
+// inner walls (rect = x0, x1, z0, z1 in metres from the dish; kept a little in from the walls, since the rings float
+// above them and the camera looks down at an angle).
+function clipToRoom(m, rect) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uClip = { value: new THREE.Vector4(...rect) };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+      varying vec2 vClipP;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      vClipP = position.xz * length( modelMatrix[ 0 ].xyz );`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec2 vClipP; uniform vec4 uClip;`).replace('#include <opaque_fragment>', `
+      diffuseColor.a *= smoothstep( 0.0, 0.25, min( min( vClipP.x - uClip.x, uClip.y - vClipP.x ), min( vClipP.y - uClip.z, uClip.w - vClipP.y ) ) );
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'clipToRoom';
+  return m;
+}
 export function buildRadio(s) {
   const r = ROOMS.antenna;
   const cx = X(r.x + r.w / 2), cz = Z(r.y + 105);
@@ -358,7 +376,7 @@ export function buildRadio(s) {
   // radio waves pulse out of the dish when busy
   s.waves = [];
   for (let i = 0; i < 3; i++) {
-    const w = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    const w = new THREE.Mesh(G.ring, clipToRoom(new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), [X(r.x + 30) - cx, X(r.x + r.w - 30) - cx, Z(r.y + 30) - cz, Z(r.y + r.h - 34) - cz]));
     w.position.set(cx, 0.95, cz);
     w.userData.dyn = true;
     live.add(w);

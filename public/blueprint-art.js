@@ -3,7 +3,19 @@
 // Nothing here keeps state or reads the DOM except paperGrain() (one cached canvas per theme). Every function draws
 // in floor px (1 px = 1 cm, 100 px = 1 m) unless it says otherwise; `px` is one device pixel in the current units,
 // so hairlines stay one device pixel wide at every zoom.
-import { W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_SEAT, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf } from './sim.js';
+import { W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, DESK_AISLE_Y, PROPS, FOREMAN_SEAT, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, deskSpot } from './sim.js';
+
+// A Crew Desks desk as the Blueprint draws it: its 2D PROPS row (y0..y1) and the side its worker stands on
+// (near = the edge by the worker, far = the monitor's edge, dir = +1 when the worker faces south). scene2d.js
+// lights the screens from this too, so the plan and the 2D props never drift apart.
+const DESK_PLANS = [];
+export function deskPlan(i) {
+  if (DESK_PLANS[i]) return DESK_PLANS[i];
+  const d = DESKS[i], sp = deskSpot(i);
+  const p = PROPS.find((q) => q.room === 'pods' && q.view === '2d' && q.name === 'desk' && Math.abs((q.x0 + q.x1) / 2 - d.x) < 1);
+  const y0 = p ? p.y0 : d.y - 24, y1 = p ? p.y1 : d.y + 2, dir = sp.face[1] > sp.y ? 1 : -1;
+  return (DESK_PLANS[i] = { x: d.x, y0, y1, dir, near: dir > 0 ? y0 : y1, far: dir > 0 ? y1 : y0 });
+}
 
 export const FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
 export const SERIF = '"Fraunces Factory", Fraunces, Georgia, serif';
@@ -572,19 +584,20 @@ function furniture(g, T, px, key, night) {
       break;
     }
     case 'pods': {
-      // standing desks along the north wall: top, monitor and stand, keyboard, the stool tucked under (hidden line)
-      DESKS.forEach((d) => {
-        const y0 = d.y - 24, y1 = d.y + 2;
-        g.setLineDash([3, 3]); rr(g, d.x - 11, y1 - 12, 22, 18, 5); L(0.4, 1); g.stroke(); g.setLineDash([]);
-        box(d.x - 36, y0, d.x + 36, y1, 5);
-        rr(g, d.x - 16, y0 + 3, 32, 6, 2); g.fillStyle = T.screen; g.fill(); L(0.8, 1.1); g.stroke();
-        seg([[d.x, y0 + 9], [d.x, y0 + 12]], 0.6);
-        rr(g, d.x - 12, y0 + 14, 24, 7, 2); L(0.5, 1); g.stroke();
+      // standing desks along the south wall (polish round 2), worked from their north side: top, monitor and stand
+      // at the far edge, keyboard at the near edge, the stool tucked under on the worker's side (hidden line)
+      DESKS.forEach((d, i) => {
+        const P = deskPlan(i), s = P.dir; // s: +1 when the far edge is the south one
+        g.setLineDash([3, 3]); rr(g, d.x - 11, s > 0 ? P.near - 6 : P.near - 12, 22, 18, 5); L(0.4, 1); g.stroke(); g.setLineDash([]);
+        box(d.x - 36, P.y0, d.x + 36, P.y1, 5);
+        rr(g, d.x - 16, s > 0 ? P.far - 9 : P.far + 3, 32, 6, 2); g.fillStyle = T.screen; g.fill(); L(0.8, 1.1); g.stroke();
+        seg([[d.x, P.far - s * 9], [d.x, P.far - s * 12]], 0.6);
+        rr(g, d.x - 12, s > 0 ? P.far - 21 : P.far + 14, 24, 7, 2); L(0.5, 1); g.stroke();
       });
       // water cooler
       circ(1022, 486, 10, 0.85); circ(1022, 486, 5.5, 0.6, null);
       // a runner along the walkway (flat)
-      g.setLineDash([2, 6]); seg([[440, 536], [1020, 536]], 0.25); g.setLineDash([]);
+      g.setLineDash([2, 6]); seg([[440, DESK_AISLE_Y], [1020, DESK_AISLE_Y]], 0.25); g.setLineDash([]);
       break;
     }
     case 'switchboard': {

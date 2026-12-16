@@ -187,8 +187,9 @@ imports from app.js (they read `window.factory` and click existing controls):
     the inbox: wait at the desk; no place in Crew Desks (`DESK_PLACES`): wait outside, hidden. `sim.squeezes` counts
     walks forced after `STUCK_MAX` seconds without a clear start; tests require 0.
   - Spots are held via `w.held` (`hold()`/`release()`): the old spot is given up only when the walk away is committed.
-  - Crew Desks has one row of 6 desks (`DESKS`) plus 9 places along the south wall (`DESK_SPARE`): two facing rows cannot
-    fit a walkway with `CLEAR` on both sides in a 180 px room. `w.desk` is always a valid index; `w.hasDesk` says if it is real.
+  - Crew Desks has one row of 6 desks (`DESKS`) along the south wall, workers facing the camera, plus 8 places along the
+    north wall (`DESK_SPARE`, polish round 2): two facing rows cannot fit a walkway with `CLEAR` on both sides in a
+    180 px room. `w.desk` is always a valid index; `w.hasDesk` says if it is real.
 - Stylesheets (visual round 5): `public/style.css` owns the design tokens (`:root` / `[data-theme]`), fonts,
   the shell chrome (top bar, layout, composer, floor tools, building chips, replay bar, legend, empty state) and
   the shared motion (round 7: `--spring`, the sliding `.seg-pill`, chip ripples, sheet spring and exit, the
@@ -220,8 +221,8 @@ imports from app.js (they read `window.factory` and click existing controls):
   wordmark only; both OFL (`OFL.txt`, `OFL-Fraunces.txt`).
 - `public/sound.js`: WebAudio synth (no audio files), off by default (header button, Settings switch and volume); all
   tuning lives in its MIX, HUM and CUES tables. Round 7: `hire` is a spawn pop, `report` a parcel whoosh with a
-  landing tick, `done` the shift-complete chime (a major 6th arpeggio over a low C; it replaces `chord` when the
-  toast shows).
+  landing tick, `done` the shift-complete chime (a major 6th arpeggio over a low C), played with the toast once the
+  shift is done and its floor empty; a finished turn plays `whoosh` and `chord`.
 - `test/server.test.js` (normalizer, demos, limits, crew), `test/sim.test.js` (loads `public/sim.js` in node; footprint
   checks for every spot, routes with rooms full, whole seeded demos checking nobody comes within `CLEAR` and every tool
   starts within 6 s), `test/sound.test.js` (fake AudioContext) and `test/block.test.js` (every `block.js` rule: first
@@ -622,8 +623,9 @@ imports from app.js (they read `window.factory` and click existing controls):
     a number goes down or during `S.instant`); roster cards carry `data-fx="enter"` (new hire, `--fx-d` stagger) or
     `data-fx="done"` (1.5 s: drawn tick from `CHECK_SVG`, tool strip fill; `w.fxUntil` keeps the card in place);
     workers created while replaying history (`w.quiet`) never animate. `shiftDone()` runs once per turn (`S.toasted`,
-    reset by job.created/job.message) on a successful `job.result` or `job.end`: the `#toast` card (Foreman portrait,
-    duration, reports, tool calls, auto-hide 5 s) and `floorPulse()` (post.js `pulse` on the 3D floor, else the CSS
+    reset by job.created/job.message) on `job.end` (polish round 2: done only once the viewed building's floor is
+    empty, polled every 400 ms; failed, interrupted or an error result at once): the `#toast` banner docked in the
+    composer (Foreman portrait, duration, reports, tool calls, auto-hide 6 s) and `floorPulse()` (post.js `pulse` on the 3D floor, else the CSS
     `.floor > .pulse` wash). `placeSegPill()` slides the `#viewSeg` pill; `showSheet()`/`hideSheet()` open and close
     the Hiring hall and Shift log (`.leaving` for 150 ms; test with `sheetOpen()`, not the `hidden` class);
     `renderBuildings()` adds `.rip` to a chip whose status just changed and keeps running dots on one 2.4 s clock.
@@ -884,3 +886,138 @@ Integrated polish round 1 tour (1600 x 1000, angle GPU, headless): floor 01 shot
 rush hour most of the crew is still walking the corridor seen from above, so only 3 to 4 of 11 show an eye in 01;
 the open-side turn can exceed 50 degrees (up to about 115) for workers facing well away from the camera side.
 `server.test.js` "the server picks the no-claude stub" can flake on a slow machine (reads startup stdout); rerun.
+
+## Polish round 2 (2026-12-15)
+Goal: lift the critic's 6/10 toward 8. Four workstreams: characters that read (WS1), the floor camera, night grade,
+overlay and perf (WS2), the block view postcard (WS3), first load, chrome and copy (WS4).
+
+WS1 (characters, not hats):
+- Crew Desks flipped (`sim.js`): one row of 6 desks along the SOUTH wall (`DESK_COLS` 480 to 980 step 100, `DESKS` y
+  580), the worker spot `y - 32` = 548 facing due south (+z); `DESK_SPARE` 8 places along the north wall at y 460
+  facing south (14 places in all, was 15); `DESK_AISLE_Y` 504. 2D PROPS desk row spans 578 to 604.
+- Facing pass: Archive, Radio (antenna) and Engine spots face straight south; Radio spots at y 150 / 252; Planning
+  spots face south; the workbench back pair at y 962; the inbox faces south; the lobby break spot at (316, 544).
+  Audit: 50 of 61 standing spots (82 %) within 50 degrees of +z (`test/sim.test.js` "most standing spots face the open
+  side", at least 80 %, and "Crew Desks faces the camera").
+- Crew scale on the floor (`axoanim.js`, floor only, `simNow != null`; lab and animlab unchanged): `FLOOR_SCALE` 1.28
+  for workers, `FOREMAN_FLOOR_SCALE` 1.15 on top of scene3d's 1.55. 1.28 is the largest that does not clip desks, door
+  frames or walls; the median worker is about 20 to 22 px tall in the 01 shot (the 28 px target is not met at the
+  whole-building fit).
+- Open-side turn capped: `SHOW_ROOT` 0.87 rad (50 degrees), `SHOW_FREE` 0.15, aimed at `OPEN_HEADING` 0.56 rad (a fixed
+  constant equal to scene3d's `HERO_THETA`). Archive readers face the camera and turn to the shelf for about 2.5 s
+  every 36 s. On the floor 'focus' shows as neutral; standing heads lift (`headX * 0.35 - FLOOR_CHIN`, 0.08) so eyes
+  and smile read under the hat brim.
+- `axo3d.js` `FACE_FLOOR` (floor LOD only): eyes and mouth x1.15, line x1.2, blush 0.8 alpha at x1.12 size,
+  catch-lights x1.25, darker floor ink (`#3a1a26`, lines `#26141c`). 'high' detail is untouched.
+- `server/demo.js` rush hour (not "stress"): first step held 6.5 s + (i % 4) x 0.4 s, no thinking pause before the
+  first tool, hires 0.75 s apart with the last five 0.3 s after the sixth. Still seeded. Measured at +6 s: 8 to 9 of
+  11 at a station or desk over seeds 1, 2, 3, 7, 9, 42, 0 squeezes; the replay marks still merge the 11 hires.
+- Blueprint: `deskPlan(i)` draws desks from `DESKS` / PROPS; "Clocking out" bubbles fold into one "N clocking out"
+  balloon over the leaver nearest the lobby door.
+
+WS2 (floor camera, night grade, overlay, floor perf):
+- Floor fit (`scene3d.js` `fit()`, `fitPoints()`, `frameDiorama()`): a composed diorama of the whole building. Yaw
+  `HERO_THETA` 0.56 rad (32 degrees), tilt `heroPhi(aspect)` 0.61 to 0.72 rad from vertical (55 to 49 degrees above
+  the floor). The perimeter wall's outer corners, the rooms' corners and every room label stay `FIT_MARGIN` (24) px
+  inside the live panel, under the top controls (`FIT_TOP` / `FIT_TOP_NARROW`, at least 8 % of the height), centred;
+  the fit reads the panel size every time (WS4's wider grid needs nothing from it). `frameHero`, `HERO_KEEP`,
+  `HERO_ALL` and `SPOTS_X/Y` are gone; `heroSlide` stays with its range zeroed at the fit.
+- Canvas edge feather: overlay.css masks `#canvas3d` with two 24 px linear gradients (`mask-composite: intersect`).
+- Close-up: wheeling in still eases to `CLOSE_PHI` (40 degrees above the floor); the floor tilt-shift is fully off
+  past 0.9 x the fitted distance (`updateTilt`).
+- Night grade (`THEMES.night`, post.js): lift 0.1 (was 0.32), contrast 1.38 about a pivot of 0.45 (new `uPivot`,
+  `setLook({ pivot })`, default 0.5), saturation 1.12 (was 1.04), bloom 0.4 / 0.45 / threshold 1.0 (was 0.65 / 0.9),
+  hemi 0.5 (was 0.88; ground `#17142a`, sky `#8e9ad8`), room lamps 4.7 (was 3.8), slab `#463d52` (was `#4e445a`),
+  walkway `#5c5066` (was `#675a6f`). AgX stays. Floor-view fog starts at least `cam.r + 11` m. High glow 5 levels.
+- Overlay (`renderOverlay`): floaters are never free text (`renderFloaters`, `floatLook`, `FLOAT_LIFE` 0.9 s): an
+  opaque chip with an icon in the worker colour and one word (Ticket, Report in, Sub-hire) or an icon puff, placed by
+  the layout at low priority so it never covers a label, tag or bubble. `placeTags()` folds three or more touching
+  name tags into one group chip (`.f3-tag.crowd.fold`, "Echo, Rook +2"); `tagHidden()` hides a tag whose head is
+  behind a wall (`this.wallBoxes`, per-room Box3 from `buildRoom`) or whose model is not drawn; anchors follow the
+  drawn size (head at `(0.62 x scale + 0.05) m`). Speech bubbles sit above and right of the head (`BUBBLE_SIDE` 18 px).
+  Radio Room wave rings fade 30 px inside the walls (`stations.js` `clipToRoom`).
+- Perf: walls and perimeter one bevel step (`seg: 1`), rails as open 10-sided cylinders with 10 x 3 knobs, tubes
+  120 x 8, decor cylinders x 0.6 segments, rounded boxes only from 12 cm, pendant shades 14 segments. Closed
+  neighbour shells are tested by their own bounds (`sh.ownBox`) against the feathered screen (`boxOnScreen`).
+  interior.glb 25.9k to 16.9k triangles (484 to 401 KB), stations.glb 34.7k to 18.0k (317 to 224 KB), re-simplified
+  from themselves; node transforms and footprints unchanged.
+- Block fly-out: the open floor hides the moment its lid starts closing (`updateShells`), so no frame draws both.
+- Crew Desks lamp pools (decor.js) at `DESKS[1|3|5].x`, y 556.
+
+WS3 (block view postcard; no new asset files):
+- Near town (`city.js` `layoutNear()`, `buildNearGround()`, `paintNear()`, `buildNearTown(villas)`): a residential
+  street grid south, west and east of the block (`this.nearTown`). East-west streets every 8.2 m (`NP`) from `laneZ`
+  (the lamp-lit main lane), cross streets every 12.6 m; terrace rows of 2 to 4.6 m segments, bungalow / two / three
+  storeys (0.66 / 1.0 / 1.38 m), gabled or hipped (`nearRoofs`), chimneys, `homeTints` per theme, hedges and street
+  trees on the main lane, parked cars (`parked`). Rows narrow to a wedge south of cz + 24. About 20 % of window pairs
+  lit. Ground: three painted quads round the clear rect (colour canvas plus a half-size emissive canvas for night lamp
+  pools), contact shade round every house. Lane lamps every 4.1 m, staggered. The Kenney flank and south houses and
+  `fallbackHouses` are gone (`houseSlots` is empty); city.glb's houses now only feed the cars.
+- Haze: lights carry through it (`totalEmissiveRadiance * hzK * 0.7`, off in the last 18 %), so the far bank's back
+  rows glimmer at night. `uHazeB` 35 / 37.5 m (night / day) to BACKDROP - 0.1, `uHazeL` 37 / 38.5, `HAZE_LAT` 0.68.
+- Floor view culls nearBlocks, nearRoofs and parked (`applyView`).
+- `shell.js`: Building 1 a true five-tooth sawtooth with lit glazing on the leaning faces, mullions, ridge cap, cream
+  gable trim, dark valley gutters and baked AO per tooth; Building 2's monitor 1.0 m with a baked shadow, a blotchy
+  gravel deck (`aPat` 5), lit parapet coping at night, condensers with shadowed fan wells (`fanWell`); Building 3 a
+  stronger vault crest. Beacon halo 3.8 m at 0.75 (was 5.4 at 1.5).
+- `skyline.js`: night fbm wisp clouds (`skN`, `skF`, `uWisp`, `uHorV`), cool lavender above and a muted peach
+  underside, masked off the moon, stars dimmed under them; more lit windows (0.12 / 0.18 / 0.24). Day: the painted
+  skyline as a pastel town (tintMix 0.38), the photo blending from 0.2 to 2.6 m, an alpha haze ramp over 3.2 m and the
+  blue-grey overlay over 3.4 m at 0.4.
+
+WS4 (first load, chrome and copy, wider floor, docs):
+- Layout (style.css `.grid`): columns 324 / 1fr / 284 px with 12 px gutters (340 / 300 from 1760 px, 316 / 276 at
+  1500 px and below). Floor panel: 944 px at 1600 x 1000 (was 872), 1232 at 1920 x 1080. At 1366 px and below (down
+  to 1101) the Crew column is an 84 px rail (panels.css "crew rail": `.crew:not(.open):not(:hover):not(:has(.detail:not(.hidden)))`
+  nests the rail rules): the word Crew, the station bar, 36 px portraits whose status pip is the canvas's own
+  (`canvas.av[data-st]`), the problems pill as a dot. Hover, a touch tap (app.js adds `.open`, a tap outside removes
+  it) or an open worker or Foreman panel turns `.crew` into a 300 px absolute overlay sheet (`.grid` is
+  `position: relative`); the grid track stays 84 px, so the floor panel never resizes (832 px at 1280 x 800, 918 at
+  1366 x 768). The camera fit reads the live panel size; nothing here hardcodes it.
+- Idle invitation moved off the floor into the Main terminal's empty state (`#welcome`, top-aligned, `container:
+  welcome / size`): `.wl-hero` (the waving Foreman `#emptyForeman` canvas `.av.hero-fm` with `data-bare/data-wave`,
+  the shift chip, the greeting, "The floor is quiet. What should the crew build?"; flex-grows up to 186 px),
+  `.wl-actions` (`#btnDemo2` lavender `.soft`, `#btnFocusPrompt` ghost, one row), `#emptyTry` sample orders, `.wl-how`
+  (third line `.wl-how3` only when the column is 570 px or taller; the list drops under 430, the long sample order
+  under 300). `justify-content: space-between` shares out what is left after the hero hits its cap: measured gaps
+  are at most 36 px at 1280 x 800, 1366 x 768, 1600 x 1000 and 1920 x 1080. The floor keeps only `#empty`, now one
+  slim chip `#btnQuietDemo` ("Quiet floor" + lavender "Watch a demo", 34 px, bottom-centre over the street; hidden in
+  the Blueprint and during a replay). `#btnDemo` (composer) is unchanged; the three demo buttons disable together.
+- Greeting (`greeting(day, hour)`): follows the theme chip. Day shift: "Morning." before noon, else
+  "Afternoon."; Night shift: "Evening." from 4 am to 10 pm, else "Late one tonight.". Repainted every minute and on
+  `setTheme`.
+- Empty Crew (`CREW_GHOSTS`): `.nap`, the three sleepers (`data-face="sleep"`, S stills) dozing on a soft oval rug
+  (`.nap-rug`, stitched ring) with CSS z marks (`.nap-z i`, `@keyframes nap-z`), then "The crew is off the clock" and
+  one line. No placeholder bars.
+- Shift-complete toast: `shiftDone()` no longer fires on `job.result` (that plays `whoosh` + `chord` only; an error
+  result still toasts at once). On `job.end` done it waits (400 ms poll, 60 s cap, cancelled if another shift is
+  viewed) until `onFloor(viewed building)` is 0, then shows. The `#toast` is a slim in-flow banner at the top of the
+  composer (30 px portrait, one line), so it never covers a terminal card; auto-hides after 6 s.
+- Live feed: `ticker()` keeps three lines at most (a fourth, display:none line that had not faded yet kept the
+  "Live feed" card on screen with nothing in it).
+- Main terminal head: `.terminal` is `container: term / inline-size`; under 360 px Copy is icon only; the title div
+  keeps 108 px and `.ch-acts` wraps under it if it still does not fit (`flex-wrap`), so the Files changed pill never
+  overlaps the title.
+- Folder display: `tildify()` shows the home folder as `~` in `#optCwd` (via `markCwd()`), the `#cwdList` options and
+  the factory `#pfCwd` value and placeholder; `expandHome()` (in `realCwd()` and the factory read) restores the real
+  path before it is stored or sent. `HOME_RE` knows `X:\Users\<name>`, `/Users/<name>`, `/home/<name>`.
+- Hiring hall: `facTile()` gives the built-in General factory (`builtinStack()`: id `general`, no saved crew, stock
+  icon) the Foreman plus two built-in looks (`BUILTIN_LOOKS`); its Icon field shows the same tile at 78 % until another
+  icon is picked. A tab click moves the highlight at once and builds the tab body a frame later
+  (rAF + setTimeout), so a slow hero render never delays the highlight (correct in a shot 250 ms after the click).
+- index.html no longer preloads `por-foreman-M.webp` (the welcome uses the waving L still).
+
+WS4 addendum: on tall terminals (welcome container 550 px or more, 1920x1080) the hero grows to 260 px with a 156 px
+Foreman and the steps spread, so no gap in the terminal invitation tops 40 px (measured 36 at 1920x1080, 29 at
+1600x1000, 24 at 1280x800).
+
+Budgets and numbers after round 2: the README media were remade at the end of the round (demo.gif 0.8 MB,
+buildings.gif 4.2 MB, replay.gif 1.0 MB, stills 47 to 279 KB) and the first-load stills rebaked (veils 10 / 13 KB);
+`npm test` 231 tests. See each workstream for measured fps, draws and triangles; the ART_BIBLE section 9a budgets are unchanged
+except High glow (5 levels).
+
+Integration (polish round 2): `THEMES.night.blockPost` ({ lift 0.32, contrast 1.16 }) is a softer blue-hour grade for
+the block view only; `updateTilt()` blends the grade's lift and contrast from `T.post` toward it by `tiltAmt` (the
+block tilt-shift ease), so the floor keeps WS2's crisp grade and the postcard sits back inside its night level
+(3D panel mean luminance 37.3 idle at 1600 x 1000, was 31.5 to 34 with the floor grade). Integrated standard tour
+(1600 x 1000, angle GPU, headless): 16 shots, 0 console errors; `npm test` 231 tests, 229 pass, 2 todo.

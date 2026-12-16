@@ -581,6 +581,9 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
   background: color-mix(in srgb, var(--bg0) 32%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring-hi); transition: box-shadow .15s, background .15s; }
 [data-theme="day"] .icon-pick { background: #fff; }
 .icon-pick > svg.ic { width: 24px; height: 24px; }
+/* the General factory's Icon field shows its portrait stack (polish round 2), the 44 px tile at 34 px */
+.icon-pick { position: relative; overflow: hidden; }
+.icon-pick > .fac-tile { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.74); }
 .icon-pick:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
 .icon-pick:focus-visible, .icon-pick[aria-expanded="true"] { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 75%, transparent), 0 0 0 4px var(--gold-glow); }
 .icon-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; margin-top: -4px; border-radius: 14px;
@@ -591,23 +594,35 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .icon-menu button.on { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--gold); }
 
 /* ================= visual round 10 (WS3): empty Crew panel, factory tiles, Settings rhythm ================= */
-/* empty Crew panel: three dashed card slots, each with a faint sleeping axolotl (S portrait, eyes shut) */
-.ghosts { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
-.ghost-slot {
-  display: flex; align-items: center; gap: 14px; height: 72px; padding: 0 16px; border-radius: 18px;
-  border: 1.5px dashed color-mix(in srgb, var(--faint) 32%, transparent); opacity: calc(1 - var(--gi) * 0.16);
-}
-/* polish round 1: the sleepers read (45 %, 38 px, still an S sticker); shipped stills paint them on the first frame */
-.ghost-slot canvas.av.gs { width: 38px; height: 38px; opacity: .45; filter: saturate(.85) brightness(1.18); animation: ghost-doze 4.8s ease-in-out infinite; animation-delay: calc(var(--gi) * -1.6s); }
-[data-theme="day"] .ghost-slot canvas.av.gs { filter: saturate(.9); }
-.ghost-slot .gl { flex: 1; display: flex; flex-direction: column; gap: 7px; }
-.ghost-slot .gl i { display: block; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--faint) 14%, transparent); }
-.ghost-slot .gl i:first-child { width: 46%; } .ghost-slot .gl i:last-child { width: 72%; opacity: .7; }
+/* empty Crew panel (polish round 2): an illustration, not a loading state. The three sleepers (S stills, eyes shut)
+   doze on a soft oval rug with a stitched ring, little z marks drifting up out of each; then a title and one line. */
+.nap { position: relative; flex: none; height: 178px; margin: 6px 2px 0; border-radius: 22px;
+  background: radial-gradient(75% 70% at 50% 92%, color-mix(in srgb, var(--lav) 12%, transparent), transparent 74%); }
+.nap-rug { position: absolute; left: 7%; right: 7%; bottom: 18px; height: 60px; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--lav) 24%, transparent), color-mix(in srgb, var(--lav) 15%, transparent) 72%, color-mix(in srgb, var(--peach) 12%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 26%, transparent), 0 6px 14px rgba(6, 4, 18, .12); }
+.nap-rug::before { content: ""; position: absolute; inset: 7px 9px; border-radius: 50%; border: 1.5px dashed color-mix(in srgb, var(--lav) 34%, transparent); }
+[data-theme="day"] .nap-rug { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 22%, transparent), 0 6px 14px rgba(110, 80, 40, .08); }
+.nap-z { position: absolute; bottom: 44px; width: 44px; height: 44px; display: grid; place-items: center; }
+.nap-z.nz0 { left: calc(50% - 92px); transform: rotate(-8deg) scale(1.22); }
+.nap-z.nz1 { left: calc(50% - 22px); bottom: 58px; transform: scale(1.22); }
+.nap-z.nz2 { left: calc(50% + 48px); transform: rotate(7deg) scale(1.22); }
+.nap-z canvas.av.gs { width: 38px; height: 38px; opacity: .92; filter: saturate(.9); animation: ghost-doze 4.8s ease-in-out infinite; }
+.nap-z.nz1 canvas.av.gs { animation-delay: -1.6s; } .nap-z.nz2 canvas.av.gs { animation-delay: -3.2s; }
+/* z marks: two per sleeper, drifting up and off to the side, staggered */
+.nap-z i { position: absolute; right: -5px; top: -4px; font-style: normal; font-size: 12px; font-weight: 700; line-height: 1; color: color-mix(in srgb, var(--lav) 80%, var(--text));
+  opacity: 0; animation: nap-z 3.6s ease-out infinite; }
+.nap-z i + i { font-size: 10px; animation-delay: 1.8s; }
+.nap-z.nz1 i { animation-delay: .6s; } .nap-z.nz1 i + i { animation-delay: 2.4s; }
+.nap-z.nz2 i { animation-delay: 1.2s; } .nap-z.nz2 i + i { animation-delay: 3s; }
+@keyframes nap-z { 0% { opacity: 0; transform: translate(0, 4px) scale(.8); } 20% { opacity: .9; } 100% { opacity: 0; transform: translate(9px, -18px) scale(1.15); } }
 @keyframes ghost-doze { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(1px) scale(.97); } }
+.roster .none.ghost-note { padding: 10px 22px 0; text-align: center; font-size: var(--fs-s); line-height: 1.55; text-wrap: balance; }
+.roster .none.ghost-note b { display: block; margin-bottom: 2px; font-size: var(--fs-m); font-weight: 650; color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .nap-z i { animation: none; opacity: .7; } .nap-z i + i { display: none; } }
 /* the Crew head's subtitle stays one line beside the problems pill at every width (polish round 1) */
 .crew .panel-head > div:first-child { min-width: 0; }
 #crewCount { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.roster .none.ghost-note { padding: 14px 18px 0; font-size: var(--fs-s); line-height: 1.55; text-wrap: balance; }
 
 /* Hiring hall factory tiles: 44 px, a soft gradient in the factory's tint, its first three crew or its icon large */
 .fac-tile {
@@ -657,7 +672,55 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .terminal .panel-head .ch-acts { flex: 0 0 auto; }
 #btnCopyResult.copy-ans { display: inline-flex; align-items: center; gap: 5px; }
 #btnCopyResult.copy-ans .ic { width: 13px; height: 13px; }
+/* polish round 2: the head never lets the actions ride over the title. The title keeps its own width; when the
+   column is narrow Copy folds to its icon, and if the actions still do not fit they wrap under the title. */
+.terminal { container: term / inline-size; }
+.grid > .terminal > .panel-head { flex-wrap: wrap; row-gap: 8px; }
+.grid > .terminal > .panel-head > div:first-child { min-width: 108px; }
+.grid > .terminal > .panel-head .ch-acts { margin-left: auto; }
+@container term (max-width: 360px) {
+  #btnCopyResult.copy-ans { width: 30px; padding: 0; height: 28px; justify-content: center; }
+  #btnCopyResult.copy-ans > span { display: none; }
+}
 /* Export shift link under an answer (merge): one quiet gold text action with the download icon */
 .result-meta .export-link { display: inline-flex; align-items: center; gap: 5px; color: var(--gold); text-decoration: none; font-weight: 600; }
 .result-meta .export-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .result-meta .export-link .ic { width: 13px; height: 13px; }
+
+/* ================= crew rail (polish round 2) =================
+   At 1366 px wide and below the Crew column is an 84 px rail: the head says Crew, then a column of portraits whose
+   status pip is drawn on the canvas (working gold, done green, failed red). Hovering the rail, a tap (app.js adds
+   .open), or an open worker or Foreman panel brings the full Crew panel in as an overlay sheet over the floor's right
+   edge; the floor panel never changes size. */
+@media (max-width: 1366px) and (min-width: 1101px) {
+  .crew:not(.open):not(:hover):not(:has(.detail:not(.hidden))) {
+    & .panel-head { justify-content: center; padding: 16px 0 10px; }
+    & .panel-head > div:first-child { text-align: center; }
+    & .panel-head h2 { font-size: var(--fs-s); font-weight: 650; color: var(--soft); }
+    & .panel-head > :not(:first-child), & #crewCount { display: none; }
+    & .station-bar { margin: 0 12px 10px; }
+    & .sb-legend { display: none; }
+    & .roster { padding: 2px 0 14px; align-items: center; gap: 6px; scrollbar-width: none; }
+    & .roster::-webkit-scrollbar { display: none; }
+    & .wcard { width: 56px; flex: none; padding: 9px 0 !important; border-radius: 16px; display: grid; place-items: center; background: transparent; box-shadow: none; }
+    & .wcard:hover { background: var(--pgh); }
+    & .wcard.sel { background: var(--pgh); box-shadow: inset 0 0 0 1.5px var(--gold); }
+    & .wcard .row1 { justify-content: center; }
+    & .wcard .who, & .wcard .wst, & .wcard .task, & .wcard .now, & .wcard .mini, & .wcard .meta { display: none !important; }
+    & .nap { height: auto; margin: 4px 0 0; padding: 10px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 12px; background: none; }
+    & .nap-rug { left: 10px; right: 10px; top: 0; bottom: 0; height: auto; border-radius: 30px; }
+    & .nap-rug::before { inset: 5px; border-radius: 26px; }
+    & .nap-z { position: relative; left: auto; bottom: auto; transform: none; }
+    & .ghost-note { display: none; }
+    & #btnProblems:not(.pr-none) { position: absolute; top: 13px; right: 9px; margin: 0; padding: 5px; }
+    & #btnProblems span { display: none; }
+  }
+  .crew { cursor: default; }
+  .crew.open, .crew:hover, .crew:has(.detail:not(.hidden)) {
+    position: absolute; top: 0; right: 12px; bottom: 12px; width: 300px; z-index: 12;
+    background: color-mix(in srgb, var(--panel) 93%, transparent);
+    box-shadow: var(--shadow-lift), var(--shadow), var(--sheen), inset 0 0 0 1px var(--ring-hi);
+    animation: crew-sheet var(--dur-slow) var(--ease-out);
+  }
+}
+@keyframes crew-sheet { from { opacity: .6; transform: translateX(10px); } to { opacity: 1; transform: none; } }

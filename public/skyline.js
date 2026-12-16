@@ -37,22 +37,25 @@ const PALETTES = {
     sky: [['#342a4e', 0], ['#251f40', 4], ['#1b1733', 10], ['#141128', 22], ['#100d21', 45], ['#0d0a1b', 90]], // p8: a shade deeper
     // p8: glow 0.24 (was 0.3), sky a shade deeper (night panel 35 to 45)
     glow: [255, 176, 128, 0.24], stars: 22, moon: '#e4dccb',
-    far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.1, 0.14, 0.17],
-    haze: { far: [0.86, 0.46], mid: [0.76, 0.3], near: [0.66, 0.2], win: 0.25 },
+    far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.12, 0.18, 0.24], // polish round 2: a few more, so the horizon glimmers
+    haze: { far: [0.86, 0.46], mid: [0.76, 0.3], near: [0.66, 0.2], win: 0.15 },
     // painted clouds (visual round 8): separate soft cumulus puffs with gaps of clear sky between them, cool lavender
     // on top and a muted peach underside; kept dim (well under 0.5 linear) so neither the glow nor the tilt-shift
     // smears them into a band
-    banks: { back: ['#342d5e', '#493e6e', '#7c5c78'], front: ['#383062', '#504370', '#94707e'] },
+    // polish round 2 (WS3): the clouds are painted in the shader now (fbm wisps, see Skyline), not round puffs
+    wisps: true,
   },
   day: {
     // blue-grey all the way down (never cream or white), with a warmer band low on the horizon
     sky: [['#d9d6d4', 0], ['#c9d2de', 1.8], ['#b6c5d7', 6], ['#a3b8d0', 22], ['#8fa9c8', 90]],
     glow: [214, 222, 232, 0.16], stars: 0, moon: null, // round 9: a cool glow (the warm one read as a cream band)
-    far: '#b9c3cf', mid: '#a9b3c2', near: '#9eaabb', lit: ['#fdf3e2', '#f7e7cd', '#e8eef7'], litChance: [0.02, 0.03, 0.04],
+    // polish round 2: the painted town by day is a town (pastel walls, a sprinkle of dark window glass), not a haze band
+    far: '#b3bccb', mid: '#a3adbe', near: '#97a2b6', lit: ['#7f8da6', '#8b97ad', '#93a0b8'], litChance: [0.16, 0.22, 0.28], tintMix: 0.38,
     // pastel walls for the painted far city by day (each building picks one), so it reads as a town, not fog
     tints: ['#d6c3b8', '#c3cdd8', '#c9d1c0', '#d9cfbd', '#cfc3cf', '#bfcbd0'],
-    haze: { far: [0.6, 0.36], mid: [0.48, 0.24], near: [0.36, 0.14], win: 0.6 },
-    photo: true,
+    // polish round 2: less haze on the painted town by day, so the horizon is a town in the air, not a pale band
+    haze: { far: [0.34, 0.16], mid: [0.2, 0.08], near: [0.1, 0.02], win: 0.18 },
+    photo: true, hazeM: 3.2, blendM: 2.6,
   },
 };
 
@@ -110,7 +113,7 @@ function paintPhoto(g, theme, P) {
       // The block view only sees the lowest 14 degrees or so, where the photo is white haze. So the strip is shown at
       // twice its scale (elevation and longitude both x2, clouds keep their shape) and turned so the cumulus side faces
       // north: blue sky and clouds fill the view above a thin haze band. Blended in over the first few metres.
-      const k = smooth(0.4, 3.2, m), vd = 1 - Math.min(PHOTO_TOP, elev * 2) / PHOTO_TOP;
+      const k = smooth(0.2, P.blendM || 3.2, m), vd = 1 - Math.min(PHOTO_TOP, elev * 2) / PHOTO_TOP;
       for (let x = 0; x < W; x++) {
         const s = sample((x / W) * 2 + 0.16, vd), i = o + x * 4;
         d[i] += (photo.data[s] * 1.3 - d[i]) * k; d[i + 1] += (photo.data[s + 1] * 1.25 - d[i + 1]) * k; d[i + 2] += (Math.min(255, photo.data[s + 2] * 1.14) - d[i + 2]) * k;
@@ -144,18 +147,21 @@ function paint(theme, radius) {
   for (const [c, m] of P.sky) sky.addColorStop(Math.max(0, Math.min(1, 1 - m / 90)), c);
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
   h.fillStyle = '#000'; h.fillRect(0, 0, W, H);
-  const hz = h.createLinearGradient(0, rowAt(2.2), 0, HROW + 1);
-  hz.addColorStop(0, 'rgba(255,255,255,0)'); hz.addColorStop(1, 'rgba(255,255,255,1)');
-  h.fillStyle = hz; h.fillRect(0, rowAt(2.2), W, HROW + 1 - rowAt(2.2));
+  // the sky's own haze over its lowest metres (polish round 2: by day a long ramp, P.hazeM 7 m, eased, so the photo
+  // melts into the haze colour with no band; night keeps its short 2.2 m)
+  const hzM = P.hazeM || 2.2, hz = h.createLinearGradient(0, rowAt(hzM), 0, HROW + 1);
+  for (let k = 0; k <= 8; k++) { const t = k / 8; hz.addColorStop(t, `rgba(255,255,255,${(P.hazeM ? t * t * (3 - 2 * t) * 0.92 + (t > 0.99 ? 0.08 : 0) : t).toFixed(3)})`); }
+  h.fillStyle = hz; h.fillRect(0, rowAt(hzM), W, HROW + 1 - rowAt(hzM));
   h.fillStyle = '#fff'; h.fillRect(0, HROW, W, H - HROW);
 
   if (P.photo && photoState === 2) {
     paintPhoto(g, theme, P);
     // the photo's own horizon is near white: lay the blue-grey gradient back over its lowest metres
     // round 10: a thinner band (2.4 m, was 3.5) so the sunny town reads right up to the horizon
-    const lo = g.createLinearGradient(0, rowAt(3.6), 0, HROW); // p8: 3.6 m (was 2.4), a softer join
-    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.55, 'rgba(174,191,210,0.3)'); lo.addColorStop(1, 'rgba(174,191,210,0.85)'); // #aebfd2, the day fog
-    g.fillStyle = lo; g.fillRect(0, rowAt(3.6), W, HROW - rowAt(3.6));
+    // polish round 2: lighter (0.4 at the horizon): the clouds come down to the town; the alpha haze ramp eases the join
+    const lo = g.createLinearGradient(0, rowAt(3.4), 0, HROW);
+    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.5, 'rgba(174,191,210,0.12)'); lo.addColorStop(1, 'rgba(174,191,210,0.4)'); // #aebfd2, the day fog
+    g.fillStyle = lo; g.fillRect(0, rowAt(3.4), W, HROW - rowAt(3.4));
   }
   const rnd = mulberry(theme === 'night' ? 11 : 12);
   if (P.stars) {
@@ -188,7 +194,7 @@ function paint(theme, radius) {
     g.fillStyle = sh; g.fillRect(-mr, -mr, mr * 2, mr * 2);
     g.restore();
   }
-  if (P.banks) {
+  if (P.banks) { // (unused since polish round 2: no palette has banks; kept for a puffy look)
     // clouds: flat-bottomed clusters of round bumps (drawn in metres), cool lavender on top, a muted peach underside
     // where the city lights them from below
     const cr = mulberry(77);
@@ -261,7 +267,7 @@ function paint(theme, radius) {
     while (x < W + 10) {
       const w = minW + rnd() * (maxW - minW), hm = minH + rnd() * (maxH - minH) * (rnd() < 0.12 ? 1.4 : 1);
       // by day each building takes a pastel wall (mixed toward the layer colour, so the far rows stay paler)
-      const col = P.tints ? mixHex(P.tints[(rnd() * P.tints.length) | 0], color, 0.62) : color; // mostly the layer's blue-grey: atmosphere
+      const col = P.tints ? mixHex(P.tints[(rnd() * P.tints.length) | 0], color, P.tintMix ?? 0.62) : color; // mostly the layer's blue-grey: atmosphere
       block(x, w, hm, col, hz2, chance, scale);
       x += w + (rnd() < 0.35 ? 2 + rnd() * 14 : 0);
     }
@@ -330,7 +336,7 @@ export class Skyline {
     this.material = new THREE.MeshBasicMaterial({ fog: false, depthWrite: false });
     // night life drawn in the shader (visual round 7): a field of small stars that twinkle slowly (only where the
     // painted sky is dark, so never over a cloud or the moon) and, every 40 to 90 s, a shooting star
-    this.U = { uT: { value: 0 }, uStars: { value: 1 }, uShoot: { value: new THREE.Vector4(0, 0, 0, 0) }, uStarV: { value: 1 - rowAt(4.5) / H } };
+    this.U = { uT: { value: 0 }, uStars: { value: 1 }, uShoot: { value: new THREE.Vector4(0, 0, 0, 0) }, uStarV: { value: 1 - rowAt(4.5) / H }, uHorV: { value: 1 - HROW / H }, uWisp: { value: 1 } };
     this.nextShoot = 30 + Math.random() * 30;
     this.shootT = -1;
     this.material.onBeforeCompile = (sh) => {
@@ -338,14 +344,36 @@ export class Skyline {
       Object.assign(sh.uniforms, this.U);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-uniform vec3 uHaze; uniform float uT; uniform float uStars; uniform vec4 uShoot; uniform float uStarV;
+uniform vec3 uHaze; uniform float uT; uniform float uStars; uniform vec4 uShoot; uniform float uStarV; uniform float uHorV; uniform float uWisp;
 float skyHaze;
-float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }`)
+float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float skN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( skH( i ), skH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( skH( i + vec2( 0.0, 1.0 ) ), skH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
+float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a += w * skN( p ); p = p * 2.03 + vec2( 17.1, 3.7 ); w *= 0.5; } return a; }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
   skyHaze = 1.0 - diffuseColor.a; diffuseColor.a = 1.0;
   if ( uStars > 0.0 ) {
     vec2 tc = vec2( fract( vMapUv.x ), vMapUv.y ) * vec2( ${W}.0, ${H}.0 ); // u runs past 0..1 on the backdrop
-    float dark = 1.0 - smoothstep( 0.035, 0.09, dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) );
+    float lum0 = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
+    float dark = 1.0 - smoothstep( 0.035, 0.09, lum0 );
+    // polish round 2: soft wispy cloud bands, painted here with fbm noise stretched along the horizon (metres: x by the
+    // cylinder's texel width, y above the painted horizon), low contrast, cool lavender above and lit a muted peach
+    // underneath by the town's glow; they drift very slowly and never cover the moon (bright texels) or the skyline
+    float cloudA = 0.0;
+    if ( uWisp > 0.0 ) {
+      float my = ( vMapUv.y - uHorV ) * ${(H / PXM).toFixed(3)};
+      float env = smoothstep( 3.6, 6.5, my ) * ( 1.0 - smoothstep( 13.0, 21.0, my ) );
+      if ( env > 0.0 ) {
+        vec2 q = vec2( tc.x / ${(W / (2 * Math.PI * this.radius)).toFixed(4)} + uT * 0.02, my );
+        float n = skF( vec2( q.x / 9.0, q.y / 1.5 ) + 0.6 * vec2( skF( vec2( q.x / 23.0, q.y / 4.0 ) + 5.2 ), 0.0 ) );
+        float d = smoothstep( 0.46, 0.78, n ) * env;
+        float under = 1.0 - smoothstep( 0.4, 0.7, skF( vec2( q.x / 9.0, ( q.y + 0.9 ) / 1.5 ) + 0.6 * vec2( skF( vec2( q.x / 23.0, ( q.y + 0.9 ) / 4.0 ) + 5.2 ), 0.0 ) ) );
+        vec3 cool = vec3( 0.05, 0.042, 0.1 ), warm = vec3( 0.13, 0.07, 0.075 ); // linear: low contrast against the indigo
+        vec3 cc = mix( cool, warm, clamp( under * 0.75 + ( 1.0 - smoothstep( 4.0, 12.0, my ) ) * 0.45, 0.0, 1.0 ) );
+        cloudA = d * 0.62 * ( 1.0 - smoothstep( 0.22, 0.4, lum0 ) );
+        diffuseColor.rgb = mix( diffuseColor.rgb, cc, cloudA );
+      }
+    }
+    dark *= 1.0 - cloudA;
     float above = smoothstep( uStarV, uStarV + 0.03, vMapUv.y ) * ( 1.0 - skyHaze );
     vec2 cell = floor( tc / 14.0 );
     float h = skH( cell );
@@ -436,6 +464,7 @@ float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 4375
     this.material.map = this.texture(name);
     this.material.needsUpdate = true;
     this.U.uStars.value = name === 'night' ? 1 : 0;
+    if (this.U.uWisp) this.U.uWisp.value = PALETTES[name].wisps ? 1 : 0;
     // the photo sky (day only) arrives a moment later: repaint once it is in
     if (PALETTES[name].photo && photoState !== 2) loadPhoto(() => { if (this.textures.day) { this.textures.day.dispose(); delete this.textures.day; } if (this.theme === 'day') { this.material.map = this.texture('day'); this.material.needsUpdate = true; } });
   }

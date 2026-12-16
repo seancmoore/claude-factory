@@ -9,7 +9,6 @@
   <link rel="preload" href="assets/fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/inter-latin-var.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/ui/por-foreman-wave-L.webp" as="image" type="image/webp">
-  <link rel="preload" href="assets/ui/por-foreman-M.webp" as="image" type="image/webp">
   <script>
     // First paint in the saved theme (app.js keeps it in localStorage as factory.theme), and the floor veil's still.
     (function () {
@@ -53,13 +52,26 @@
         <div><h2>Main terminal</h2><span class="muted" id="sessionLabel">Foreman · no session yet</span></div>
         <button class="ghost small copy-ans" id="btnCopyResult" title="Copy the latest answer" aria-label="Copy answer" data-palette="Copy answer" disabled><svg class="ic"><use href="assets/icons/icons.svg#i-copy"/></svg><span>Copy</span></button>
       </div>
-      <!-- empty Main terminal (visual round 10): shown while nothing is being viewed and the log is empty -->
+      <!-- empty Main terminal (polish round 2): the idle invitation lives here, top-aligned under the head. The
+           Foreman waves from his stage (portrait.js, L tier, bare, wave pose), the greeting follows the shift chip,
+           then the two actions, the sample orders (they fill #prompt) and how a shift works. Shown while nothing is
+           viewed and the log is empty (renderPanels). -->
       <div class="welcome" id="welcome">
-        <canvas class="av wl" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"></canvas>
-        <div class="wl-hi"><span class="wl-shift" id="welcomeShift"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-moon"/></svg><span>Night shift</span></span><h3 id="welcomeHi">Evening.</h3><p>What should the crew build?</p></div>
+        <div class="wl-hero">
+          <div class="wl-stage" aria-hidden="true"><canvas class="av hero-fm" id="emptyForeman" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy" data-bare="1" data-wave="1"></canvas></div>
+          <div class="wl-hi"><span class="wl-shift" id="welcomeShift"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-moon"/></svg><span>Night shift</span></span><h3 id="welcomeHi">Evening.</h3><p><b>The floor is quiet.</b> What should the crew build?</p></div>
+        </div>
+        <div class="wl-actions">
+          <button type="button" class="soft" id="btnDemo2"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo shift</button>
+          <button type="button" class="ghost" id="btnFocusPrompt"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg>Write an order</button>
+        </div>
+        <div class="empty-try" id="emptyTry" title="Fills the order box. Demo plays it with no tokens.">
+          <span>Try</span><button type="button" data-order="rush hour">rush hour</button><button type="button" data-order="find me a winter jacket under $150">find me a winter jacket under $150</button><button type="button" data-order="review my latest commit">review my latest commit</button>
+        </div>
         <ol class="wl-how">
           <li><span class="wl-ic"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg></span><span><b>Write an order below.</b> The Foreman plans it and splits it into jobs.</span></li>
           <li><span class="wl-ic"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-users"/></svg></span><span><b>He hires axolotls.</b> Each one walks to a station for every tool call.</span></li>
+          <li class="wl-how3"><span class="wl-ic"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-sparkle"/></svg></span><span><b>Watch it land.</b> Reports come back here, and every shift is saved to replay.</span></li>
         </ol>
       </div>
       <div class="log" id="log"></div>
@@ -162,23 +174,10 @@
       <div class="ticker" id="ticker"></div>
       <div class="tooltip hidden" id="tooltip"></div>
       <div class="hidden" id="perf" title="Performance readout (P)"></div>
-      <!-- idle invitation (visual round 10): a compact glass card docked bottom-centre over the street strip, so it
-           never covers a room; the Foreman waves from its left edge (portrait.js, L tier, bare, wave pose) -->
+      <!-- idle floor (polish round 2): one slim chip over the street strip, bottom centre; the invitation itself is in
+           the Main terminal's empty state (#welcome) -->
       <div class="empty" id="empty">
-        <div class="empty-card">
-          <div class="empty-fm" aria-hidden="true"><canvas class="av hero-fm" id="emptyForeman" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy" data-bare="1" data-wave="1"></canvas></div>
-          <div class="empty-body">
-            <h3>The floor is quiet</h3>
-            <p>Send the Foreman an order and watch his axolotl crew get to work.</p>
-            <div class="empty-actions">
-              <button class="soft" id="btnDemo2"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo shift</button>
-              <button class="ghost" id="btnFocusPrompt"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg>Write an order</button>
-            </div>
-            <div class="empty-try" id="emptyTry" title="Fills the order box. Demo plays it with no tokens.">
-              <span>Try</span><button type="button" data-order="rush hour">rush hour</button><button type="button" data-order="find me a winter jacket under $150">find me a winter jacket under $150</button><button type="button" data-order="review my latest commit">review my latest commit</button>
-            </div>
-          </div>
-        </div>
+        <button type="button" class="quiet-chip" id="btnQuietDemo" title="Plays a scripted shift. No tokens used."><i></i><span>Quiet floor</span><b><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo</b></button>
       </div>
       <div class="replay hidden" id="replay">
         <button class="icon" id="rpPlay" title="Play / pause (Space)" aria-label="Play or pause"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pause"/></svg></button>

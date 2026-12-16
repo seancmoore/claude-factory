@@ -7,9 +7,10 @@ const SCENARIOS = [
     // worker that outlives the first answer. Used to look at crowding, slot overflow and catch-up without tokens.
     // Each worker's first tool sends them to a different room (`brief` and `staged()` below), so the opening
     // seconds show the whole floor at work; "stress" in the prompt keeps the old packed-Archive opening.
-    // Hires 0.8 s apart with a short walk-in, so each first tool is queued while the worker is still clocking in
-    // and they walk from the ticket machine straight to their station (the opening fills five or more rooms).
-    id: 'rush', profileId: 'auto', stagger: 800, walkIn: [300, 700],
+    // Hires 0.75 s apart (0.3 s after the sixth) with a short walk-in, so each first tool is queued while the worker
+    // is still clocking in and they walk from the ticket machine straight to their station (the opening fills five
+    // or more rooms).
+    id: 'rush', profileId: 'auto', stagger: 750, walkIn: [300, 700],
     match: /\b(rush|stress|busy)\b/i,
     prompt: 'Rush hour: checkout is slow on launch day. Find the cause, patch what is safe, and tell me what is still open.',
     plan: "All hands for this one. I'm sending eleven workers at once: log readers, two profilers, a fixer, a tracker sweep, a status check and a background test run. Anyone who needs a second pair of hands can hire their own helper.",
@@ -279,8 +280,18 @@ const withBrief = (w, hold) => ({ ...w, steps: [[...BRIEF, hold], ...w.steps], s
 function staged(sc, prompt) {
   if (sc.id !== 'rush') return { workers: sc.workers, stagger: sc.stagger, walkIn: sc.walkIn };
   if (STRESS.test(prompt || '')) return { workers: sc.workers.map((w) => ({ ...withBrief(w, 11000), walkIn: null })), stagger: 320, walkIn: null };
-  return { workers: sc.workers.map((w) => (w.brief ? withBrief(w, 4000) : w)), stagger: sc.stagger, walkIn: sc.walkIn };
+  // Polish round 2 (WS1): staged so that 6 s after the sixth hire (the tour's 01 shot) at least 7 of the 11 stand
+  // at a station (measured 8 to 9 of 11 on seeds 1, 2, 3, 7, 9, 42). Each first tool comes with no thinking pause
+  // (`quick`), so it lands while the worker is still clocking in and they walk from the ticket machine straight to
+  // the station; every first tool is held RUSH_HOLD ms (plus a little per worker), so nobody is crossing the floor
+  // between two rooms at that moment; and the hires after the sixth come RUSH_TAIL ms apart.
+  const ws = sc.workers.map((w, i) => {
+    const b = w.brief ? withBrief(w, 4000) : w, f = b.steps[0];
+    return { ...b, quick: true, steps: f[4] ? b.steps : [[f[0], f[1], f[2], f[3], RUSH_HOLD + (i % 4) * 400], ...b.steps.slice(1)] };
+  });
+  return { workers: ws.map((w, k) => (k > 5 ? { ...w, delay: (w.delay || 0) - (k - 5) * (sc.stagger - RUSH_TAIL) } : w)), stagger: sc.stagger, walkIn: sc.walkIn };
 }
+const RUSH_HOLD = 6500, RUSH_TAIL = 300;
 
 // Small seeded generator (mulberry32). Every random choice in a demo comes from one of these, so the same
 // prompt and seed always build the same timeline: ids, timings and which Bash calls fail.
@@ -311,6 +322,7 @@ function cleanSeed(seed) {
 //   fail        the hand-back comes back with is_error (the worker shows as failed)
 //   background  hired with run_in_background; the foreman answers once without it, then again when it lands
 //   sub         { after, ...worker }: a helper this worker hires itself after step index `after`
+//   quick       no thinking pause before the first step (the rush hour opening)
 // A step is [toolName, input, resultText, forceError, holdMs]. forceError true or false fixes the outcome
 // (left out, Bash fails at random); holdMs replaces the usual 2.6 to 5.2 s the tool takes.
 function buildTimeline(prompt, seed) {
@@ -356,7 +368,7 @@ function buildTimeline(prompt, seed) {
     let tokens = 12000;
     w.steps.forEach(([name, input, result, forceError, holdMs], s) => {
       const tu = rid();
-      if (s === 0 || rand() < 0.4) {
+      if ((s === 0 && !w.quick) || (s > 0 && rand() < 0.4)) {
         at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), content: [{ type: 'thinking', thinking: '' }] } });
         wt += jitter(900, 1800);
       }

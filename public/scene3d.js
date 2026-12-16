@@ -61,15 +61,16 @@ const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
 // floor view framing: the rooms' outer extent (floor px), how much of the outer walls may be cut at the panel's sides,
 // and the CSS px kept free at the top of the panel for the building chips and view controls
 const ROOMS_X0 = 50, ROOMS_X1 = 1750, FIT_TOP = 86, FIT_TOP_NARROW = 128;
-// Hero framing (visual round 8): the building fills the panel's height; on squarish panels the outer rooms may be cut
-// by up to HERO_KEEP (floor px kept in view at the least: half a room off each side), and the fitted camera then
-// slides along the floor after the crew (HERO_FOLLOW: spring rate, dead band in m). A 15 degree yaw (HERO_THETA) turns
-// it into a three-quarter diorama; HERO_TOP is the share of the height left above the back wall for the street.
-const HERO_THETA = 0.26, HERO_KEEP = [270, 1530], HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1, dead: 0.35, edge: 0.25 };
-// every standing spot lies in x 84 to 1660, y 124 to 974 (sim.standSpots()); a fit that shows them all is taken when
-// its distance is at most HERO_ALL times the hero crop's (the crew lose at most that share of their height)
-const SPOTS_X = [84, 1660], SPOTS_Y = [124, 974], HERO_ALL = 1.2;
-const heroPhi = (aspect) => Math.max(0.44, Math.min(0.62, 0.5 + (aspect - 0.95) * 0.32));
+// Hero framing: HERO_TOP (x 0.8) is the least share of the panel height kept free above the building for the street;
+// HERO_FOLLOW drives heroSlide() (spring rate, dead band and edge in m), which only has work on a fit that crops.
+const HERO_THETA = 0.56, HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1, dead: 0.35, edge: 0.25 };
+// Polish round 2 (WS2): the fit is a composed diorama of the WHOLE building at a 32 degree yaw (HERO_THETA), so the
+// 1.7:1 slab's screen box comes close to the squarish floor panel. Every outer wall corner (floor and wall top) and
+// every room label (measured chip, at the scale the overlay will draw it) sits FIT_MARGIN px inside the panel, under
+// the top controls. The canvas edge is feathered over FIT_MARGIN px in overlay.css, so the street fades into the panel.
+const FIT_MARGIN = 24;
+// tilt from vertical: 0.61 rad (55 degrees above the floor) on a squarish panel, down to 0.72 (49 degrees) on a wide one
+const heroPhi = (aspect) => Math.max(0.61, Math.min(0.72, 0.61 + (aspect - 1) * 0.25));
 const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
 // close-up camera (closeTilt): the tilt from vertical reached CLOSE_ZOOM x closer than the fit (0.87 rad = 50 degrees
 // from vertical, 40 degrees above the floor)
@@ -83,7 +84,7 @@ const FLOOR_TILT = 0.34; // tilt-shift strength on the floor view outside the sl
 // shadows. Auto starts on Balanced on an integrated GPU (else High), steps up once after AUTO.upAfter s over AUTO.upFps
 // and down one tier after AUTO.downAfter s under AUTO.downFps; it never steps up after a step down.
 export const TIERS = {
-  high: { post: true, shadow: 2048, dpr: 1.5, aoDiv: 2, levels: 6, floorTilt: true, label: 'High' },
+  high: { post: true, shadow: 2048, dpr: 1.5, aoDiv: 2, levels: 5, floorTilt: true, label: 'High' }, // polish round 2: 5 glow levels (the tighter night glow no longer needs the 1/64 halo; two passes less)
   balanced: { post: true, shadow: 1024, dpr: 1, aoDiv: 4, levels: 5, floorTilt: false, label: 'Balanced' },
   low: { post: false, shadow: 0, dpr: 1, label: 'Low' },
 };
@@ -124,13 +125,18 @@ const AXES = ['x', 'y', 'z'];
 // shadows, a pale blue-grey haze (fog) that is never the ground's cream. `post` is the high quality grade (post.js).
 const THEMES = {
   night: {
-    fog: '#262046', ground: '#24222f', base: '#4e445a', aisle: '#675a6f', floorGlow: '#3e2e24', edgeLine: '#f3e9d6', edgeA: 0.1, line: '#e2bd6a', floorBase: '#d9cbb8', roomTint: 0.27,
+    fog: '#262046', ground: '#24222f', base: '#463d52', aisle: '#5c5066', floorGlow: '#3e2e24', edgeLine: '#f3e9d6', edgeA: 0.1, line: '#e2bd6a', floorBase: '#d9cbb8', roomTint: 0.27,
     wall: '#b8b0c8', wallTop: '#e8e2f0', capTint: 0.5, furniture: '#7a7390', furnitureHi: '#918aa6', screen: '#0b0d16', metal: '#9a9cb4', wood: '#9a6e4b',
-    hemiSky: '#93a0dc', hemiGround: '#2c2640', hemi: 0.88, env: 0.36, sun: '#a9b3ec', sunI: 1.1,
-    lampColor: '#ffc283', lampI: 3.8, pool: 0.3, poolRest: '#ffc98a', bulb: 3.2, shade: 1.1,
+    hemiSky: '#8e9ad8', hemiGround: '#17142a', hemi: 0.5, env: 0.36, sun: '#a9b3ec', sunI: 1.1,
+    lampColor: '#ffc283', lampI: 4.7, pool: 0.3, poolRest: '#ffc98a', bulb: 3.2, shade: 1.1,
     window: '#ffcf7a', windowI: 1.6, exposure: 1.02, fogNear: 30, fogFar: 82, contact: 0.62,
     tone: THREE.AgXToneMapping,
-    post: { bloom: [0.65, 0.45, 0.9], lift: 0.32, warm: 0.55, ao: 1.0, sat: 1.04, vignette: 0.15 },
+    // polish round 2: crisp night (Townscaper at night): a small indigo lift, an S-curve about a low pivot, less and
+    // tighter glow, a touch more colour, so the shadows go deep indigo-black and the lamp pools stay warm
+    post: { bloom: [0.4, 0.45, 1.0], lift: 0.1, warm: 0.55, ao: 1.0, sat: 1.12, contrast: 1.38, pivot: 0.45, vignette: 0.15 },
+    // polish round 2 integration: the block view eases toward a softer blue-hour grade (the crisp floor grade left
+    // the postcard under its 35 to 45 night level); blended by the block tilt-shift amount in updateTilt()
+    blockPost: { lift: 0.32, contrast: 1.16 },
   },
   day: {
     fog: '#aebfd2', ground: '#c8bfae', base: '#d6ccba', aisle: '#e4dccc', floorGlow: '#000000', edgeLine: '#fffaf0', edgeA: 0.1, line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
@@ -187,7 +193,8 @@ function cullable(m) {
 const G = {
   sphere: new THREE.SphereGeometry(1, 22, 16),
   ball: new THREE.SphereGeometry(1, 12, 9),
-  knob: new THREE.SphereGeometry(1, 10, 6, 0, TAU, 0, Math.PI / 2), // the rounded end of a wall rail (top half only)
+  knob: new THREE.SphereGeometry(1, 10, 3, 0, TAU, 0, Math.PI / 2), // the rounded end of a wall rail (top half only)
+  rail: new THREE.CylinderGeometry(1, 1, 1, 10, 1, true), // a wall-top rail: open (its ends are knobs)
   cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
   cyl6: new THREE.CylinderGeometry(1, 1, 1, 6),
   cone: new THREE.ConeGeometry(1, 1, 14),
@@ -697,7 +704,7 @@ export class Scene3D {
     const seg = (ax, ay, bx, by) => {
       const horiz = ay === by, len = Math.hypot(bx - ax, by - ay) * S;
       if (len < 0.05) return;
-      this.B(horiz ? len + t : t, h, horiz ? t : len + t, wallM, (ax + bx) / 2, (ay + by) / 2, 0.04, { bevel: 0.036, seg: 2, cast: false });
+      this.B(horiz ? len + t : t, h, horiz ? t : len + t, wallM, (ax + bx) / 2, (ay + by) / 2, 0.04, { bevel: 0.036, seg: 1, cast: false });
       const cap = new THREE.Mesh(G.cyl, capM);
       cap.scale.set(t * 0.55, len, t * 0.55);
       if (horiz) cap.rotation.z = Math.PI / 2; else cap.rotation.x = Math.PI / 2;
@@ -838,7 +845,9 @@ export class Scene3D {
       const len = Math.hypot(x2 - x1, y2 - y1) * S;
       if (len < 0.05) return;
       const horiz = y1 === y2;
-      const m = this.B(horiz ? len + 0.1 : 0.1, WALL_H, horiz ? 0.1 : len + 0.1, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04, { bevel: 0.045, seg: 2 });
+      const m = this.B(horiz ? len + 0.1 : 0.1, WALL_H, horiz ? 0.1 : len + 0.1, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04, { bevel: 0.045, seg: 1 });
+      // floor-local box of this wall (polish round 2: a name tag hides while a wall hides its worker, tagHidden)
+      (this.wallBoxes || (this.wallBoxes = [])).push(new THREE.Box3(new THREE.Vector3(X(Math.min(x1, x2)) - 0.05, 0, Z(Math.min(y1, y2)) - 0.05), new THREE.Vector3(X(Math.max(x1, x2)) + 0.05, 0.04 + WALL_H + 0.04, Z(Math.max(y1, y2)) + 0.05))); // polish round 2: one bevel step (the rail covers the top edge), a third of the triangles
       m.userData.wall = key;
       const cap = new THREE.Mesh(capG.cyl, topM);
       cap.scale.set(0.058, len, 0.058);
@@ -920,7 +929,7 @@ export class Scene3D {
     if (g) return g;
     const c = new THREE.Color(tint);
     const paint = (src) => { const q = src.clone(), n = q.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } q.setAttribute('color', new THREE.BufferAttribute(a, 3)); return q; };
-    g = { cyl: paint(G.cyl), knob: paint(G.knob) };
+    g = { cyl: paint(G.rail), knob: paint(G.knob) };
     cache.set(tint, g);
     return g;
   }
@@ -1066,7 +1075,9 @@ export class Scene3D {
       const desk = FLOOR_Y + 0.38;
       this.model('pods_mug_' + 'abc'[i % 3], d.x + 27 * k, top - 3 * k, { elev: desk, rotY: rotY + i });
       this.model(i % 2 ? 'pods_lamp' : 'pods_plant', d.x - 27 * k, top - 6 * k, { elev: desk, rotY: rotY + (i % 2 ? 0.6 : i) });
-      screens.push(this.B(0.36, 0.22, 0.02, this.deskScreenMat(), d.x, top + dir * 7, desk + 0.19 - 0.11, { rotY, cast: false }));
+      const scr = this.B(0.36, 0.22, 0.02, this.deskScreenMat(), d.x, top + dir * 7, desk + 0.19 - 0.11, { rotY, cast: false });
+      scr.userData.faceZ = -dir; // polish round 2: only the face toward the worker glows (the back is a dark bezel)
+      screens.push(scr);
     });
     this.mergeDeskScreens(screens);
     this.model('pods_cooler', pr.x + pr.w - 18, pr.y + pr.h / 2 - 34);
@@ -1240,6 +1251,7 @@ export class Scene3D {
       g.applyMatrix4(s.matrix);
       const uv = g.attributes.uv;
       for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) + i * 0.37, uv.getY(k) + i * 0.29);
+      g.userData.faceZ = s.userData.faceZ || 0;
       s.parent.remove(s);
       return g;
     });
@@ -1250,7 +1262,9 @@ export class Scene3D {
     this.deskScreens = parts.map((g) => {
       const c = g.attributes.position.count;
       pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); uv.set(g.attributes.uv.array, o * 2);
-      const d = { a: o, n: c, color: new THREE.Color('#8fb3ff'), k: 0.15 };
+      const fz = g.userData.faceZ, nz = g.attributes.normal, lit = new Uint8Array(c);
+      for (let k = 0; k < c; k++) lit[k] = !fz || nz.getZ(k) * fz > 0.5 ? 1 : 0;
+      const d = { a: o, n: c, lit, color: new THREE.Color('#8fb3ff'), k: 0.15 };
       o += c; g.dispose();
       return d;
     });
@@ -1272,7 +1286,7 @@ export class Scene3D {
     const a = m.geometry.attributes.color;
     for (const d of this.deskScreens) {
       const r = d.color.r * d.k, g = d.color.g * d.k, b = d.color.b * d.k;
-      for (let i = d.a; i < d.a + d.n; i++) { a.array[i * 3] = r; a.array[i * 3 + 1] = g; a.array[i * 3 + 2] = b; }
+      for (let i = d.a; i < d.a + d.n; i++) { const l = d.lit ? d.lit[i - d.a] : 1; a.array[i * 3] = r * l; a.array[i * 3 + 1] = g * l; a.array[i * 3 + 2] = b * l; }
     }
     a.needsUpdate = true;
   }
@@ -1621,7 +1635,7 @@ export class Scene3D {
       pts.push(new THREE.Vector3(X(last[0]), endH, Z(last[1])));
       const path = new THREE.CurvePath();
       for (let i = 1; i < pts.length; i++) if (pts[i].distanceTo(pts[i - 1]) > 0.001) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 240, 0.055, 10, false), glass);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 120, 0.055, 8, false), glass);
       tube.renderOrder = 3;
       this.world.add(tube);
       for (let i = 1; i < pts.length - 1; i++) joint(pts[i].x, pts[i].y, pts[i].z);
@@ -2157,40 +2171,60 @@ export class Scene3D {
     place(); // fitCam now shows the returned pose (callers may project with it)
     return { target, r, theta: 0, phi };
   }
-  // Hero framing (visual round 8): a pose at yaw theta and tilt phi where every point of wide fits between the side
-  // edges (centred on them) and every point of tall fits between b and t (lowest on b). Bisects the distance with the
-  // target's sideways and depth offsets re-seated at each step (each moves the frame monotonically), so whichever set
-  // is the tighter one decides. Leaves fitCam at the returned pose.
-  frameHero(wide, tall, b, t, target, phi, theta) {
+  // The points the floor fit must keep inside the panel (polish round 2): [x, y, z, left, right, up, down] in world
+  // metres plus the screen px each one reaches beyond its point (a room label's chip). The perimeter wall's four outer
+  // corners at the floor and at its cap, the room walls' corners, and every room label at its overlay anchor.
+  fitPoints(l) {
+    const pts = [], e = 0.06;
+    for (const x of [-15, W + 15]) for (const y of [-15, H + 15]) for (const h of [0, 0.4]) pts.push([l.x + X(x) + (x < 0 ? -e : e), h, l.z + Z(y) + (y < 0 ? -e : e), 0, 0, 0, 0]);
+    for (const x of [ROOMS_X0, ROOMS_X1]) for (const y of [30, 1010]) pts.push([l.x + X(x), WALL_H, l.z + Z(y), 0, 0, 0, 0]);
+    const up = Math.max(1, Math.min(1.5, this.ch / 760)), sc = 0.9 * up; // about the overlay's tagScale at the fit
+    for (const key of Object.keys(ROOMS)) {
+      const r = ROOMS[key], L = this.labelEls && this.labelEls[key];
+      let [w, h] = L && this.meas ? this.elSize(L.el) : [0, 0];
+      if (!(w > 0)) { w = 30 + STATIONS[key].label.length * 7.4; h = 26; }
+      const lx = key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2;
+      pts.push([l.x + X(lx), WALL_H + 0.16, l.z + Z(r.y + 4), (w * sc) / 2, (w * sc) / 2, h * sc + 2, 0]);
+    }
+    return pts;
+  }
+  // A pose at yaw theta and tilt phi whose screen box of pts (with their px reach) is centred in box (overlay px) and
+  // as large as fits it. Bisects the distance; at each distance the target slides sideways and in depth until the box
+  // is centred (each slide moves the frame monotonically). Leaves fitCam at the returned pose.
+  frameDiorama(pts, box, target, phi, theta) {
     const cam = this.fitCam || (this.fitCam = new THREE.PerspectiveCamera());
-    cam.fov = this.camera.fov; cam.aspect = (this.cw || 1) / (this.ch || 1); cam.near = 0.1; cam.far = 300; cam.updateProjectionMatrix();
+    const cw = this.cw || 1, ch = this.ch || 1;
+    cam.fov = this.camera.fov; cam.aspect = cw / ch; cam.near = 0.1; cam.far = 300; cam.updateProjectionMatrix();
     const v = this.tmpV, sp = Math.sin(phi), cp = Math.cos(phi), st = Math.sin(theta), ct = Math.cos(theta);
     const ext = { x0: 0, x1: 0, y0: 0, y1: 0 };
+    const cx = (box.l + box.r) / 2, cy = (box.t + box.b) / 2;
     const place = (r, u, w) => {
-      // u slides along the camera's right (cos, 0, -sin), w along the ground toward the camera (sin, 0, cos)
       const tx = target.x + u * ct + w * st, tz = target.z - u * st + w * ct;
       cam.position.set(tx + r * sp * st, r * cp, tz + r * sp * ct); cam.lookAt(tx, 0, tz); cam.updateMatrixWorld(true);
-      ext.x0 = 9; ext.x1 = -9; ext.y0 = 9; ext.y1 = -9;
-      for (const p of wide) { v.set(p[0], p[1], p[2]).project(cam); ext.x0 = Math.min(ext.x0, v.x); ext.x1 = Math.max(ext.x1, v.x); ext.y0 = Math.min(ext.y0, v.y); ext.y1 = Math.max(ext.y1, v.y); }
-      for (const p of tall) { v.set(p[0], p[1], p[2]).project(cam); ext.y0 = Math.min(ext.y0, v.y); ext.y1 = Math.max(ext.y1, v.y); }
+      ext.x0 = 1e9; ext.x1 = -1e9; ext.y0 = 1e9; ext.y1 = -1e9;
+      for (const p of pts) {
+        v.set(p[0], p[1], p[2]).project(cam);
+        const px = (v.x + 1) / 2 * cw, py = (1 - v.y) / 2 * ch;
+        ext.x0 = Math.min(ext.x0, px - p[3]); ext.x1 = Math.max(ext.x1, px + p[4]); ext.y0 = Math.min(ext.y0, py - p[5]); ext.y1 = Math.max(ext.y1, py + p[6]);
+      }
       return [tx, tz];
     };
     const seat = (r) => {
       let u = 0, w = 0;
       for (let k = 0; k < 4; k++) {
         let lo = -25, hi = 25;
-        for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; place(r, m, w); if (ext.x0 + ext.x1 > 0) lo = m; else hi = m; }
+        for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; place(r, m, w); if ((ext.x0 + ext.x1) / 2 > cx) lo = m; else hi = m; }
         u = (lo + hi) / 2; lo = -25; hi = 25;
-        for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; place(r, u, m); if (ext.y0 > b) hi = m; else lo = m; }
+        for (let i = 0; i < 26; i++) { const m = (lo + hi) / 2; place(r, u, m); if ((ext.y0 + ext.y1) / 2 < cy) hi = m; else lo = m; }
         w = (lo + hi) / 2;
       }
       return [u, w];
     };
-    let rlo = 3, rhi = 140;
-    for (let i = 0; i < 30; i++) {
+    let rlo = 3, rhi = 160;
+    for (let i = 0; i < 24; i++) {
       const r = (rlo + rhi) / 2, [u, w] = seat(r);
       place(r, u, w);
-      if (ext.x1 - ext.x0 > 2 || ext.y1 > t) rlo = r; else rhi = r;
+      if (ext.x1 - ext.x0 > box.r - box.l || ext.y1 - ext.y0 > box.b - box.t) rlo = r; else rhi = r;
     }
     const [u, w] = seat(rhi), [tx, tz] = place(rhi, u, w);
     return { target: new THREE.Vector3(tx, 0, tz), r: rhi, theta, phi };
@@ -2217,37 +2251,22 @@ export class Scene3D {
       pose = best.pose;
       this.blockR = pose.r;
     } else {
-      // Hero framing (visual round 8): a model-photo beauty shot of ONE building. The slab fills the panel from just
-      // under the top controls (a sliver of lamp-lit street above the back wall, HERO_TOP) down to its front wall plus
-      // a strip of street; a 15 degree yaw makes it a three-quarter diorama. The floor is 1.7:1, so on a squarish
-      // panel the height decides and the outer rooms run off the sides: at most half a room each (HERO_KEEP stays in
-      // view), and heroSlide() then glides the fitted camera along the floor after the crew. Wide panels show it all.
-      // (Round 7 filled the width instead: every room in view, but the crew were 20 px specks under a band of city.)
+      // Diorama framing (polish round 2; round 8 filled the height and cropped the outer rooms): the WHOLE building,
+      // every outer wall corner and room label FIT_MARGIN px inside the panel and under the top controls, at a 32
+      // degree yaw and 49 to 55 degrees above the floor. The panel size is read live (resize refits).
       const phi = heroPhi(aspect), theta = HERO_THETA;
       const l = LOTS[this.focus];
-      const za = l.z + Z(ROOMS.office.y), zb = l.z + Z(ROOMS.planning.y + ROOMS.planning.h + 14);
-      const wide = [], tall = [];
-      for (const x of [HERO_KEEP[0], HERO_KEEP[1]]) wide.push([l.x + X(x), 0, za], [l.x + X(x), WALL_H + 0.2, za], [l.x + X(x), 0, zb]);
-      // the whole back wall (tops, with the room labels just above) and the whole front edge fit top to bottom, so a
-      // slide never brings a cut room into the bottom edge or the labels under the controls
-      for (let x = ROOMS_X0; x <= ROOMS_X1; x += 170) tall.push([l.x + X(x), WALL_H + 0.2, za], [l.x + X(x), 0, zb]);
       const narrow = this.cw <= NARROW_PANEL;
-      const topPx = Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP);
-      const b = -1 + 12 / Math.max(1, this.ch), t = 1 - (2 * topPx) / Math.max(1, this.ch), mid = new THREE.Vector3(l.x + X(W / 2), 0, l.z);
-      // every standing spot in view if that costs the crew little (wide panels): else the hero crop
-      const all = [];
-      for (const x of [SPOTS_X[0], SPOTS_X[1]]) for (const y of [SPOTS_Y[0], SPOTS_Y[1]]) all.push([l.x + X(x), 0, l.z + Z(y)], [l.x + X(x), 0.62, l.z + Z(y)]);
-      const full = this.frameHero(all, tall, b, t, mid, phi, theta);
-      pose = this.frameHero(wide, tall, b, t, mid, phi, theta);
-      if (full.r <= pose.r * HERO_ALL) pose = this.frameHero(all, tall, b, t, mid, phi, theta);
+      const topPx = Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP * 0.8);
+      const box = { l: FIT_MARGIN, r: this.cw - FIT_MARGIN, t: topPx, b: this.ch - FIT_MARGIN };
+      pose = this.frameDiorama(this.fitPoints(l), box, new THREE.Vector3(l.x + X(W / 2), 0, l.z), phi, theta);
       this.fitR = pose.r;
       this.fitPhi = pose.phi;
       this.userTilt = false;
       this.heroRange(pose);
-      // keep the current slide on a refit (resize, F): the camera stays with the crew
-      const d = Math.max(this.hero.lo, Math.min(this.hero.hi, this.hero.d));
-      this.hero.d = d;
-      pose.target.x += d * Math.cos(theta); pose.target.z -= d * Math.sin(theta);
+      // polish round 2: the fit shows the whole building, so nothing slides there (heroSlide only ever had work on a
+      // fit that cropped the outer rooms)
+      this.hero.lo = this.hero.hi = this.hero.d = this.hero.v = this.hero.goal = 0;
     }
     this.flyTo(pose, snap);
     this.cam.fitted = true;
@@ -2377,7 +2396,9 @@ export class Scene3D {
       const open = this.lift[i];
       sh.update(t, open < 1 ? smoother(open) : 1, sim.truck.x * S, !(i === this.shown && open > 0.01));
     });
-    const on = this.lift[this.shown] > 0.01;
+    // polish round 2: the open floor (interiors, crew, decor) goes the moment its lid starts closing, so no frame of
+    // a fly-out to the block draws both worlds; it comes back with the lid lifting
+    const on = this.lift[this.shown] > 0.01 && this.shown === this.focus && !this.blockView;
     if (on !== this.floor.visible) { this.floor.visible = on; this.shadowDirty = 3; }
     this.setShadowFrame(this.blockView);
     // shells cast in block view: while a lid moves, their shadows follow
@@ -2693,8 +2714,12 @@ export class Scene3D {
     if (this.floor.visible) this.renderFloor(rawDt);
     // the haze starts further off as the camera pulls back, so the block view stays clear
     const back = Math.max(0, this.cam.r - 20);
-    this.scene.fog.near = this.T.fogNear + back * 0.9; this.scene.fog.far = this.T.fogFar + back * 1.4;
-    if (this.shadowDirty > 0) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true; }
+    // polish round 2: on the floor the haze never reaches the building (it starts past the camera's look point plus
+    // the slab's half diagonal)
+    this.scene.fog.near = Math.max(this.T.fogNear + back * 0.9, this.blockView ? 0 : this.cam.r + 11); this.scene.fog.far = this.T.fogFar + back * 1.4;
+    // polish round 2: no shadow redraw while flying out to the block (that pass alone was about 130k triangles a frame
+    // over the closing lid); the block's shadows are drawn once the camera lands
+    if (this.shadowDirty > 0 && !(this.blockView && this.cam.flight)) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true; }
     this.updateTilt(rawDt);
     if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
     this.renderer.info.reset();
@@ -2721,12 +2746,53 @@ export class Scene3D {
     LOTS.forEach((l, i) => {
       const sh = this.shells[i];
       box.min.set(l.x - SHELL.w / 2 - 1, -0.1, l.z - SHELL.d / 2 - 1);
-      box.max.set(l.x + SHELL.w / 2 + TRUCK_REACH + 1, sh.height + 1.5, l.z + SHELL.d / 2 + 1);
-      const vis = fr.intersectsBox(box);
+      // polish round 2: in the floor view only the walls and mast count (a neighbour whose truck run alone grazes a
+      // corner of the frame cost 29k triangles for a few street pixels); the block view and flights keep the truck run
+      box.max.set(l.x + SHELL.w / 2 + (key === 'floor' ? 0.2 : TRUCK_REACH + 1), sh.height + 1.5, l.z + SHELL.d / 2 + 1);
+      let vis = fr.intersectsBox(box);
+      if (vis && key === 'floor' && i !== this.shown) {
+        // the closed shell's own bounds (walls, roof, mast, windows; not its ground pool and drop shadow, which spread
+        // past the walls; taken once while its lid is down), tested exactly
+        if (!sh.ownBox && this.lift[i] <= 0 && sh.lid) { sh.group.updateMatrixWorld(true); sh.ownBox = new THREE.Box3(); for (const m of [sh.body, sh.metal, sh.windows, sh.roof]) if (m) sh.ownBox.expandByObject(m); sh.ownBox.expandByScalar(0.05); }
+        if (sh.ownBox) vis = this.boxOnScreen(sh.ownBox);
+      }
       if (vis !== sh.group.visible) { sh.group.visible = vis; if (this.blockView) this.shadowDirty = Math.max(this.shadowDirty, 1); }
     });
   }
 
+  // Exact screen test for the floor view (polish round 2): the frustum test on a box is conservative, and with the
+  // diorama yaw a neighbour's box corner grazed the frustum while at most a sliver of it showed in the feathered edge
+  // (29k triangles). Projects the eight corners and tests their convex hull against the screen square less the feather
+  // (separating axes). A box partly behind the camera counts as on screen.
+  boxOnScreen(box) {
+    const v = this.tmpV, P = this.hullPts || (this.hullPts = Array.from({ length: 8 }, () => [0, 0]));
+    // the screen less its feathered edge (overlay.css fades the outer FIT_MARGIN px out): a sliver there does not count
+    const sx = 1 / Math.max(0.5, 1 - (1.6 * FIT_MARGIN) / Math.max(1, this.cw)), sy = 1 / Math.max(0.5, 1 - (1.6 * FIT_MARGIN) / Math.max(1, this.ch));
+    let i = 0;
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+      v.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
+      if (v.z > -this.camera.near) return true;
+      v.applyMatrix4(this.camera.projectionMatrix);
+      P[i][0] = v.x * sx; P[i][1] = v.y * sy; i++;
+    }
+    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    for (const p of P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return false;
+    // convex hull (monotone chain), then each hull edge as a separating axis against the square [-1, 1]^2
+    const pts = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let k = pts.length - 1; k >= 0; k--) { const p = pts[k]; while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    const hull = lo.slice(0, -1).concat(hi.slice(0, -1));
+    for (let k = 0; k < hull.length; k++) {
+      const a = hull[k], b = hull[(k + 1) % hull.length], nx = b[1] - a[1], ny = a[0] - b[0];
+      // counter-clockwise hull: the outward normal is (dy, -dx); the square is off this edge if all its corners are outside
+      const d = nx * a[0] + ny * a[1];
+      if (nx * (nx > 0 ? -1 : 1) + ny * (ny > 0 ? -1 : 1) > d) return false;
+    }
+    return true;
+  }
   // Tilt-shift (High: block and floor views; Balanced: block view only; see post.js). Block view: it rises with the flight into the block and fades out
   // fast when leaving it; the focus band is the screen extent of the three factories. Floor view (visual round 7): a
   // gentler FLOOR_TILT whose sharp band is the open slab, so the park, river and street go soft and the floor reads
@@ -2737,13 +2803,20 @@ export class Scene3D {
     this.tiltAmt = this.blockView && this.post ? Math.min(fl ? smoother(fl.u) : 1, cur + rawDt / 0.6) : Math.max(0, cur - rawDt / 0.35);
     const fcur = this.floorTilt || 0;
     // round 10: it fades out as the camera dollies in (a close-up is all slab, and faces must stay sharp)
-    const near = this.fitR ? Math.max(0, Math.min(1, (this.cam.r / this.fitR - 0.55) / 0.3)) : 1;
+    // polish round 2: off as soon as the camera is wheeled in past the fit (it smeared conveyors and shelves)
+    const near = this.fitR ? Math.max(0, Math.min(1, (this.cam.r / this.fitR - 0.9) / 0.08)) : 1;
     const fwant = !this.blockView && this.post && TIERS[this.quality].floorTilt && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT * near : 0;
     this.floorTilt = fwant > fcur ? Math.min(fwant, fcur + (rawDt / 0.8) * FLOOR_TILT) : Math.max(fwant, fcur - rawDt / 0.35);
     if (!this.post) return;
     const block = this.tiltAmt >= this.floorTilt;
     const amt = block ? this.tiltAmt : this.floorTilt;
     this.post.tilt = amt;
+    const T = THEMES[this.themeName], bp = T && T.blockPost, gu = this.post.grade && this.post.grade.uniforms;
+    if (bp && gu) {
+      const k = this.tiltAmt || 0;
+      gu.uLiftAmt.value = T.post.lift + (bp.lift - T.post.lift) * k;
+      gu.uContrast.value = T.post.contrast + (bp.contrast - T.post.contrast) * k;
+    }
     if (amt <= 0) return;
     const v = this.tmpV2;
     let y0 = 9, y1 = -9;
@@ -3154,7 +3227,7 @@ export class Scene3D {
     const it = this.ovItems[this.ovN] || (this.ovItems[this.ovN] = {});
     this.ovN++;
     it.el = el; it.x = x; it.y = y; it.w = w * s; it.h = h * s; it.s = s; it.pri = pri; it.offs = offs;
-    it.force = false; it.quick = false; it.nub = false; it.dot = null; it.lead = null; it.B = null; it.b = null; it.color = ''; it.emph = false; it.alpha = 1;
+    it.force = false; it.instant = false; it.quick = false; it.nub = false; it.dot = null; it.lead = null; it.B = null; it.b = null; it.color = ''; it.emph = false; it.alpha = 1;
     if (extra) Object.assign(it, extra);
     return it;
   }
@@ -3196,7 +3269,7 @@ export class Scene3D {
       // comes back only after its place has stayed free for SHOW_DELAY (half that for name tags and room labels). The place is not
       // held meanwhile: a held place would show as a hole with nothing in it
       let pending = false;
-      if (oi >= 0 && !it.force && el.lmode !== 'full') {
+      if (oi >= 0 && !it.force && !it.instant && el.lmode !== 'full') {
         if (el.fitT == null) el.fitT = now;
         if (now - el.fitT < (it.quick ? SHOW_DELAY / 2 : SHOW_DELAY)) pending = true;
       } else if (oi < 0) el.fitT = null;
@@ -3414,7 +3487,8 @@ export class Scene3D {
     const t = this.time;
     const tagScale = Math.max(0.86, Math.min(1.1, 11 / dist)) * up;
     const bs = tagScale; // bubbles (11 px) read a size under the room labels (12 px) at every zoom
-    // station labels: a pill centred on top of the back wall; the sub-line shows when the room is busy or hovered
+    // station labels: a pill centred on top of the back wall; the sub-line shows when the room is busy or hovered.
+    // Polish round 2: they outrank worker bubbles (5e6 + age), so a bubble moves or waits and a room never loses its name
     for (const [key, L] of this.labelList || (this.labelList = Object.entries(this.labelEls))) {
       const r = ROOMS[key];
       const p = this.proj(X(key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));
@@ -3428,7 +3502,7 @@ export class Scene3D {
       const open = this.hoverRoom === key;
       if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); L.el.mk = (L.el.mk | 0) + 1; }
       const [w, h] = this.elSize(L.el);
-      this.ovItem(L.el, Math.round(p[0] - (w * tagScale) / 2), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 6e6 : 1e6) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
+      this.ovItem(L.el, Math.round(p[0] - (w * tagScale) / 2), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 6.6e6 : 6e6) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
     }
     // the Foreman: his bubble always shows; his name plate fades while someone stands at the inbox in front of the
     // desk, so it never covers their head
@@ -3454,12 +3528,18 @@ export class Scene3D {
     // a crowd (polish round 1): CROWD_MIN or more standing in one room share one room chip ("Archive · 6 reading"
     // with up to three tiny portraits) instead of a name chip each; the selected or hovered worker keeps their own
     const crowds = this.crowdRooms();
+    const tagQ = this.tagQ || (this.tagQ = []);
+    tagQ.length = 0;
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
-      const show = !w.gone && w.state !== 'hidden';
+      // polish round 2: the anchors follow the drawn size (axoanim's FLOOR_SCALE rides on the root's scale), and a
+      // worker whose model is not drawn or whose whole body a wall hides gets no tag (no name over an empty desk,
+      // none showing through a wall)
+      const rs = Math.max(0.6, v.parts.root.scale.y || 1);
+      const show = !w.gone && w.state !== 'hidden' && v.parts.root.visible && !this.tagHidden(w, rs);
       const feet = show && this.proj(X(w.x), 0, Z(w.y));
-      const head = show && this.proj(X(w.x), 0.78 * k, Z(w.y));
+      const head = show && this.proj(X(w.x), (0.62 * rs + 0.05) * k, Z(w.y));
       if (!feet || !head) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       const sel = w.id === this.selected || w.id === this.hover;
       if (v.tag.style.display) v.tag.style.display = '';
@@ -3474,12 +3554,13 @@ export class Scene3D {
         continue;
       }
       const [tw, th] = this.elSize(v.tag);
-      this.ovItem(v.tag, Math.round(feet[0] - (tw * tagScale) / 2), Math.round(feet[1] + 6), tw, th, tagScale, sel ? 9.5e6 : (w.state === 'walk' ? 0.8e6 : 3e6) + (v.bShown ? 1 : 0), OFF_DOWN, { lead: [feet[0], feet[1] + 6], alpha, quick: true });
+      tagQ.push({ w, v, sel, alpha, feet, x: Math.round(feet[0] - (tw * tagScale) / 2), y: Math.round(feet[1] + 6), tw, th });
       const b = w.bubble;
       if (!b) { this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       if (!b.since) b.since = t;
       cands.push({ w, v, b, sel, head, alpha, room });
     }
+    this.placeTags(tagQ, tagScale);
     this.crowdChips(crowds, tagScale);
     // Speech bubbles (visual round 8): small and few. Words said by several workers show once: a crowd in one room
     // (within 260 px of the speaker) shares one bubble with a count ("Reading brief.md ×6"), and the same words
@@ -3553,6 +3634,7 @@ export class Scene3D {
       if (el.goneT == null) el.goneT = OV_NOW;
       if (OV_NOW - el.goneT > 0.6) { el.remove(); this.mergeEls.delete(gk); } else { setOp(el, 0); el.lmode = 'none'; el.lshown = false; }
     }
+    this.renderFloaters(tagScale);
     this.layoutOverlay();
     for (const c of cands) if (!c.merged && !c.muted) c.v.bShown = !!c.v.bubble.el.lshown && !c.v.bubble.quiet;
     // a worker whose line has no room (or is folded into a merged bubble) shows a pip inside their name tag: a ring
@@ -3564,30 +3646,121 @@ export class Scene3D {
       const pip = b && !v.bShown ? (b.kind === 'err' ? 'pip-err' : b.kind === 'think' ? 'pip-think' : 'pip-say') : '';
       if (v.pip !== pip) { if (v.pip) v.tag.classList.remove(v.pip); if (pip) v.tag.classList.add(pip); v.pip = pip; }
     }
-    // floaters
+  }
+
+  // Sim floaters ('ticket!', 'report in', 'sub-hire!', '!', a tick) as small opaque chips (polish round 2): an icon
+  // and a short word, popping in (overlay.css) and fading by FLOAT_LIFE s, placed by the layout like every chip (so
+  // never over a label, tag or bubble; with no room it is skipped). The anchor is pulled inside the room it belongs
+  // to, at head height, so it never sits on a wall.
+  renderFloaters(sc) {
     const floatEls = this.floatEls || (this.floatEls = new Set());
     if (!this.floaters.length && !floatEls.size) return;
     const mark = (this.floatMark = (this.floatMark || 0) + 1);
     for (const f of this.floaters) {
+      if (f.t >= FLOAT_LIFE) continue;
       let el = this.floaterEls.get(f);
       if (!el) {
+        const [ic, word] = floatLook(f.text);
         el = document.createElement('div');
-        el.className = 'f3-float';
-        el.style.color = f.color;
-        el.textContent = f.text;
+        el.className = 'f3-float' + (word ? '' : ' puff');
+        el.style.setProperty('--c', f.color);
+        el.innerHTML = `<span class="fl-in">${ICON(ic)}${word ? `<span>${escapeHtml(word)}</span>` : ''}</span>`;
+        el.style.opacity = '0'; el.lop = '0';
         this.overlay.appendChild(el);
         this.floaterEls.set(f, el);
         floatEls.add(el);
       }
       el.mark = mark;
-      const p = this.proj(X(f.x), f.h * S * k + f.t * 0.35, Z(f.y));
-      if (!p) { el.style.display = 'none'; continue; }
-      el.style.display = '';
-      el.style.opacity = String(Math.max(0, 1 - f.t / 1.6));
-      el.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-50%)`;
+      let fx = f.x, fy = f.y;
+      const R = ROOMS[roomOf(f.x, f.y)];
+      if (R) { fx = Math.max(R.x + 40, Math.min(R.x + R.w - 40, fx)); fy = Math.max(R.y + 40, Math.min(R.y + R.h - 30, fy)); }
+      const p = this.proj(X(fx), 0.7 + Math.min(f.t, 0.5) * 0.2, Z(fy));
+      if (!p) { setOp(el, 0); continue; }
+      const [w, h] = this.elSize(el);
+      const a = f.t < FLOAT_LIFE - 0.15 ? 1 : Math.max(0, (FLOAT_LIFE - f.t) / 0.15);
+      this.ovItem(el, Math.round(p[0] - (w * sc) / 2), Math.round(p[1] - h * sc), w, h, sc, 0.6e6, OFF_FLOAT, { alpha: a, instant: true });
     }
     for (const el of floatEls) if (el.mark !== mark) { el.remove(); floatEls.delete(el); }
   }
+
+  // A wall between the camera and the whole worker (its head top and its middle): the tag hides (polish round 2).
+  tagHidden(w, rs) {
+    const boxes = this.wallBoxes;
+    if (!boxes || !boxes.length) return false;
+    const ray = this.occRay || (this.occRay = new THREE.Ray()), o = this.tmpOccO || (this.tmpOccO = new THREE.Vector3()), q = this.tmpOccQ || (this.tmpOccQ = new THREE.Vector3()), hit = this.tmpOccH || (this.tmpOccH = new THREE.Vector3());
+    o.copy(this.camera.position); o.x -= this.ox; o.z -= this.oz;
+    const x = X(w.x), z = Z(w.y);
+    for (const y of [0.6 * rs, 0.3 * rs]) {
+      q.set(x, y, z).sub(o);
+      const len = q.length();
+      ray.set(o, q.multiplyScalar(1 / len));
+      let blocked = false;
+      for (const b of boxes) { if (b.containsPoint(o)) continue; if (ray.intersectBox(b, hit) && hit.distanceTo(o) < len - 0.08) { blocked = true; break; } }
+      if (!blocked) return false;
+    }
+    return true;
+  }
+
+  // Name tags (polish round 2): each worker's chip wants the spot under their feet. Where three or more of those
+  // spots pile up on screen (a queue, a group walking the corridor), the chips fold into one group chip like a
+  // crowd's (portraits, "Echo, Rook +2"); two that touch are left to the layout, which nudges one down. The selected
+  // or hovered worker always keeps their own chip.
+  placeTags(q, sc) {
+    const n = q.length, par = this.tagPar || (this.tagPar = []);
+    for (let i = 0; i < n; i++) par[i] = i;
+    const find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+    for (let i = 0; i < n; i++) {
+      const a = q[i];
+      if (a.sel) continue;
+      for (let j = i + 1; j < n; j++) {
+        const b = q[j];
+        if (b.sel) continue;
+        if (a.x < b.x + b.tw * sc + 2 && a.x + a.tw * sc > b.x - 2 && a.y < b.y + b.th * sc + 2 && a.y + a.th * sc > b.y - 2) par[find(i)] = find(j);
+      }
+    }
+    const groups = this.tagGroups || (this.tagGroups = new Map());
+    groups.clear();
+    for (let i = 0; i < n; i++) { if (q[i].sel) continue; const r = find(i); let g = groups.get(r); if (!g) groups.set(r, (g = [])); g.push(q[i]); }
+    const els = this.foldEls || (this.foldEls = new Map()), used = this.foldUsed || (this.foldUsed = new Set());
+    used.clear();
+    for (const t of q) t.folded = false;
+    for (const g of groups.values()) {
+      if (g.length < 3) continue;
+      for (const t of g) { t.folded = true; setOp(t.v.tag, 0); t.v.tag.lmode = 'none'; t.v.tag.lshown = false; }
+      // keep the chip of the group that shares the most members with this one (no new chip for every step)
+      let el = null, best = 0;
+      for (const [e, ids] of els) { if (used.has(e)) continue; let k = 0; for (const t of g) if (ids.has(t.w.id)) k++; if (k > best) { best = k; el = e; } }
+      if (!el) { el = document.createElement('div'); el.className = 'f3-tag crowd fold'; el.style.opacity = '0'; el.style.visibility = 'hidden'; el.lop = '0'; this.overlay.appendChild(el); el.ckey = ''; els.set(el, new Set()); }
+      used.add(el); el.goneT = null;
+      const ids = els.get(el); ids.clear(); for (const t of g) ids.add(t.w.id);
+      const sorted = g.map((t) => t.w).sort((a, b) => (a.name < b.name ? -1 : 1));
+      const key = sorted.map((w) => w.id).join(',');
+      if (el.ckey !== key) {
+        el.ckey = key;
+        const lead = sorted.slice(0, 3);
+        el.innerHTML = `<span class="cr-av">${lead.map(() => '<canvas width="32" height="32"></canvas>').join('')}</span><b>${escapeHtml(sorted.slice(0, 2).map((w) => w.name).join(', '))}</b><span class="cr-n">+${sorted.length - 2}</span>`;
+        el.title = sorted.map((w) => w.name).join(', ');
+        el.mk = (el.mk | 0) + 1;
+        const cv = el.querySelectorAll('canvas');
+        lead.forEach((w, i) => { try { paintPortrait(cv[i], { morph: w.morph, hat: w.hat || 'hardhat', status: 'working', size: 16, bare: false }); } catch (e) { /* the dot stays */ } });
+      }
+      let x = 0, y = -Infinity, al = 0;
+      for (const t of g) { x += t.feet[0]; y = Math.max(y, t.feet[1]); al = Math.max(al, t.alpha); }
+      x /= g.length;
+      const [w, h] = this.elSize(el);
+      this.ovItem(el, Math.round(x - (w * sc) / 2), Math.round(y + 6), w, h, sc, 3.1e6 + g.length, OFF_DOWN, { lead: [x, y + 6], alpha: al, quick: true });
+    }
+    for (const [el] of els) {
+      if (used.has(el)) continue;
+      if (el.goneT == null) el.goneT = OV_NOW;
+      if (OV_NOW - el.goneT > 0.6) { el.remove(); els.delete(el); } else { setOp(el, 0); el.lmode = 'none'; el.lshown = false; }
+    }
+    for (const t of q) {
+      if (t.folded) continue;
+      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? 9.5e6 : (t.w.state === 'walk' ? 0.8e6 : 3e6) + (t.v.bShown ? 1 : 0), OFF_DOWN, { lead: [t.feet[0], t.feet[1] + 6], alpha: t.alpha, quick: true });
+    }
+  }
+
 
   // One speech bubble as a layout item: full form above the head, a dot as the fallback. dotOnly = rationed out.
   bubbleItem(B, b, head, color, emph, pri, s, dotOnly, alpha = 1, force = false) {
@@ -3595,7 +3768,9 @@ export class Scene3D {
     if (el.style.display) el.style.display = '';
     const [cls, html] = bubbleHTML(b, emph);
     const [w, h] = this.sizeOf(cls, html);
-    const x = Math.round(head[0] - (w * s) / 2), y = Math.round(head[1] - BUBBLE_GAP - h * s);
+    // polish round 2: above and to the right of the head, its tail (the nub, kept over the head by --nx) at the left,
+    // so a bubble never sits on its own worker's face or hat
+    const x = Math.round(head[0] - BUBBLE_SIDE * s), y = Math.round(head[1] - BUBBLE_GAP - h * s);
     // no collapsed dot floating over the head any more (it read as a lollipop): a bubble with no room is not shown
     // and the worker's name tag carries a pip instead (renderOverlay)
     const it = this.ovItem(el, x, y, w, h, s, pri, dotOnly ? DOT_ONLY : OFF_UP, { B, b, color, emph, dot: null, lead: [head[0], head[1] - 4], alpha, force });
@@ -3625,6 +3800,9 @@ const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 
 // a merged bubble sits over a crowd, often right on the room's label: it may climb a little higher
 const OFF_MERGED = [...OFF_UP, [0, -24], [-30, -24], [30, -24], [0, -32], [0, -40], [-40, -40], [40, -40], [0, -48]];
 const OFF_SHELL = [[0, 0], [0, -8], [0, -16], [-30, 0], [30, 0]];
+const OFF_FLOAT = [[0, 0], [0, -10], [-16, -6], [16, -6]];
+const FLOAT_LIFE = 0.9; // s a floater chip shows (polish round 2; the sim keeps them 1.6 s)
+const BUBBLE_SIDE = 18; // px of a bubble left of its head point: the rest runs right, the tail sits near the left end
 const SHOW_DELAY = 0.7; // s a chip's place must stay free before it comes back
 const ENTER_S = 0.16; // chip entrance (scale from 0.9 plus fade)
 const BUBBLE_RISE = 3; // px a new speech bubble rises into place
@@ -3683,6 +3861,16 @@ function bubbleHTML(b, emph) {
   return ['f3-bubble ' + (b.kind === 'err' ? 'err' : 'say'), `${ICON(bubbleIcon(b))}<span class="tx">${escapeHtml(clipText(text, emph ? 46 : 26))}</span>`];
 }
 const ICON = (name) => `<svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-${name}"/></svg>`;
+// A sim floater's chip: [icon, word] (no word: an icon puff)
+function floatLook(text) {
+  const t = String(text || '');
+  if (/ticket/i.test(t)) return ['clipboard', 'Ticket'];
+  if (/report/i.test(t)) return ['package', 'Report in'];
+  if (/sub-?hire/i.test(t)) return ['user-plus', 'Sub-hire'];
+  if (t === '!' || /fail|error|interrupt/i.test(t)) return ['warning', ''];
+  if (/✓|done|ok/i.test(t)) return ['check', ''];
+  return ['sparkle', clipText(t.replace(/!+$/, ''), 14)];
+}
 function roomOf(x, y) {
   for (const key in ROOMS) { const r = ROOMS[key]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return key; }
   return 'aisle';

@@ -42,7 +42,7 @@ const PAL = {
     tire: '#22222c', hub: '#cfc6b6', glassDk: '#151827', headlight: '#ffe2b0', tail: '#ff5a4a',
     // round 10 roof dioramas: painted safety walkways (cream, never gold), parapet lights, terracotta pots, two leaf
     // greens and a few blooms, decking
-    fanRing: '#d3c7b2', walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
+    fanWell: '#1e1d27', fanRing: '#d3c7b2', walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
   },
   day: {
     plinth: '#c9c0b0', plinthDk: '#ada392', cap: '#f4ede0', capDk: '#dad0bd', frame: '#4f4d5c', mull: '#5d5b69',
@@ -56,7 +56,7 @@ const PAL = {
     awning: '#c47d7a', awningLt: '#f5ede0', lampHead: '#f4ead8', bollard: '#f4ede0',
     truck: '#f6f0e4', truckBox: '#93b6c4', truckDk: '#759aa8', logo: '#fbf6ea', axo: '#f2a8ae', axoDk: '#d98d96', ink: '#4a3c46',
     tire: '#2c2c36', hub: '#e6e0d4', glassDk: '#33384a', headlight: '#fff6e0', tail: '#e0574a',
-    fanRing: '#f4ede0', walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
+    fanWell: '#4b4a58', fanRing: '#f4ede0', walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
   },
 };
 let THEME = 'night';
@@ -112,6 +112,20 @@ function tooth(L, d, h) {
   if (geoCache.has(key)) return geoCache.get(key);
   const b = 0.03, s = new THREE.Shape();
   s.moveTo(d / 2 - b, b); s.lineTo(-d / 2 + b, b); s.lineTo(-d / 2 + b, h - b * 2.4); s.lineTo(d / 2 - b, b);
+  const g = new THREE.ExtrudeGeometry(s, { depth: L - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1 });
+  g.translate(0, 0, -(L - 2 * b) / 2);
+  g.rotateY(Math.PI / 2);
+  g.deleteAttribute('uv');
+  geoCache.set(key, g);
+  return g;
+}
+// Polish round 2 (WS3): a sawtooth with a steep glazed face leaning back by `lean` m: the slope rises from y = 0 at
+// z = -d/2 to the ridge (y = h at z = d/2 - lean), the glazed face drops from the ridge to z = d/2.
+function toothLean(L, d, h, lean) {
+  const key = `tl${L},${d},${h},${lean}`;
+  if (geoCache.has(key)) return geoCache.get(key);
+  const b = 0.025, s = new THREE.Shape();
+  s.moveTo(d / 2 - b, b); s.lineTo(-d / 2 + b, b); s.lineTo(-d / 2 + lean + b * 0.6, h - b * 2.2); s.lineTo(d / 2 - b, b);
   const g = new THREE.ExtrudeGeometry(s, { depth: L - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 1 });
   g.translate(0, 0, -(L - 2 * b) / 2);
   g.rotateY(Math.PI / 2);
@@ -253,6 +267,16 @@ ${pattern ? 'varying float vPat; varying vec3 vSW; varying vec3 vSN;' : ''}`);
       vec3 bc = diffuseColor.rgb * ( 0.9 + 0.2 * h );
       bc = mix( bc, diffuseColor.rgb * 1.22 + 0.025, max( mx, my ) * 0.6 );
       diffuseColor.rgb = mix( diffuseColor.rgb, bc, fade );
+    } else if ( vPat > 4.5 ) {
+      // polish round 2: roof gravel: fine grains (gone once under a few px) over soft large blotches that always read
+      vec2 gq = vSW.xz / 0.06, gfw = max( fwidth( gq ), vec2( 1e-4 ) );
+      float gfade = 1.0 - smoothstep( 0.35, 0.9, max( gfw.x, gfw.y ) );
+      float gn = fract( sin( dot( floor( gq ), vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
+      vec2 bq = vSW.xz / 1.4, bi = floor( bq ), bf = fract( bq ); bf = bf * bf * ( 3.0 - 2.0 * bf );
+      float h00 = fract( sin( dot( bi, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), h10 = fract( sin( dot( bi + vec2( 1.0, 0.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+      float h01 = fract( sin( dot( bi + vec2( 0.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), h11 = fract( sin( dot( bi + vec2( 1.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+      float blot = mix( mix( h00, h10, bf.x ), mix( h01, h11, bf.x ), bf.y );
+      diffuseColor.rgb *= ( 0.84 + 0.3 * blot ) * mix( 1.0, 0.84 + 0.32 * gn, gfade );
     } else if ( vPat > 3.5 ) {
       // roof membrane: rolls 0.9 m wide along x, a slightly different tone per roll, soft seams
       float r = vSW.z / 0.9, fw = max( fwidth( r ), 1e-4 ), fr = fract( r );
@@ -539,11 +563,12 @@ function shellGeometry(d, variant) {
   // p8: a big rooftop condenser: a low plinth, a rounded cabinet with grille lines, two fans under cream guards
   const acBig = (x, z) => {
     ringAt(x, z, 1.2, 0.85, 0.5, 0.36);
+    ringAt(x + 0.32, z - 0.36, 1.1, 0.8, 0.64, 0.42); // polish round 2: its baked shadow, away from the sun
     add(rbox(1.16, 0.06, 0.8, 0.02, 1), TM(x, rt + 0.03, z), 'acDk', { metal: true });
     add(rbox(1.08, 0.42, 0.72, 0.06, 2), TM(x, rt + 0.27, z), 'ac', { metal: true });
     for (let k = -3; k <= 3; k++) add(BOX, TM(x + k * 0.13, rt + 0.26, z + 0.365, 0.03, 0.3, 0.012), 'acDk', { metal: true });
     for (const e of [-0.26, 0.26]) {
-      add(CYL, TM(x + e, rt + 0.485, z, 0.24, 0.02, 0.24), 'fan', { metal: true });
+      add(CYL, TM(x + e, rt + 0.482, z, 0.24, 0.02, 0.24), 'fanWell', { metal: true, ao: false }); // a dark fan well under the guard
       add(RING, TM(x + e, rt + 0.5, z, 0.25, 0.25, 0.1, 0, Math.PI / 2), 'fanRing', { metal: true });
       add(BOX, TM(x + e, rt + 0.505, z, 0.42, 0.012, 0.05, 0.5), 'acDk', { metal: true });
       add(BOX, TM(x + e, rt + 0.505, z, 0.42, 0.012, 0.05, 2.07), 'acDk', { metal: true });
@@ -575,17 +600,32 @@ function shellGeometry(d, variant) {
 
   let mastAt;
   if (variant === 0) {
-    // ----- building 1: four sawtooth rows, a tall round brick chimney -----
-    const L = 13.0, xc = 1.95, td = 1.85, th = 0.66;
-    for (const zc of [-3.95, -1.9, 0.15, 2.2]) {
-      ringAt(xc, zc, L, td, 0.55, 0.36);
-      add(tooth(L, td, th), TM(xc, rt, zc), saw, { pat: 3 });
-      const zs = zc + td / 2 + 0.012;
-      glassQuad([[xc - L / 2 + 0.12, rt + 0.07, zs], [xc + L / 2 - 0.12, rt + 0.07, zs], [xc + L / 2 - 0.12, rt + th - 0.1, zs], [xc - L / 2 + 0.12, rt + th - 0.1, zs]]);
-      for (let k = 1; k < 13; k++) B(xc - L / 2 + (k * L) / 13, rt + th / 2 - 0.02, zs, 0.035, th - 0.1, 0.03, 'mull', 0);
-      B(xc, rt + th / 2 - 0.02, zs, L - 0.2, 0.025, 0.03, 'mull', 0);
-      B(xc, rt + 0.05, zs + 0.01, L, 0.07, 0.06, 'cap', 0.02);
-      add(CYL8, TM(xc, rt + th - 0.04, zc + td / 2 - 0.02, 0.05, L + 0.02, 0.05, 0, 0, Math.PI / 2), 'cap'); // rounded ridge cap
+    // ----- building 1: a true sawtooth (polish round 2: five teeth, 0.98 m tall, each glazed face leaning back 0.24 m
+    // toward the north so it reads as a lit band from the block camera; cream trim up every gable edge so the zigzag
+    // profile shows at both ends; slopes shaded dark in the valley to light at the ridge; dark valley gutters) -----
+    const L = 13.0, xc = 1.95, td = 1.58, th = 0.98, lean = 0.24, ta = Math.atan2(lean, th), sl = Math.atan2(th, td - lean);
+    for (let i = 0; i < 5; i++) {
+      const zc = -4.0 + i * td, zs = zc + td / 2, zr = zs - lean; // zs: the glazed face's foot, zr: the ridge
+      ringAt(xc, zc, L, td, 0.5, 0.3);
+      add(toothLean(L, td, th, lean), TM(xc, rt, zc), saw, { pat: 3, ao: (x, y, z) => (y < rt + 0.04 ? 0.5 : 0.52 + 0.62 * smooth(rt, rt + th, y)) });
+      // the glazing on the leaning face, just proud of it, with mullions and a transom
+      const nz = Math.cos(ta) * 0.014, ny = Math.sin(ta) * 0.014, g0 = 0.08, g1 = th - 0.09;
+      const at = (y) => [zs - (lean * y) / th + nz, rt + y + ny];
+      const [za, ya] = at(g0), [zb, yb] = at(g1);
+      glassQuad([[xc - L / 2 + 0.12, ya, za], [xc + L / 2 - 0.12, ya, za], [xc + L / 2 - 0.12, yb, zb], [xc - L / 2 + 0.12, yb, zb]]);
+      const [zm, ym] = at((g0 + g1) / 2);
+      for (let k = 1; k < 13; k++) add(BOX, TM(xc - L / 2 + (k * L) / 13, ym, zm + nz, 0.035, g1 - g0 + 0.02, 0.03, 0, -ta), 'mull');
+      add(BOX, TM(xc, ym, zm + nz, L - 0.2, 0.025, 0.03, 0, -ta), 'mull');
+      B(xc, rt + 0.05, zs + 0.01, L, 0.07, 0.07, 'cap', 0.02); // sill
+      add(CYL8, TM(xc, rt + th - 0.02, zr, 0.05, L + 0.04, 0.05, 0, 0, Math.PI / 2), 'cap'); // rounded ridge cap
+      // cream trim up both gable edges of the tooth (slope and glazed face), so the zigzag reads at the ends
+      for (const e of [-1, 1]) {
+        const xe = xc + e * (L / 2 + 0.005), ls = Math.hypot(td - lean, th), lg = Math.hypot(lean, th);
+        add(BOX, TM(xe, rt + th / 2, zc - td / 2 + (td - lean) / 2, 0.06, 0.05, ls, 0, -sl), 'cap', { ao: false });
+        add(BOX, TM(xe, rt + th / 2, zs - lean / 2, 0.06, lg, 0.05, 0, -ta), 'cap', { ao: false });
+      }
+      // a dark valley gutter at the foot of each glazed face
+      if (i < 4) B(xc, rt + 0.03, zs + 0.06, L - 0.1, 0.05, 0.14, roofDk, 0.02);
     }
     // chimney: square brick base, round tapering shaft, cream band near the top, dark crown
     const cx = -7.3, cz = -3.7, ch = 4.6;
@@ -619,9 +659,12 @@ function shellGeometry(d, variant) {
     walkway(-4.88, -4.85, -4.88, 3.3);
   } else if (variant === 1) {
     // ----- building 2: a raised monitor roof down the middle, a timber water tower on stilts -----
-    const L = 12.4, xc = -1.4, mz = -0.7, mw = 2.4, mh = 0.8; // p8: taller (was 0.62), so its glass reads as a lit band
-    ringAt(xc, mz, L, mw, 0.5, 0.4);
-    B(xc, rt + mh / 2, mz, L, mh, mw, 'wall1', 0.05);
+    // polish round 2: 1.0 m tall (was 0.8) with a 0.5 m gabled roof, its walls shaded dark at the deck, and a soft
+    // baked shadow cast across the gravel to the north-east (away from the sun), so it stands up off the deck
+    const L = 12.4, xc = -1.4, mz = -0.7, mw = 2.4, mh = 1.0, rh2 = 0.5;
+    ringAt(xc, mz, L, mw, 0.42, 0.45);
+    ringAt(xc + 0.35, mz - 1.05, L + 0.2, mw * 0.55, 0.62, 0.7);
+    add(rbox(L, mh, mw, 0.05, 1), TM(xc, rt + mh / 2, mz), 'wall1', { ao: (x, y) => 0.5 + 0.5 * smooth(rt, rt + mh * 0.75, y) });
     for (const s of [-1, 1]) {
       const zs = mz + s * (mw / 2 + 0.012);
       glassQuad([[xc - L / 2 + 0.2, rt + 0.1, zs], [xc + L / 2 - 0.2, rt + 0.1, zs], [xc + L / 2 - 0.2, rt + mh - 0.1, zs], [xc - L / 2 + 0.2, rt + mh - 0.1, zs]]);
@@ -629,17 +672,17 @@ function shellGeometry(d, variant) {
       B(xc, rt + 0.08, zs + s * 0.02, L - 0.1, 0.05, 0.06, 'cap', 0.02);
     }
     // its roof: two soft slopes with an overhang and a rounded ridge
-    add(tooth(L + 0.3, mw / 2 + 0.18, 0.36), TM(xc, rt + mh, mz - mw / 4 - 0.04), saw);
-    add(tooth(L + 0.3, mw / 2 + 0.18, 0.36), TM(xc, rt + mh, mz + mw / 4 + 0.04, 1, 1, 1, Math.PI), saw);
-    add(CYL8, TM(xc, rt + mh + 0.33, mz, 0.06, L + 0.34, 0.06, 0, 0, Math.PI / 2), 'cap');
+    add(tooth(L + 0.3, mw / 2 + 0.18, rh2), TM(xc, rt + mh, mz - mw / 4 - 0.04), saw, { ao: (x, y) => 0.72 + 0.28 * smooth(rt + mh, rt + mh + rh2, y) }); // north slope, in shade
+    add(tooth(L + 0.3, mw / 2 + 0.18, rh2), TM(xc, rt + mh, mz + mw / 4 + 0.04, 1, 1, 1, Math.PI), saw, { ao: (x, y) => 0.95 + 0.25 * smooth(rt + mh, rt + mh + rh2, y) }); // south slope, sunlit
+    add(CYL8, TM(xc, rt + mh + rh2 - 0.03, mz, 0.06, L + 0.34, 0.06, 0, 0, Math.PI / 2), 'cap');
     B(xc, rt + mh + 0.01, mz, L + 0.34, 0.05, mw + 0.42, roofDk, 0.02);
     // p8: five skylights let into the monitor's south slope (warm at night with the clerestory), cream curbs
     {
-      const ze = mz + mw / 4 + 0.04 + (mw / 2 + 0.18) / 2, zr2 = ze - (mw / 2 + 0.18), sl = (z) => rt + mh + 0.36 * (ze - z) / (mw / 2 + 0.18) + 0.014;
+      const ze = mz + mw / 4 + 0.04 + (mw / 2 + 0.18) / 2, zr2 = ze - (mw / 2 + 0.18), sl = (z) => rt + mh + rh2 * (ze - z) / (mw / 2 + 0.18) + 0.014;
       for (let k = 0; k < 5; k++) {
         const x = xc - L / 2 + 1.25 + k * ((L - 2.5) / 4), za = ze - 0.25, zb = zr2 + 0.32;
         glassQuad([[x - 0.72, sl(za), za], [x + 0.72, sl(za), za], [x + 0.72, sl(zb), zb], [x - 0.72, sl(zb), zb]]);
-        const a = Math.atan2(0.36, mw / 2 + 0.18), zc = (za + zb) / 2, len = Math.hypot(za - zb, sl(zb) - sl(za));
+        const a = Math.atan2(rh2, mw / 2 + 0.18), zc = (za + zb) / 2, len = Math.hypot(za - zb, sl(zb) - sl(za));
         for (const e of [-0.76, 0.76]) add(BOX, TM(x + e, sl(zc) + 0.01, zc, 0.06, 0.035, len + 0.06, 0, a), 'cap');
         add(BOX, TM(x, sl(zc) + 0.012, zc, 0.025, 0.02, len, 0, a), 'mull');
       }
@@ -698,7 +741,8 @@ function shellGeometry(d, variant) {
     for (const vz of [-3.25, 0, 3.25]) {
       ringAt(xc, vz, L, rz * 2, 0.5, 0.3);
       // p8: baked shading across each vault (light along the crest, darker into the valleys), so the barrels read round
-      add(HALFCYL, TM(xc, rt, vz, vh, L, rz, 0, 0, Math.PI / 2), saw, { metal: true, pat: 3, ao: (x, y) => 0.56 + 0.58 * smooth(rt, rt + vh * 0.95, y) });
+      // polish round 2: a stronger crest highlight (dark valleys 0.42, a bright band along the top 1.3)
+      add(HALFCYL, TM(xc, rt, vz, vh, L, rz, 0, 0, Math.PI / 2), saw, { metal: true, pat: 3, ao: (x, y) => 0.42 + 0.88 * Math.pow(smooth(rt + 0.05, rt + vh, y), 1.7) });
       for (const s of [-1, 1]) {
         add(HALFDISC, TM(xc + s * (L / 2), rt, vz, rz, vh, 1, s > 0 ? Math.PI / 2 : -Math.PI / 2), 'wall2', { pat: 2 });
         add(ARCH, TM(xc + s * (L / 2 + 0.01), rt, vz, rz + 0.02, vh + 0.02, 0.5, Math.PI / 2), 'cap');
@@ -761,6 +805,11 @@ function shellGeometry(d, variant) {
   }
 
   parapetLights();
+  // polish round 2: building 2's coping carries a thin warm lit strip along its inner edge (night only)
+  if (variant === 1) for (const sg of [-1, 1]) {
+    add(BOX, TM(0, top + ph + 0.074, sg * (hd - 0.24), d.w - 0.5, 0.012, 0.035), 'plight', { glow: 0.5, ao: false });
+    add(BOX, TM(sg * (hw - 0.24), top + ph + 0.074, 0, 0.035, 0.012, d.d - 0.5), 'plight', { glow: 0.5, ao: false });
+  }
 
   {
     const step = 0.3, nx = Math.ceil((2 * ix) / step), nz = Math.ceil((2 * iz) / step);
@@ -779,7 +828,7 @@ function shellGeometry(d, variant) {
     }
     deck.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
     deck.deleteAttribute('uv');
-    add(deck, new THREE.Matrix4(), roof, { pat: 4 });
+    add(deck, new THREE.Matrix4(), roof, { pat: variant === 1 ? 5 : 4 }); // polish round 2: building 2's deck is gravel
   }
 
   // ----- dock (east wall): roller door, canvas awning, bumpers, bollards, two lanterns with warm pools -----
@@ -1341,11 +1390,12 @@ export class Shell {
     const c = statusLin(s), fc = this.fc;
     // the lantern glass itself
     if (s === 'free') this.beaconMat.color.copy(night ? FXC.dim : FXC.dimD);
-    else this.beaconMat.color.copy(c).multiplyScalar(night ? 0.55 + k * 0.75 : 0.75 + k * 0.35);
+    // polish round 2: at night the lantern stays under the bloom knee (it read as a white blob over building 1's west wall)
+    else this.beaconMat.color.copy(c).multiplyScalar(night ? 0.42 + k * 0.32 : 0.75 + k * 0.35);
     const p = this.roofPt(m[0], m[1], m[2]), x = p.x, y = p.y, z = p.z;
     const on = s !== 'free' && roofA > 0.01;
     // halo: big and soft at night, smaller with a solid core by day
-    if (on) fx.glow.set(G + G_HALO, x, y, z, (night ? 5.4 : 3.2) * (0.8 + 0.22 * k), c, (night ? 1.5 : 1.0) * k * roofA, 0);
+    if (on) fx.glow.set(G + G_HALO, x, y, z, (night ? 3.8 : 3.2) * (0.8 + 0.22 * k), c, (night ? 0.75 : 1.0) * k * roofA, 0);
     else fx.glow.off(G + G_HALO);
     if (on && !night) fx.puff.set(PF + P_CORE, x, y, z, 0.85 + 0.12 * k, fc.copy(c).multiplyScalar(0.8 + 0.3 * k), Math.min(1, 0.6 + 0.4 * k) * roofA, 3);
     else fx.puff.off(PF + P_CORE);

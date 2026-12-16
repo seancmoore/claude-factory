@@ -792,11 +792,16 @@ function outfitGeo(L, cloth, tie) {
 // "ink" (smile, closed-eye arcs, brows, nostrils, blush) in one matte mesh, all placed on the head's surface (two
 // draws). Expressions and blinks swap between cached geometry pairs.
 const EYE = { yaw: 0.64, pitch: 0.07 };
+// Polish round 2 (WS1): on the floor a face must read at about 28 px, so floor detail draws the eyes and the smile
+// FACE_FLOOR.eye / .mouth times larger (eye width and height, not depth, so the bead never pokes further out), the
+// strokes a touch bolder, the catch-light brighter and the blush stronger. 'high' (portraits, lab) is unchanged.
+const FACE_FLOOR = { eye: 1.15, mouth: 1.15, line: 1.2, blush: 0.8, blushSize: 1.12, hi: 1.25 };
 const FACES = ['neutral', 'happy', 'focus', 'sad', 'surprised'];
 function faceGeo(ring, name, open) {
   return geoOnce(`face:${ring}:${name}:${open ? 1 : 0}`, () => {
     const G = geo(), eyes = [], ink = [];
-    const dark = lin('#4a2430'), line = lin('#2e1c24');
+    const fl = LOD === 'floor', FE = fl ? FACE_FLOOR.eye : 1, FL = fl ? FACE_FLOOR.line : 1;
+    const dark = lin(fl ? '#3a1a26' : '#4a2430'), line = lin(fl ? '#26141c' : '#2e1c24');
     const closed = !open || name === 'happy';
     const tube = (pts, r0, prof) => taperTube(pts, r0, r0, { segs: 12, radial: 5, profile: prof });
     // a stroke drawn on the head: rounded caps at both ends
@@ -812,18 +817,19 @@ function faceGeo(ring, name, open) {
       const at = (m) => E.clone().multiply(m);
       if (!closed) {
         const sy = name === 'focus' ? 0.66 : name === 'surprised' ? 1.12 : name === 'sad' ? 0.92 : 1, sx = name === 'surprised' ? 1.08 : 1;
-        eyes.push({ geo: G.eye, m: at(S3(0, 0, 0, 0.037 * sx, 0.041 * sy, 0.027)), c: (i, P) => {
+        eyes.push({ geo: G.eye, m: at(S3(0, 0, 0, 0.037 * sx * FE, 0.041 * sy * FE, 0.027)), c: (i, P) => {
           const z = P.getZ(i), k = sstep(0.66, 0.78, z) * (1 - sstep(0.9, 0.96, z));
           return [lerp(0.012, 0.16, k), lerp(0.009, 0.075, k), lerp(0.014, 0.045, k), 1];
         } });
         if (ring === 'pale') eyes.push({ geo: torus(1, 0.1, 5, 20), m: at(S3(0, 0, 0.012, 0.036 * sx, 0.04 * sy, 0.02)), c: '#b9c2e6' });
-        eyes.push({ geo: G.hi, m: at(S3(-0.012, 0.015 * sy, 0.024, 0.009, 0.009 * Math.max(0.75, sy), 0.006)), c: [4, 4, 4, 1] });
-        eyes.push({ geo: G.nub, m: at(S3(0.012, -0.012 * sy, 0.024, 0.0048)), c: [3.2, 3.2, 3.2, 1] });
+        const hb = fl ? FACE_FLOOR.hi : 1;
+        eyes.push({ geo: G.hi, m: at(S3(-0.012 * FE, 0.015 * sy * FE, 0.024, 0.009 * FE, 0.009 * Math.max(0.75, sy) * FE, 0.006)), c: [4 * hb, 4 * hb, 4 * hb, 1] });
+        eyes.push({ geo: G.nub, m: at(S3(0.012 * FE, -0.012 * sy * FE, 0.024, 0.0048 * FE)), c: [3.2 * hb, 3.2 * hb, 3.2 * hb, 1] });
       } else {
         // happy closed eyes: a round upward arc (^), symmetric in the eye's own frame, laid on the skin
         const pts = [];
-        for (let k = 0; k <= 8; k++) { const u = k / 4 - 1; pts.push(onHead(V(u * 0.033, 0.018 * (1 - u * u) - 0.006, 0.011).applyMatrix4(E), 0.0035)); }
-        stroke(pts, 0.0058, line);
+        for (let k = 0; k <= 8; k++) { const u = k / 4 - 1; pts.push(onHead(V(u * 0.033 * FE, 0.018 * FE * (1 - u * u) - 0.006, 0.011).applyMatrix4(E), 0.0035)); }
+        stroke(pts, 0.0058 * FL, line);
       }
       if (name === 'sad') {
         // droopy brows: the inner end raised
@@ -832,8 +838,8 @@ function faceGeo(ring, name, open) {
         stroke(pts, 0.0038, line);
       }
       // blush and nostrils
-      const bl = headAt(side * 0.82, -0.13, 0.003), pink = lin('#ff7f9b');
-      ink.push({ geo: G.blush, m: onSurface(bl.p, bl.n, 0.033, 0.026, 1), c: (i) => [pink[0], pink[1], pink[2], i === 0 ? 0.55 : 0] });
+      const bl = headAt(side * 0.82, -0.13, 0.003), pink = lin(fl ? '#ff6f8f' : '#ff7f9b'), ba = fl ? FACE_FLOOR.blush : 0.55, bs = fl ? FACE_FLOOR.blushSize : 1;
+      ink.push({ geo: G.blush, m: onSurface(bl.p, bl.n, 0.033 * bs, 0.026 * bs, 1), c: (i) => [pink[0], pink[1], pink[2], i === 0 ? ba : 0] });
       const ns = headAt(side * 0.1, -0.06, 0.001);
       ink.push({ geo: G.tip, m: onSurface(ns.p, ns.n, 0.0055, 0.004, 0.003), c: '#4a2c33' });
     }
@@ -843,12 +849,12 @@ function faceGeo(ring, name, open) {
       ink.push({ geo: torus(1, 0.32, 6, 18), m: onSurface(m.p, m.n, 0.016, 0.019, 0.012), c: dark });
       ink.push({ geo: G.blush, m: onSurface(m.p.clone().addScaledVector(m.n, -0.001), m.n, 0.013, 0.016, 1), c: '#7a3444' });
     } else {
-      const W = { neutral: 0.56, happy: 0.64, focus: 0.22, sad: 0.3 }[name] || 0.56;
+      const W = ({ neutral: 0.56, happy: 0.64, focus: 0.22, sad: 0.3 }[name] || 0.56) * (fl ? FACE_FLOOR.mouth : 1);
       const depth = { neutral: 0.065, happy: 0.11, focus: 0.025, sad: -0.06 }[name] ?? 0.065;
       const pts = [];
       // the ends sit `depth` higher than the middle: a smile when depth > 0, a frown when it is negative
-      for (let k = 0; k <= 8; k++) { const u = k / 4 - 1; pts.push(headAt(u * W, -0.27 + depth * u * u, 0.002).p); }
-      stroke(pts, 0.0042, dark);
+      for (let k = 0; k <= 8; k++) { const u = k / 4 - 1; pts.push(headAt(u * W, -0.27 + depth * (fl ? FACE_FLOOR.mouth : 1) * u * u, 0.002).p); }
+      stroke(pts, 0.0042 * FL, dark);
     }
     return { eyes: merge(eyes), ink: merge(ink) };
   });
