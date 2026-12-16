@@ -86,7 +86,7 @@ export function createAnim(id, P) {
     lx: null, ly: null, lface: null, cycle: seed, spd: 0, walk: 0, wasWalking: false, startT: 9, stopT: 9,
     lean: 0, leanV: 0, roll: 0, rollV: 0, gill: 0, gillV: 0, tail: 0, tailV: 0, tip: 0, tipV: 0,
     headY: 0, headYV: 0, headX: 0, headXV: 0, sway: 0, swayV: 0,
-    pop: 1, popping: false, errT: 9, celebrT: 9, cheerT: 9, turn: 0, turnV: 0, turnWant: 0, waveT: 0, face: '', lastResult: null, dropped: false, sad: false,
+    pop: 1, popping: false, errT: 9, celebrT: 9, cheerT: 9, turn: 0, read: 0, turnWant: 0, show: 0, showV: 0, showH: 0, showHV: 0, showSide: 0, waveT: 0, face: '', lastResult: null, dropped: false, sad: false,
     // rest values of every joint we touch (the model may give them a non-zero pose)
     base: {
       bobY: P.bob.position.y, bobX: P.bob.position.x,
@@ -303,7 +303,8 @@ function idle(A, t, relaxed) {
 }
 
 // ---------- the worker ----------
-export function animateWorker(P, A, w, t, dt, k = 1) {
+export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
+  const wallDt = clamp(dt, 0, 0.25); // the open-side turn eases on the wall clock, so a slow frame never stalls it
   dt = clamp(dt, 0, 0.05);
   A._dt = dt;
   resetQ();
@@ -466,10 +467,44 @@ export function animateWorker(P, A, w, t, dt, k = 1) {
   setFace(P, A, face);
   if (P.setEyes) P.setEyes(!(w.blink < 0));
   // the reading turn (archive): eased, back to the sim's heading the moment anything else happens or they walk
-  A.turn = walking ? 0 : spring(A, 'turn', A.turnWant, 30, 10, dt);
-  if (walking) A.turnV = 0;
+  const read = walking ? (A.read = 0) : (A.read += (A.turnWant - A.read) * (1 - Math.exp(-wallDt / 0.16))); // wall clock, like the open-side turn
+  // the open side (polish round 1): standing still, a worker whose heading points away from +z (the floor's south,
+  // where the default camera stands; a fixed direction, never the camera) turns toward it (showTurn: up to 50 degrees, or
+  // as far as it takes to stand within 66 degrees of +z), plus up to SHOW_HEAD more in the head, so the face reads three-quarter while the hands stay at the station. Eased in about
+  // 0.4 s after arriving, eased out in the last 0.3 s before a planned walk sets off (simNow, the sim clock). Display only: w.face is untouched.
+  const soon = w.walk && !w.walk.started && (simNow == null || w.walk.t0 - simNow < 0.3); // a planned walk about to start
+  const want = walking || soon ? null : showTurn(A, w.face + A.turnWant);
+  const ek = 1 - Math.exp(-wallDt / (want ? 0.14 : 0.08)); // in: about 0.4 s to 95 %, out: about 0.25 s
+  A.show += ((want ? want[0] : 0) - A.show) * ek;
+  A.showH += ((want ? want[1] : 0) - A.showH) * ek;
+  A.turn = read + A.show;
+  Q.headY = Q.headY * (1 - Math.min(1, Math.abs(A.showH) / SHOW_HEAD) * 0.5) + A.showH;
+  // on the floor (simNow given) a standing worker holds the chin up a touch while turned out, so the face reads
+  // from above; the lab and animlab poses are unchanged
+  if (simNow != null) Q.headX -= SHOW_CHIN * Math.min(1, (Math.abs(A.show) + Math.abs(A.showH)) / 0.6);
   A.turnWant = 0;
   apply(P, A);
+}
+
+// Turn toward +z (the open side of the floor) for a standing heading h: [root, head] in radians, signed. A heading
+// within SHOW_FREE of +z needs nothing; others turn up to SHOW_EASY (50 degrees), and one facing well away turns as
+// far as it takes (at most SHOW_ROOT) to stand no more than SHOW_AWAY from +z, so the face always reads
+// three-quarter. A worker facing nearly straight away keeps the side it picked (A.showSide, seeded) while the heading
+// stays within 0.12 rad of due north, so a wobble never flips the turn; the far side is counted in full.
+export const SHOW_CHIN = 0.14, SHOW_ROOT = 2.0, SHOW_EASY = 0.87, SHOW_AWAY = 1.15, SHOW_HEAD = 0.45, SHOW_FREE = 0.3;
+const SHOW_OUT = [0, 0];
+function showTurn(A, h) {
+  let d = -h;
+  while (d > Math.PI) d -= TAU;
+  while (d < -Math.PI) d += TAU;
+  const ad = Math.abs(d);
+  if (ad < SHOW_FREE) { SHOW_OUT[0] = SHOW_OUT[1] = 0; return SHOW_OUT; }
+  if (!A.showSide || ad < Math.PI - 0.12) A.showSide = ad >= Math.PI - 0.12 ? (A.seed < 0.5 ? 1 : -1) : Math.sign(d) || 1;
+  const s = A.showSide, eff = s === Math.sign(d) ? ad : TAU - ad; // how far +z is, the way this worker turns
+  const r = clamp(Math.max(Math.min(eff - SHOW_FREE, SHOW_EASY), eff - SHOW_AWAY), 0, SHOW_ROOT);
+  SHOW_OUT[0] = s * r;
+  SHOW_OUT[1] = s * Math.min(SHOW_HEAD, Math.max(0, eff - r - 0.6));
+  return SHOW_OUT;
 }
 
 // ---------- the Foreman ----------

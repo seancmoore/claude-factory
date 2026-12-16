@@ -34,8 +34,9 @@ const rowAt = (m) => HROW - m * PXM; // canvas row m meters above the horizon
 // haze); haze [at the foot, at the top] per layer; lit window tints
 const PALETTES = {
   night: {
-    sky: [['#3a2f55', 0], ['#2a2448', 4], ['#211c3c', 10], ['#191630', 22], ['#141128', 45], ['#100d20', 90]],
-    glow: [255, 176, 128, 0.3], stars: 22, moon: '#e4dccb',
+    sky: [['#342a4e', 0], ['#251f40', 4], ['#1b1733', 10], ['#141128', 22], ['#100d21', 45], ['#0d0a1b', 90]], // p8: a shade deeper
+    // p8: glow 0.24 (was 0.3), sky a shade deeper (night panel 35 to 45)
+    glow: [255, 176, 128, 0.24], stars: 22, moon: '#e4dccb',
     far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.1, 0.14, 0.17],
     haze: { far: [0.86, 0.46], mid: [0.76, 0.3], near: [0.66, 0.2], win: 0.25 },
     // painted clouds (visual round 8): separate soft cumulus puffs with gaps of clear sky between them, cool lavender
@@ -50,7 +51,7 @@ const PALETTES = {
     far: '#b9c3cf', mid: '#a9b3c2', near: '#9eaabb', lit: ['#fdf3e2', '#f7e7cd', '#e8eef7'], litChance: [0.02, 0.03, 0.04],
     // pastel walls for the painted far city by day (each building picks one), so it reads as a town, not fog
     tints: ['#d6c3b8', '#c3cdd8', '#c9d1c0', '#d9cfbd', '#cfc3cf', '#bfcbd0'],
-    haze: { far: [0.64, 0.36], mid: [0.54, 0.26], near: [0.46, 0.18], win: 0.6 },
+    haze: { far: [0.6, 0.36], mid: [0.48, 0.24], near: [0.36, 0.14], win: 0.6 },
     photo: true,
   },
 };
@@ -152,9 +153,9 @@ function paint(theme, radius) {
     paintPhoto(g, theme, P);
     // the photo's own horizon is near white: lay the blue-grey gradient back over its lowest metres
     // round 10: a thinner band (2.4 m, was 3.5) so the sunny town reads right up to the horizon
-    const lo = g.createLinearGradient(0, rowAt(2.4), 0, HROW);
-    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.6, 'rgba(174,191,210,0.4)'); lo.addColorStop(1, 'rgba(174,191,210,0.85)'); // #aebfd2, the day fog
-    g.fillStyle = lo; g.fillRect(0, rowAt(2.4), W, HROW - rowAt(2.4));
+    const lo = g.createLinearGradient(0, rowAt(3.6), 0, HROW); // p8: 3.6 m (was 2.4), a softer join
+    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.55, 'rgba(174,191,210,0.3)'); lo.addColorStop(1, 'rgba(174,191,210,0.85)'); // #aebfd2, the day fog
+    g.fillStyle = lo; g.fillRect(0, rowAt(3.6), W, HROW - rowAt(3.6));
   }
   const rnd = mulberry(theme === 'night' ? 11 : 12);
   if (P.stars) {
@@ -290,7 +291,7 @@ function paint(theme, radius) {
   spire(W * 0.22, P.mid, P.haze.mid, P.litChance[1]);
   stepped(W * 0.78, P.mid, P.haze.mid, P.litChance[1]);
   layer(P.mid, P.haze.mid, 0.8, 2.4, 20, 56, P.litChance[1], 0.6);
-  layer(P.near, P.haze.near, 0.5, 1.5, 24, 64, P.litChance[2], 0.65);
+  layer(P.near, P.haze.near, 0.45, 1.3, 16, 44, P.litChance[2], 0.65); // p8: smaller, closer set: the 3D town's back rows carry on in paint
 
   // merge: rgb from the colour canvas, alpha = 1 - haze; rows flipped so row 0 is the bottom of the cylinder (v = 0)
   const cd = g.getImageData(0, 0, W, H).data, hd = h.getImageData(0, 0, W, H).data;

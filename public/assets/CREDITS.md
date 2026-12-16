@@ -115,3 +115,13 @@ No fonts, models, textures, icons or HDRIs were added in visual round 10; the em
 the crew portraits. The far bank street grid, painted ground and roof dioramas are drawn in code. Tools used outside the
 repo (nothing from them ships): gifski 1.34.0 (AGPL-3.0, tool only) for the README GIFs, FFmpeg (GPL-3.0 build, tool
 only) for frame cutting, playwright-core (Apache-2.0) for screenshots, screencasts and the .ico render.
+
+## First paint and chrome (polish round 1)
+
+| file | source | author | licence | what changed |
+|---|---|---|---|---|
+| `ui/por-*.webp` (6 files, 33 KB) | rendered from the app's own crew model (`portrait.js` `renderArt()`) | Claude Factory contributors | MIT (the project licence) | not third-party: transparent stills of the first-load portraits, painted before the live render is ready |
+| `ui/floor-veil-night.webp`, `ui/floor-veil-day.webp` | screenshots of the app's own idle floor | Claude Factory contributors | MIT (the project licence) | not third-party: blurred, 640 px, webp; the floor panel's veil until the 3D canvas draws |
+| `icons/icons.svg` (16 new `i-<name>-fill` symbols) | Phosphor Icons core 2.1.1, fill weight (https://github.com/phosphor-icons/core) | Phosphor Icons (Helena Zhang, Tobias Fried) | MIT | wrapped as sprite symbols by `cf-tools/scripts/icons/build-sprite.mjs`; the regular symbols are unchanged |
+
+Tools used outside the repo (nothing from them ships): playwright-core (Apache-2.0) and sharp (Apache-2.0) for the stills.

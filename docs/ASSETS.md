@@ -6,7 +6,7 @@ adding more are in `docs/ART_BIBLE.md` section 8 (CC0, MIT, OFL, or CC-BY with a
 hats and portraits, the canvas textures in `textures.js`, the sounds, the lab cyclorama, and since visual round 6 the
 whole Blueprint sheet in `blueprint-art.js` including its paper grain tile) is generated in code.
 
-Last updated: visual round 8 (2026-12-15). Round 8 WS2 (lived-in rooms: wainscot, rugs, painted floors, corner clutter, wall art, windows, pendant lamps in `decor.js`) added no files: every prop is built in code and merged into decor.js batches, and the new wall art (safety pictograms, prints, calendar, whiteboard, boards, gauges) is drawn into decor.js's canvas atlas. Before that, visual round 7. Round 7 added no third-party files: `public/assets/fx/fx-atlas.webp` (13 KB, the particle sprites used by `fx.js`) is original, drawn in code by a local cf-tools script; block view beacons, smoke and the new bloom are code. Before that, visual round 5. Round 5 (WS1) added the Fraunces wordmark font and the Phosphor icon
+Last updated: polish round 1 (2026-12-15): first-paint stills in `public/assets/ui/` (original, made from the app) and 16 Phosphor fill icons in the sprite; see the sections below. Before that, visual round 8 (2026-12-15). Round 8 WS2 (lived-in rooms: wainscot, rugs, painted floors, corner clutter, wall art, windows, pendant lamps in `decor.js`) added no files: every prop is built in code and merged into decor.js batches, and the new wall art (safety pictograms, prints, calendar, whiteboard, boards, gauges) is drawn into decor.js's canvas atlas. Before that, visual round 7. Round 7 added no third-party files: `public/assets/fx/fx-atlas.webp` (13 KB, the particle sprites used by `fx.js`) is original, drawn in code by a local cf-tools script; block view beacons, smoke and the new bloom are code. Before that, visual round 5. Round 5 (WS1) added the Fraunces wordmark font and the Phosphor icon
 sprite and wired Inter into the app. Before that, visual round 4 (2026-12-15). Round 4 added the sunny day sky (env map and the backdrop's sky strip,
 WS3), vendored the three.js tilt-shift shaders (WS3), and re-baked `city.glb` smaller (WS2: the far city, trees and
 street furniture are now code; the closed factory shells in `shell.js`, WS1, are code with no asset files). Before that, visual round 3 (2026-12-15). Round 3 added the real-size floor and furniture-wood textures (WS3, below),
@@ -32,13 +32,24 @@ installed with `pip --target` into the local cf-tools folder.
 
 | local path | source | author | licence | what changed |
 |---|---|---|---|---|
-| `public/assets/icons/icons.svg` (32 KB, 73 symbols, visual round 5) | Phosphor Icons core 2.1.1, regular weight (https://github.com/phosphor-icons/core, npm `@phosphor-icons/core`) | Phosphor Icons (Helena Zhang, Tobias Fried) | MIT | each icon's path wrapped in a `<symbol id="i-<name>" viewBox="0 0 256 256" fill="currentColor">`, renamed to the app's names (for example `caret-down` is `i-chevron-down`, `arrow-counter-clockwise` is `i-rotate-left`, `map-trifold` is `i-blueprint`); built by `cf-tools/scripts/icons/build-sprite.mjs` |
+| `public/assets/icons/icons.svg` (38 KB, 73 regular symbols since visual round 5, plus 16 fill symbols since polish round 1) | Phosphor Icons core 2.1.1, regular weight, and fill weight for the 16 factory icons (https://github.com/phosphor-icons/core, npm `@phosphor-icons/core`) | Phosphor Icons (Helena Zhang, Tobias Fried) | MIT | each icon's path wrapped in a `<symbol id="i-<name>" viewBox="0 0 256 256" fill="currentColor">`, renamed to the app's names (for example `caret-down` is `i-chevron-down`, `arrow-counter-clockwise` is `i-rotate-left`, `map-trifold` is `i-blueprint`); the fill copies are `i-<name>-fill` (factory, wrench, coins, package, book, pencil, search, globe, terminal, chat, calendar, heart, star, coffee, robot, flag); built by `cf-tools/scripts/icons/build-sprite.mjs` |
 | `public/assets/icons/css/*.svg` (chevron-down, folder, check, search) | same | same | MIT | single icons for CSS `mask-image` (a mask cannot point into a sprite), black fill |
 | `public/assets/icons/LICENSE.txt` | https://github.com/phosphor-icons/core/blob/main/LICENSE | Phosphor Icons | MIT text | none |
 
 Original, no third-party source: `public/logo.svg` (visual round 10 redraw: five shapes, a dusk squircle, a front-on
 axolotl head, three round gill stalks a side and the Foreman's gold crown; reads at 16 px) and
 `public/claude-factory.ico` rendered from it at 16, 24, 32, 48, 64, 128 and 256 px with headless Chrome (PNG-in-ICO); the empty-state illustration is inline SVG in `index.html`.
+
+## First-paint stills (polish round 1)
+
+Original, no third-party source: `public/assets/ui/` holds the stills the page paints before its live renders are ready,
+all made from the app itself by a script in the local cf-tools folder (`scripts/p8-bake-ui.mjs`, headless Chrome and
+sharp, tools only).
+
+| local path | what it is | how it was made |
+|---|---|---|
+| `public/assets/ui/por-foreman-wave-L.webp` (12 KB), `por-foreman-M.webp` (6 KB), `por-foreman-S.webp` (4 KB), `por-sleep-{pink,sky,mint}-S.webp` (3 to 4 KB each) | transparent portrait renders: the waving Foreman on the idle card, his welcome and toast portraits, the three sleepers of the empty Crew panel | `portrait.js` `renderArt()` (the exact live render at 256, 176 and 128 px), webp quality 90 with lossless-grade alpha |
+| `public/assets/ui/floor-veil-night.webp`, `floor-veil-day.webp` | the floor panel's first-paint veil | a screenshot of the fitted idle floor at 1600 x 1000 with the UI hidden, 640 px wide, Gaussian blur, slightly desaturated, webp |
 
 ## Environment maps
 

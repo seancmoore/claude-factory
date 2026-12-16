@@ -5,7 +5,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
-import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
+import { buildAxo, setCarry, studioEnvironment, AXO_LOOK } from './axo3d.js';
 import { createAnim, animateWorker, animateForeman, dressCrew } from './axoanim.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import * as TX from './textures.js';
@@ -15,6 +15,7 @@ import { loadInterior, InteriorMaterials } from './interior.js';
 import { Post } from './post.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import * as FX from './fx.js';
+import { paintPortrait } from './portrait.js';
 import {
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix,
@@ -89,12 +90,19 @@ export const TIERS = {
 const TIER_ORDER = ['low', 'balanced', 'high'];
 const AUTO = { upFps: 55, upAfter: 4, downFps: 40, downAfter: 3, grace: 1.5 };
 // Dynamic resolution (High and Balanced): the post stack renders at one of these shares of the canvas resolution,
-// chosen from a smoothed frame time. Round 10, less eager: it steps down only while the camera moves or the shown
-// shift is busy and the frame time stays above DYN.slowMs for DYN.downAfter s; a step taken while the camera moved is
-// undone DYN.settle s after the camera comes to rest (a still frame is the one people look at); otherwise under
-// DYN.fastMs for DYN.upAfter s steps back up. The grade pass sharpens (post.js CAS), so 85 % still reads crisp.
+// chosen from a smoothed frame time. Polish round 1: it steps down only while the camera moves (85 % after
+// DYN.downAfter s over DYN.slowMs, 72 % after DYN.deepAfter s under 24 fps) and always returns to 100 % DYN.settle s
+// after the camera comes to rest (a still frame is the one people look at); a busy shift alone never lowers it.
+// The grade pass sharpens (post.js CAS), so 85 % still reads crisp while moving.
 const RENDER_SCALES = [1, 0.85, 0.72];
-const DYN = { slowMs: 20, downAfter: 2, fastMs: 12, upAfter: 5, settle: 1.5 };
+// The crew outline per theme: [colour, strength] (polish round 1, ART_BIBLE 6)
+const HEAD_PUFFS = 2;
+const CARRY_MAX = 24; // carried things of one kind drawn in one instanced mesh
+// Crowds (polish round 1): this many standing in one room fold their name chips into one room chip
+const CROWD_MIN = 4;
+const CROWD_VERB = { archive: 'reading', antenna: 'searching', planning: 'planning', workbench: 'editing', engine: 'running', switchboard: 'connecting', pods: 'at their desks', lobby: 'waiting', dock: 'shipping' };
+const CREW_OUTLINE = { night: ['#1b1730', 0.6], day: ['#6b5a48', 0.45] };
+const DYN = { slowMs: 20, downAfter: 2, deepMs: 1000 / 24, deepAfter: 4, fastMs: 12, upAfter: 5, settle: 1.5 };
 // A laptop GPU (Intel UHD / Iris) or a small CPU: Auto starts on Balanced there.
 function integratedGPU(renderer) {
   try {
@@ -1037,7 +1045,7 @@ export class Scene3D {
     this.model('lobby_coatrack', 76, 452);
     this.model('lobby_umbrella', 172, 594);
     this.model('lobby_snake', r.x + r.w - 26, 492);
-    const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
+    const frame = mat('#8a6a50', { rough: 0.7 }); // walnut street-door frame (was gold, polish round 1)
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[1] + 4, 0.04);
     this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
@@ -1353,7 +1361,7 @@ export class Scene3D {
     for (const ox of [-0.45, 0.45]) this.B(0.06, 0.22, 0.18, this.tm('furniture'), 255 + ox * 100, r.y + r.h - 17, 0.05);
     this.plant(r.x + r.w - 26, 492, 0.9);
     this.plant(r.x + 26, r.y + 22, 0.8);
-    const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
+    const frame = mat('#8a6a50', { rough: 0.7 }); // walnut street-door frame (was gold, polish round 1)
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[1] + 4, 0.04);
     this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
@@ -1908,9 +1916,11 @@ export class Scene3D {
         if (q < dt * 20) { const i = A.spawn(F.streak, hx, 0.46, hz, (R() - 0.5) * 1.8, 0.9 + R() * 1.3, (R() - 0.5) * 1.8, 0.2 + R() * 0.07, 0.38 + R() * 0.15, R() < 0.5 ? '#ffd27a' : '#ffad66'); A.align[i] = 1; A.grav[i] = 7; A.floorY[i] = 0.07; }
         if (q < dt * 5) { const i = A.spawn(F.glow, hx, 0.46, hz, 0, 0, 0, 0.32, 0.24, '#ffcf8a', 0.75); A.curve[i] = C.pop; }
       } else if (st === 'archive') {
-        if (q < dt * 1.6) { const i = B.spawn(F.page, hx + (R() - 0.5) * 0.2, 0.62, hz, (R() - 0.5) * 0.12, 0.28 + R() * 0.12, (R() - 0.5) * 0.12, 0.2, 2.2, '#f6f0e2'); B.curve[i] = C.hold; B.spin[i] = (R() - 0.5) * 3; B.wob[i] = 0.3; B.wobF[i] = 5 + R() * 3; B.grav[i] = 0.32; B.floorY[i] = 0.075; }
+        // pages and puffs near a head (polish round 1): at most HEAD_PUFFS live a room, above and behind the head
+        // (north, away from the open side), never over a face
+        if (q < dt * 1.6 && this.headPuff(w, 2.2)) { const i = B.spawn(F.page, X(w.x) - fx * 0.06 + (R() - 0.5) * 0.16, 0.8, Z(w.y) - 0.12, (R() - 0.5) * 0.1, 0.22 + R() * 0.1, -0.04, 0.18, 2.2, '#f6f0e2'); B.curve[i] = C.hold; B.spin[i] = (R() - 0.5) * 3; B.wob[i] = 0.3; B.wobF[i] = 5 + R() * 3; B.grav[i] = 0.2; B.floorY[i] = 0.075; }
       } else if (st === 'engine') {
-        if (q < dt * 2.5) { const i = B.spawn(F.puff, hx, 0.5, hz, (R() - 0.5) * 0.1, 0.32, (R() - 0.5) * 0.1, 0.26, 1.3, '#e3e9f0', 0.42); B.curve[i] = C.puff; B.spin[i] = (R() - 0.5) * 0.8; }
+        if (q < dt * 2.5 && this.headPuff(w, 1.3)) { const i = B.spawn(F.puff, X(w.x) - fx * 0.06, 0.84, Z(w.y) - 0.12, (R() - 0.5) * 0.1, 0.3, -0.05, 0.24, 1.3, '#e3e9f0', 0.42); B.curve[i] = C.puff; B.spin[i] = (R() - 0.5) * 0.8; }
       } else if (st === 'switchboard') {
         if (q < dt * 7) { const i = A.spawn(R() < 0.5 ? F.sparkle : F.dot, hx + (R() - 0.5) * 0.35, 0.42 + R() * 0.3, hz + (R() - 0.5) * 0.1, (R() - 0.5) * 0.2, 0.15, 0, 0.13 + R() * 0.06, 0.3 + R() * 0.2, R() < 0.8 ? '#8fe3f5' : '#d6f6ff', 0.95); A.curve[i] = C.twinkle; }
       } else if (st === 'antenna') {
@@ -1928,6 +1938,19 @@ export class Scene3D {
       const i = B.spawn(F.puff, X(r.x + 46 + ((R() * 4) | 0) * 36), 0.9, Z(r.y + 60), (R() - 0.5) * 0.12, 0.42, 0.05, 0.34, 1.9, '#d9dfe8', 0.4);
       B.curve[i] = C.puff; B.spin[i] = (R() - 0.5) * 0.6; B.drag[i] = 0.4;
     }
+  }
+
+  // A slot for one more page or puff over the heads of w's room (at most HEAD_PUFFS live a room); true = spawn it.
+  headPuff(w, life) {
+    const room = roomOf(w.x, w.y), now = this.time, m = this.puffs || (this.puffs = new Map());
+    let a = m.get(room);
+    if (!a) m.set(room, (a = []));
+    let n = 0;
+    for (let i = 0; i < a.length; i++) if (a[i] > now) a[n++] = a[i];
+    a.length = n;
+    if (n >= HEAD_PUFFS) return false;
+    a.push(now + life);
+    return true;
   }
 
   // ---------- theme / quality ----------
@@ -1961,6 +1984,8 @@ export class Scene3D {
     // wall-top rails: the theme's wall top mixed toward each room's station colour (as hex, like the old per-room materials)
     if (this.capMat && this.capGlowIdx) { const U = this.capMat.userData.capU; for (const [k, i] of Object.entries(this.capGlowIdx)) U.uCapCol.value[i].set(mix(T.wallTop, STATIONS[k].tint, T.capTint)); }
     this.scene.environmentIntensity = T.env;
+    // the crew's soft outline (axo3d AXO_LOOK, floor detail only): dusk ink at night, warm umber by day
+    if (AXO_LOOK) { const oc = new THREE.Color(night ? CREW_OUTLINE.night[0] : CREW_OUTLINE.day[0]); AXO_LOOK.outline.value.set(oc.r, oc.g, oc.b, night ? CREW_OUTLINE.night[1] : CREW_OUTLINE.day[1]); }
     this.loadEnv(this.themeName);
     RL.uRLColor.value.set(T.lampColor);
     this.bulbMat.emissiveIntensity = T.bulb;
@@ -2020,17 +2045,23 @@ export class Scene3D {
     if (dt > 0.25 || dt <= 0) { d.slow = d.fast = 0; a.up = a.down = 0; return; }
     if (this.post) {
       d.ema = d.ema ? d.ema + (dt * 1000 - d.ema) * 0.08 : dt * 1000;
-      const moving = this.camMoving, busy = this.floorBusy();
+      const moving = this.camMovingUser ?? this.camMoving;
       d.rest = moving ? 0 : (d.rest || 0) + dt;
-      if (d.hold > 0) d.hold -= dt;
+      // polish round 1: a still camera is the frame people read, so it always draws at 100 % (back within
+      // DYN.settle s of the camera coming to rest); only a moving camera trades sharpness for pace: 85 % after
+      // DYN.downAfter s over DYN.slowMs, 72 % only after DYN.deepAfter s under 24 fps (DYN.deepMs)
+      if (!moving && d.rest >= DYN.settle && d.i > 0) {
+        d.i = 0; d.slow = d.deep = d.fast = 0; d.hold = 0.75; d.ema = 0; d.byMove = false;
+        this.renderScale = RENDER_SCALES[0];
+        this.post.setScale(this.renderScale);
+      } else if (d.hold > 0) d.hold -= dt;
       else {
-        d.slow = d.ema > DYN.slowMs && (moving || busy) ? d.slow + dt : 0;
+        d.slow = d.ema > DYN.slowMs && moving ? d.slow + dt : 0;
+        d.deep = d.ema > DYN.deepMs && moving ? (d.deep || 0) + dt : 0;
         d.fast = d.ema < DYN.fastMs ? d.fast + dt : 0;
         let i = d.i;
-        // a busy shift with a still camera may only go to 85 % (the frame people read); 72 % is for camera moves
-        if (d.slow >= DYN.downAfter && i < (moving ? RENDER_SCALES.length - 1 : 1)) { i++; d.byMove = d.byMove || moving; }
-        else if (i > 1 && !moving && d.rest >= DYN.settle) { i = 1; }
-        else if (i > 0 && d.byMove && d.rest >= DYN.settle) { i = 0; d.byMove = false; }
+        if (moving && i === 0 && d.slow >= DYN.downAfter) { i = 1; d.byMove = true; }
+        else if (moving && i === 1 && d.deep >= DYN.deepAfter) { i = 2; d.byMove = true; }
         else if (d.fast >= DYN.upAfter && i > 0) i--;
         if (i !== d.i) {
           d.i = i; d.slow = d.fast = 0; d.hold = 0.75; d.ema = 0;
@@ -2510,7 +2541,8 @@ export class Scene3D {
     if (this.arrival) this.updateArrival();
     const follow = this.selected && !this.blockView && this.sims[this.focus].workers.get(this.selected);
     const following = follow && !follow.gone && this.followMode && follow.state !== 'hidden';
-    if (!following && c.fitted && !c.flight && !this.blockView && this.hero && this.hero.hi - this.hero.lo > 0.01) this.heroSlide(rawDt);
+    this.heroGlide = !following && c.fitted && !c.flight && !this.blockView && this.hero && this.hero.hi - this.hero.lo > 0.01;
+    if (this.heroGlide) this.heroSlide(rawDt);
     if (following) {
       // the worker plus a third of the way to their room's centre, so the room stays in the shot
       const rk = roomOf(follow.x, follow.y), R = ROOMS[rk];
@@ -2547,6 +2579,8 @@ export class Scene3D {
     // moving: a flight, a drag, or a spring still settling (dynamic resolution reads this)
     const vt0 = c.vt;
     this.camMoving = !!c.flight || !!this.dragging || Math.abs(c.vr || 0) > 0.05 || Math.abs(c.vth || 0) > 0.01 || Math.abs(c.vph || 0) > 0.01 || (!!vt0 && vt0.lengthSq() > 0.0025) || !!this.arrival;
+    // the same, less the hero glide that trails the crew on its own: dynamic resolution only counts moves people make
+    this.camMovingUser = !!c.flight || !!this.dragging || Math.abs(c.vr || 0) > 0.05 || Math.abs(c.vth || 0) > 0.01 || Math.abs(c.vph || 0) > 0.01 || (!!vt0 && vt0.lengthSq() > 0.0025 && !this.heroGlide) || !!this.arrival;
     const sp = Math.sin(c.phi), cp = Math.cos(c.phi);
     this.camera.position.set(c.target.x + c.r * sp * Math.sin(c.theta), c.target.y + c.r * cp, c.target.z + c.r * sp * Math.cos(c.theta));
     this.camera.lookAt(c.target);
@@ -2939,6 +2973,11 @@ export class Scene3D {
     this.animT = t;
     const k = this.charScale;
     let alive = 0, nb = 0;
+    // carried things (books, laptops, parcels...) draw as one instanced mesh per kind (polish round 1)
+    const CI = this.carryI || (this.carryI = new Map());
+    for (const I of CI.values()) I.n = 0;
+    this.floor.updateMatrixWorld();
+    const floorInv = (this.floorInv || (this.floorInv = new THREE.Matrix4())).copy(this.floor.matrixWorld).invert();
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
@@ -2952,11 +2991,12 @@ export class Scene3D {
       P.root.position.set(X(w.x), 0.05, Z(w.y));
       P.root.rotation.y = w.face;
       setCarry(P, w.carry);
-      animateWorker(P, v.anim, w, t, dt, k);
+      animateWorker(P, v.anim, w, t, dt, k, this.sim.time);
       // a display-only turn on the spot (axoanim's reading turn in the Archive); the sim heading is untouched
       if (v.anim.turn) P.root.rotation.y = w.face + v.anim.turn;
       if (P.hat.userData.blink) P.hat.userData.blink.material.emissiveIntensity = Math.sin(t * 6) > 0 ? 2.5 : 0.4;
       if (P.beam) P.beam.visible = w.state === 'work' && !w.path.length;
+      if (P.carry.children.length) this.carryInstance(P, floorInv);
       const selected = w.id === this.selected, sel = selected || w.id === this.hover;
       // round 10: the crew's contact shadows draw as one instanced mesh (blobInstance), not one draw each
       if (P.blob) nb = this.blobInstance(P, nb);
@@ -2968,6 +3008,9 @@ export class Scene3D {
         P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
       }
     }
+    // the Foreman's contact shadow rides in the same instanced draw (it shares the crew blob's geometry and material)
+    if (this.foremanParts && this.foremanParts.blob && this.foremanParts.root.parent === this.floor) nb = this.blobInstance(this.foremanParts, nb);
+    for (const I of CI.values()) { I.count = I.n; I.visible = I.n > 0; if (I.n) { I.instanceMatrix.needsUpdate = true; I.computeBoundingSphere(); } }
     if (this.blobs) { this.blobs.count = nb; this.blobs.visible = nb > 0; if (nb) this.blobs.instanceMatrix.needsUpdate = true; }
     // the whole crew has clocked out: the shift is done, a gentle confetti shower over the Foreman's office
     if (this.aliveSim === this.sim && this.lastAlive > 0 && alive === 0 && this.sim.order.length && this.sim.shift.state !== 'failed') {
@@ -2977,6 +3020,23 @@ export class Scene3D {
       if (this.sparks && FX.cheerBurst) FX.cheerBurst(this.bits, this.sparks, X(FOREMAN_POS.x), 1.35, Z(FOREMAN_POS.y + FOREMAN_DY));
     }
     this.aliveSim = this.sim; this.lastAlive = alive;
+  }
+  // A worker's carried thing into its kind's instanced mesh (the carry meshes share one geometry per kind and one
+  // material, axo3d.js setCarry); the worker's own carry mesh is hidden. Up to CARRY_MAX of a kind, then it draws itself.
+  carryInstance(P, floorInv) {
+    const m = P.carry.children[0];
+    let I = this.carryI.get(m.geometry);
+    if (!I) {
+      I = new THREE.InstancedMesh(m.geometry, roomLit(m.material), CARRY_MAX);
+      I.castShadow = false; I.receiveShadow = false; I.count = 0; I.n = 0;
+      this.floor.add(I);
+      this.carryI.set(m.geometry, I);
+      this.carryM = this.carryM || new THREE.Matrix4();
+    }
+    if (I.n >= CARRY_MAX) { m.visible = true; return; }
+    m.visible = false;
+    P.root.updateMatrixWorld(true);
+    I.setMatrixAt(I.n++, this.carryM.multiplyMatrices(floorInv, m.matrixWorld));
   }
   // One worker's contact shadow into the shared instanced mesh (built from the first worker's blob, which shares its
   // geometry and material with every crew blob in axo3d.js). The worker's own blob mesh is hidden; its pose (the
@@ -3268,7 +3328,55 @@ export class Scene3D {
     for (const v of this.vis.values()) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
     for (const el of this.mergeEls.values()) el.remove();
     this.mergeEls.clear();
+    if (this.crowdEls) { for (const el of this.crowdEls.values()) el.remove(); this.crowdEls.clear(); }
     this.dropFloaterEls();
+  }
+  // Rooms with CROWD_MIN or more workers standing in them: room -> { ws: [workers], feet: [x, y, ...] } (feet filled
+  // by renderOverlay with the screen points of those whose chips fold into the room chip).
+  crowdRooms() {
+    const m = this.crowdMap || (this.crowdMap = new Map()), pool = this.crowdPool || (this.crowdPool = []);
+    for (const c of m.values()) { c.ws.length = 0; c.feet.length = 0; pool.push(c); }
+    m.clear();
+    for (const w of this.workers.values()) {
+      if (w.gone || w.state === 'hidden' || w.path.length || (w.cur && w.cur.kind === 'exit')) continue;
+      const r = roomOf(w.x, w.y);
+      if (!CROWD_VERB[r]) continue;
+      let c = m.get(r);
+      if (!c) m.set(r, (c = pool.pop() || { ws: [], feet: [] }));
+      c.ws.push(w);
+    }
+    for (const [r, c] of m) if (c.ws.length < CROWD_MIN) { pool.push(c); m.delete(r); }
+    return m;
+  }
+  // One chip a crowded room, under the crowd: up to three tiny portraits, the room's name and "6 reading".
+  crowdChips(crowds, sc) {
+    const els = this.crowdEls || (this.crowdEls = new Map());
+    for (const [r, c] of crowds) {
+      if (!c.feet.length) continue;
+      let el = els.get(r);
+      if (!el) { el = document.createElement('div'); el.className = 'f3-tag crowd'; el.style.opacity = '0'; el.style.visibility = 'hidden'; el.lop = '0'; this.overlay.appendChild(el); els.set(r, el); el.ckey = ''; }
+      el.goneT = null;
+      const ws = c.ws, ids = ws.map((w) => w.id).sort().join(',');
+      if (el.ckey !== ids) {
+        el.ckey = ids;
+        const lead = ws.slice().sort((a, b) => (a.id < b.id ? -1 : 1)).slice(0, 3);
+        el.innerHTML = `<span class="cr-av">${lead.map(() => '<canvas width="32" height="32"></canvas>').join('')}</span><b>${escapeHtml(STATIONS[r] ? STATIONS[r].label : r)}</b><span class="cr-n">· ${ws.length} ${CROWD_VERB[r]}</span>`;
+        el.title = ws.map((w) => w.name).sort().join(', ');
+        el.mk = (el.mk | 0) + 1;
+        const cv = el.querySelectorAll('canvas');
+        lead.forEach((w, i) => { try { paintPortrait(cv[i], { morph: w.morph, hat: w.hat || 'hardhat', status: 'working', size: 16, bare: false }); } catch (e) { /* the dot stays */ } });
+      }
+      let x = 0, y = -Infinity;
+      for (let i = 0; i < c.feet.length; i += 2) { x += c.feet[i]; y = Math.max(y, c.feet[i + 1]); }
+      x /= c.feet.length / 2;
+      const [w, h] = this.elSize(el);
+      this.ovItem(el, Math.round(x - (w * sc) / 2), Math.round(y + 8), w, h, sc, 3.2e6 + ws.length, OFF_DOWN, { lead: [x, y + 8], quick: true });
+    }
+    for (const [r, el] of els) {
+      if (crowds.has(r) && crowds.get(r).feet.length) continue;
+      if (el.goneT == null) el.goneT = OV_NOW;
+      if (OV_NOW - el.goneT > 0.6) { el.remove(); els.delete(r); } else { setOp(el, 0); el.lmode = 'none'; el.lshown = false; }
+    }
   }
   // Floating "+1" style labels on screen are tracked here, so pruning them needs no DOM query each frame.
   dropFloaterEls() {
@@ -3343,6 +3451,9 @@ export class Scene3D {
     // thing share one bubble with their initials and a count.
     const k = this.charScale;
     const cands = [];
+    // a crowd (polish round 1): CROWD_MIN or more standing in one room share one room chip ("Archive · 6 reading"
+    // with up to three tiny portraits) instead of a name chip each; the selected or hovered worker keeps their own
+    const crowds = this.crowdRooms();
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
@@ -3354,13 +3465,22 @@ export class Scene3D {
       if (v.tag.style.display) v.tag.style.display = '';
       if (v.tag.classList.contains('sel') !== sel) v.tag.classList.toggle('sel', sel);
       const alpha = w.cur && w.cur.kind === 'exit' ? w.alpha : 1;
+      const room = roomOf(w.x, w.y), crowd = !sel && !w.path.length && crowds.has(room);
+      const b0 = w.bubble;
+      if (crowd) {
+        setOp(v.tag, 0); v.tag.lmode = 'none'; v.tag.lshown = false;
+        crowds.get(room).feet.push(feet[0], feet[1]);
+        if (b0) { if (!b0.since) b0.since = t; cands.push({ w, v, b: b0, sel, head, alpha, room }); } else { this.paintBubble(v.bubble, null); v.bShown = false; }
+        continue;
+      }
       const [tw, th] = this.elSize(v.tag);
       this.ovItem(v.tag, Math.round(feet[0] - (tw * tagScale) / 2), Math.round(feet[1] + 6), tw, th, tagScale, sel ? 9.5e6 : (w.state === 'walk' ? 0.8e6 : 3e6) + (v.bShown ? 1 : 0), OFF_DOWN, { lead: [feet[0], feet[1] + 6], alpha, quick: true });
       const b = w.bubble;
       if (!b) { this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       if (!b.since) b.since = t;
-      cands.push({ w, v, b, sel, head, alpha, room: roomOf(w.x, w.y) });
+      cands.push({ w, v, b, sel, head, alpha, room });
     }
+    this.crowdChips(crowds, tagScale);
     // Speech bubbles (visual round 8): small and few. Words said by several workers show once: a crowd in one room
     // (within 260 px of the speaker) shares one bubble with a count ("Reading brief.md ×6"), and the same words
     // elsewhere only put a pip in those workers' name tags. At most BUBBLE_MAX bubbles at once, the Foreman's
@@ -3388,9 +3508,14 @@ export class Scene3D {
     }
     units.sort((x, y) => (y.sel - x.sel) || (y.err - x.err) || (y.since - x.since));
     let room = BUBBLE_MAX - (fh && this.foreman.bubble ? 1 : 0);
-    const seen = new Set();
+    const seen = new Set(), crowdUsed = this.crowdUsed || (this.crowdUsed = new Set());
+    crowdUsed.clear();
     for (const u of units) {
-      const show = room > 0;
+      // a crowded room speaks through one bubble at a time (the selected worker's always shows)
+      const ur = u.crowd ? u.crowd[0].room : u.c.room;
+      const quiet = !u.sel && crowds.has(ur) && crowdUsed.has(ur);
+      if (crowds.has(ur)) crowdUsed.add(ur);
+      const show = room > 0 && !quiet;
       if (show) room--;
       if (!u.crowd) {
         const c = u.c;

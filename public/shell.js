@@ -31,9 +31,9 @@ const PAL = {
   night: {
     plinth: '#4a4656', plinthDk: '#3b3846', cap: '#d3c7b2', capDk: '#ad9f88', frame: '#2b2a36', mull: '#34333f',
     wall0: '#9a5d4d', wallDk0: '#79463b', wall1: '#c4ad88', wallDk1: '#a08a69', wall2: '#7e958d', wallDk2: '#627870',
-    roof0: '#605665', roofDk0: '#4a4251', saw0: '#7e7383',
-    roof1: '#83635a', roofDk1: '#654b44', saw1: '#957468',
-    roof2: '#748779', roofDk2: '#5b6b60', saw2: '#8b9f90',
+    roof0: '#594f5e', roofDk0: '#463f4d', saw0: '#7e7383',
+    roof1: '#6f675d', roofDk1: '#5a5148', saw1: '#9a6f64', // p8: sand-gravel deck (was brown), terracotta monitor roof
+    roof2: '#6a7c6f', roofDk2: '#56655b', saw2: '#8b9f90',
     metal: '#8f8d9c', ac: '#a7a4b3', acDk: '#6f6c7e', fan: '#393845', vent: '#9b98a8',
     wood: '#8a6449', woodDk: '#5f4434', solar: '#2e3b5e', leaf: '#4f7a5f',
     door: '#4a4d63', slat: '#393c51', trim: '#c9bca6', bumper: '#26252f',
@@ -42,13 +42,13 @@ const PAL = {
     tire: '#22222c', hub: '#cfc6b6', glassDk: '#151827', headlight: '#ffe2b0', tail: '#ff5a4a',
     // round 10 roof dioramas: painted safety walkways (cream, never gold), parapet lights, terracotta pots, two leaf
     // greens and a few blooms, decking
-    walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
+    fanRing: '#d3c7b2', walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
   },
   day: {
     plinth: '#c9c0b0', plinthDk: '#ada392', cap: '#f4ede0', capDk: '#dad0bd', frame: '#4f4d5c', mull: '#5d5b69',
     wall0: '#c27a62', wallDk0: '#a15e4b', wall1: '#ead6b0', wallDk1: '#cdb48b', wall2: '#9db8ae', wallDk2: '#7f998f',
     roof0: '#8f8591', roofDk0: '#766c78', saw0: '#aca2ad',
-    roof1: '#b39184', roofDk1: '#957366', saw1: '#c29f91',
+    roof1: '#cfc3b1', roofDk1: '#ad9f8b', saw1: '#c4877a',
     roof2: '#a3b8a6', roofDk2: '#869b89', saw2: '#b7c9b8',
     metal: '#b9bccb', ac: '#dfe0e7', acDk: '#a6a8b6', fan: '#6a6a78', vent: '#cdcfd9',
     wood: '#b3875f', woodDk: '#87654a', solar: '#3f5684', leaf: '#76a77a',
@@ -56,7 +56,7 @@ const PAL = {
     awning: '#c47d7a', awningLt: '#f5ede0', lampHead: '#f4ead8', bollard: '#f4ede0',
     truck: '#f6f0e4', truckBox: '#93b6c4', truckDk: '#759aa8', logo: '#fbf6ea', axo: '#f2a8ae', axoDk: '#d98d96', ink: '#4a3c46',
     tire: '#2c2c36', hub: '#e6e0d4', glassDk: '#33384a', headlight: '#fff6e0', tail: '#e0574a',
-    walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
+    fanRing: '#f4ede0', walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
   },
 };
 let THEME = 'night';
@@ -528,6 +528,28 @@ function shellGeometry(d, variant) {
     for (let k = 0; k < n; k++) add(BALL_S, TM(x - w / 2 + (k + 0.5) * (w / n), rt + 0.3, z + ((k % 2) - 0.5) * dd * 0.2, 0.19, 0.15, Math.min(0.19, dd * 0.42)), k % 3 === 1 ? 'leaf2' : 'leaf');
     ringAt(x, z, w, dd, 0.55, 0.2);
   };
+  // p8: the same bed running along z (w across x)
+  const bedZ = (x, z, w, dd) => {
+    B(x, rt + 0.1, z, w, 0.2, dd, 'woodDk', 0.03);
+    B(x, rt + 0.2, z, w - 0.08, 0.02, dd - 0.08, 'potDk', 0.01);
+    const n = Math.max(2, Math.round(dd / 0.32));
+    for (let k = 0; k < n; k++) add(BALL_S, TM(x + ((k % 2) - 0.5) * w * 0.2, rt + 0.3, z - dd / 2 + (k + 0.5) * (dd / n), Math.min(0.19, w * 0.42), 0.15, 0.19), k % 3 === 1 ? 'leaf2' : k % 4 === 3 ? 'bloom' : 'leaf');
+    ringAt(x, z, w, dd, 0.55, 0.2);
+  };
+  // p8: a big rooftop condenser: a low plinth, a rounded cabinet with grille lines, two fans under cream guards
+  const acBig = (x, z) => {
+    ringAt(x, z, 1.2, 0.85, 0.5, 0.36);
+    add(rbox(1.16, 0.06, 0.8, 0.02, 1), TM(x, rt + 0.03, z), 'acDk', { metal: true });
+    add(rbox(1.08, 0.42, 0.72, 0.06, 2), TM(x, rt + 0.27, z), 'ac', { metal: true });
+    for (let k = -3; k <= 3; k++) add(BOX, TM(x + k * 0.13, rt + 0.26, z + 0.365, 0.03, 0.3, 0.012), 'acDk', { metal: true });
+    for (const e of [-0.26, 0.26]) {
+      add(CYL, TM(x + e, rt + 0.485, z, 0.24, 0.02, 0.24), 'fan', { metal: true });
+      add(RING, TM(x + e, rt + 0.5, z, 0.25, 0.25, 0.1, 0, Math.PI / 2), 'fanRing', { metal: true });
+      add(BOX, TM(x + e, rt + 0.505, z, 0.42, 0.012, 0.05, 0.5), 'acDk', { metal: true });
+      add(BOX, TM(x + e, rt + 0.505, z, 0.42, 0.012, 0.05, 2.07), 'acDk', { metal: true });
+      add(CYL8, TM(x + e, rt + 0.51, z, 0.05, 0.02, 0.05), 'fanRing', { metal: true });
+    }
+  };
   // a timber deck with a bench on it
   const deck = (x, z, w, dd) => {
     B(x, rt + 0.02, z, w, 0.04, dd, 'deck', 0.015);
@@ -597,7 +619,7 @@ function shellGeometry(d, variant) {
     walkway(-4.88, -4.85, -4.88, 3.3);
   } else if (variant === 1) {
     // ----- building 2: a raised monitor roof down the middle, a timber water tower on stilts -----
-    const L = 12.4, xc = -1.4, mz = -0.7, mw = 2.4, mh = 0.62;
+    const L = 12.4, xc = -1.4, mz = -0.7, mw = 2.4, mh = 0.8; // p8: taller (was 0.62), so its glass reads as a lit band
     ringAt(xc, mz, L, mw, 0.5, 0.4);
     B(xc, rt + mh / 2, mz, L, mh, mw, 'wall1', 0.05);
     for (const s of [-1, 1]) {
@@ -611,6 +633,17 @@ function shellGeometry(d, variant) {
     add(tooth(L + 0.3, mw / 2 + 0.18, 0.36), TM(xc, rt + mh, mz + mw / 4 + 0.04, 1, 1, 1, Math.PI), saw);
     add(CYL8, TM(xc, rt + mh + 0.33, mz, 0.06, L + 0.34, 0.06, 0, 0, Math.PI / 2), 'cap');
     B(xc, rt + mh + 0.01, mz, L + 0.34, 0.05, mw + 0.42, roofDk, 0.02);
+    // p8: five skylights let into the monitor's south slope (warm at night with the clerestory), cream curbs
+    {
+      const ze = mz + mw / 4 + 0.04 + (mw / 2 + 0.18) / 2, zr2 = ze - (mw / 2 + 0.18), sl = (z) => rt + mh + 0.36 * (ze - z) / (mw / 2 + 0.18) + 0.014;
+      for (let k = 0; k < 5; k++) {
+        const x = xc - L / 2 + 1.25 + k * ((L - 2.5) / 4), za = ze - 0.25, zb = zr2 + 0.32;
+        glassQuad([[x - 0.72, sl(za), za], [x + 0.72, sl(za), za], [x + 0.72, sl(zb), zb], [x - 0.72, sl(zb), zb]]);
+        const a = Math.atan2(0.36, mw / 2 + 0.18), zc = (za + zb) / 2, len = Math.hypot(za - zb, sl(zb) - sl(za));
+        for (const e of [-0.76, 0.76]) add(BOX, TM(x + e, sl(zc) + 0.01, zc, 0.06, 0.035, len + 0.06, 0, a), 'cap');
+        add(BOX, TM(x, sl(zc) + 0.012, zc, 0.025, 0.02, len, 0, a), 'mull');
+      }
+    }
     // water tower: four timber legs with braces, a platform, a slatted tank with hoops, a conical cap
     const tx = 6.3, tz = -2.6, lh = 1.7, tr = 0.66, tH = 1.05;
     ringAt(tx, tz, 1.3, 1.3, 0.5, 0.5);
@@ -635,7 +668,11 @@ function shellGeometry(d, variant) {
       glassQuad([[x - 0.5, rt + 0.27, 3.55], [x + 0.5, rt + 0.27, 3.55], [x + 0.5, rt + 0.37, 2.65], [x - 0.5, rt + 0.37, 2.65]]);
       B(x, rt + 0.32, 3.1, 0.03, 0.03, 0.95, 'mull', 0);
     }
-    for (const x of [-6.6, -3.6, -0.6, 2.4]) ac(x, -3.9);
+    // p8: three big condenser units with twin fans along the north edge (were four small ones)
+    for (const x of [-6.2, -2.4, 1.4]) acBig(x, -3.85);
+    // p8: timber planter beds down the west edge and pots along the middle walkway
+    for (const z of [-2.7, -0.55, 1.6]) bedZ(-8.6, z, 0.4, 1.7);
+    for (const [x, b] of [[-5.6, 1], [-2.9, 2], [-0.2, 0], [2.5, 1]]) pot(x, 1.55, 0.95, b);
     numeral(6.2, 1.6);
     hatch(3.7, 3.2);
     vent(-7.6, 1.6); vent(8.3, 0.2);
@@ -660,12 +697,14 @@ function shellGeometry(d, variant) {
     const L = 11.2, xc = -2.6, rz = 1.42, vh = 0.92;
     for (const vz of [-3.25, 0, 3.25]) {
       ringAt(xc, vz, L, rz * 2, 0.5, 0.3);
-      add(HALFCYL, TM(xc, rt, vz, vh, L, rz, 0, 0, Math.PI / 2), saw, { metal: true, pat: 3 });
+      // p8: baked shading across each vault (light along the crest, darker into the valleys), so the barrels read round
+      add(HALFCYL, TM(xc, rt, vz, vh, L, rz, 0, 0, Math.PI / 2), saw, { metal: true, pat: 3, ao: (x, y) => 0.56 + 0.58 * smooth(rt, rt + vh * 0.95, y) });
       for (const s of [-1, 1]) {
         add(HALFDISC, TM(xc + s * (L / 2), rt, vz, rz, vh, 1, s > 0 ? Math.PI / 2 : -Math.PI / 2), 'wall2', { pat: 2 });
         add(ARCH, TM(xc + s * (L / 2 + 0.01), rt, vz, rz + 0.02, vh + 0.02, 0.5, Math.PI / 2), 'cap');
       }
-      for (let k = 0; k <= 6; k++) add(HALFTUBE, TM(xc - L / 2 + 0.15 + (k * (L - 0.3)) / 6, rt, vz, vh + 0.02, 0.06, rz + 0.02, 0, 0, Math.PI / 2), roofDk, { metal: true });
+      // p8: nine cream ribs (were seven in the roof colour), so the vaults read as framed barrels from the block camera
+      for (let k = 0; k <= 8; k++) add(HALFTUBE, TM(xc - L / 2 + 0.15 + (k * (L - 0.3)) / 8, rt, vz, vh + 0.025, 0.07, rz + 0.025, 0, 0, Math.PI / 2), 'cap', { metal: true });
       // round 10: skylight strips along the crest (three long lights, 3 m each, was 1.8), each with a cream curb and
       // glazing bars, so the vaults read as lit ribbons at night
       const cy = rt + vh + 0.042;
@@ -1179,7 +1218,8 @@ export class Shell {
         // clerestory and greenhouse glass: a low warm glow at night, much brighter and warmer with the crew. Round 10:
         // the roof glass of an idle building keeps a faint warm glow (night light), and the greenhouse's grow lamps
         // stay on all night, a green-warm lantern on the roof
-        const k = idle ? (kind === 2 ? 0.5 : 0.14) : Math.min(1, (kind === 2 ? 0.55 : 0.3) + frac * 0.9);
+        // p8: idle roof glass a little warmer (0.3, was 0.14), greenhouse 0.66 (was 0.5)
+        const k = idle ? (kind === 2 ? 0.66 : 0.3) : Math.min(1, (kind === 2 ? 0.55 : 0.3) + frac * 0.9);
         if (this.night) {
           c.set('#3a3040').lerp(c2.set(kind === 2 ? '#d9e6a2' : '#ffc98a'), k).lerp(c2.set('#ffa94d'), warm * (kind === 2 ? 0.25 : 0.45)).multiplyScalar((0.85 + g.shade[i] * 0.2) * (idle ? 1 : 1 + warm * 0.35));
           bot.copy(c); top.copy(c).multiplyScalar(0.78);

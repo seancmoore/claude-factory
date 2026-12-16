@@ -967,6 +967,7 @@ function windowTex() {
 }
 
 // ---------- build ----------
+
 export function buildDecor(scene) {
   const world = scene && scene.world;
   if (!world) return null;
@@ -1305,6 +1306,40 @@ export function buildDecor(scene) {
     dashes(884, 738, 830, '#efe6d8'); dashes(916, 738, 830, '#efe6d8');
     bay(624, 938, 696, 1004, '#efe6d8'); bay(1104, 938, 1176, 1004, '#efe6d8');
     drain(900, 1000 - 14);
+  }
+  // Polish round 1 (WS4): the two big outer rooms read as one flat wash at the default fit, so each gets a second
+  // tone. A darker inlay band runs inside the walls (broken at the doors), Planning gets a lighter parquet field
+  // under its table and a bordered runner from the door, Assembly's middle walkway gets two-tone worn tiles.
+  const inlay = (key, color, alpha, w = 16) => {
+    const r = ROOMS[key], gp = wallGaps(key), e = 7, wm = w * S;
+    for (const [a, b] of spans(r.x + e, r.x + r.w - e, gp.n, 4)) fill(a, r.y + e, b, r.y + e + w, color, alpha);
+    for (const [a, b] of spans(r.x + e, r.x + r.w - e, gp.s, 4)) fill(a, r.y + r.h - e - w, b, r.y + r.h - e, color, alpha);
+    for (const [a, b] of spans(r.y + e + w, r.y + r.h - e - w, gp.w, 4)) fill(r.x + e, a, r.x + e + w, b, color, alpha);
+    for (const [a, b] of spans(r.y + e + w, r.y + r.h - e - w, gp.e, 4)) fill(r.x + r.w - e - w, a, r.x + r.w - e, b, color, alpha);
+    void wm;
+  };
+  {
+    // Planning: walnut inlay, a pale parquet square under the round table (alternate 0.5 m squares a shade apart),
+    // and a peach entry runner from the north door toward the table
+    inlay('planning', '#4a3428', 1, 22);
+    const px0 = 150, px1 = 390, py0 = 852, py1 = 998;
+    const nx = 6, ny = 4, tw = (px1 - px0) / nx, td = (py1 - py0) / ny;
+    fill(px0 - 5, py0 - 5, px1 + 5, py1 + 5, '#553d2e', 1);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      decals.add(GEO.flat, M(X(px0 + (i + 0.5) * tw), DY, Z(py0 + (j + 0.5) * td), tw * S - 0.014, 1, td * S - 0.014), (i + j) % 2 ? '#f2dfca' : '#c9a487', 1);
+    }
+    rug(270, 812, 0.8, 0.64, '#d6b6a0', '#9a7464', { r: 0.07, band: '#efdcc8' });
+  }
+  {
+    // Assembly: the walkway between the two rubber mats in two tones (rose grey and cream), with a few scuffed tiles
+    const c1 = mix(desat(STATIONS.workbench.tint, 0.75), '#7f788e', 0.55), c2 = mix(desat(STATIONS.workbench.tint, 0.6), '#f3ebe0', 0.6);
+    inlay('workbench', mix(c1, '#4f4860', 0.3), 0.7, 16);
+    const x0 = 824, x1 = 976, y0 = 846, y1 = 978, n = 6, m = 5, tw = (x1 - x0) / n, td = (y1 - y0) / m, rr = mulberry(71);
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+      const dark = (i + j) % 2 === 0;
+      decals.add(GEO.flat, M(X(x0 + (i + 0.5) * tw), DY + 0.0001, Z(y0 + (j + 0.5) * td), tw * S - 0.016, 1, td * S - 0.016), dark ? c1 : c2, dark ? 0.75 : 0.85);
+      if (rr() < 0.25) decals.add(GEO.flat, M(X(x0 + (i + 0.3 + rr() * 0.4) * tw), DY + 0.0003, Z(y0 + (j + 0.3 + rr() * 0.4) * td), 0.05 + rr() * 0.08, 1, 0.012, 0, rr() * 3, 0), '#f6efe4', 0.6);
+    }
   }
   {
     const tE = mix(desat(STATIONS.engine.tint, 0.5), '#e8efe8', 0.5);

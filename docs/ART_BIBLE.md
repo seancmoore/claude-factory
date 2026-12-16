@@ -35,7 +35,7 @@ and must read correctly *after* tone mapping; check pixels, not hex.
 |---|---|---|---|
 | sky | `#100d20` top to `#191630`, `#2a2448` near the horizon, peach glow `rgba(255,176,128,0.24)` on it | the Poly Haven sky photo (blue `#8fa9c8` high up) fading to `#e9eef3` at the horizon | painted backdrop (`skyline.js`), never flat black void at the edges |
 | haze (fog) | `#262046` | `#aebfd2` blue-grey | the colour the town and the backdrop dissolve into; by day it must never match the ground cream |
-| ground (streets, lot) | `#24222f` | `#c8bfae` | slightly warmer than the sky |
+| ground (streets, lot) | `#22202c` (polish round 1; was `#24222f`) | `#c8bfae` | slightly warmer than the sky |
 | factory slab / aisle | `#2f2b3c` / `#3b3548` | `#d8cfbf` / `#cbc1ae` | |
 | interior floors | per-room tint at 20 to 30 % over a warm neutral `#d9cbb8` (night shows warm because of the lamps) | same | rooms keep their identity colour (Archive blue, Radio violet, Engine mint, Planning peach, Assembly rose) but desaturated, never candy |
 | walls | `#b8b0c8` body, `#e8e2f0` cap | `#efe8dc` body, `#fbf7ef` cap | walls are cream plaster lit warm from inside |
@@ -306,7 +306,8 @@ the logo. Everything else is neutral or soft indigo-lavender (`--lav`), with pea
 **Motion.** `--ease-out` = cubic-bezier(.2,.8,.2,1). `--dur` 180 ms for hovers and state changes, `--dur-slow`
 220 ms for entrances. Buttons and pills lift 1 px on hover with a slightly larger shadow and settle back on press.
 Sheets and dialogs enter with a fade, an 8 px rise and a scale from 0.98 (220 ms); popovers drop 4 px in; the
-replay bar rises in. Status dots breathe (2.4 s) rather than ping. `prefers-reduced-motion: reduce` turns every
+replay bar rises in. Status dots breathe (2.4 s) rather than ping; the header status pill's beacon breathes a soft
+halo out of the dot (2.4 s running, 3.2 s otherwise, 4.8 s idle). `prefers-reduced-motion: reduce` turns every
 animation and transition down to 1 ms and removes hover lifts.
 
 - Labels and chips in the 3D overlay: rounded 999 px pills, translucent dark glass (`rgba(20,18,38,0.72)` + backdrop
@@ -328,13 +329,31 @@ entries). In the header it shows at 32 px with radius 10; the wordmark beside it
 - Main terminal: the Foreman's M portrait, a shift chip (sun or moon, from the theme), a greeting by the local time of
   day ("Morning.", "Afternoon.", "Evening.", "Late one tonight.") over "What should the crew build?", then a two-line
   how-it-works list with lavender sprite tiles, separated by a hairline.
-- Crew panel: three dashed card slots fading down the column, each with an S portrait asleep (eyes shut, 25 %
-  opacity, a slow doze) and two placeholder bars, then one line of copy.
+- Crew panel: three dashed card slots fading gently down the column (72 px tall), each with a 38 px S portrait asleep
+  (eyes shut, 45 % opacity since polish round 1, a slow doze) and two placeholder bars, then one line of copy.
 - Shift log: an icon tile, a title and one line; with no shifts at all, a lavender "Watch a demo shift" button.
 - Errors in the terminal are soft peach cards with a warning icon in the UI font, never a raw red monospace block.
 - Without WebGL the 3D button says why in its tooltip and the live feed says the floor is drawn as a Blueprint.
 - Hiring hall factory tiles are 44 px squircles in the factory's tint (its first saved worker's pastel, or one picked
-  from its id) holding its first three crew portraits, or its icon at 24 px when it has no saved crew.
+  from its id) holding its first three crew portraits, or its icon at 26 px when it has no saved crew. Icons shown
+  large (the tile, the Icon field at 24 px, its menu at 20 px) use Phosphor's fill weight (`i-<name>-fill`), never
+  the regular hairline.
+
+**First paint (polish round 1).** Nothing is ever blank or an empty box, not even for a frame:
+- The floor panel shows its veil until the 3D canvas has drawn: the dusk gradient over a blurred still of the fitted
+  idle floor in the current theme (`assets/ui/floor-veil-night.webp` / `-day.webp`, baked from the app) and a quiet
+  "Opening the factory" chip with a breathing lavender dot; it fades out over 400 ms. The page paints in the saved
+  theme from the first frame (an inline head script reads `factory.theme`).
+- Portraits paint the moment they are asked for. The first-load looks (the waving Foreman, his M and S cards, the
+  three sleepers) ship as exact stills of the live render (`assets/ui/por-*.webp`), so the swap to the live render is
+  invisible; any other look shows its own tinted disc with a soft axolotl silhouette (head, three gill stalks a side,
+  shoulders on M and L) until its render lands. On-screen portraits render first; the Hiring hall's crew renders in
+  the background as soon as the crew is known, so the hall opens fully painted even during rush hour.
+- The Factory and Folder fields show their last-known values (or Auto) before the state arrives.
+- Stat tiles never show a bare dash or a placeholder 0: a demo's cost reads "demo", a number still on its way reads
+  "…"; the Foreman's tiles are Hires, Tool calls (his own tools plus one Agent call per hire), Tokens and Cost.
+- The header status pill is a small lamp in the status colour with a halo that breathes out of it (lavender idle,
+  gold only while a shift runs, green waiting, blue done, red failed, slower when calm), with tabular text.
 
 ## 8. Assets and licences
 
@@ -449,3 +468,19 @@ harder to read, and tests are green.
 - 2026-12-15 round 10 (WS2): the far bank is a lit town on its own painted street grid (quay, paved blocks, squares,
   lamp pools), festoons and moored boats with string lights, the ghost tower removed, roofs carry small dioramas
   (walkways, gardens, parapet lights); festoon bulbs never use the UI gold.
+- 2026-12-15 polish round 1 (WS3): section 7 gains "First paint": the floor veil (dusk gradient over a blurred still
+  of the fitted floor) until the 3D canvas draws, shipped portrait stills for the first-load looks and a tinted
+  axolotl silhouette for every other look, background rendering of the Hiring hall's crew, last-known Factory and
+  Folder values, real stat numbers ("demo" for a demo's cost, never a bare dash), a breathing status beacon, filled
+  factory icons at 20 px and up, and 45 % sleepers in the empty Crew panel. Because the floor was a black void for
+  the first seconds, the idle card's Foreman an empty grey box until 4.5 s, and Hiring hall portraits never painted
+  during a busy shift.
+- 2026-12-15 polish round 1 (WS2): the far bank is built plot by plot from six house kinds (terraces, villas, shops
+  with awnings, flats, works, tree clumps), each with its own set-back, wall tint and roof colour, stepping down into
+  the haze with no last-row line; a tree-lined diagonal avenue and a tree square; parks get a bandstand and a
+  playground; Building 2's roof is light gravel under a terracotta monitor with skylights, Building 3's vaults carry
+  cream ribs. Because the far town still read as rows of similar boxes.
+- 2026-12-15 polish round 1 (WS1): the floor crew draw in 4 draws with a soft silhouette band (night `#1b1730`, day
+  `#6b5a48`) so they read as the lab's characters on the floor; a worker standing at a station turns its face toward
+  the open south side (display only); four or more in one room fold into one room chip with three tiny portraits;
+  head puffs never cover a face. Because most of the crew showed their backs and read as hats on cups.

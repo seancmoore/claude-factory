@@ -235,7 +235,7 @@ function placeTags() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   for (const p of crew) {
     v3.set(0, -0.02, 0.22).applyMatrix4(p.root.matrixWorld).project(camera);
-    const vis = v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
+    const vis = p.root.visible && v3.z < 1 && Math.abs(v3.x) < 1.1 && Math.abs(v3.y) < 1.1;
     p.tag.style.display = vis ? '' : 'none';
     if (vis) p.tag.style.left = ((v3.x + 1) / 2) * w + 'px', p.tag.style.top = ((1 - v3.y) / 2) * h + 4 + 'px';
   }
@@ -246,6 +246,9 @@ const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 80);
 const focus = Q.get('focus');
 const cam = focus === 'foreman' ? { t: new THREE.Vector3(0, 0.62, -0.55), r: 1.9 } : { t: new THREE.Vector3(0, 0.5, 0.6), r: 6 };
 let theta = 0, phi = focus === 'foreman' ? 1.28 : 1.27, spin = Q.get('spin') === '1';
+// the Foreman close-up shows him alone: the front row stood between him and the camera, and one crew head, cut by the
+// near plane, read as a flat lavender disc in the corner (polish round 1)
+if (focus === 'foreman') for (const p of crew) if (p !== fore) p.root.visible = false;
 Object.assign(window.lab, { set(o) { if (o.theta != null) theta = o.theta; if (o.phi != null) phi = o.phi; if (o.r) { cam.r = o.r; cam.touched = true; } if (o.t) cam.t.set(...o.t); if (o.theme) { theme = o.theme; applyTheme(); } } });
 function size() {
   const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();

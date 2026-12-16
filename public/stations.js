@@ -165,6 +165,111 @@ function done(s, fb) {
   s.shadowDirty = Math.max(s.shadowDirty || 0, 3);
 }
 
+// Polish round 1 (WS4): the five rooms' static models (nodes engine, radio, switch, assembly, dock) are drawn as one
+// mesh per role material for the whole floor instead of five or six meshes a room. Each room hands its static node
+// over once it has swapped in; a microtask later (after every room's swap from the same load) all waiting nodes are
+// baked into world space and merged by material. Vertex colours carry the tint and baked shade, so nothing changes
+// on screen. Animated parts (flywheel, pistons, dish, cables, arms, parcels, truck, screens) are never handed over.
+const pendingMerge = new WeakMap();
+function mergeLater(s, node) {
+  let list = pendingMerge.get(s);
+  if (!list) {
+    list = [];
+    pendingMerge.set(s, list);
+    Promise.resolve().then(() => { pendingMerge.delete(s); mergeNodes(s, list); });
+  }
+  list.push(node);
+}
+// Float copy of a (possibly quantized) geometry with `matrix` baked in; colours trimmed to rgb, indexed.
+function bakeGeometry(src, matrix) {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(src.attributes)) {
+    const size = name === 'color' ? 3 : a.itemSize, arr = new Float32Array(a.count * size);
+    for (let i = 0; i < a.count; i++) for (let j = 0; j < size; j++) arr[i * size + j] = a.getComponent(i, j);
+    g.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  }
+  const n = src.attributes.position.count;
+  g.setIndex(src.index ? Array.from(src.index.array) : Array.from({ length: n }, (_, i) => i));
+  g.applyMatrix4(matrix);
+  return g;
+}
+// Polish round 1 (WS4): identical moving parts (the four pistons, the six parcels on the belts) draw as one
+// InstancedMesh. Each node stays in the scene graph as the animation handle (scene3d.js moves and hides the nodes
+// exactly as before); only its single mesh is taken out, and the instance matrices follow the nodes before each
+// draw (node matrix x the mesh's offset in the node; a hidden node gets a zero scale). Returns false (and changes
+// nothing) unless every node holds exactly one mesh with the first one's geometry and material.
+function instanceNodes(s, parent, nodes) {
+  const meshes = nodes.map((n) => { const list = []; n.traverse((o) => { if (o.isMesh) list.push(o); }); return list.length === 1 && list[0].parent === n ? list[0] : null; });
+  const first = meshes[0];
+  if (!first || meshes.some((m) => !m || m.geometry.attributes.position.count !== first.geometry.attributes.position.count || m.material !== first.material)) return false;
+  const inst = new THREE.InstancedMesh(first.geometry, first.material, nodes.length);
+  inst.name = first.name + '-instances';
+  inst.castShadow = first.castShadow; inst.receiveShadow = first.receiveShadow;
+  inst.frustumCulled = false; // a handful of small parts that move; the culling sphere would go stale
+  inst.userData.dyn = true;
+  const offs = meshes.map((m) => { m.updateMatrix(); return m.matrix.clone(); });
+  const tmp = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), sync = first.onBeforeRender;
+  const follow = () => {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (!n.visible) { inst.setMatrixAt(i, zero); continue; }
+      n.updateMatrix();
+      inst.setMatrixAt(i, tmp.multiplyMatrices(n.matrix, offs[i]));
+    }
+    inst.instanceMatrix.needsUpdate = true;
+  };
+  inst.onBeforeRender = function (...a) { if (sync) sync.apply(this, a); follow(); };
+  follow();
+  for (const m of meshes) m.parent.remove(m);
+  parent.add(inst);
+  void s;
+  return true;
+}
+function mergeNodes(s, nodes) {
+  const world = s.world;
+  if (!world) return;
+  world.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(world.matrixWorld).invert();
+  const groups = new Map();
+  for (const node of nodes) {
+    if (!node.parent) continue; // the floor was rebuilt meanwhile
+    node.traverse((o) => {
+      if (!o.isMesh || o.isInstancedMesh || o.userData.dyn || Array.isArray(o.material)) return;
+      const sig = Object.keys(o.geometry.attributes).sort().map((k) => k + (k === 'color' ? 3 : o.geometry.attributes[k].itemSize)).join();
+      const key = o.material.uuid + (o.castShadow ? 'c' : '-') + (o.receiveShadow ? 'r' : '-') + sig;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(o);
+    });
+  }
+  const out = new THREE.Group();
+  out.name = 'stations-merged';
+  const rel = new THREE.Matrix4();
+  for (const list of groups.values()) {
+    const parts = list.map((m) => bakeGeometry(m.geometry, rel.multiplyMatrices(inv, m.matrixWorld)));
+    let nv = 0, ni = 0;
+    for (const g of parts) { nv += g.attributes.position.count; ni += g.index.count; }
+    const geo = new THREE.BufferGeometry();
+    for (const name of Object.keys(parts[0].attributes)) {
+      const size = parts[0].attributes[name].itemSize, arr = new Float32Array(nv * size);
+      let o = 0;
+      for (const g of parts) { arr.set(g.attributes[name].array, o * size); o += g.attributes.position.count; }
+      geo.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
+    const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let io = 0, vo = 0;
+    for (const g of parts) { const a = g.index.array; for (let i = 0; i < a.length; i++) idx[io + i] = a[i] + vo; io += a.length; vo += g.attributes.position.count; g.dispose(); }
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeBoundingSphere();
+    const first = list[0], mesh = new THREE.Mesh(geo, first.material);
+    mesh.castShadow = first.castShadow; mesh.receiveShadow = first.receiveShadow; mesh.renderOrder = first.renderOrder;
+    mesh.onBeforeRender = first.onBeforeRender;
+    out.add(mesh);
+    for (const m of list) m.parent.remove(m);
+  }
+  world.add(out);
+  s.shadowDirty = Math.max(s.shadowDirty || 0, 3);
+}
+
 // =====================================================================================================
 // ENGINE ROOM: boiler with riveted bands, four pumping pistons, a pipe manifold, gauges and a spoked flywheel;
 // three server cabinets with LED doors; two terminals on little consoles.
@@ -216,6 +321,8 @@ export function buildEngine(s) {
     P.engine_flywheel.rotation.x = s.flywheel.rotation.x;
     s.flywheel = P.engine_flywheel;
     s.pistons.splice(0, s.pistons.length, ...[0, 1, 2, 3].map((i) => P['engine_piston_' + i]));
+    instanceNodes(s, g, s.pistons);
+    mergeLater(s, P.engine);
     done(s, fb);
   });
 }
@@ -298,6 +405,7 @@ export function buildRadio(s) {
     s.anim.mastLight = beacon;
     // the waves leave from the dish face
     for (const w of s.waves) w.position.y = 0.86;
+    mergeLater(s, P.radio);
     done(s, fb);
   });
 }
@@ -348,6 +456,7 @@ export function buildSwitchboard(s) {
     const g = group(s, 'switch-models');
     for (const n of names) g.add(P[n]);
     s.cables.splice(0, s.cables.length, ...cables.map((n) => P[n]));
+    mergeLater(s, P.switch);
     done(s, fb);
   });
 }
@@ -415,6 +524,8 @@ export function buildAssembly(s) {
       g.add(b);
       return b;
     });
+    instanceNodes(s, g, s.beltBoxes);
+    mergeLater(s, P.assembly);
     done(s, fb);
   });
 }
@@ -471,6 +582,7 @@ export function buildDock(s) {
     crates.forEach((c, i) => { c.visible = s.truckCrates[i].visible; });
     s.truckG = t;
     s.truckCrates = crates;
+    mergeLater(s, P.dock);
     done(s, fb);
   });
 }

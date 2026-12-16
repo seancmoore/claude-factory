@@ -15,6 +15,14 @@
 // costs the floor a frame. The Hiring hall hero is a live mini turntable on the same renderer, paused while hidden.
 // Without WebGL the 2D drawing in scene2d.js (drawAxoPreview) stands in.
 //
+// Never blank (polish round 1): a canvas is painted the moment it asks. The first-load looks (the waving Foreman, his
+// M and S cards, the three sleeping ghosts) ship as pre-rendered stills in assets/ui/ (exact 3D renders of this file,
+// made by a script in the local cf-tools folder through renderArt()), drawn at once and swapped for the live render
+// when it lands. Any other look shows a disc in its own tint with a soft axolotl silhouette until its render is done.
+// The queue renders on-screen canvases first (IntersectionObserver) with a larger minimum budget per frame, and
+// prefetchPortraits() renders looks the page will need soon (the Hiring hall's crew) in the background.
+// canvas.dataset.por says what is showing: 'ph' placeholder, 'preset' shipped still, 'live' the real render.
+//
 // CSS hooks (panels.css), read from the canvas's computed style when it is painted:
 //   --av-pip: 1    cut a round hole at the lower right for the status pip (CSS paints the pip in that hole, so it can
 //                  breathe); the hole leaves a 2 px gap ring of whatever is behind the canvas.
@@ -402,22 +410,103 @@ function makeArt(spec, tier) {
   return art;
 }
 
+// The 3D render of one look, for tools (the cf-tools script that bakes the assets/ui/ stills). tier: 'S' | 'M' | 'L'.
+export function renderArt(spec, tier) { return makeArt({ ...spec, face: spec.face || 'neutral' }, tier); }
+
 // ---------- cache + queue ----------
 let gen = 0;
 const arts = new Map(); // look + tier -> 3D render
 const cache = new Map(); // look + tier + size + theme + fx -> finished canvas
-const waiting = new Map(); // art key -> { spec, tier, canvases: Set } (renders still to do)
+const waiting = new Map(); // art key -> { spec, tier, canvases: Set, prefetch } (renders still to do)
 const tracked = new Set(); // canvases painted since the last regen, for theme switches
 const tierOf = (spec, size) => (spec.bare ? 'L' : size < 40 ? 'S' : 'M');
 const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, spec.wave ? 'w' : '', gen].join('|');
 const artKey = (spec, tier) => lookOf(spec) + '|' + tier;
 
-function blit(canvas, img) {
+function blit(canvas, img, por) {
   if (canvas.width !== img.width) canvas.width = img.width;
   if (canvas.height !== img.height) canvas.height = img.height;
   const g = canvas.getContext('2d');
   g.clearRect(0, 0, img.width, img.height);
   g.drawImage(img, 0, 0);
+  if (canvas.dataset.por !== por) canvas.dataset.por = por;
+}
+
+// ---------- first paint: shipped stills, then a tinted silhouette ----------
+// Look (morph|hat|face|foreman|wave|tier) -> still in assets/ui/ (transparent webp, the exact renderArt() output).
+const PRESETS = {
+  'gold|crown|happy|1|w|L': 'por-foreman-wave-L.webp',
+  'gold|crown|happy|1||M': 'por-foreman-M.webp',
+  'gold|crown|happy|1||S': 'por-foreman-S.webp',
+  'pink|hardhat|sleep|0||S': 'por-sleep-pink-S.webp',
+  'sky|beanie|sleep|0||S': 'por-sleep-sky-S.webp',
+  'mint|cap|sleep|0||S': 'por-sleep-mint-S.webp',
+};
+export const PRESET_LOOKS = PRESETS; // for the bake script
+const presetKey = (s, tier) => [s.morph, s.hat || '', s.face || 'neutral', s.foreman ? 1 : 0, s.wave ? 'w' : '', tier].join('|');
+const PIMG = new Map(); // preset key -> { img, ok, canvases: Set }
+function presetImage(pk) {
+  if (!PRESETS[pk] || typeof Image === 'undefined') return null;
+  let P = PIMG.get(pk);
+  if (P) return P;
+  const img = new Image();
+  P = { img, ok: false, canvases: new Set() };
+  PIMG.set(pk, P);
+  img.onload = () => {
+    P.ok = true;
+    // canvases still showing the silhouette get the still now (a live render that beat it wins)
+    for (const c of P.canvases) if (c.isConnected && c.dataset.por === 'ph' && c._por) { c._porKey = null; paintPortrait(c, { ...c._por.spec, size: c._por.size }); }
+    P.canvases.clear();
+  };
+  img.src = new URL('assets/ui/' + PRESETS[pk], import.meta.url).href;
+  return P;
+}
+if (typeof Image !== 'undefined') for (const pk in PRESETS) presetImage(pk); // fetch them with the page
+
+// The stand-in figure: a soft axolotl head (wide, flat-topped) with three gill stalks a side and, for M and L, the
+// shoulders, drawn once per tier and theme in a light tint of its own and laid on the morph's disc.
+const SIL = new Map();
+function silhouette(tier, th, bare) {
+  const k = tier + th + (bare ? 'b' : '');
+  if (SIL.has(k)) return SIL.get(k);
+  const n = ART[tier], c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  // framing per tier, in units of the canvas: head centre, head half width and half height
+  const F = tier === 'S' ? { x: 0.5, y: 0.56, w: 0.33, h: 0.25, body: 0 } : tier === 'M' ? { x: 0.5, y: 0.46, w: 0.27, h: 0.2, body: 1 } : { x: 0.5, y: 0.36, w: 0.25, h: 0.19, body: 1 };
+  g.scale(n, n);
+  g.fillStyle = bare ? (th === 'day' ? 'rgba(120, 96, 150, 0.22)' : 'rgba(225, 214, 255, 0.16)') : (th === 'day' ? 'rgba(255, 255, 255, 0.5)' : 'rgba(255, 255, 255, 0.17)');
+  g.filter = `blur(${(n * 0.012).toFixed(1)}px)`;
+  g.beginPath();
+  if (F.body) g.ellipse(F.x, F.y + F.h * 2.1, F.w * 0.9, F.h * 1.4, 0, Math.PI, 0); // shoulders, cut by the canvas edge
+  g.fill();
+  // the head: a soft superellipse, flatter on top
+  g.beginPath();
+  for (let i = 0; i <= 64; i++) {
+    const a = (i / 64) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    const x = F.x + Math.sign(ca) * Math.pow(Math.abs(ca), 0.7) * F.w;
+    const y = F.y + Math.sign(sa) * Math.pow(Math.abs(sa), sa < 0 ? 0.6 : 0.85) * F.h;
+    if (i) g.lineTo(x, y); else g.moveTo(x, y);
+  }
+  g.fill();
+  // gill stalks: three a side from the upper flank of the head, fanning from up-and-out (top) to out (bottom), each
+  // with a round tuft at its tip
+  g.strokeStyle = g.fillStyle; g.lineCap = 'round'; g.lineWidth = F.w * 0.15;
+  const GILL = [[0.6, -0.62, 0.78, 0.5], [1.05, -0.28, 0.92, 0.46], [1.45, 0.06, 0.98, 0.38]]; // angle from up, y, x, length
+  for (const side of [-1, 1]) for (const [ang, gy, gx, gl] of GILL) {
+    const x0 = F.x + side * F.w * gx, y0 = F.y + F.h * gy, len = F.w * gl;
+    const x1 = x0 + Math.sin(ang) * len * side, y1 = y0 - Math.cos(ang) * len;
+    g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke();
+    g.beginPath(); g.arc(x1, y1, F.w * 0.12, 0, Math.PI * 2); g.fill();
+  }
+  SIL.set(k, c);
+  return c;
+}
+function placeholder(s, px, th, fx) {
+  const out = document.createElement('canvas');
+  out.width = out.height = px;
+  decorate(out.getContext('2d'), px, s, silhouette(fx.tier, th, s.bare), th, fx);
+  return out;
 }
 function finish(spec, px, th, art, fx) {
   const out = document.createElement('canvas');
@@ -450,12 +539,45 @@ export function paintPortrait(canvas, spec) {
   let img = cache.get(key);
   const art = img ? null : arts.get(ak);
   if (!img && art) { img = finish(s, px, th, art, fx); cache.set(key, img); }
-  if (img) { blit(canvas, img); return; }
+  if (img) { blit(canvas, img, 'live'); if (io) io.unobserve(canvas); return; }
+  // not rendered yet: the shipped still if there is one, else the tinted silhouette, never an empty box
+  const P = presetImage(presetKey(s, tier));
+  if (P && P.ok) {
+    let pre = cache.get(key + '|pre');
+    if (!pre) { pre = finish(s, px, th, P.img, fx); cache.set(key + '|pre', pre); }
+    blit(canvas, pre, 'preset');
+  } else {
+    let ph = cache.get(key + '|ph');
+    if (!ph) { ph = placeholder(s, px, th, fx); cache.set(key + '|ph', ph); }
+    blit(canvas, ph, 'ph');
+    if (P) P.canvases.add(canvas);
+  }
   let job = waiting.get(ak);
   if (!job) { job = { spec: s, tier, canvases: new Set() }; waiting.set(ak, job); }
   job.canvases.add(canvas);
+  if (io) io.observe(canvas);
   wake();
 }
+
+// Render these looks in the background before anything shows them (the Hiring hall's crew), so opening it during a
+// busy shift finds them ready. specs: [{ morph, hat, face?, foreman?, wave?, bare?, size }] (size in CSS px picks the
+// tier as paintPortrait does). They wait behind every look a canvas is asking for.
+export function prefetchPortraits(specs) {
+  for (const spec of specs || []) {
+    if (!spec || !spec.morph) continue;
+    const s = { ...spec, hat: spec.hat || 'hardhat', face: spec.face || 'neutral' };
+    const tier = tierOf(s, spec.size || 32), ak = artKey(s, tier);
+    if (arts.has(ak)) continue;
+    const job = waiting.get(ak);
+    if (job) job.prefetch = true;
+    else waiting.set(ak, { spec: s, tier, canvases: new Set(), prefetch: true });
+  }
+  if (waiting.size) wake();
+}
+// Which canvases are on screen: their looks render first.
+const io = typeof IntersectionObserver !== 'undefined'
+  ? new IntersectionObserver((es) => { let any = false; for (const e of es) { e.target._onScreen = e.isIntersecting; any = any || e.isIntersecting; } if (any && waiting.size) wake(); })
+  : null;
 
 // Repaint every portrait still on the page (theme switch). Old pictures stay up until the new ones arrive.
 export function repaintPortraits() {
@@ -531,21 +653,36 @@ function heroFrame(now) {
   return true;
 }
 
-// One loop for both: queued portraits within a small time budget per frame (always at least one), plus the hero.
-const BUDGET_MS = 9;
+// One loop for both: queued portraits within a time budget per frame, plus the hero. On-screen looks first, with a
+// minimum budget (ON_SCREEN_MS, at least two looks) that holds even when the floor is busy and frames are slow; then
+// looks for canvases off screen or hidden (BUDGET_MS, at least one); prefetched looks only one a frame.
+const BUDGET_MS = 9, ON_SCREEN_MS = 26;
 let looping = false;
 function wake() { if (!looping) { looping = true; requestAnimationFrame(loop); } }
-function renderJob() {
-  const it = waiting.entries().next();
-  if (it.done) return false;
-  const [ak, job] = it.value;
-  waiting.delete(ak);
-  const live = [...job.canvases].filter((c) => c._por && c._porKey && c._porKey.startsWith(ak + '|'));
-  if (live.length) {
-    arts.set(ak, makeArt(job.spec, job.tier));
-    for (const c of live) { c._porKey = null; paintPortrait(c, { ...c._por.spec, size: c._por.size }); }
+// A job's canvases that still want its look; the job's priority: 2 on screen, 1 wanted, 0 prefetch only.
+function liveOf(ak, job) {
+  const live = [];
+  for (const c of job.canvases) {
+    if (c.isConnected && c._por && c._porKey && c._porKey.startsWith(ak + '|')) live.push(c);
+    else job.canvases.delete(c);
   }
-  return true;
+  return live;
+}
+function nextJob() {
+  let best = null;
+  for (const [ak, job] of waiting) {
+    const live = liveOf(ak, job);
+    const pri = live.some((c) => c._onScreen) ? 2 : live.length ? 1 : job.prefetch ? 0 : -1;
+    if (pri < 0) { waiting.delete(ak); continue; }
+    if (!best || pri > best.pri) best = { ak, job, live, pri };
+    if (pri === 2) break;
+  }
+  return best;
+}
+function renderJob(J) {
+  waiting.delete(J.ak);
+  arts.set(J.ak, makeArt(J.job.spec, J.job.tier));
+  for (const c of J.live) { c._porKey = null; if (io) io.unobserve(c); paintPortrait(c, { ...c._por.spec, size: c._por.size }); }
 }
 function loop(now) {
   const t0 = performance.now();
@@ -555,7 +692,14 @@ function loop(now) {
     looping = false; // warm-up wakes the loop when it is done
     return;
   }
-  while (renderJob() && waiting.size && performance.now() - t0 < BUDGET_MS) { /* next look */ }
+  for (let n = 0; waiting.size;) {
+    const J = nextJob();
+    if (!J) break;
+    const spent = performance.now() - t0;
+    if (J.pri === 2 ? n >= 2 && spent >= ON_SCREEN_MS : J.pri === 1 ? n >= 1 && spent >= BUDGET_MS : n >= 1) break;
+    renderJob(J);
+    n++;
+  }
   if (stats.first && !waiting.size && !stats.firstMs) stats.firstMs = performance.now() - stats.first;
   let more = waiting.size > 0;
   if (hero && heroFrame(now)) more = true;

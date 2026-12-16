@@ -222,7 +222,7 @@ const lin = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b, 1]; };
 function merge(list) {
   const pos = [], nor = [], uv = [], col = [], idx = [], si = [], sw = [];
   let base = 0, skinned = false;
-  for (const item of list) if (item.b != null || item.w) skinned = true;
+  for (const item of list) if (item.b != null || item.w || (item.geo || item).attributes.skinIndex) skinned = true;
   for (const item of list) {
     let g = item.geo || item;
     const src = g;
@@ -236,7 +236,9 @@ function merge(list) {
       const k = fn ? fn(i, src.attributes.position, N) : flat || (C ? [C.getX(i), C.getY(i), C.getZ(i), C.itemSize > 3 ? C.getW(i) : 1] : null);
       if (k) col.push(k[0], k[1], k[2], k[3] ?? 1); else col.push(1, 1, 1, 1);
       if (skinned) {
-        if (item.w) { const [a, b, t] = item.w(i, src); si.push(a, b, 0, 0); sw.push(1 - t, t, 0, 0); }
+        const SI = item.b == null && !item.w && g.attributes.skinIndex;
+        if (SI) { const SW = g.attributes.skinWeight; si.push(SI.getX(i), SI.getY(i), SI.getZ(i), SI.getW(i)); sw.push(SW.getX(i), SW.getY(i), SW.getZ(i), SW.getW(i)); } // an already skinned piece keeps its bones
+        else if (item.w) { const [a, b, t] = item.w(i, src); si.push(a, b, 0, 0); sw.push(1 - t, t, 0, 0); }
         else { si.push(item.b || 0, 0, 0, 0); sw.push(1, 0, 0, 0); }
       }
     }
@@ -307,7 +309,7 @@ function roundedCyl(r, h, b, seg = 20) {
 //   'high'  (portraits, lab.html, animlab.html): the full mesh
 // LOD is the detail of the build in progress; every shared geometry cache is keyed by it, so both sets live side by side.
 let LOD = 'high';
-const LOD_K = 0.62;
+const LOD_K = 0.5; // polish round 1: was 0.62 (the floor's triangle budget; the outline hides the coarser rim)
 const lq = (n, lo = 3) => (LOD === 'high' ? n : Math.max(lo, Math.round(n * LOD_K)));
 function withLod(d, fn) { const prev = LOD; LOD = d; try { return fn(); } finally { LOD = prev; } }
 
@@ -434,6 +436,29 @@ function addRim(mat, color, strength = 0.25, lift = 0.05, warm = '#ff9a8a') {
   return mat;
 }
 
+// The floor crew's soft outline (polish round 1): the silhouette band of the floor-detail skin and cloth (only
+// those; portraits and the lab use the 'high' materials, which never get it) eases toward AXO_LOOK.outline (rgb, a)
+// so a pastel worker never melts into the warm floor. scene3d.js sets it per theme; a = 0 turns it off.
+// AXO_LOOK.edge = [start, end] of the band in 1 - n.v.
+export const AXO_LOOK = { outline: { value: new THREE.Vector4(0.106, 0.09, 0.188, 0) }, edge: { value: new THREE.Vector2(0.5, 0.86) } };
+function addOutline(mat) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = function (sh, r) {
+    prev.call(this, sh, r);
+    sh.uniforms.axoOutline = AXO_LOOK.outline;
+    sh.uniforms.axoEdge = AXO_LOOK.edge;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'uniform vec4 axoOutline;\nuniform vec2 axoEdge;\nvoid main() {')
+      .replace('#include <opaque_fragment>', `{
+        float ol = 1.0 - saturate( dot( normalize( normal ), normalize( vViewPosition ) ) );
+        outgoingLight = mix( outgoingLight, axoOutline.rgb, axoOutline.a * smoothstep( axoEdge.x, axoEdge.y, ol ) );
+      }
+      #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + ':axoOutline'; };
+  return mat;
+}
+
 // Skin colours per morph. Copper and wild are lifted toward clean pastels (they read as muddy brown otherwise);
 // melanoid is lifted a touch so the face still reads.
 function morphColors(key) {
@@ -450,20 +475,25 @@ function morphMats(key) {
     const { M, body, belly, gill } = morphColors(key);
     const spots = SPOTTED.has(key) ? 1 : 0;
     // one skin material for head, body, tail and limbs; vertex colours carry baked occlusion and the fin tint
-    const skin = addRim(phys({
+    const mkSkin = () => addRim(phys({
       map: clayTexture(body, belly, gill, spots), vertexColors: true, roughness: 0.58,
       clearcoat: 0.12, clearcoatRoughness: 0.5, sheen: 0.45, sheenColor: new THREE.Color(mix(belly, '#ff9fb4', 0.35)), sheenRoughness: 0.5,
     }), mix(belly, '#ffffff', 0.35), key === 'melanoid' ? 0.34 : 0.24, 0.05);
+    const skin = mkSkin();
+    // the floor's skin: same look plus the outline; head and gills ride in its one skinned draw (see floorMerge)
+    const floorSkin = addOutline(mkSkin());
     // gills: the base-to-tip gradient lives in vertex colours; a faint emissive glow in the tip colour
     const tip = key === 'melanoid' ? mix(gill, '#8d96b8', 0.35) : mix(gill, '#ff8fa3', 0.12);
     const gillMat = addRim(phys({ color: '#ffffff', vertexColors: true, roughness: 0.5, emissive: tip, emissiveIntensity: 0.32, sheen: 0.7, sheenColor: new THREE.Color(mix(tip, '#ffffff', 0.5)), sheenRoughness: 0.4 }), mix(tip, '#ffffff', 0.5), 0.22, 0.05);
-    return { M, body, belly, gill, skin, gillMat, gillBase: mix(body, tip, 0.3), gillTip: tip, fin: mix('#ffffff', tip, 0.32) };
+    return { M, body, belly, gill, skin, floorSkin, gillMat, gillBase: mix(body, tip, 0.3), gillTip: tip, fin: mix('#ffffff', tip, 0.32) };
   });
 }
 
 // Shared vertex-coloured materials.
 const VC = {
   get torso() { return cached('vc:torso', () => phys({ vertexColors: true, bumpMap: surface('fabric').bumpMap, bumpScale: 0.35, roughness: 0.78, sheen: 0.35, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6 })); },
+  // floor detail: overalls, hat, headset and clipboard in one skinned draw (the torso's cloth plus the outline)
+  get floorMatte() { return cached('vc:floorMatte', () => addOutline(phys({ vertexColors: true, bumpMap: surface('fabric').bumpMap, bumpScale: 0.35, roughness: 0.74, sheen: 0.35, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6 }))); },
   // glossy eye beads; the ink (mouth, arcs, brows, blush) is matte and transparent only so the blush fades at its edge
   get face() { return cached('vc:face', () => phys({ vertexColors: true, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08 })); },
   get ink() { return cached('vc:ink', () => std({ vertexColors: true, transparent: true, roughness: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); },
@@ -621,11 +651,16 @@ const HATS = {
   none: () => [],
 };
 const HATC = new Map();
-function buildHat(group, hat) {
+// collect (floor detail): vertex-coloured cloth pieces go into that list (for the one matte draw) instead of the
+// group; gold, the party paper and the antenna light stay their own meshes.
+function buildHat(group, hat, collect) {
   const name = HATS[hat] ? hat : 'hardhat';
   let list = HATC.get(name + ':' + LOD);
   if (!list) { list = HATS[name](geo()).map(([mat, items]) => ({ mat, geo: merge(items) })); HATC.set(name + ':' + LOD, list); }
-  for (const h of list) group.add(new THREE.Mesh(h.geo, h.mat));
+  for (const h of list) {
+    if (collect && h.mat.vertexColors && h.mat !== VC.gold) collect.push(h.geo);
+    else group.add(new THREE.Mesh(h.geo, h.mat));
+  }
   if (name === 'antenna') group.userData.blink = add(group, geo().ball, std({ color: '#b59cff', emissive: '#b59cff', emissiveIntensity: 2 }), 0, 0.2, 0, 0.028);
   return name;
 }
@@ -892,7 +927,14 @@ function buildAxoAt(morphKey, hat, opts) {
   // overalls (crew) or waistcoat, shirt and tie (Foreman)
   const vest = opts.vest === false ? '' : opts.vest || M.ui;
   const cloth = boss ? vest : mix(vest, '#3a3550', 0.1);
-  if (vest) add(body, outfitGeo(L, cloth, opts.tie || (boss ? '#b8323f' : '')), VC.torso, 0, 0, 0);
+  // floor detail merges the matte pieces of each joint group into one skinned draw (filled below, after the rest
+  // pose is known); 'high' keeps one mesh per piece, exactly as before
+  const floor = lod === 'floor', matteBits = floor ? [] : null, hatBits = floor ? [] : null;
+  if (vest) {
+    const og = outfitGeo(L, cloth, opts.tie || (boss ? '#b8323f' : ''));
+    if (floor) matteBits.push({ geo: og, grp: body, b: 0 });
+    else add(body, og, VC.torso, 0, 0, 0);
+  }
 
   // arms (pivot at the shoulder)
   parts.arms = [-1, 1].map((side) => {
@@ -930,7 +972,7 @@ function buildAxoAt(morphKey, hat, opts) {
   head.position.set(0, L.headY, 0.004);
   body.add(head);
   parts.head = head;
-  add(head, headGeoAO(), skin, 0, 0, 0);
+  if (!floor) add(head, headGeoAO(), skin, 0, 0, 0);
   const ring = morphKey === 'melanoid' ? 'pale' : 'none';
   let open = true, faceName = 'neutral', sad = false;
   const fg = faceGeo(ring, 'neutral', true);
@@ -955,12 +997,14 @@ function buildAxoAt(morphKey, hat, opts) {
   hatG.rotation.x = -0.21;
   hatG.scale.setScalar(0.9);
   head.add(hatG);
-  const hatName = buildHat(hatG, hat);
+  const hatName = buildHat(hatG, hat, hatBits);
   if (hatName === 'antenna') hatG.position.y += 0.018;
   if (hatName === 'visor' || hatName === 'flower' || hatName === 'bucket') { hatG.position.set(0, 0, 0); hatG.rotation.x = hatName === 'bucket' ? -0.12 : 0; hatG.scale.setScalar(1); } // they wrap the head: built to fit it
   if (hatName === 'crown') { hatG.rotation.z = -0.15; hatG.position.x = -0.012; hatG.position.y = 0.13; }
+  // floor detail: brimmed hats sit a little further back, so the eyes clear the brim from the floor camera
+  if (floor && hatName !== 'crown' && hatName !== 'visor' && hatName !== 'flower' && hatName !== 'bucket') { hatG.rotation.x -= 0.16; hatG.position.z -= 0.012; }
   parts.hat = hatG;
-  if (opts.headset) buildHeadset(head);
+  if (opts.headset) { if (floor) matteBits.push({ geo: headsetGeo(), grp: head, b: 'head' }); else buildHeadset(head); }
   // carried item slot (right hand); the Foreman holds a clipboard in his left
   parts.carry = new THREE.Group();
   parts.arms[1].hand.add(parts.carry);
@@ -974,17 +1018,48 @@ function buildAxoAt(morphKey, hat, opts) {
 
   // the skinned meshes: body + limbs + tail, and the gills (bound to the gill pivots)
   for (const g of parts.gills) bone(g);
-  root.updateMatrixWorld(true);
-  const skeleton = new THREE.Skeleton(bones);
-  const skinMesh = new THREE.SkinnedMesh(skinGeo(L, mm.fin), skin);
-  root.add(skinMesh);
-  skinMesh.bind(skeleton, new THREE.Matrix4());
   const gg = gillGeo(L, !!opts.headset, mm.gillBase, mm.gillTip);
-  const gillMesh = new THREE.SkinnedMesh(gillSkin(gg, L), gillMat);
-  gillMesh.userData.noShadow = true;
-  root.add(gillMesh);
-  gillMesh.bind(skeleton, new THREE.Matrix4());
-  parts.skeleton = skeleton;
+  let skinMesh;
+  if (floor) {
+    // Floor detail (polish round 1): 4 draws a worker. One skinned skin draw (body, limbs, tail, head, gills; the
+    // head and the hat get a bone in their own Group, so looks, nods and hat moves still carry them), one skinned
+    // matte draw (overalls or waistcoat, hat cloth, headset, clipboard), and the eyes and the ink as before.
+    const headB = bones.length; bone(head);
+    const hatB = bones.length; bone(hatG);
+    root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(bones);
+    const rest = (grp, local) => (local ? grp.matrixWorld.clone().multiply(local) : grp.matrixWorld.clone());
+    skinMesh = new THREE.SkinnedMesh(floorSkinGeo(L, mm, morphKey, !!opts.headset, gg, rest(head), headB), mm.floorSkin);
+    root.add(skinMesh);
+    skinMesh.bind(skeleton, new THREE.Matrix4());
+    if (parts.clipboard) {
+      const cb = parts.clipboard; cb.updateMatrix();
+      matteBits.push({ geo: cb.geometry, m: rest(parts.arms[0].hand, cb.matrix), b: 1 });
+      cb.parent.remove(cb); parts.clipboard = null;
+    }
+    for (const g of hatBits) matteBits.push({ geo: g, grp: hatG, b: hatB });
+    const items = matteBits.map((it) => ({ geo: it.geo, m: it.m || rest(it.grp), b: it.b === 'head' ? headB : it.b }));
+    if (items.length) {
+      const key = `matte:${boss ? 1 : 0}:${morphKey}:${cloth}:${opts.tie || ''}:${hatName}:${opts.headset ? 1 : 0}:${hatG.position.toArray().join(',')}:${hatG.rotation.x},${hatG.rotation.z}`;
+      const mg = geoOnce(key, () => { const g = merge(items); g.boundingSphere = new THREE.Sphere(V(0, 0.36, 0), 0.62); return g; });
+      const matte = new THREE.SkinnedMesh(mg, VC.floorMatte);
+      root.add(matte);
+      matte.bind(skeleton, new THREE.Matrix4());
+      parts.matte = matte;
+    }
+    parts.skeleton = skeleton;
+  } else {
+    root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(bones);
+    skinMesh = new THREE.SkinnedMesh(skinGeo(L, mm.fin), skin);
+    root.add(skinMesh);
+    skinMesh.bind(skeleton, new THREE.Matrix4());
+    const gillMesh = new THREE.SkinnedMesh(gillSkin(gg, L), gillMat);
+    gillMesh.userData.noShadow = true;
+    root.add(gillMesh);
+    gillMesh.bind(skeleton, new THREE.Matrix4());
+    parts.skeleton = skeleton;
+  }
   parts.skin = skinMesh;
 
   // soft contact shadow + selection ring on the floor
@@ -1036,6 +1111,34 @@ function gillSkin(gg, L) {
     const at = M4(0, L.headY, 0.004);
     const g = merge([{ geo: gg.left, m: at, b: 9 }, { geo: gg.right, m: at, b: 10 }]);
     g.boundingSphere = new THREE.Sphere(V(0, L.headY + 0.03, -0.05), 0.4);
+    return g;
+  });
+}
+
+// Floor detail: body, limbs, tail and fins (skinGeo), the head on its own bone and both gill sets in one skinned
+// geometry for the skin material. The gills keep their base-to-tip colours: they sample one texel of the clay map
+// that is exactly the body colour (u 0.75, v 0.45: the plain band, clear of belly patch and speckles), and their
+// vertex colour is the wanted colour divided by it (vertex colours are not clamped). A touch brighter than the
+// colour alone stands in for the separate gill material's faint glow.
+const GILL_UV = [0.75, 0.45];
+function floorSkinGeo(L, mm, morphKey, headset, gg, headRest, headB) {
+  return geoOnce(`skinF:${L.boss ? 1 : 0}:${headset ? 1 : 0}:${morphKey}`, () => {
+    const tex = new THREE.Color(mm.body);
+    const tint = (g) => {
+      const c = g.clone(), C = c.attributes.color;
+      for (let i = 0; i < C.count; i++) {
+        C.setXYZ(i, (C.getX(i) * 1.12) / Math.max(0.02, tex.r), (C.getY(i) * 1.12) / Math.max(0.02, tex.g), (C.getZ(i) * 1.12) / Math.max(0.02, tex.b));
+      }
+      return c;
+    };
+    const at = M4(0, L.headY, 0.004);
+    const g = merge([
+      { geo: skinGeo(L, mm.fin) },
+      { geo: headGeoAO(), m: headRest, b: headB },
+      { geo: tint(gg.left), m: at, b: 9, uv: GILL_UV },
+      { geo: tint(gg.right), m: at, b: 10, uv: GILL_UV },
+    ]);
+    g.boundingSphere = new THREE.Sphere(V(0, 0.3, -0.02), 0.66);
     return g;
   });
 }

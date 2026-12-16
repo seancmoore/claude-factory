@@ -18,6 +18,8 @@ tilt-shift photo of a model town at blue hour: real sky and horizon (`skyline.js
 day theme with block-wide shadows.
 Visual round 10 (2026-12-15): see "Round 10" at the end of this file (WS1 floor arrival, sharpen and idle life; WS2
 far-bank town and roof dioramas; WS3 logo, empty states, README media).
+Polish round 1 (2026-12-15): see "Polish round 1" at the end of this file (never blank on load, portraits always
+painted, placeholder sweep, readable crew on the floor).
 
 Art direction: `docs/ART_BIBLE.md` is binding for every visual change (palette, light, shape, characters, assets,
 performance); every third-party file is listed in `docs/ASSETS.md` (source, author, licence, what changed).
@@ -335,6 +337,8 @@ imports from app.js (they read `window.factory` and click existing controls):
   uses it; canvases carry `data-st`, Foreman `data-fm`/`data-face`), `repaintPortraits()` on theme switch,
   `heroPortrait()`/`stopHero()` for the Saved crew turntable card. Faces follow status via `portraitFace()`.
   Falls back to `drawAxoPreview` without WebGL. The blueprint (scene2d.js) draws crew as small top-down tokens.
+  Polish round 1: never an empty box (shipped stills, tinted silhouettes, on-screen first, `prefetchPortraits()`,
+  `canvas.dataset.por`); see "Polish round 1" at the end of this file.
 - `public/scene3d.js`: Three.js renderer (vendored in `public/vendor`, import map not needed). HTML overlay for labels,
   tags, bubbles. `window.factory.scene3d` is exposed for console debugging.
   - Quality (visual round 9, WS1; ART_BIBLE 9a): `TIERS` high / balanced / low (post, AO divisor, glow levels, floor
@@ -748,3 +752,135 @@ server/index.js) is merged in too. How the overlapping parts were reconciled, so
 - Merged tour (1600 x 1000, angle GPU): floor 01 shot 233 draws / 271k triangles at about 37 fps, block 73 draws /
   219k, Blueprint about 56 fps, 0 console errors across the standard tour and a feature tour (limits, palette,
   shortcuts, transcript, inbox, problems, files changed, insights, replay chapters, day theme).
+
+## Polish round 1 (2026-12-15)
+WS3 (first impression and chrome):
+- Floor veil: `#floorVeil` in `#floor` (index.html, style.css `.floor-veil`) covers the panel with a dusk gradient over
+  a blurred still of the fitted idle floor (`assets/ui/floor-veil-night.webp` / `-day.webp`) and an "Opening the
+  factory" chip until the 3D canvas has drawn. app.js `veilAfterFirstFrame()` (called in `boot` after `setView`) waits
+  for `scene3d.renderer.info.render.frame > 0` plus two rAFs, then `liftVeil()` sets `data-state="out"` (400 ms fade)
+  and removes it. Without a 3D floor, or on the Blueprint, it lifts at once; a 10 s cap stops it hanging. An inline
+  head script in index.html sets `data-theme` from `factory.theme` (and `.boot-2d` from `factory.view`) before the
+  first paint. The stills are baked by `cf-tools/scripts/p8-bake-ui.mjs <origin> <worktree> veil`; rebake them when
+  the floor's default framing or look changes.
+- Boot: `/api/state` is fetched while the 3D floor loads (it used to wait for it). Before either, the Factory select
+  and the Folder field show their last-known values: `renderProfiles()` saves the option list as
+  `factory.profileOpts`, boot saves `factory.defaultCwd`; with nothing saved the select shows Auto.
+- portrait.js, never blank: a canvas is painted the moment `paintPortrait` is called. First-load looks ship as stills
+  in `assets/ui/por-*.webp` (`PRESETS`, keyed morph|hat|face|foreman|wave|tier; exact `renderArt()` output, baked by
+  `p8-bake-ui.mjs ... portraits`: rebake when axo3d.js or the portrait framing changes, or the swap shows a jump).
+  Any other look gets `placeholder()`: its disc with a soft code-drawn axolotl silhouette (`silhouette()`). Each
+  canvas carries `data-por` = `ph` | `preset` | `live`. The idle card's `.hero-fm` also has the still as a CSS
+  background until `data-por` is set. index.html preloads the two Foreman stills.
+- portrait.js queue: an IntersectionObserver marks canvases on screen; `nextJob()` picks on-screen looks first (at
+  least two a frame, up to `ON_SCREEN_MS` 26 ms even on a slow frame), then other wanted looks (`BUDGET_MS` 9 ms, at
+  least one), then prefetched looks (one a frame, only when nothing else rendered). Jobs whose canvases all left or
+  changed look are dropped. `prefetchPortraits(specs)` queues looks with no canvas yet; app.js `prefetchHall()`
+  (from `renderProfiles()`) prefetches every saved hire's 38 px sticker and the five template cards, so the Hiring
+  hall opens fully painted during rush hour (measured: 0 unpainted hall avatars at open, both tabs).
+- Placeholder sweep: the Foreman panel's tiles are Hires, Tool calls (his tools plus one Agent call per hire), Tokens
+  and Cost ("demo" in a demo, "…" until usage arrives, else his share); the worker panel's Cost reads "demo" in a demo
+  and "…" before usage, never a bare dash. The Crew head reads "5 working · 7 done", "12 working" or "12 clocked out"
+  and is one line with an ellipsis (`#crewCount`), checked at 1280, 1600 and 1920 wide. Ghost slots are 72 px with
+  38 px sleepers at 45 %. The status pill's dot is a beacon (`.pill i::after`, `--bc` per status, gold only for
+  running) with tabular text. Factory icons shown large use the sprite's fill weight (`facIconBig()`, `i-<name>-fill`:
+  the tile at 26 px, the Icon field at 24, its menu at 20). lab.html `?focus=foreman` hides the rest of the crew (a
+  near-plane-cut head showed as a flat lavender disc).
+
+WS1 (crew on the floor):
+- Floor detail (`buildAxo(..., { detail: 'floor' })`, the default) draws a worker in 4 draws: one skinned skin draw
+  (`floorSkinGeo`: body, limbs, tail, fins, head and both gill sets), one skinned matte draw (`parts.matte`: overalls
+  or waistcoat, hat cloth, Foreman headset, clipboard, velvet crown cap; `VC.floorMatte`), the eyes (`parts.face`) and
+  the ink (`parts.ink`). The head and the hat group each get a Bone (indices 11 and 12, after the gill bones), so head
+  looks, nods and hat moves still carry them; the joint contract, `setFace`, `setEyes`, `setMood` and `setGills` are
+  unchanged. Gold (the crown), the party paper and the antenna light stay their own meshes. Foreman: skin, matte, gold
+  crown, eyes, ink (+ scene3d's mug) = 6. 'high' detail (portrait.js, lab.html, animlab.html) is the old build.
+- Gills in the skin draw sample one texel of the clay map that is exactly the body colour (`GILL_UV` = u 0.75, v 0.45,
+  the plain band clear of the belly patch and speckles); their vertex colour is the wanted colour divided by it (x 1.12
+  for the lost faint gill glow). If `clayTexture()` changes its gradient stops, move `GILL_UV`. `merge()` keeps an
+  already skinned piece's own bone indices and weights when the item gives no `b` / `w`.
+- Outline: `AXO_LOOK.outline` (vec4 rgb + strength) and `AXO_LOOK.edge` (band in 1 - n.v) drive a soft silhouette band
+  on the floor-detail skin and matte only (`addOutline`; separate floor materials, so portraits never get it).
+  scene3d.js sets it per theme from `CREW_OUTLINE` (night `#1b1730` at 0.6, day `#6b5a48` at 0.45).
+- axoanim.js open side: standing still, a worker whose heading points away from +z (the floor's south, the default
+  camera side; a fixed direction, nothing reads the camera) turns the root up to `SHOW_ROOT` (0.9 rad) toward +z and
+  the head up to `SHOW_HEAD` (0.44 rad) more, so the face reads three-quarter at the station. Headings within
+  `SHOW_FREE` (0.3 rad) of +z get nothing. Eased in on a critically damped spring (about 0.4 s) after arrival, out
+  fast once a walk is planned or starts; facing nearly straight north keeps its seeded side (`A.showSide`). Display
+  only: `A.turn` = the Archive reading turn + the open-side turn; scene3d adds it to `w.face` for the root; the sim
+  heading, footprint and PROPS are untouched.
+- Dynamic resolution (`watchPerf`, `DYN`): a still camera always draws at 100 %, back within `DYN.settle` (1.5 s) of
+  coming to rest; a busy shift alone never lowers it. While the camera moves: 85 % after 2 s over 20 ms, 72 % only
+  after `DYN.deepAfter` (4 s) under 24 fps (`DYN.deepMs`).
+- Crowds: `CROWD_MIN` (4) or more standing in one room fold their name chips into one room chip (`crowdRooms()`,
+  `crowdChips()`, `.f3-tag.crowd`): up to three 16 px portraits (portrait.js `paintPortrait`), the room name and
+  "· 6 reading" (`CROWD_VERB`). The selected or hovered worker keeps their own chip. A crowded room shows one speech
+  bubble at a time (the selected worker's always).
+- Head puffs: Archive pages and Engine puffs near a head are capped at `HEAD_PUFFS` (2) live a room (`headPuff()`) and
+  spawn above and behind the head (north, away from the open side), never over a face.
+
+WS2 (block view postcard; no new asset files):
+- Far bank (`city.js` `layoutFar`, `buildSkyline`, `paintFar`): each pad is built plot by plot, first along its south
+  street, then the gaps along its north street, from six kinds (`TYPES`: terrace, villa, shop, flats, works, tree
+  clump; weights by row, footprint and height ranges in metres, a storey is 0.36 m): terraces gabled with chimneys,
+  hipped villas set back behind a front garden bush or tree, flat-roofed shops with a canvas awning (`awnA/B/C`
+  instance rows), 3 to 4 storey flats (full pad depth, set-back top or L), low gabled works. Each has its own
+  set-back, wall tint and roof colour (never the neighbour's; `s.tint`, `s.roofC`), and no two side by side share
+  both width and height. Heights step down with the haze distance (`hk`, 27 to 39 m), and buildings now carry on to
+  BACKDROP - 0.7, so the town sinks into the backdrop with no last-row line. Pads behind the pavement ring are painted
+  as back gardens (`yard`). Roof colours: terracotta, slate blue, sage, cream (`roofs[3]`), plum grey.
+- `F.avenue`: one diagonal avenue from the quay road (x = centre + 4.2) off to the north-east at 0.62 rad, painted
+  into the far ground (curbs, asphalt, dashes) and lined with trees; no building stands on it (`offAv`). `F.pads[].square`
+  (pad 1,2) is a tree square (striped lawn, crossing gravel paths, clumps of trees); pad 0,4 keeps the fountain plaza.
+- Far trees: `this.farTrees`, one instanced set of a cheap two-blob tree (`treeGeometry('far')`, BLOB_LO 6 x 4,
+  84 triangles), hidden in the floor view with the far blocks. Near trees use BLOB 7 x 4 (was 7 x 5).
+- Far blocks use `softPrism()` (38 triangles: chamfered vertical corners and a chamfered top edge, flat shaded, no
+  bottom) instead of the 60-triangle bevelled slab. Far street lamp posts only along the quay (pools everywhere).
+- Floor view: the lane marks are hidden too (`applyView`): from the floor camera the ring road's centre dashes were a
+  lone white '/' at the panel's top-left corner.
+- Haze: `uHazeB` starts at 31.5 / 33 m (night / day; was 34 / 36.5), ends at BACKDROP - 0.4.
+- Night level (panel 35 to 45): ground `#22202c`, road `#1d1b27`, sidewalk `#34313f`, curb `#433e4c`, grass
+  `#36513f`, park paths `#625b6b` / `#7a7166`, houseMul `#a8a5b8`, lamp pool cookies 0.21 (was 0.25), far ground lamp
+  pools 0.88 (was 1.1); shell night decks a shade deeper (roof0 `#594f5e`, roof1 `#6f675d`, roof2 `#6a7c6f`); skyline
+  night sky gradient a shade deeper and the peach horizon glow 0.24 (was 0.3). ART_BIBLE section 3's night ground
+  row now reads `#22202c` (was `#24222f`).
+- Measured (1600 x 1000, headless, standard tour): block view 74 draws at night, 69 by day, 217.8k triangles (city
+  about 127k); floor-view city 51.5k triangles (setView('floor', 0)); 3D panel mean luminance 44.5 night, 144.7 day
+  (whole screenshot 37.6 night, 191.9 day: the cream UI columns hold the day page above 165).
+- Houses: Kenney houseF (about 650 triangles) is one house in five, houseA and houseJ (about 390) two in five each.
+- Parks (`buildParks`): stronger mown stripes; the north park has a bandstand (stone plinth, eight posts, a scalloped
+  terracotta roof, a warm lamp under it at night, four benches round it), the south park a playground (sand pit,
+  slide, swings, seesaw, climbing dome, two benches); trees in five clumps of three to five per park. Still one
+  `parkMesh` draw plus the lawn.
+- `skyline.js`: the night sky a shade deeper; by day the blue-grey band over the photo's horizon is 3.6 m (was 2.4)
+  with a softer curve; the near silhouette layer is smaller and closer set (0.45 to 1.3 m, 16 to 44 px) and less
+  hazed by day, so the 3D back rows carry on in paint.
+- Roofs (`shell.js`): Building 2's deck is a light sand gravel (`roof1`, was brown) with a terracotta monitor roof
+  (`saw1`); the monitor is taller (0.8 m) and its south slope has five skylights (roof glass, warm at night) with cream
+  curbs; three big condensers with twin fans under cream guards (`acBig`, `fanRing`) replace four small AC units;
+  planter beds down the west edge (`bedZ`) and pots along the middle walkway. Building 3's vaults carry a baked
+  light-crest / dark-valley shade and nine cream ribs (were seven, roof-coloured). Idle roof glass glows at 0.3 (was
+  0.14), the greenhouse at 0.66 (was 0.5). Same draws per shell (all in body / metal); small parts still drop at
+  farCount.
+- README media refreshed at the end of polish round 1 (same scripts, `?showFolder=~/projects/demo`): demo.gif 0.55 MB,
+  buildings.gif 1.83 MB (quality 55), replay.gif 0.55 MB, 3.0 MB in all; every still re-encoded.
+
+WS4 (rush hour staging and floor-world polish):
+- `server/demo.js` rush hour opening: only three workers read the incident brief (4 s hold); everyone else starts in
+  their own room (Grep in the Archive, Bash in the Engine, WebFetch/WebSearch in the Radio Room, an MCP call at the
+  Switchboard, TodoWrite in Planning, Edit in Assembly). Hires are 0.8 s apart (was 0.32 s) with a short walk-in.
+  The background test run's two Bash calls take 9 s and 18 s, so the shift lasts about 85 s (was 64 s); the replay
+  marks test that merges the 11 hires into one tick depends on that. "stress" in the prompt brings back the old
+  opening (all 11 read the brief for 11 s, still 0 squeezes). Still seeded and repeatable.
+- `public/decor.js`: Planning gets a walnut inlay band inside its walls, a two-tone parquet square under the table and
+  a runner from the door; Assembly a border band and a two-tone tile walkway. 0 extra draws, no footprint changes.
+- Static floor world: 120 meshes / 160 draws down to 92 / 133 on the idle floor.
+- Lobby street-door frame (scene3d.js `buildLobby` and its basic fallback): walnut `#8a6a50`, matte (was metallic
+  gold `#d9b25f`, which read as a stray gold A-frame; gold belongs to the UI).
+
+Integrated polish round 1 tour (1600 x 1000, angle GPU, headless): floor 01 shot about 185 draws / 274k triangles
+(budget 250k missed: crew 48k, interior and decor about 102k, city about 50k), shot 13 about 138 draws / 231k, block
+74 draws / 218k, 0 console errors across the standard tour and a day-theme first load. Open from WS1: at 6 s into
+rush hour most of the crew is still walking the corridor seen from above, so only 3 to 4 of 11 show an eye in 01;
+the open-side turn can exceed 50 degrees (up to about 115) for workers facing well away from the camera side.
+`server.test.js` "the server picks the no-claude stub" can flake on a slow machine (reads startup stdout); rerun.

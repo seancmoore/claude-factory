@@ -5,14 +5,18 @@ const SCENARIOS = [
   {
     // A deliberately crowded floor: 12 workers, every room in use, a sub-hire, a failed worker and a background
     // worker that outlives the first answer. Used to look at crowding, slot overflow and catch-up without tokens.
-    id: 'rush', profileId: 'auto', stagger: 320,
+    // Each worker's first tool sends them to a different room (`brief` and `staged()` below), so the opening
+    // seconds show the whole floor at work; "stress" in the prompt keeps the old packed-Archive opening.
+    // Hires 0.8 s apart with a short walk-in, so each first tool is queued while the worker is still clocking in
+    // and they walk from the ticket machine straight to their station (the opening fills five or more rooms).
+    id: 'rush', profileId: 'auto', stagger: 800, walkIn: [300, 700],
     match: /\b(rush|stress|busy)\b/i,
     prompt: 'Rush hour: checkout is slow on launch day. Find the cause, patch what is safe, and tell me what is still open.',
     plan: "All hands for this one. I'm sending eleven workers at once: log readers, two profilers, a fixer, a tracker sweep, a status check and a background test run. Anyone who needs a second pair of hands can hire their own helper.",
     interim: "## First pass: the slow query is patched\n\nThe checkout slowdown comes from an unindexed lookup on `orders.customer_id`. The profiler hired a helper to add the index, and the p95 is back under 300 ms.\n\nOne worker could not reach the payments sandbox, and the end-to-end suite is still running in the background. I'll report again when it lands.",
     workers: [
       {
-        type: 'Explore', description: 'Read the checkout error logs',
+        type: 'Explore', description: 'Read the checkout error logs', brief: true,
         steps: [
           ['Glob', { pattern: 'logs/checkout-*.log' }, '14 files'],
           ['Grep', { pattern: 'timeout|ECONNRESET' }, 'checkout-0412.log:881\ncheckout-0412.log:902 ...'],
@@ -33,9 +37,9 @@ const SCENARIOS = [
       {
         type: 'general-purpose', description: 'Profile the orders query',
         steps: [
-          ['Read', { file_path: 'src/db/schema.sql' }, 'CREATE TABLE orders ( id serial, customer_id int, ... )'],
           ['Bash', { command: 'psql -c "EXPLAIN ANALYZE SELECT * FROM orders WHERE customer_id = 42"' }, 'Seq Scan on orders  (actual time=0.02..4180.11 rows=17)'],
           ['Bash', { command: 'psql -c "\\d orders"' }, 'Indexes: "orders_pkey" PRIMARY KEY, btree (id)'],
+          ['Read', { file_path: 'src/db/schema.sql' }, 'CREATE TABLE orders ( id serial, customer_id int, ... )'],
         ],
         sub: {
           after: 1, type: 'general-purpose', description: 'Add the missing index',
@@ -51,8 +55,8 @@ const SCENARIOS = [
       {
         type: 'general-purpose', description: 'Sweep the issue tracker',
         steps: [
-          ['ToolSearch', { query: 'select:mcp__github__search_issues' }, '1 tool loaded'],
-          ['mcp__github__search_issues', { query: 'checkout slow is:open' }, '3 open issues: #481, #486, #490'],
+          ['WebFetch', { url: 'https://github.com/example/storefront/issues?q=checkout+slow' }, '3 open issues: #481, #486, #490'],
+          ['ToolSearch', { query: 'select:mcp__github__get_issue' }, '1 tool loaded'],
           ['mcp__github__get_issue', { number: 486 }, '#486 Checkout spinner hangs for 5s (14 reactions)'],
           ['Read', { file_path: 'CHANGELOG.md' }, '## 4.12.0\n- Order history on the checkout page'],
         ],
@@ -70,6 +74,7 @@ const SCENARIOS = [
       {
         type: 'general-purpose', description: 'Chart the latency timeline',
         steps: [
+          ['TodoWrite', { todos: [{ content: 'Pull the latency export', status: 'in_progress' }, { content: 'Chart p50 and p95', status: 'pending' }] }, 'Todos updated'],
           ['Read', { file_path: 'metrics/checkout-latency.csv' }, 'ts,p50,p95\n11:00,180,260\n12:00,2100,4600'],
           ['Skill', { skill: 'dataviz' }, 'Skill loaded'],
           ['Write', { file_path: 'reports/checkout-latency.html', content: '<svg> ... </svg>' }, 'File created successfully'],
@@ -87,7 +92,7 @@ const SCENARIOS = [
       },
       {
         type: 'general-purpose', description: 'Test the payments sandbox',
-        fail: true,
+        fail: true, brief: true,
         steps: [
           ['Read', { file_path: 'config/payments.sandbox.json' }, '{ "baseUrl": "https://sandbox.example-pay.com" }'],
           ['WebFetch', { url: 'https://sandbox.example-pay.com/v1/health' }, 'Error: 401 Unauthorized', true],
@@ -98,15 +103,15 @@ const SCENARIOS = [
       {
         type: 'general-purpose', description: 'Add a slow-query alert',
         steps: [
+          ['Edit', { file_path: 'ops/alerts.js', old_string: '];', new_string: "  { name: 'slow-query', over: '1s' },\n];" }, 'The file has been updated.'],
           ['Grep', { pattern: 'alert\\(' }, 'ops/alerts.js:4\nops/alerts.js:31'],
           ['Read', { file_path: 'ops/alerts.js' }, 'export const alerts = [ ... ]'],
-          ['Edit', { file_path: 'ops/alerts.js', old_string: '];', new_string: "  { name: 'slow-query', over: '1s' },\n];" }, 'The file has been updated.'],
           ['Bash', { command: 'npm run lint -- ops/alerts.js' }, 'No problems found'],
         ],
         report: 'Added a slow-query alert that fires when any query takes over 1 s.',
       },
       {
-        type: 'Plan', description: 'Draft the customer update',
+        type: 'Plan', description: 'Draft the customer update', brief: true,
         steps: [
           ['Read', { file_path: 'docs/incident-template.md' }, '# Incident update\n## What happened'],
           ['TodoWrite', { todos: [{ content: 'What happened', status: 'completed' }, { content: 'What we fixed', status: 'in_progress' }, { content: 'What is next', status: 'pending' }] }, 'Todos updated'],
@@ -119,8 +124,8 @@ const SCENARIOS = [
         background: true, wait: 30000, // hired up front, idle until the patch lands: long enough to take a break
         steps: [
           ['Read', { file_path: 'e2e/checkout.spec.js' }, 'test("guest checkout", async ({ page }) => { ... })'],
-          ['Bash', { command: 'npm run build' }, 'built in 21.3s'],
-          ['Bash', { command: 'npx playwright test e2e/checkout.spec.js' }, '18 passed (1.4m)'],
+          ['Bash', { command: 'npm run build' }, 'built in 21.3s', false, 9000],
+          ['Bash', { command: 'npx playwright test e2e/checkout.spec.js' }, '18 passed (1.4m)', false, 18000],
         ],
         report: 'End-to-end checkout suite: 18 of 18 passed against the patched build.',
       },
@@ -264,11 +269,17 @@ const SCENARIOS = [
   },
 ];
 
-// Rush hour opens with the whole crew reading the same brief, so the Archive (8 spots) overflows and the team
-// can see how a packed room looks. The long hold keeps them there until the late arrivals have walked in.
-for (const w of SCENARIOS.find((s) => s.id === 'rush').workers) {
-  w.steps.unshift(['Read', { file_path: 'docs/incident-brief.md' }, '# Checkout is slow\nStarted 12:00 PM. Customers report a 5 second hang on Pay.', false, 11000]);
-  if (w.sub) w.sub.after++;
+// Rush hour staging. The incident brief is read first by the workers marked `brief` (at most three, a 4 s hold);
+// everyone else starts in their own room. With "stress" in the prompt the whole crew reads it for 11 s instead, so
+// the Archive (8 spots) overflows and the packed-room path stays exercised.
+const BRIEF = ['Read', { file_path: 'docs/incident-brief.md' }, '# Checkout is slow\nStarted 12:00 PM. Customers report a 5 second hang on Pay.', false];
+const STRESS = /\bstress\b/i;
+const withBrief = (w, hold) => ({ ...w, steps: [[...BRIEF, hold], ...w.steps], sub: w.sub && { ...w.sub, after: (w.sub.after ?? 0) + 1 } });
+// Returns the workers in hiring order plus the opening's pacing (stagger between hires, walk-in time).
+function staged(sc, prompt) {
+  if (sc.id !== 'rush') return { workers: sc.workers, stagger: sc.stagger, walkIn: sc.walkIn };
+  if (STRESS.test(prompt || '')) return { workers: sc.workers.map((w) => ({ ...withBrief(w, 11000), walkIn: null })), stagger: 320, walkIn: null };
+  return { workers: sc.workers.map((w) => (w.brief ? withBrief(w, 4000) : w)), stagger: sc.stagger, walkIn: sc.walkIn };
 }
 
 // Small seeded generator (mulberry32). Every random choice in a demo comes from one of these, so the same
@@ -322,6 +333,8 @@ function buildTimeline(prompt, seed) {
   at(t, { type: 'assistant', parent_tool_use_id: null, message: { id: mid(), model: 'demo-foreman', content: [{ type: 'text', text: sc.plan }], usage: { input_tokens: 2, cache_read_input_tokens: 14000, output_tokens: 120 } } });
 
   const t0 = t;
+  const opening = staged(sc, prompt);
+  const { workers } = opening;
   let totalTools = 0;
   // Emits one worker's whole life starting at `start`; returns when its report is handed back.
   // parentId is the hiring worker's Agent tool_use id for a sub-hire, or null when the foreman hires.
@@ -336,7 +349,9 @@ function buildTimeline(prompt, seed) {
     if (w.background) {
       at(wt + 120, { type: 'user', parent_tool_use_id: parentId, message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: `Async agent launched successfully. agentId: ${task}. The agent is working in the background. You will be notified when it completes.` }] }] } });
     }
-    wt += parentId ? jitter(1200, 1800) : jitter(2600, 3800); // walk in from the door (a sub-hire is already inside)
+    // Walk in from the door (a sub-hire is already inside). A scenario's `walkIn` [min, max] ms shortens it: work that
+    // arrives while a worker is still clocking in sends them straight from the ticket machine to the station.
+    wt += parentId ? jitter(1200, 1800) : jitter(...(w.walkIn || opening.walkIn || [2600, 3800]));
     wt += w.wait || 0;
     let tokens = 12000;
     w.steps.forEach(([name, input, result, forceError, holdMs], s) => {
@@ -381,10 +396,10 @@ function buildTimeline(prompt, seed) {
     return ft;
   };
 
-  const stagger = sc.stagger || 650;
-  const startOf = (w) => t + 700 + sc.workers.indexOf(w) * stagger + (w.delay || 0);
-  const fg = sc.workers.filter((w) => !w.background);
-  const bg = sc.workers.filter((w) => w.background);
+  const stagger = opening.stagger || 650;
+  const startOf = (w) => t + 700 + workers.indexOf(w) * stagger + (w.delay || 0);
+  const fg = workers.filter((w) => !w.background);
+  const bg = workers.filter((w) => w.background);
   let end = t;
   for (const w of fg) end = Math.max(end, emitWorker(w, startOf(w), null));
   if (bg.length) {

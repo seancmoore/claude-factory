@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
 import { Scene2D } from './scene2d.js';
-import { paintPortrait, heroPortrait, repaintPortraits, portraitTint } from './portrait.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits } from './portrait.js';
 import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
@@ -41,6 +41,8 @@ function facIconName(v) {
   return hit ? hit[1] : 'factory';
 }
 const facIcon = (v) => icon(facIconName(v));
+// Shown large (factory tiles, the Icon field and its menu, polish round 1): Phosphor's fill weight, never a hairline.
+const facIconBig = (v) => icon(facIconName(v) + '-fill');
 const STATION_ICON = { archive: 'file', antenna: 'globe', engine: 'terminal', workbench: 'pencil', planning: 'list', switchboard: 'lightning', office: 'sparkle', dock: 'arrow-right', pods: 'pencil', lobby: 'arrow-right' };
 // The small picture for a tool call: by tool name first, then by the station it walks to.
 function toolIcon(name, station) {
@@ -854,7 +856,7 @@ function panelApply(tr, ev) {
       const hires = ev.hires || [];
       const f = ev.factory;
       const el = logEntry('saved', `<div class="who">${icon('sparkle')}Saved to the Hiring hall</div>
-        ${f ? `<div class="sv-f"><span class="emo-tile">${facIcon(f.icon)}</span><b>${esc(f.name)}</b><span class="muted">factory · ${f.crew} workers</span></div>` : ''}
+        ${f ? `<div class="sv-f"><span class="emo-tile">${facIconBig(f.icon)}</span><b>${esc(f.name)}</b><span class="muted">factory · ${f.crew} workers</span></div>` : ''}
         <div class="sv-row">${hires.map((h) => `<div class="sv-h"><canvas class="av" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></span></div>`).join('')}</div>
         <div class="sv-a"><button class="ghost small" data-open="${esc(f ? 'factories' : 'crew')}">Open Hiring hall</button>${f ? `<button class="primary small" data-use="${esc(f.id)}">Use this factory</button>` : ''}</div>`);
       paintAvatars(el);
@@ -1056,7 +1058,7 @@ function renderPanels() {
   $('stationBar').classList.toggle('empty', !total);
   sound.setBusy(working, S.mode === 'replay' ? !!S.replay?.playing : !!S.meta && !S.ended);
   const done = S.order.length - working;
-  $('crewCount').textContent = S.order.length ? `${working} on the floor · ${done} clocked out` : 'Nobody hired yet';
+  $('crewCount').textContent = !S.order.length ? 'Nobody hired yet' : working && done ? `${working} working · ${done} done` : working ? `${working} working` : `${done} clocked out`;
   renderRoster(working, st);
   if (S.selected) renderDetail();
   const n = [...S.live].length;
@@ -1191,7 +1193,7 @@ const CREW_GHOSTS = `<div class="ghosts" aria-hidden="true">${[['pink', 'hardhat
 // Crew pictures are trading-card portraits of the 3D model (portrait.js: one shared renderer, cached, queued);
 // it falls back to the 2D drawing without WebGL. A canvas.av carries its look in data attributes: morph, hat,
 // st (worker status: picks the face and the done/failed pip) and fm (the Foreman's suit and headset).
-const AV_SIZE = { gs: 32, wl: 76, 'hero-fm': 120, ft: 24, hero: 96, big: 56, rc: 40, log: 32, hs: 26, stack: 26, fmini: 26, tpl: 72, pick: 38 };
+const AV_SIZE = { gs: 38, wl: 76, 'hero-fm': 120, ft: 24, hero: 96, big: 56, rc: 40, log: 32, hs: 26, stack: 26, fmini: 26, tpl: 72, pick: 38 };
 function avSize(c) {
   if (c.clientWidth) return c.clientWidth;
   for (const k in AV_SIZE) if (c.classList.contains(k)) return AV_SIZE[k];
@@ -1362,7 +1364,7 @@ function renderWorkerDetail(box, w, openIds) {
   const html = `
     ${detailHead(w.morph, avAttrs(w), esc(w.name), pills)}
     <div class="dbody">
-      <div class="kv">${statTile('Tools', '<span data-kv="0"></span>')}${statTile('Tokens', '<span data-kv="1"></span>')}${statTile('Cost', '<span data-kv="2"></span>', 'Estimated share of the shift cost')}${statTile('Time', '<span data-kv="3"></span>')}</div>
+      <div class="kv">${statTile('Tools', '<span data-kv="0"></span>')}${statTile('Tokens', '<span data-kv="1"></span>')}${statTile('Cost', '<span data-kv="2"></span>', S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : 'Estimated share of the shift cost')}${statTile('Time', '<span data-kv="3"></span>')}</div>
       <div class="sec"><h4>Job ticket</h4><div class="ticket"><b>${esc(w.description)}</b>${w.prompt && w.prompt.trim() !== w.description.trim() ? `<p>${esc(w.prompt)}</p>` : ''}</div></div>
       <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
       ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
@@ -1371,7 +1373,7 @@ function renderWorkerDetail(box, w, openIds) {
   // The numbers (the clock ticks every second) are text of their own, so the panel is rebuilt only when the worker's
   // activity changes: a selection in a tool's output or a click on a row survives the ticking.
   const changed = setHTML(box, html);
-  const nums = [String(tools.length), w.tokens ? fmtNum(w.tokens) : '…', cost != null ? '$' + cost.toFixed(cost < 0.1 ? 3 : 2) : '–', elapsed(w)];
+  const nums = [String(tools.length), w.tokens ? fmtNum(w.tokens) : '…', cost != null ? '$' + cost.toFixed(cost < 0.1 ? 3 : 2) : S.meta?.demo ? 'demo' : '…', elapsed(w)];
   box.querySelectorAll('.kv [data-kv]').forEach((b) => { const t = nums[+b.dataset.kv]; if (b.textContent !== t) b.textContent = t; });
   if (!changed) return false;
   wireTranscript(box, { worker: w.id, title: w.name, color: w.color });
@@ -1394,19 +1396,20 @@ function foremanSummary() {
   }
   const m = S.meta;
   const status = !m ? 'no shift yet' : S.ended ? 'clocked out' : S.paused ? 'paused for the usage limit' : m.status === 'waiting' ? 'waiting for orders' : 'running the shift';
-  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, tokens, cost, share, status, answer: S.finalText };
+  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, hires: S.order.length, tokens, cost, share, status, answer: S.finalText };
 }
 function renderForemanDetail(box, openIds) {
   const f = foremanSummary();
   const tl = timelineHtml(S.foreman.items, openIds, FOREMAN_LOOK);
-  const costText = f.cost == null ? '–' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
-  const costTitle = f.cost == null ? 'His own share of the shift cost; the rest went to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
+  const costText = S.meta?.demo ? 'demo' : f.cost == null ? '…' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
+  const costTitle = S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : f.cost == null ? 'His own share of the shift cost, once the first usage arrives; the rest goes to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
+  const calls = f.tools.length + f.hired.length; // every hire of his is one Agent tool call
   const fStatus = !S.meta ? 'waiting' : S.ended ? 'done' : S.paused ? 'waiting' : S.meta.status === 'waiting' ? 'waiting' : 'running';
   const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(f.model)}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
   const html = `
     ${detailHead('gold', FOREMAN_LOOK, 'Foreman', pills)}
     <div class="dbody">
-      <div class="kv">${statTile('Turns', f.turns || 0)}${statTile('Tools', f.tools.length)}${statTile('Tokens', f.tokens ? fmtNum(f.tokens) : '…')}${statTile('Cost share', costText, costTitle)}</div>
+      <div class="kv">${statTile('Hires', String(f.hired.length), f.hires > f.hired.length ? `${f.hired.length} hired by him, ${f.hires - f.hired.length} more by his crew` : 'Workers he hired this shift')}${statTile('Tool calls', String(calls), `${f.hired.length} ${f.hired.length === 1 ? 'hire' : 'hires'} and ${f.tools.length} ${f.tools.length === 1 ? 'tool' : 'tools'} of his own${f.turns ? `, over ${f.turns} ${f.turns === 1 ? 'turn' : 'turns'}` : ''}`)}${statTile('Tokens', f.tokens ? fmtNum(f.tokens) : '…', 'Tokens he wrote himself')}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
       <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
@@ -1554,6 +1557,17 @@ function renderProfiles() {
   const cur = opt.profile.value || store.get('profile', 'auto');
   opt.profile.innerHTML = `<option value="auto">Auto (the Foreman picks the crew)</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
   opt.profile.value = S.crew.profiles.some((p) => p.id === cur) ? cur : 'auto';
+  store.set('profileOpts', [...opt.profile.options].map((o) => [o.value, o.textContent]));
+  prefetchHall();
+}
+// The Hiring hall's portraits (every saved worker's sticker, the templates' cards) are rendered in the background as
+// soon as the crew is known, so the hall opens fully painted even in the middle of a rush hour.
+function prefetchHall() {
+  if (!S.crew) return;
+  prefetchPortraits([
+    ...S.crew.hires.map((h) => ({ morph: h.color, hat: h.hat || 'hardhat', size: 38 })),
+    ...TEMPLATES.map((t) => ({ morph: t.color, hat: t.hat, face: 'happy', size: 72 })),
+  ]);
 }
 function applyProfileDefaults() {
   const p = S.crew && S.crew.profiles.find((x) => x.id === opt.profile.value);
@@ -2099,7 +2113,7 @@ function facTile(x) {
   for (const ch of String(x.id)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
   const T = portraitTint(hires.length ? hires[0].color : TILE_MORPHS[hash % TILE_MORPHS.length]);
   const style = `--t-hi:${T.hi};--t-mid:${T.mid};--t-lo:${T.lo}`;
-  if (!hires.length) return `<span class="fac-tile" style="${style}" aria-hidden="true">${facIcon(x.icon)}</span>`;
+  if (!hires.length) return `<span class="fac-tile" style="${style}" aria-hidden="true">${facIconBig(x.icon)}</span>`;
   return `<span class="fac-tile crew n${hires.length}" style="${style}" aria-hidden="true">${hires.map((h, i) => `<canvas class="av ft ft${i}" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas>`).join('')}</span>`;
 }
 
@@ -2117,8 +2131,8 @@ function renderFactories(body) {
         <div class="hall-note">With <b>Auto</b> picked in the terminal, every saved worker is on call and the Foreman picks the right factory for each order.</div>
       </div>
       <div class="hall-edit">
-        <div class="frow"><div class="field icon-field" style="width:84px"><span>Icon</span><button type="button" class="icon-pick" id="pfIconBtn" aria-haspopup="true" aria-expanded="false" title="Pick an icon">${facIcon(d.icon)}</button><input type="hidden" id="pfIcon" value="${facIconName(d.icon)}"></div><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
-        <div class="icon-menu hidden" id="pfIconMenu" role="group" aria-label="Factory icon">${FAC_ICONS.map((n) => `<button type="button" data-ic="${n}" class="${n === facIconName(d.icon) ? 'on' : ''}" title="${n[0].toUpperCase() + n.slice(1)}" aria-label="${n}">${icon(n)}</button>`).join('')}</div>
+        <div class="frow"><div class="field icon-field" style="width:84px"><span>Icon</span><button type="button" class="icon-pick" id="pfIconBtn" aria-haspopup="true" aria-expanded="false" title="Pick an icon">${facIconBig(d.icon)}</button><input type="hidden" id="pfIcon" value="${facIconName(d.icon)}"></div><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
+        <div class="icon-menu hidden" id="pfIconMenu" role="group" aria-label="Factory icon">${FAC_ICONS.map((n) => `<button type="button" data-ic="${n}" class="${n === facIconName(d.icon) ? 'on' : ''}" title="${n[0].toUpperCase() + n.slice(1)}" aria-label="${n}">${icon(n + '-fill')}</button>`).join('')}</div>
         <label class="field"><span>What this factory is for <em class="muted">The Foreman reads this before every shift</em></span><textarea id="pfBrief" rows="3" placeholder="For example: this factory handles my personal shopping. Budget matters. Always include links and final prices.">${esc(d.brief)}</textarea></label>
         <div class="frow">
           <label class="field"><span>Default access</span><select id="pfMode">${['readonly', 'edits', 'full'].map((m) => `<option value="${m}" ${d.mode === m ? 'selected' : ''}>${{ readonly: 'Read only', edits: 'Read + edit files', full: 'Full (commands too)' }[m]}</option>`).join('')}</select></label>
@@ -2154,7 +2168,7 @@ function renderFactories(body) {
   const menu = $('pfIconMenu');
   $('pfIconBtn').onclick = () => { const open = menu.classList.toggle('hidden') === false; $('pfIconBtn').setAttribute('aria-expanded', String(open)); };
   menu.querySelectorAll('[data-ic]').forEach((b) => (b.onclick = () => {
-    $('pfIcon').value = b.dataset.ic; $('pfIconBtn').innerHTML = icon(b.dataset.ic);
+    $('pfIcon').value = b.dataset.ic; $('pfIconBtn').innerHTML = icon(b.dataset.ic + '-fill');
     menu.querySelectorAll('[data-ic]').forEach((x) => x.classList.toggle('on', x === b));
     menu.classList.add('hidden'); $('pfIconBtn').setAttribute('aria-expanded', 'false'); read();
   }));
@@ -2484,18 +2498,53 @@ window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d,
 $('stationBar').removeAttribute('title'); // its hover legend says it
 for (const id of ['hallClose', 'shiftsClose']) { const b = $(id); if (b && !b.querySelector('svg')) { b.innerHTML = icon('close'); b.setAttribute('aria-label', 'Close'); } }
 { const f = $('shiftSearch'); if (f && !f.parentNode.querySelector('svg.ic')) { f.insertAdjacentHTML('beforebegin', icon('search', 'search-ic')); f.parentNode.classList.add('search-field'); } }
+// First paint (polish round 1): the Factory and Folder fields show their last-known values (or Auto) at once, not
+// after the 3D floor and the state have loaded.
+{
+  if (!opt.profile.options.length) {
+    const saved = store.get('profileOpts', null);
+    const list = Array.isArray(saved) && saved.length && saved.every((o) => Array.isArray(o)) ? saved : [['auto', 'Auto (the Foreman picks the crew)']];
+    opt.profile.innerHTML = list.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+    const want = store.get('profile', 'auto');
+    opt.profile.value = list.some(([v]) => v === want) ? want : list[0][0];
+  }
+  if (!opt.cwd.value) { opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || store.get('defaultCwd', ''); markCwd(); }
+}
+// The floor panel's veil (#floorVeil: a dusk gradient and a blurred still of the fitted floor) stays until the 3D
+// canvas has drawn its first frame (renderer.info.render.frame, then two more rAFs so it is on screen), then fades
+// out over 400 ms. Without a 3D floor, or on the Blueprint, it lifts as soon as the view is set.
+function liftVeil() {
+  const v = $('floorVeil');
+  if (!v || v.dataset.state) return;
+  v.dataset.state = 'out';
+  setTimeout(() => v.remove(), 700);
+}
+function veilAfterFirstFrame() {
+  const t0 = performance.now();
+  const tick = () => {
+    const r = view === '3d' && scene3d && scene3d.renderer;
+    const drawn = !r || (r.info && r.info.render && r.info.render.frame > 0);
+    if (drawn || performance.now() - t0 > 10000) requestAnimationFrame(() => requestAnimationFrame(liftVeil));
+    else requestAnimationFrame(tick);
+  };
+  tick();
+}
 (async function boot() {
+  const stateP = api('/api/state');
+  stateP.catch(() => {}); // handled below, after the floor
   await load3D();
   views.call('setFocus', S.focus, { snap: true }); // both scenes start on building 1, not on the block
   setView(view);
   setTheme(store.get('theme', 'night'));
+  veilAfterFirstFrame();
   try {
-    const s = await api('/api/state');
+    const s = await stateP;
     S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
     renderProfiles();
     opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;
     markCwd();
+    store.set('defaultCwd', s.defaultCwd);
     $('cwdList').innerHTML = (SHOW_FOLDER ? [SHOW_FOLDER] : [s.defaultCwd, ...s.recentCwds]).filter((v, i, a) => a.indexOf(v) === i).map((c) => `<option value="${esc(c)}">`).join('');
     resetPanels();
     S.meta = null;
