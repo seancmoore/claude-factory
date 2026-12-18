@@ -31,8 +31,8 @@ const PAL = {
   night: {
     plinth: '#4a4656', plinthDk: '#3b3846', cap: '#d3c7b2', capDk: '#ad9f88', frame: '#2b2a36', mull: '#34333f',
     wall0: '#9a5d4d', wallDk0: '#79463b', wall1: '#c4ad88', wallDk1: '#a08a69', wall2: '#7e958d', wallDk2: '#627870',
-    roof0: '#594f5e', roofDk0: '#463f4d', saw0: '#7e7383',
-    roof1: '#6f675d', roofDk1: '#5a5148', saw1: '#9a6f64', // p8: sand-gravel deck (was brown), terracotta monitor roof
+    roof0: '#5d534f', roofDk0: '#48403e', saw0: '#7e7383', // polish round 3: warm tar paper (was plum charcoal)
+    roof1: '#7a7166', roofDk1: '#5a5148', saw1: '#9a6f64', // p8: sand-gravel deck (was brown), terracotta monitor roof
     roof2: '#6a7c6f', roofDk2: '#56655b', saw2: '#8b9f90',
     metal: '#8f8d9c', ac: '#a7a4b3', acDk: '#6f6c7e', fan: '#393845', vent: '#9b98a8',
     wood: '#8a6449', woodDk: '#5f4434', solar: '#2e3b5e', leaf: '#4f7a5f',
@@ -47,7 +47,7 @@ const PAL = {
   day: {
     plinth: '#c9c0b0', plinthDk: '#ada392', cap: '#f4ede0', capDk: '#dad0bd', frame: '#4f4d5c', mull: '#5d5b69',
     wall0: '#c27a62', wallDk0: '#a15e4b', wall1: '#ead6b0', wallDk1: '#cdb48b', wall2: '#9db8ae', wallDk2: '#7f998f',
-    roof0: '#8f8591', roofDk0: '#766c78', saw0: '#aca2ad',
+    roof0: '#928579', roofDk0: '#786b61', saw0: '#aca2ad',
     roof1: '#cfc3b1', roofDk1: '#ad9f8b', saw1: '#c4877a',
     roof2: '#a3b8a6', roofDk2: '#869b89', saw2: '#b7c9b8',
     metal: '#b9bccb', ac: '#dfe0e7', acDk: '#a6a8b6', fan: '#6a6a78', vent: '#cdcfd9',
@@ -278,12 +278,21 @@ ${pattern ? 'varying float vPat; varying vec3 vSW; varying vec3 vSN;' : ''}`);
       float blot = mix( mix( h00, h10, bf.x ), mix( h01, h11, bf.x ), bf.y );
       diffuseColor.rgb *= ( 0.84 + 0.3 * blot ) * mix( 1.0, 0.84 + 0.32 * gn, gfade );
     } else if ( vPat > 3.5 ) {
-      // roof membrane: rolls 0.9 m wide along x, a slightly different tone per roll, soft seams
+      // polish round 3: warm tar paper. Rolls 0.9 m wide along x, each its own tone, lapped: a dark seam line with a
+      // lighter lap edge just above it (the next roll's edge, catching the light), end joints staggered per roll every
+      // 3.6 m, and soft large blotches (patched, weathered) that always read
       float r = vSW.z / 0.9, fw = max( fwidth( r ), 1e-4 ), fr = fract( r );
       float h = fract( sin( floor( r ) * 91.7 + 3.1 ) * 43758.5453 );
-      float seam = 1.0 - smoothstep( 0.012, 0.012 + fw * 1.5, min( fr, 1.0 - fr ) );
-      float fade = 1.0 - smoothstep( 0.06, 0.2, fw );
-      diffuseColor.rgb *= ( 0.955 + 0.07 * h ) * mix( 1.0, 0.86, seam * fade );
+      float seam = 1.0 - smoothstep( 0.02, 0.02 + fw * 1.5, min( fr, 1.0 - fr ) );
+      float lap = smoothstep( 0.03, 0.03 + fw * 1.5, fr ) * ( 1.0 - smoothstep( 0.075, 0.075 + fw * 1.5, fr ) );
+      float e = ( vSW.x + h * 3.6 ) / 3.6, efw = max( fwidth( e ), 1e-4 ), ef = fract( e );
+      float joint = 1.0 - smoothstep( 0.006, 0.006 + efw * 1.5, min( ef, 1.0 - ef ) );
+      float fade = 1.0 - smoothstep( 0.08, 0.26, fw );
+      vec2 bq = vSW.xz / 1.7, bi = floor( bq ), bf = fract( bq ); bf = bf * bf * ( 3.0 - 2.0 * bf );
+      float b00 = fract( sin( dot( bi, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), b10 = fract( sin( dot( bi + vec2( 1.0, 0.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+      float b01 = fract( sin( dot( bi + vec2( 0.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), b11 = fract( sin( dot( bi + vec2( 1.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
+      float blot = mix( mix( b00, b10, bf.x ), mix( b01, b11, bf.x ), bf.y );
+      diffuseColor.rgb *= ( 0.93 + 0.12 * h ) * ( 0.9 + 0.18 * blot ) * mix( 1.0, 0.72, seam * fade ) * mix( 1.0, 1.16, lap * fade ) * mix( 1.0, 0.82, joint * fade * ( 1.0 - seam ) );
     } else {
       // painted siding (2) or corrugated metal (3): soft rounded ribs
       float r = su / ( vPat > 2.5 ? 0.085 : 0.12 );
@@ -587,14 +596,14 @@ function shellGeometry(d, variant) {
   };
   // a string of little warm bulbs, sagging between two points
   const OCT = new THREE.OctahedronGeometry(1, 0);
-  const bulbs = (a, b, n, sag = 0.1) => { for (let k = 0; k <= n; k++) { const t = k / n; add(OCT, TM(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t, 0.028, 0.034, 0.028), 'plight', { glow: 1.5, ao: false }); } };
+  const bulbs = (a, b, n, sag = 0.1) => { for (let k = 0; k <= n; k++) { const t = k / n; add(OCT, TM(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t, 0.028, 0.034, 0.028), 'plight', { glow: 1.1, ao: false }); } };
   // parapet lights: little warm lamps along the cream cap all round the roof, so at night each roof is outlined
   const parapetLights = () => {
     const y = top + ph + 0.09;
     for (const s of [-1, 1]) {
       const nx = Math.round((d.w - 0.6) / 1.15), nz = Math.round((d.d - 0.6) / 1.15);
-      for (let k = 0; k <= nx; k++) add(OCT, TM(-hw + 0.3 + (k * (d.w - 0.6)) / nx, y, s * (hd - 0.11), 0.045, 0.04, 0.045), 'plight', { glow: 1.5, ao: false });
-      for (let k = 1; k < nz; k++) add(OCT, TM(s * (hw - 0.11), y, -hd + 0.3 + (k * (d.d - 0.6)) / nz, 0.045, 0.04, 0.045), 'plight', { glow: 1.5, ao: false });
+      for (let k = 0; k <= nx; k++) add(OCT, TM(-hw + 0.3 + (k * (d.w - 0.6)) / nx, y, s * (hd - 0.11), 0.045, 0.04, 0.045), 'plight', { glow: 1.1, ao: false });
+      for (let k = 1; k < nz; k++) add(OCT, TM(s * (hw - 0.11), y, -hd + 0.3 + (k * (d.d - 0.6)) / nz, 0.045, 0.04, 0.045), 'plight', { glow: 1.1, ao: false });
     }
   };
 
@@ -852,7 +861,7 @@ function shellGeometry(d, variant) {
     const Wl = WALLS[side], p = Wl.pos(a, y, 0.09), q = Wl.pos(a, y + 0.1, 0.09), b = Wl.pos(a, y - 0.07, 0.05);
     add(BOX, TM(b[0], b[1], b[2], 0.05, 0.08, 0.05, Wl.ry), 'frame');
     add(CONE, TM(q[0], q[1], q[2], 0.07, 0.06, 0.07), 'frame');
-    add(BALL_S, TM(p[0], p[1], p[2], 0.05, 0.065, 0.05), 'lampHead', { glow: 1.6 });
+    add(BALL_S, TM(p[0], p[1], p[2], 0.05, 0.065, 0.05), 'lampHead', { glow: 0.75 }); // polish round 3: a small lit dot (was 1.6, a bloom disc)
     const g = Wl.pos(a, 0, 0.75);
     pools.push([g[0], g[2], 0.85]);
   };
@@ -1142,6 +1151,9 @@ export class Shell {
     this.poolMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: '#ffc98a', transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
     this.pool = new THREE.Mesh(g.pool, this.poolMat);
     this.pool.renderOrder = 1;
+    // polish round 3 (calm lamps, block view draws): the dock lanterns no longer throw a 1.7 m pool on the street (it
+    // read as an orange disc beside every dock); the mesh stays for callers but is never drawn
+    this.pool.visible = false;
     this.shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.shade = new THREE.Mesh(g.drop, this.shadeMat);
     this.lid.add(this.body, this.metal, this.windows, this.pool, this.shade);

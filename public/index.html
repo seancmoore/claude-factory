@@ -75,6 +75,13 @@
         </ol>
       </div>
       <div class="log" id="log"></div>
+      <!-- live status card (polish round 3): under the log while a shift is on screen, it takes the height the log does
+           not need (never a dead band): the Foreman, what he is doing, the crew on the floor and a thin progress strip -->
+      <div class="live-card hidden" id="liveCard">
+        <div class="lc-head"><canvas class="av lc-fm" data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"></canvas><div class="lc-t"><b id="lcTitle">Planning the order</b><span id="lcSub"></span></div></div>
+        <div class="lc-crew" id="lcCrew"></div>
+        <div class="lc-strip" id="lcStrip"></div>
+      </div>
       <form class="composer" id="composer">
         <!-- shift complete: rises from the composer over the end of the log (app.js shiftToast) -->
         <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
@@ -132,9 +139,9 @@
 
     <section class="floor" id="floor">
       <canvas id="canvas3d"></canvas>
-      <!-- first paint (polish round 1): a dusk gradient and a blurred still of the fitted floor until the 3D canvas has
-           drawn (app.js liftVeil fades it over 400 ms) -->
-      <div class="floor-veil" id="floorVeil" aria-hidden="true"><span class="fv-chip"><i></i>Opening the factory</span></div>
+      <!-- first paint (polish round 3): a dusk title moment (sky, peach horizon, the wordmark and the shift chip) until
+           the 3D canvas has drawn; app.js liftVeil cross-fades it into the arrival flight over 700 ms -->
+      <div class="floor-veil" id="floorVeil" aria-hidden="true"><div class="fv-title"><span class="fv-word">Claude Factory</span><span class="fv-chip"><svg class="ic fv-night" aria-hidden="true"><use href="assets/icons/icons.svg#i-moon"/></svg><svg class="ic fv-day" aria-hidden="true"><use href="assets/icons/icons.svg#i-sun"/></svg><span class="fv-night">Night shift</span><span class="fv-day">Day shift</span></span></div></div>
       <!-- Blueprint mode: the floor panel is a drafting table; the 2D canvas is the sheet taped to it.
            scene2d.js sizes the canvas to its parent, so this wrapper's box is the sheet. -->
       <div class="table-props" aria-hidden="true">

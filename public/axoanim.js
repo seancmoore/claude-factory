@@ -502,7 +502,10 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
 // OPEN_HEADING is the open side as a fixed heading: +z turned 0.56 rad toward +x, the yaw of the default fitted
 // camera (scene3d.js HERO_THETA, polish round 2). A fixed direction, never read from the camera: an orbit does not
 // change it. The standing spots themselves face +z (sim.js); this display turn only covers the last 32 degrees.
-export const SHOW_CHIN = 0.14, SHOW_ROOT = 0.87, SHOW_HEAD = 0.45, SHOW_FREE = 0.15, OPEN_HEADING = 0.56;
+// Polish round 3: the fit's yaw is 0.38 rad (22 degrees; scene3d.js HERO_THETA imports OPEN_HEADING) and a still
+// worker turns up to 70 degrees (SHOW_ROOT 1.22) toward it, so the crew at stations that face a wall or machine reads
+// three-quarter instead of showing a back.
+export const SHOW_CHIN = 0.14, SHOW_ROOT = 1.22, SHOW_HEAD = 0.45, SHOW_FREE = 0.15, OPEN_HEADING = 0.38;
 // Polish round 2: the floor draws the crew this much larger than the sim footprint scale (display only; FOOT, CLEAR
 // and every spot are unchanged). The Foreman gets FOREMAN_FLOOR_SCALE on top of scene3d's 1.55.
 export const FLOOR_SCALE = 1.28, FOREMAN_FLOOR_SCALE = 1.15, FLOOR_CHIN = 0.08;

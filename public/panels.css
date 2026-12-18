@@ -40,7 +40,7 @@ svg.ic { width: 16px; height: 16px; flex: none; display: inline-block; vertical-
 /* your orders: a soft bubble on the right */
 .entry.user {
   align-self: flex-end; max-width: 90%; padding: 9px 14px 11px; border-radius: 18px 18px 6px 18px;
-  background: color-mix(in srgb, var(--gold) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 16%, var(--ring));
+  background: color-mix(in srgb, var(--accent) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 16%, var(--ring));
 }
 .entry.user .who { justify-content: flex-end; font-size: 11.5px; font-weight: 500; color: var(--faint); margin-bottom: 3px; }
 .entry.user .body { font-size: 13.5px; line-height: 1.5; }
@@ -116,7 +116,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .entry.fmsg .who { margin-bottom: 6px; }
 .entry.result {
   padding: 16px 18px 14px; border-radius: 22px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--card) 86%, var(--gold) 4%), var(--card));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--card) 86%, var(--accent) 4%), var(--card));
   box-shadow: inset 0 0 0 1px var(--ring-hi), 0 10px 28px rgba(0, 0, 0, .16);
 }
 .entry.result.bad { background: color-mix(in srgb, var(--bad) 7%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 28%, transparent); }
@@ -140,8 +140,8 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .mdx code { font-family: var(--mono); font-size: .86em; padding: 1.5px 6px; border-radius: 7px; background: var(--wash); color: var(--soft); box-shadow: inset 0 0 0 1px var(--ring); }
 .mdx pre { border-radius: 14px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--ring); padding: 11px 13px; }
 .mdx pre code { box-shadow: none; background: none; padding: 0; color: var(--text); }
-.mdx a { color: var(--text); text-decoration-color: color-mix(in srgb, var(--gold) 70%, transparent); text-underline-offset: 3px; }
-.mdx a:hover { color: var(--gold); }
+.mdx a { color: var(--text); text-decoration-color: color-mix(in srgb, var(--accent) 70%, transparent); text-underline-offset: 3px; }
+.mdx a:hover { color: var(--accent); }
 .mdx blockquote { border-left: 0; padding: 8px 12px; border-radius: 12px; background: var(--wash); }
 .md-table { margin: 8px 0 10px; }
 .mdx table { font-size: 13px; border-collapse: collapse; }
@@ -153,7 +153,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 /* the saved-crew note the Foreman leaves */
 .entry.saved { background: var(--pg); box-shadow: inset 0 0 0 1px var(--ring-hi); gap: 10px; }
 .entry.saved .who { color: var(--soft); }
-.entry.saved .who .ic { color: var(--gold); }
+.entry.saved .who .ic { color: var(--accent); }
 .sv-f { gap: 10px; }
 .sv-f .emo-tile { width: 30px; height: 30px; font-size: 16px; }
 
@@ -181,7 +181,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 }
 .wcard.hire { background: var(--pg); }
 .wcard:hover { background: var(--pgh); }
-.wcard.sel { box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 4px var(--gold-glow); background: var(--pgh); }
+.wcard.sel { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 4px var(--accent-glow); background: var(--pgh); }
 .wcard .row1 { gap: 11px; }
 .wcard canvas.av.rc { width: 36px; height: 36px; }
 .wcard .who { flex: 1; min-width: 0; }
@@ -291,7 +291,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .tl pre { margin: 6px 0 0; border-radius: 12px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--ring); padding: 9px 11px; font-size: 11.5px; color: var(--soft); }
 .tl.note {
   display: flex; align-items: flex-start; gap: 10px; margin: 6px 0 8px; padding: 10px 12px 11px 10px; border-radius: 16px;
-  background: color-mix(in srgb, var(--gold) 6%, var(--pg)); box-shadow: inset 0 0 0 1px var(--ring); font-style: normal; color: var(--soft);
+  background: color-mix(in srgb, var(--accent) 6%, var(--pg)); box-shadow: inset 0 0 0 1px var(--ring); font-style: normal; color: var(--soft);
 }
 .tl.note canvas.av.fmini { width: 24px; height: 24px; margin-top: 1px; }
 .tl.note p { margin: 0; font-size: 12.5px; line-height: 1.5; }
@@ -323,7 +323,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .hall-list { gap: 6px; padding: 2px 4px 2px 2px; }
 .hl-item { gap: 12px; padding: 10px 12px; border-radius: 18px; background: var(--pg); box-shadow: inset 0 0 0 1px var(--ring); transition: background .15s, box-shadow .15s, transform .15s var(--pe); }
 .hl-item:hover { background: var(--pgh); }
-.hl-item.on { background: var(--pgh); box-shadow: inset 0 0 0 1.5px var(--gold), 0 6px 18px rgba(0, 0, 0, .14); }
+.hl-item.on { background: var(--pgh); box-shadow: inset 0 0 0 1.5px var(--accent), 0 6px 18px rgba(0, 0, 0, .14); }
 .hl-item .ic { width: 40px; height: 40px; border-radius: 13px; font-size: 20px; background: var(--wash); color: var(--soft); }
 .hl-item .ic.emo-tile { width: 40px; height: 40px; border-radius: 13px; font-size: 20px; }
 .hl-item .ic > svg.ic { width: 18px; height: 18px; }
@@ -334,7 +334,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .hl-item.add { background: none; box-shadow: none; border: 1px dashed var(--ring-hi); }
 .hl-item.add:hover { background: var(--wash); }
 .hl-item.ask { border-color: var(--ring-hi); }
-.hl-item.ask .ic { background: color-mix(in srgb, var(--gold) 12%, var(--wash)); color: var(--gold); }
+.hl-item.ask .ic { background: color-mix(in srgb, var(--accent) 12%, var(--wash)); color: var(--accent); }
 .stack { padding-left: 9px; }
 .stack canvas.av.stack { width: 28px; height: 28px; margin-left: -9px; --av-ring: var(--panel); }
 .hall-note { font-size: 12px; line-height: 1.55; padding: 10px 8px; }
@@ -352,7 +352,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .hall-edit .field input:not([type=range]), .hall-edit .field select { height: 38px; }
 .hall-edit textarea { line-height: 1.5; }
 .hall-edit .field input:hover, .hall-edit .field select:hover, .hall-edit textarea:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
-.hall-edit .field input:focus, .hall-edit .field select:focus, .hall-edit textarea:focus { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 75%, transparent), 0 0 0 4px var(--gold-glow); }
+.hall-edit .field input:focus, .hall-edit .field select:focus, .hall-edit textarea:focus { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 75%, transparent), 0 0 0 4px var(--accent-glow); }
 .hall-edit .field input:disabled { opacity: .6; }
 .hall-edit select, .set-row select {
   appearance: none; -webkit-appearance: none; padding-right: 32px !important;
@@ -376,15 +376,15 @@ canvas.av.fmini { width: 26px; height: 26px; }
 }
 .cp:hover { background: var(--pgh); transform: translateY(-1px); }
 .cp input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
-.cp:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
-.cp.on { background: color-mix(in srgb, var(--gold) 7%, var(--pgh)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 65%, transparent); }
+.cp:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cp.on { background: color-mix(in srgb, var(--accent) 7%, var(--pgh)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 65%, transparent); }
 .cp canvas.av.pick { width: 38px; height: 38px; }
 .cp-t { flex: 1; min-width: 0; }
 .cp b { font-size: 13px; font-weight: 650; }
 .cp small { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cp-check { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: transparent; box-shadow: inset 0 0 0 1.5px var(--ring-hi); transition: background .15s, color .15s; }
 .cp-check .ic { width: 13px; height: 13px; }
-.cp.on .cp-check { background: var(--gold); color: #1a1508; box-shadow: none; }
+.cp.on .cp-check { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 
 .hall-actions { gap: 10px; padding-top: 14px; border-top: 1px solid var(--ring); }
 .settings .hall-actions { border-top: 0; padding-top: 0; min-height: 18px; }
@@ -425,15 +425,15 @@ canvas.av.fmini { width: 26px; height: 26px; }
   background: color-mix(in srgb, var(--bg0) 32%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring-hi);
 }
 [data-theme="day"] .set-row .ctl input[type=number], [data-theme="day"] .set-row .ctl select { background: #fff; }
-.set-row .ctl.vol input[type=range] { width: 150px; accent-color: var(--gold); }
+.set-row .ctl.vol input[type=range] { width: 150px; accent-color: var(--accent); }
 .set-row .ctl .switch { display: block; }
-/* 3D quality (visual round 9): a four-way segmented control with sprite icons; the chosen tier's icon is the gold */
+/* 3D quality (visual round 9): a four-way segmented control with sprite icons; the chosen tier's icon is lavender */
 .set-row.set-quality .ctl { width: auto; }
 .qseg { padding: 3px; }
 .qseg button { height: 30px; padding: 0 12px 0 10px; gap: 6px; font-size: 12.5px; }
 .qseg button svg.ic { width: 15px; height: 15px; transition: color var(--dur); }
-.qseg button.on svg.ic { color: var(--gold); }
-.qseg button:focus-visible { outline: 2px solid color-mix(in srgb, var(--gold) 60%, transparent); outline-offset: 1px; }
+.qseg button.on svg.ic { color: var(--accent); }
+.qseg button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); outline-offset: 1px; }
 #setQualityNow { display: block; font-style: normal; color: var(--soft); }
 #setQualityNow:empty { display: none; }
 .code-chip {
@@ -451,7 +451,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .search-field { position: relative; }
 .search-field .search-ic { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
 #shiftSearch { height: 36px; padding: 6px 14px 6px 36px; border-radius: 999px; font-size: 13px; background: var(--pg); box-shadow: inset 0 0 0 1px var(--ring); }
-#shiftSearch:focus { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 70%, transparent), 0 0 0 4px var(--gold-glow); }
+#shiftSearch:focus { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), 0 0 0 4px var(--accent-glow); }
 #shiftChips { gap: 4px; padding: 3px !important; border-radius: 999px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--ring); }
 #shiftChips .chipb { padding: 5px 13px; border-radius: 999px; background: none; box-shadow: none; font-size: 12.5px; font-weight: 600; color: var(--faint); transition: background .16s, color .16s; }
 #shiftChips .chipb:hover { color: var(--text); }
@@ -466,7 +466,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .sl-empty { padding: 36px 20px; text-align: center; color: var(--faint); font-size: 13px; }
 .srow { gap: 14px; padding: 10px 10px 10px 12px; border-radius: 16px; background: none; box-shadow: none; cursor: pointer; transition: background .15s; }
 .srow:hover { background: var(--pg); }
-.srow:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; background: var(--pg); }
+.srow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--pg); }
 .sl-crew { display: flex; align-items: center; flex: none; width: 98px; padding-left: 11px; }
 .sl-crew canvas.av.hs { width: 30px; height: 30px; margin-left: -10px; --av-ring: var(--panel); }
 .sl-crew em { font-style: normal; font-size: 11px; font-weight: 650; color: var(--faint); margin-left: 5px; font-variant-numeric: tabular-nums; }
@@ -480,14 +480,14 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .srow .sr-meta .wst { margin: 0; font-size: 12px; font-weight: 550; }
 .srow .sr-meta .wst span { font-size: inherit; }
 .srow .sr-meta .sep { width: 3px; height: 3px; border-radius: 50%; background: var(--ring-hi); margin: 0 -2px; }
-.srow .wst.working > i { background: var(--gold); }
+.srow .wst.working > i { background: var(--live); }
 .srow .wst.waiting > i { background: var(--ok); }
 .srow .wst.stopped > i { background: var(--faint); }
 .srow .acts { gap: 2px; align-items: center; }
 .qb { width: 32px; height: 32px; border-radius: 10px; background: none; box-shadow: none; color: var(--faint); display: grid; place-items: center; transition: color .15s, background .15s; text-decoration: none; }
 .qb:hover { background: var(--wash); color: var(--text); }
 .qb .ic { width: 16px; height: 16px; }
-.qb.main:hover, .qb.main:focus-visible { color: var(--gold); background: color-mix(in srgb, var(--gold) 12%, transparent); }
+.qb.main:hover, .qb.main:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .qb.del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .srow .more { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
 .srow:hover .more, .srow:focus-within .more { opacity: 1; }
@@ -561,13 +561,13 @@ canvas.av, canvas.av.fm, canvas.av.big, .wcard canvas.av, .wcard.sel canvas.av, 
   background: radial-gradient(circle at calc(100% - 4.5px) calc(100% - 4.5px), color-mix(in srgb, var(--pip) calc(var(--pip-a) * 100%), transparent) 0 3.6px, transparent 4.1px);
 }
 canvas.av[data-st] { --pip: var(--faint); }
-canvas.av[data-st="working"], canvas.av[data-st="running"] { --pip: var(--gold); }
+canvas.av[data-st="working"], canvas.av[data-st="running"] { --pip: var(--live); }
 :is(.wcard canvas.av.rc, .entry.ret canvas.av.log, .cg canvas.av):is([data-st="working"], [data-st="running"]) { animation: av-breathe 2s ease-in-out infinite; }
 canvas.av[data-st="waiting"], canvas.av[data-st="open"] { --pip: var(--ok); }
 canvas.av[data-st="done"], canvas.av[data-st="completed"] { --pip: var(--ok); } /* the same green as the "done" text beside it */
 canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="interrupted"] { --pip: var(--bad); }
 @keyframes av-breathe { 0%, 100% { --pip-a: 1; } 50% { --pip-a: .35; } }
-/* the selected crew card already wears the one gold ring (its border): the portrait stays as it is */
+/* the selected crew card already wears the one accent ring (its border): the portrait stays as it is */
 
 /* ================= factory icons (visual round 8): sprite icons in the tiles, a small picker in the editor ================= */
 .emo-tile { color: var(--soft); }
@@ -585,13 +585,13 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .icon-pick { position: relative; overflow: hidden; }
 .icon-pick > .fac-tile { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) scale(.74); }
 .icon-pick:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
-.icon-pick:focus-visible, .icon-pick[aria-expanded="true"] { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 75%, transparent), 0 0 0 4px var(--gold-glow); }
+.icon-pick:focus-visible, .icon-pick[aria-expanded="true"] { outline: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 75%, transparent), 0 0 0 4px var(--accent-glow); }
 .icon-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; margin-top: -4px; border-radius: 14px;
   background: color-mix(in srgb, var(--bg0) 22%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring); }
 .icon-menu button { width: 34px; height: 34px; border: 0; border-radius: 10px; display: grid; place-items: center; cursor: pointer; background: transparent; color: var(--soft); transition: background .15s, color .15s; }
 .icon-menu button > svg.ic { width: 20px; height: 20px; }
 .icon-menu button:hover { background: var(--pgh); color: var(--text); }
-.icon-menu button.on { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--gold); }
+.icon-menu button.on { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
 
 /* ================= visual round 10 (WS3): empty Crew panel, factory tiles, Settings rhythm ================= */
 /* empty Crew panel (polish round 2): an illustration, not a loading state. The three sleepers (S stills, eyes shut)
@@ -682,14 +682,14 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
   #btnCopyResult.copy-ans { width: 30px; padding: 0; height: 28px; justify-content: center; }
   #btnCopyResult.copy-ans > span { display: none; }
 }
-/* Export shift link under an answer (merge): one quiet gold text action with the download icon */
-.result-meta .export-link { display: inline-flex; align-items: center; gap: 5px; color: var(--gold); text-decoration: none; font-weight: 600; }
+/* Export shift link under an answer (merge): one quiet lavender text action with the download icon */
+.result-meta .export-link { display: inline-flex; align-items: center; gap: 5px; color: color-mix(in srgb, var(--accent) 70%, var(--text)); text-decoration: none; font-weight: 600; }
 .result-meta .export-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .result-meta .export-link .ic { width: 13px; height: 13px; }
 
 /* ================= crew rail (polish round 2) =================
    At 1366 px wide and below the Crew column is an 84 px rail: the head says Crew, then a column of portraits whose
-   status pip is drawn on the canvas (working gold, done green, failed red). Hovering the rail, a tap (app.js adds
+   status pip is drawn on the canvas (working peach, done green, failed red). Hovering the rail, a tap (app.js adds
    .open), or an open worker or Foreman panel brings the full Crew panel in as an overlay sheet over the floor's right
    edge; the floor panel never changes size. */
 @media (max-width: 1366px) and (min-width: 1101px) {
@@ -704,7 +704,7 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
     & .roster::-webkit-scrollbar { display: none; }
     & .wcard { width: 56px; flex: none; padding: 9px 0 !important; border-radius: 16px; display: grid; place-items: center; background: transparent; box-shadow: none; }
     & .wcard:hover { background: var(--pgh); }
-    & .wcard.sel { background: var(--pgh); box-shadow: inset 0 0 0 1.5px var(--gold); }
+    & .wcard.sel { background: var(--pgh); box-shadow: inset 0 0 0 1.5px var(--accent); }
     & .wcard .row1 { justify-content: center; }
     & .wcard .who, & .wcard .wst, & .wcard .task, & .wcard .now, & .wcard .mini, & .wcard .meta { display: none !important; }
     & .nap { height: auto; margin: 4px 0 0; padding: 10px 0 8px; display: flex; flex-direction: column; align-items: center; gap: 12px; background: none; }
@@ -724,3 +724,53 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
   }
 }
 @keyframes crew-sheet { from { opacity: .6; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+
+/* ================= polish round 3 (WS3): the live card, the fold, the hall editor ================= */
+/* Main terminal live card: under the log while a shift is on screen. The log keeps its content height and scrolls
+   when it is longer than the column; the card takes the rest (never less than 84 px), so there is no dead band. Its
+   blocks spread with the height it gets: the Foreman and the status line at the top, the crew's faces when there is
+   room, the progress strip at the foot. */
+.terminal > .live-card {
+  flex: 1 0 84px; min-height: 84px; margin: 0 14px 12px; padding: 12px 14px 13px; border-radius: 18px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 10px; container: lc / size; overflow: hidden;
+  background:
+    radial-gradient(60% 90% at 10% 100%, color-mix(in srgb, var(--peach) 14%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--lav) 10%, transparent), color-mix(in srgb, var(--lav) 4%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lav) 14%, transparent), var(--sheen);
+  animation: cf-enter var(--pdur) var(--pe) both;
+}
+[data-theme="day"] .terminal > .live-card {
+  background:
+    radial-gradient(60% 90% at 10% 100%, color-mix(in srgb, var(--peach) 12%, transparent), transparent 72%),
+    linear-gradient(180deg, color-mix(in srgb, var(--lav) 8%, #fff), color-mix(in srgb, var(--lav) 3%, #fff));
+}
+.terminal:has(> .live-card:not(.hidden)) > #log { flex: 0 1 auto; padding-bottom: 12px; }
+.lc-head { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.lc-head canvas.av.lc-fm { width: 40px; height: 40px; flex: none; }
+.lc-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+.lc-t b { font-size: var(--fs-m); font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-t span { font-size: var(--fs-s); color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lc-crew { display: flex; flex-wrap: wrap; gap: 4px 2px; align-content: center; min-height: 0; overflow: hidden; }
+.lc-crew:empty { display: none; }
+.lc-w { display: grid; place-items: center; width: 26px; height: 26px; transition: opacity .3s, filter .3s; }
+.lc-w canvas.av.lcw { width: 24px; height: 24px; }
+.lc-w.ok { opacity: .55; filter: saturate(.7); }
+.lc-w.bad { opacity: .55; filter: grayscale(.6); }
+.lc-strip { display: flex; gap: 2px; height: 4px; border-radius: 99px; overflow: hidden; background: var(--wash); flex: none; }
+.lc-strip i { flex: 1; border-radius: 99px; transition: background .4s; background: color-mix(in srgb, var(--lav) 45%, transparent); }
+.lc-strip i.ok { background: var(--ok); opacity: .8; }
+.lc-strip i.bad { background: var(--bad); opacity: .7; }
+.lc-strip i.idle { background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lav) 50%, transparent), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: lc-sweep 2.4s ease-in-out infinite; }
+@keyframes lc-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+/* short card: the faces fold away; tall card: a bigger Foreman and larger faces */
+@container lc (max-height: 118px) { .lc-crew { display: none; } }
+@container lc (min-height: 200px) { .lc-head canvas.av.lc-fm { width: 52px; height: 52px; } .lc-t b { font-size: var(--fs-l); } .lc-w { width: 32px; height: 32px; } .lc-w canvas.av.lcw { width: 30px; height: 30px; } }
+@media (prefers-reduced-motion: reduce) { .lc-strip i.idle { animation: none; } }
+
+/* the log's fold: a soft fade where more is below, never a row cut in half by the edge */
+#log.more-below { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 30px), transparent); }
+
+/* Hiring hall editor: the same opaque surface as the Saved crew cards, so nothing behind the sheet reads through */
+.hall-edit { background: color-mix(in srgb, var(--card) 55%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring), var(--sheen); isolation: isolate; }
+[data-theme="day"] .hall-edit { background: color-mix(in srgb, var(--bg1) 40%, var(--panel)); }
+.hall-card { isolation: isolate; }

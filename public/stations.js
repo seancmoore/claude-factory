@@ -18,6 +18,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { W, H, ROOMS, doorOf } from './sim.js';
+import { roleMaterial } from './interior.js';
 
 const S = 0.01;
 const X = (x) => (x - W / 2) * S;
@@ -44,7 +45,9 @@ const G = {
   box: new THREE.BoxGeometry(1, 1, 1),
   cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
   ball: new THREE.SphereGeometry(1, 12, 9),
-  bead: new THREE.SphereGeometry(1, 8, 5),
+  // the LED and switch lamp beads (1.3 cm, a few pixels) only ever show their front: a flat hexagon facing +z, 0.6
+  // of its scale in front of the door face (6 triangles, was a 64 triangle sphere; polish round 3)
+  bead: new THREE.CircleGeometry(1, 6).translate(0, 0, 0.6),
   ring: new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2),
   disc: new THREE.CircleGeometry(1, 32).rotateX(-Math.PI / 2),
 };
@@ -101,17 +104,33 @@ function loadModels() {
 // add vertex colours; only wood keeps its texture (the models carry UVs for wood, screens and livery only), the others
 // take the plain colour, un-boosted (applyTheme() brightens textured colours to make up for the texture's shade).
 // All of them take the scene's room light (its shader hook is borrowed from a themed material).
+// Polish round 3 (WS4): furniture, furnitureHi, metal, accent and glow are one role material (interior.js
+// roleMaterial: the role index rides in uv.x, glow is its unlit role), so the static models of all five rooms draw
+// as two meshes (roles + wood) and every moving part as one skinned mesh (skinLater). k.mats[role] all point at it;
+// k.role[role] is the index.
 const kits = new WeakMap();
 const THEMED = ['furniture', 'furnitureHi', 'wood', 'metal'];
+const ROLES = ['furniture', 'furnitureHi', 'metal', 'accent', 'glow'];
 function kitOf(s) {
   let k = kits.get(s);
   if (k) return k;
   const ref = s.tm('metal');
-  const lit = (m) => { if (ref.userData.roomLit) { m.onBeforeCompile = ref.onBeforeCompile; m.customProgramCacheKey = ref.customProgramCacheKey; m.userData.roomLit = true; } return m; };
-  k = { lit, frame: -1, mats: {} };
-  for (const key of THEMED) k.mats[key] = lit(new THREE.MeshStandardMaterial({ vertexColors: true }));
-  k.mats.accent = lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }));
-  k.mats.glow = new THREE.MeshBasicMaterial({ vertexColors: true });
+  const lit = (m) => {
+    if (!ref.userData.roomLit) return m;
+    const own = m.onBeforeCompile, ownKey = m.customProgramCacheKey;
+    const roleHook = own !== THREE.Material.prototype.onBeforeCompile ? own : null;
+    m.onBeforeCompile = roleHook ? function (sh, r) { ref.onBeforeCompile.call(this, sh, r); roleHook.call(this, sh, r); } : ref.onBeforeCompile;
+    m.customProgramCacheKey = roleHook ? function () { return ref.customProgramCacheKey.call(this) + '|' + ownKey.call(this); } : ref.customProgramCacheKey;
+    m.userData.roomLit = true;
+    return m;
+  };
+  k = { lit, frame: -1, mats: {}, role: {} };
+  k.mats.wood = lit(new THREE.MeshStandardMaterial({ vertexColors: true }));
+  k.roles = lit(roleMaterial(ROLES.length, 'stations-roles'));
+  ROLES.forEach((key, i) => { k.mats[key] = k.roles; k.role[key] = i; });
+  const R = k.roles.userData.roles;
+  R.rm[k.role.accent].set(0.72, 0);
+  R.unlit[k.role.glow] = 1;
   const tmp = new THREE.Color();
   // once a frame (from the first model mesh drawn): follow the themed materials, which applyTheme() recolours
   k.sync = () => {
@@ -119,12 +138,14 @@ function kitOf(s) {
     if (k.frame === f) return;
     k.frame = f;
     for (const key of THEMED) {
-      const src = s.tm(key), m = k.mats[key], textured = key === 'wood';
+      const src = s.tm(key), textured = key === 'wood';
       tmp.copy(src.color);
       if (!textured && src.map && src.userData.boost) tmp.multiplyScalar(1 / src.userData.boost);
+      if (!textured) { const i = k.role[key]; R.col[i].copy(tmp); R.rm[i].set(src.roughness, src.metalness); continue; }
+      const m = k.mats.wood;
       if (!m.color.equals(tmp)) m.color.copy(tmp);
       m.roughness = src.roughness; m.metalness = src.metalness;
-      if (textured && (src.map !== m.map || src.roughnessMap !== m.roughnessMap)) {
+      if (src.map !== m.map || src.roughnessMap !== m.roughnessMap) {
         m.map = src.map; m.roughnessMap = src.roughnessMap;
         m.needsUpdate = true;
       }
@@ -146,6 +167,7 @@ function takeNode(s, gltf, name, { dyn = false } = {}) {
     if (!o.isMesh) return;
     const role = o.material && o.material.name;
     if (k.mats[role]) o.material = k.mats[role];
+    if (k.role[role] != null) withRole(o.geometry, k.role[role]);
     o.castShadow = !dyn;
     o.receiveShadow = true;
     o.onBeforeRender = k.sync;
@@ -153,6 +175,15 @@ function takeNode(s, gltf, name, { dyn = false } = {}) {
   });
   node.updateMatrixWorld(true);
   return node;
+}
+// The role index in uv.x (the role material's geometry samples no texture). Geometry is shared by every copy of a
+// node, and one geometry always has one role, so writing it once is enough.
+function withRole(g, ri) {
+  if (g.userData.role === ri) return;
+  const n = g.attributes.position.count, uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) uv[i * 2] = ri;
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.userData.role = ri;
 }
 const meshIn = (node) => { let m = null; node.traverse((o) => { if (!m && o.isMesh) m = o; }); return m; };
 function swapIn(s, gltf, fb, names, opts) {
@@ -192,38 +223,6 @@ function bakeGeometry(src, matrix) {
   g.setIndex(src.index ? Array.from(src.index.array) : Array.from({ length: n }, (_, i) => i));
   g.applyMatrix4(matrix);
   return g;
-}
-// Polish round 1 (WS4): identical moving parts (the four pistons, the six parcels on the belts) draw as one
-// InstancedMesh. Each node stays in the scene graph as the animation handle (scene3d.js moves and hides the nodes
-// exactly as before); only its single mesh is taken out, and the instance matrices follow the nodes before each
-// draw (node matrix x the mesh's offset in the node; a hidden node gets a zero scale). Returns false (and changes
-// nothing) unless every node holds exactly one mesh with the first one's geometry and material.
-function instanceNodes(s, parent, nodes) {
-  const meshes = nodes.map((n) => { const list = []; n.traverse((o) => { if (o.isMesh) list.push(o); }); return list.length === 1 && list[0].parent === n ? list[0] : null; });
-  const first = meshes[0];
-  if (!first || meshes.some((m) => !m || m.geometry.attributes.position.count !== first.geometry.attributes.position.count || m.material !== first.material)) return false;
-  const inst = new THREE.InstancedMesh(first.geometry, first.material, nodes.length);
-  inst.name = first.name + '-instances';
-  inst.castShadow = first.castShadow; inst.receiveShadow = first.receiveShadow;
-  inst.frustumCulled = false; // a handful of small parts that move; the culling sphere would go stale
-  inst.userData.dyn = true;
-  const offs = meshes.map((m) => { m.updateMatrix(); return m.matrix.clone(); });
-  const tmp = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0), sync = first.onBeforeRender;
-  const follow = () => {
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      if (!n.visible) { inst.setMatrixAt(i, zero); continue; }
-      n.updateMatrix();
-      inst.setMatrixAt(i, tmp.multiplyMatrices(n.matrix, offs[i]));
-    }
-    inst.instanceMatrix.needsUpdate = true;
-  };
-  inst.onBeforeRender = function (...a) { if (sync) sync.apply(this, a); follow(); };
-  follow();
-  for (const m of meshes) m.parent.remove(m);
-  parent.add(inst);
-  void s;
-  return true;
 }
 function mergeNodes(s, nodes) {
   const world = s.world;
@@ -268,6 +267,86 @@ function mergeNodes(s, nodes) {
   }
   world.add(out);
   s.shadowDirty = Math.max(s.shadowDirty || 0, 3);
+}
+
+// Polish round 3 (WS4): every moving part in a role material (flywheel, pistons, dish, cables, arm links, belt
+// parcels, the truck and its crates) draws as ONE skinned mesh for the whole floor: each part's mesh is baked into
+// it with all its vertices on one bone, and that bone sits where the mesh sat in the node tree. The nodes stay the
+// animation handles (scene3d.js turns, moves and hides them exactly as before); a bone of a hidden node (or one under
+// a hidden node) scales to zero. Meshes in their own materials (tips, beacon, screens, livery, the truck's blob) stay
+// as they are. Like mergeLater, the rooms that load together are gathered one microtask later.
+const pendingSkin = new WeakMap();
+function skinLater(s, nodes) {
+  let list = pendingSkin.get(s);
+  if (!list) {
+    list = [];
+    pendingSkin.set(s, list);
+    Promise.resolve().then(() => { pendingSkin.delete(s); skinNodes(s, list); });
+  }
+  list.push(...nodes);
+}
+class PartBone extends THREE.Bone {
+  constructor(base) { super(); this.base = base; }
+  updateMatrixWorld(force) {
+    let vis = true;
+    for (let q = this.parent; q; q = q.parent) if (!q.visible) { vis = false; break; }
+    if (vis) this.scale.copy(this.base); else this.scale.setScalar(0);
+    super.updateMatrixWorld(force);
+  }
+}
+function skinNodes(s, nodes) {
+  const world = s.world, k = kitOf(s);
+  if (!world) return;
+  const meshes = [];
+  for (const node of nodes) {
+    if (!node.parent) continue; // the floor was rebuilt meanwhile
+    node.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.material === k.roles) meshes.push(o); });
+  }
+  if (!meshes.length) return;
+  const sk = new THREE.SkinnedMesh(new THREE.BufferGeometry(), k.roles);
+  sk.name = 'stations-moving';
+  world.add(sk);
+  world.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(sk.matrixWorld).invert(), rel = new THREE.Matrix4();
+  const bones = [], parts = [];
+  for (const m of meshes) {
+    const b = new PartBone(m.scale.clone());
+    b.position.copy(m.position); b.quaternion.copy(m.quaternion); b.scale.copy(m.scale);
+    m.parent.add(b);
+    b.updateMatrixWorld(true);
+    parts.push(bakeGeometry(m.geometry, rel.multiplyMatrices(inv, m.matrixWorld)));
+    bones.push(b);
+    m.parent.remove(m);
+  }
+  let nv = 0, ni = 0;
+  for (const g of parts) { nv += g.attributes.position.count; ni += g.index.count; }
+  const geo = sk.geometry, pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+  const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let vo = 0, io = 0;
+  parts.forEach((g, bi) => {
+    const a = g.attributes, n = a.position.count;
+    pos.set(a.position.array, vo * 3); nor.set(a.normal.array, vo * 3); uv.set(a.uv.array, vo * 2);
+    if (a.color) col.set(a.color.array, vo * 3); else col.fill(1, vo * 3, (vo + n) * 3);
+    for (let i = 0; i < n; i++) { si[(vo + i) * 4] = bi; sw[(vo + i) * 4] = 1; }
+    const ix = g.index.array;
+    for (let i = 0; i < ix.length; i++) idx[io + i] = ix[i] + vo;
+    vo += n; io += ix.length;
+    g.dispose();
+  });
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeBoundingSphere();
+  sk.bind(new THREE.Skeleton(bones), sk.matrixWorld);
+  sk.castShadow = false; sk.receiveShadow = true;
+  sk.frustumCulled = false; // parts move about the whole floor; the bind-pose sphere would go stale
+  sk.userData.dyn = true;
+  sk.onBeforeRender = k.sync;
+  s.stationsSkin = sk;
 }
 
 // =====================================================================================================
@@ -321,7 +400,7 @@ export function buildEngine(s) {
     P.engine_flywheel.rotation.x = s.flywheel.rotation.x;
     s.flywheel = P.engine_flywheel;
     s.pistons.splice(0, s.pistons.length, ...[0, 1, 2, 3].map((i) => P['engine_piston_' + i]));
-    instanceNodes(s, g, s.pistons);
+    skinLater(s, [P.engine_flywheel, ...s.pistons]);
     mergeLater(s, P.engine);
     done(s, fb);
   });
@@ -423,6 +502,7 @@ export function buildRadio(s) {
     s.anim.mastLight = beacon;
     // the waves leave from the dish face
     for (const w of s.waves) w.position.y = 0.86;
+    skinLater(s, [P.radio_dish]);
     mergeLater(s, P.radio);
     done(s, fb);
   });
@@ -474,6 +554,7 @@ export function buildSwitchboard(s) {
     const g = group(s, 'switch-models');
     for (const n of names) g.add(P[n]);
     s.cables.splice(0, s.cables.length, ...cables.map((n) => P[n]));
+    skinLater(s, s.cables);
     mergeLater(s, P.switch);
     done(s, fb);
   });
@@ -542,7 +623,7 @@ export function buildAssembly(s) {
       g.add(b);
       return b;
     });
-    instanceNodes(s, g, s.beltBoxes);
+    skinLater(s, [P.arm_0, P.arm_1, ...s.beltBoxes]);
     mergeLater(s, P.assembly);
     done(s, fb);
   });
@@ -600,6 +681,7 @@ export function buildDock(s) {
     crates.forEach((c, i) => { c.visible = s.truckCrates[i].visible; });
     s.truckG = t;
     s.truckCrates = crates;
+    skinLater(s, [t]);
     mergeLater(s, P.dock);
     done(s, fb);
   });

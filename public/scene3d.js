@@ -6,7 +6,7 @@
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
 import { buildAxo, setCarry, studioEnvironment, AXO_LOOK } from './axo3d.js';
-import { createAnim, animateWorker, animateForeman, dressCrew } from './axoanim.js';
+import { createAnim, animateWorker, animateForeman, dressCrew, OPEN_HEADING } from './axoanim.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import * as TX from './textures.js';
 import * as DE from './decor.js';
@@ -55,6 +55,8 @@ const SHELL = { w: W * S + 0.16, d: H * S + 0.16, dock: [Z(460), Z(606)], door: 
 // block view: where the painted horizon sits on screen, as a fraction of the panel height below its top edge (narrow
 // panels stack their controls in two rows, so the sky starts lower there)
 const BLOCK_HORIZON = 0.18, BLOCK_HORIZON_NARROW = 0.22;
+// block view tilt from vertical searched by fit(): 0.733 to 0.908 rad = 48 to 38 degrees above the ground (polish round 3)
+const BLOCK_PHI = [0.733, 0.908];
 // a pointer-up counts as a click only within this much movement (px) and time (ms) of its pointer-down
 const CLICK_SLOP = 5, CLICK_MS = 250;
 const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
@@ -63,14 +65,24 @@ const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
 const ROOMS_X0 = 50, ROOMS_X1 = 1750, FIT_TOP = 86, FIT_TOP_NARROW = 128;
 // Hero framing: HERO_TOP (x 0.8) is the least share of the panel height kept free above the building for the street;
 // HERO_FOLLOW drives heroSlide() (spring rate, dead band and edge in m), which only has work on a fit that crops.
-const HERO_THETA = 0.56, HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1, dead: 0.35, edge: 0.25 };
+// polish round 3: the yaw is 22 degrees off axis (was 32), the same fixed heading axoanim turns still workers toward
+const HERO_THETA = OPEN_HEADING ?? 0.38, HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1, dead: 0.35, edge: 0.25 };
 // Polish round 2 (WS2): the fit is a composed diorama of the WHOLE building at a 32 degree yaw (HERO_THETA), so the
 // 1.7:1 slab's screen box comes close to the squarish floor panel. Every outer wall corner (floor and wall top) and
 // every room label (measured chip, at the scale the overlay will draw it) sits FIT_MARGIN px inside the panel, under
 // the top controls. The canvas edge is feathered over FIT_MARGIN px in overlay.css, so the street fades into the panel.
 const FIT_MARGIN = 24;
 // tilt from vertical: 0.61 rad (55 degrees above the floor) on a squarish panel, down to 0.72 (49 degrees) on a wide one
-const heroPhi = (aspect) => Math.max(0.61, Math.min(0.72, 0.61 + (aspect - 1) * 0.25));
+// polish round 3: 0.66 rad (52 degrees above the floor) on a squarish panel down to 0.74 (48 degrees) on a wide one
+const heroPhi = (aspect) => Math.max(0.66, Math.min(0.74, 0.66 + (aspect - 1) * 0.3));
+// Polish round 3: a tighter hero fit. At a 22 degree yaw the 1.7:1 slab is much wider than the squarish floor panel, so
+// the whole-building fit left half the panel to the park. Now the slab's two short ends may run past the panel's
+// sides by up to FIT_CROP m (the outer rooms' far walls; every room label's anchor still sits inside the panel, the
+// layout nudges its chip in), less on wider panels, which need it less. FIT_LABEL_K is the share of each room
+// label's chip the fit itself keeps inside.
+const fitCrop = (aspect) => Math.max(1.2, Math.min(3.5, 3.5 - (aspect - 1.05) * 9));
+const FIT_LABEL_K = 0;
+const CREW_K = 1.08; // floor crew display scale on top of axoanim's FLOOR_SCALE (polish round 3)
 const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
 // close-up camera (closeTilt): the tilt from vertical reached CLOSE_ZOOM x closer than the fit (0.87 rad = 50 degrees
 // from vertical, 40 degrees above the floor)
@@ -2174,11 +2186,13 @@ export class Scene3D {
   // The points the floor fit must keep inside the panel (polish round 2): [x, y, z, left, right, up, down] in world
   // metres plus the screen px each one reaches beyond its point (a room label's chip). The perimeter wall's four outer
   // corners at the floor and at its cap, the room walls' corners, and every room label at its overlay anchor.
-  fitPoints(l) {
+  fitPoints(l, crop = 0) {
     const pts = [], e = 0.06;
-    for (const x of [-15, W + 15]) for (const y of [-15, H + 15]) for (const h of [0, 0.4]) pts.push([l.x + X(x) + (x < 0 ? -e : e), h, l.z + Z(y) + (y < 0 ? -e : e), 0, 0, 0, 0]);
-    for (const x of [ROOMS_X0, ROOMS_X1]) for (const y of [30, 1010]) pts.push([l.x + X(x), WALL_H, l.z + Z(y), 0, 0, 0, 0]);
-    const up = Math.max(1, Math.min(1.5, this.ch / 760)), sc = 0.9 * up; // about the overlay's tagScale at the fit
+    // crop (m): how far the perimeter's outer corners may run past the panel edge (pulled in toward the rooms)
+    for (const x of [-15, W + 15]) for (const y of [-15, H + 15]) for (const h of [0, 0.4]) pts.push([l.x + X(x) + (x < 0 ? -e + crop : e - crop), h, l.z + Z(y) + (y < 0 ? -e + crop * 0.4 : e - crop * 0.4), 0, 0, 0, 0]);
+    const rc = Math.max(0, crop - 0.65);
+    for (const x of [ROOMS_X0, ROOMS_X1]) for (const y of [30, 1010]) pts.push([l.x + X(x) + (x < W / 2 ? rc : -rc), WALL_H, l.z + Z(y), 0, 0, 0, 0]);
+    const up = Math.max(1, Math.min(1.5, this.ch / 760)), sc = 0.9 * up * ((this.tune && this.tune.labelK) ?? FIT_LABEL_K); // about the overlay's tagScale at the fit
     for (const key of Object.keys(ROOMS)) {
       const r = ROOMS[key], L = this.labelEls && this.labelEls[key];
       let [w, h] = L && this.meas ? this.elSize(L.el) : [0, 0];
@@ -2237,12 +2251,18 @@ export class Scene3D {
     if (this.blockView) {
       const B = BLOCK, top = this.shells[0].height;
       const pts = [[B.x0, 0, B.z0], [B.x1, 0, B.z0], [B.x0, 0, B.z1], [B.x1, 0, B.z1], [B.x0, top, B.z0], [B.x1, top, B.z0]];
+      // polish round 3: the bottom edge shows the lamp-lit lane south of the block in full (its far kerb), never a
+      // row of roofs cut in half
+      const lz = this.city && this.city.laneZ;
+      if (lz > B.z1) pts.push([B.x0 + 4, 0, lz + 0.95], [B.x1 - 4, 0, lz + 0.95]);
       // A tilt-shift photo of a model town: the block fills the width at the bottom and the top of the panel shows
       // the horizon (the painted backdrop's, see skyline.js) with sky above it. Search the tilt that puts the
       // horizon BLOCK_HORIZON below the top edge, the block keeping its full width.
       const sky = this.city.skyline, v = this.tmpV2;
       let best = null;
-      for (let phi = 0.8; phi <= 1.2001; phi += 0.02) {
+      // polish round 3: 38 to 48 degrees above the ground (BLOCK_PHI), so the shells show their facades and the roofs
+      // read as toy dioramas, never near top-down
+      for (let phi = BLOCK_PHI[0]; phi <= BLOCK_PHI[1] + 1e-4; phi += 0.01) {
         const p = this.frame(pts, { l: -0.95, r: 0.95, b: -0.93, t: 0.5 }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
         const hy = v.set(p.target.x, sky.horizon, -sky.radius).project(this.fitCam).y;
         const err = Math.abs(hy - (1 - 2 * (this.cw <= NARROW_PANEL ? BLOCK_HORIZON_NARROW : BLOCK_HORIZON)));
@@ -2254,12 +2274,14 @@ export class Scene3D {
       // Diorama framing (polish round 2; round 8 filled the height and cropped the outer rooms): the WHOLE building,
       // every outer wall corner and room label FIT_MARGIN px inside the panel and under the top controls, at a 32
       // degree yaw and 49 to 55 degrees above the floor. The panel size is read live (resize refits).
-      const phi = heroPhi(aspect), theta = HERO_THETA;
+      const T = this.tune || {};
+      const phi = T.phi ?? heroPhi(aspect), theta = T.theta ?? HERO_THETA;
       const l = LOTS[this.focus];
       const narrow = this.cw <= NARROW_PANEL;
-      const topPx = Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP * 0.8);
-      const box = { l: FIT_MARGIN, r: this.cw - FIT_MARGIN, t: topPx, b: this.ch - FIT_MARGIN };
-      pose = this.frameDiorama(this.fitPoints(l), box, new THREE.Vector3(l.x + X(W / 2), 0, l.z), phi, theta);
+      const topPx = T.top ?? Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP * 0.8);
+      const mg = T.margin ?? FIT_MARGIN;
+      const box = { l: mg, r: this.cw - mg, t: topPx, b: this.ch - mg };
+      pose = this.frameDiorama(this.fitPoints(l, T.crop ?? fitCrop(aspect)), box, new THREE.Vector3(l.x + X(W / 2), 0, l.z), phi, theta);
       this.fitR = pose.r;
       this.fitPhi = pose.phi;
       this.userTilt = false;
@@ -2514,7 +2536,16 @@ export class Scene3D {
     for (const ev of ['pointerdown', 'wheel', 'keydown']) window.addEventListener(ev, skip, { capture: true, passive: true });
     this.updateArrival();
   }
+  // Polish round 3: compile every material in the scene (the floor, the city in its block set, the closed shells, the
+  // crew) while the arrival flies, through KHR_parallel_shader_compile where there is one, so the first switch to
+  // the block or another building never stalls on a shader compile. Once a page; a failure is only a slower switch.
+  prewarm() {
+    if (this.prewarmed || !this.renderer.compileAsync) return;
+    this.prewarmed = true;
+    try { const p = this.renderer.compileAsync(this.scene, this.camera); if (p && p.catch) p.catch(() => {}); } catch (e) { /* first switch compiles instead */ }
+  }
   startArrival() {
+    this.prewarm();
     this.arrivalPending = 0;
     const a = this.arrival, c = this.cam, now = performance.now();
     if (!a) return;
@@ -2537,6 +2568,7 @@ export class Scene3D {
     const a = this.arrival;
     if (this.arrivalSkip) { for (const ev of ['pointerdown', 'wheel', 'keydown']) window.removeEventListener(ev, this.arrivalSkip, { capture: true }); this.arrivalSkip = null; }
     this.arrivalPending = 0;
+    if (!this.prewarmed) setTimeout(() => this.prewarm(), 0);
     if (!a) return;
     this.arrival = null;
     this.warmK = 1;
@@ -2606,7 +2638,9 @@ export class Scene3D {
     this.camera.position.set(c.target.x + c.r * sp * Math.sin(c.theta), c.target.y + c.r * cp, c.target.z + c.r * sp * Math.cos(c.theta));
     this.camera.lookAt(c.target);
     // characters get a little bigger when the camera is far away so they stay readable
-    this.charScale = 1; // the crew is the same size at every zoom, so each worker fits the floor footprint (FOOT in sim.js)
+    // the crew is the same size at every zoom (polish round 3: CREW_K, 1.08, with the smaller floor hats; display only,
+    // FOOT and every spot in sim.js are unchanged)
+    this.charScale = CREW_K;
   }
   // One step of a critically damped spring (exact solution, stable for any dt): o[k] toward target, velocity in o[kv].
   spring(o, k, kv, target, w, dt) {
@@ -3140,7 +3174,7 @@ export class Scene3D {
     if (!v.popped && w.state !== 'hidden') {
       v.popped = true;
       if (!w.parent) {
-        FX.popConfetti(this.bits, this.sparks, X(LOBBY_GATE.x - 46), 0.42, Z(LOBBY_GATE.y), 8);
+        FX.popConfetti(this.bits, this.sparks, X(LOBBY_GATE.x - 46), 0.42, Z(LOBBY_GATE.y), 8, FX.DOOR_RING ? FX.DOOR_RING.color : undefined, FX.DOOR_RING ? FX.DOOR_RING.alpha : undefined);
         if (FX.doorSpill) FX.doorSpill(this.sparks, X(LOBBY_GATE.x - 40), 0.3, Z(LOBBY_GATE.y));
       }
     }
@@ -3252,8 +3286,12 @@ export class Scene3D {
       const pad = el.lshown ? 1 : 4;
       const offs = it.offs;
       let oi = -1;
-      if (it.force) oi = 0;
-      else {
+      if (it.force) {
+        // polish round 3: a forced chip (the selected worker's bubble) still steps aside for anything placed before it
+        // (room labels) when one of its nudges is free; only with none free does it take its home spot
+        oi = 0;
+        for (let i = 0; i < offs.length; i++) { const x0 = it.x + offs[i][0], y0 = it.y + offs[i][1]; if (!hit(x0, y0, x0 + it.w, y0 + it.h, 2)) { oi = i; break; } }
+      } else {
         // keep last frame's nudge while it still fits and the home spot is still taken: chips do not hop about
         const prev = el.loff;
         // a chip that would run off the panel is hidden, never clipped
@@ -3402,6 +3440,8 @@ export class Scene3D {
     for (const el of this.mergeEls.values()) el.remove();
     this.mergeEls.clear();
     if (this.crowdEls) { for (const el of this.crowdEls.values()) el.remove(); this.crowdEls.clear(); }
+    // the folded name-tag chips ("Juno, Kit +1") too: one was left floating over the park in the block view
+    if (this.foldEls) { for (const el of this.foldEls.keys()) el.remove(); this.foldEls.clear(); }
     this.dropFloaterEls();
   }
   // Rooms with CROWD_MIN or more workers standing in them: room -> { ws: [workers], feet: [x, y, ...] } (feet filled
@@ -3473,12 +3513,14 @@ export class Scene3D {
       if (document.fonts && !this.fontHook) { this.fontHook = true; document.fonts.addEventListener('loadingdone', () => { if (this.sizeCache) this.sizeCache.clear(); this.sizeEpoch++; }); }
     }
     this.ovN = 0;
+    this.ovFrame = (this.ovFrame | 0) + 1;
     OV_NOW = performance.now() / 1000;
     const dist = this.cam.r;
     const up = Math.max(1, Math.min(1.5, this.ch / 760));
     this.renderShellLabels(Math.max(0.85, Math.min(1.15, 30 / dist)) * up);
     // the floor's own labels wait until its lid is most of the way off (and go first when it closes)
-    if (!this.floor.visible || this.lift[this.shown] < 0.6) {
+    // polish round 3: and all of them (crew chips too) go the moment the camera heads out to the block
+    if (!this.floor.visible || this.lift[this.shown] < 0.6 || this.blockView) {
       if (!this.overlayOff) { this.overlayOff = true; this.hideFloorOverlay(); }
       this.layoutOverlay();
       return;
@@ -3502,7 +3544,9 @@ export class Scene3D {
       const open = this.hoverRoom === key;
       if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); L.el.mk = (L.el.mk | 0) + 1; }
       const [w, h] = this.elSize(L.el);
-      this.ovItem(L.el, Math.round(p[0] - (w * tagScale) / 2), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 6.6e6 : 6e6) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
+      // polish round 3: room labels outrank every chip on the floor (the Foreman's plate, the selected worker's chip and
+      // bubble included), so a room never loses its name; pills move up and away or wait
+      this.ovItem(L.el, Math.round(p[0] - (w * tagScale) / 2), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 1.06e7 : 1e7) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
     }
     // the Foreman: his bubble always shows; his name plate fades while someone stands at the inbox in front of the
     // desk, so it never covers their head
@@ -3537,7 +3581,12 @@ export class Scene3D {
       // worker whose model is not drawn or whose whole body a wall hides gets no tag (no name over an empty desk,
       // none showing through a wall)
       const rs = Math.max(0.6, v.parts.root.scale.y || 1);
-      const show = !w.gone && w.state !== 'hidden' && v.parts.root.visible && !this.tagHidden(w, rs);
+      // polish round 3: honest pills. The share of the head the walls hide (occludedFrac, re-tested every third frame,
+      // each worker on its own phase); over OCC_HIDE the worker gets no chip and no bubble
+      const live = !w.gone && w.state !== 'hidden' && v.parts.root.visible;
+      if (live && (v.occT == null || (this.ovFrame + v.occPh) % 3 === 0 || this.cam.flight)) { v.occ = this.occludedFrac(w, rs); v.occT = 1; }
+      if (v.occPh == null) v.occPh = hashStr(w.id) % 3;
+      const show = live && !(v.occ > OCC_HIDE);
       const feet = show && this.proj(X(w.x), 0, Z(w.y));
       const head = show && this.proj(X(w.x), (0.62 * rs + 0.05) * k, Z(w.y));
       if (!feet || !head) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
@@ -3683,6 +3732,66 @@ export class Scene3D {
     for (const el of floatEls) if (el.mark !== mark) { el.remove(); floatEls.delete(el); }
   }
 
+  // How much of a worker's head the room walls hide from the camera (polish round 3): five points over the head
+  // (centre, both sides along the camera's right axis, crown, chin) raycast against the wall boxes; 0 to 1.
+  occludedFrac(w, rs) {
+    const boxes = this.wallBoxes;
+    if (!boxes || !boxes.length) return 0;
+    const ray = this.occRay || (this.occRay = new THREE.Ray()), o = this.tmpOccO || (this.tmpOccO = new THREE.Vector3()), q = this.tmpOccQ || (this.tmpOccQ = new THREE.Vector3()), hit = this.tmpOccH || (this.tmpOccH = new THREE.Vector3());
+    const rt = this.tmpOccR || (this.tmpOccR = new THREE.Vector3());
+    o.copy(this.camera.position); o.x -= this.ox; o.z -= this.oz;
+    rt.setFromMatrixColumn(this.camera.matrixWorld, 0); rt.y = 0; rt.normalize();
+    const x = X(w.x), z = Z(w.y), k = this.charScale, hc = 0.45 * rs * k, hr = 0.12 * rs * k;
+    let blocked = 0;
+    for (let i = 0; i < 5; i++) {
+      const lat = i === 1 ? -hr : i === 2 ? hr : 0, y = i === 3 ? hc + hr : i === 4 ? hc - hr : hc;
+      q.set(x + rt.x * lat, y, z + rt.z * lat).sub(o);
+      const len = q.length();
+      ray.set(o, q.multiplyScalar(1 / len));
+      for (const b of boxes) { if (b.containsPoint(o)) continue; if (ray.intersectBox(b, hit) && hit.distanceTo(o) < len - 0.06) { blocked++; break; } }
+    }
+    return blocked / 5;
+  }
+  // Numbers for acceptance checks (polish round 3): every drawn worker on the open floor with its standing height in
+  // screen px (feet to the top of the skinned model, hat excluded), how squarely it faces the camera on the ground
+  // plane (1 = straight at it), and the share of its head a wall hides.
+  crewProbe() {
+    const out = [], c = this.camera.position, box = this.tmpProbeB || (this.tmpProbeB = new THREE.Box3()), v = new THREE.Vector3();
+    this.floor.updateMatrixWorld(true);
+    for (const w of this.workers.values()) {
+      const vis = this.vis.get(w.id);
+      if (!vis || w.gone || w.state === 'hidden' || !vis.parts.root.visible) continue;
+      const P = vis.parts;
+      box.makeEmpty();
+      P.root.traverse((o) => { if (o.isSkinnedMesh && o.visible) { o.computeBoundingBox(); const b = o.boundingBox.clone().applyMatrix4(o.matrixWorld); box.union(b); } });
+      if (box.isEmpty()) box.setFromObject(P.root);
+      const wp = P.root.getWorldPosition(new THREE.Vector3());
+      const a = v.set(wp.x, box.min.y, wp.z).project(this.camera).y, b = v.set(wp.x, box.max.y, wp.z).project(this.camera).y;
+      const px = Math.abs(b - a) / 2 * this.ch;
+      const yaw = P.root.rotation.y + (P.head ? P.head.rotation.y : 0);
+      const dx = c.x - wp.x, dz = c.z - wp.z, dl = Math.hypot(dx, dz) || 1;
+      const sp = v.set(wp.x, 0, wp.z).project(this.camera);
+      out.push({ id: w.id, name: w.name, px: +px.toFixed(1), facingDot: +((Math.sin(yaw) * dx + Math.cos(yaw) * dz) / dl).toFixed(2), occludedFrac: this.occludedFrac(w, Math.max(0.6, P.root.scale.y || 1)), tag: vis.tag.lmode === 'full', walking: !!w.path.length, x: Math.round((sp.x + 1) / 2 * this.cw), y: Math.round((1 - sp.y) / 2 * this.ch) });
+    }
+    const hs = out.map((o) => o.px).sort((p, q) => p - q);
+    return { n: out.length, median: hs.length ? hs[hs.length >> 1] : 0, facing: out.filter((o) => o.facingDot > 0.35).length, crew: out };
+  }
+  // Share of the canvas the focused floor's base slab covers (polish round 3 fit check), clipped to the panel.
+  slabProbe() {
+    const l = LOTS[this.focus], v = this.tmpV;
+    let poly = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => { v.set(l.x + sx * LOT_HALF.x, 0, l.z + sz * LOT_HALF.z).project(this.camera); return [(v.x + 1) / 2 * this.cw, (1 - v.y) / 2 * this.ch]; });
+    const clip = (P, inside, cut) => { const o = []; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length], ia = inside(a), ib = inside(b); if (ia) o.push(a); if (ia !== ib) o.push(cut(a, b)); } return o; };
+    const lerpAt = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const W0 = this.cw, H0 = this.ch;
+    poly = clip(poly, (p) => p[0] >= 0, (a, b) => lerpAt(a, b, (0 - a[0]) / (b[0] - a[0])));
+    poly = clip(poly, (p) => p[0] <= W0, (a, b) => lerpAt(a, b, (W0 - a[0]) / (b[0] - a[0])));
+    poly = clip(poly, (p) => p[1] >= 0, (a, b) => lerpAt(a, b, (0 - a[1]) / (b[1] - a[1])));
+    poly = clip(poly, (p) => p[1] <= H0, (a, b) => lerpAt(a, b, (H0 - a[1]) / (b[1] - a[1])));
+    let A = 0;
+    for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; A += a[0] * b[1] - b[0] * a[1]; }
+    const c = this.cam;
+    return { frac: +(Math.abs(A) / 2 / (W0 * H0)).toFixed(3), cw: W0, ch: H0, theta: +c.theta.toFixed(3), phi: +c.phi.toFixed(3), elevDeg: +(90 - c.phi * 180 / Math.PI).toFixed(1), r: +c.r.toFixed(2) };
+  }
   // A wall between the camera and the whole worker (its head top and its middle): the tag hides (polish round 2).
   tagHidden(w, rs) {
     const boxes = this.wallBoxes;
@@ -3794,7 +3903,7 @@ export class Scene3D {
 }
 
 // layout nudges [dx, dy] in px, tried in order (the first one is home)
-const OFF_UP = [[0, 0], [-14, 0], [14, 0], [0, -8], [-28, 0], [28, 0], [-14, -8], [14, -8], [0, -16], [-24, -16], [24, -16]];
+const OFF_UP = [[0, 0], [-14, 0], [14, 0], [0, -8], [-28, 0], [28, 0], [-14, -8], [14, -8], [0, -16], [-24, -16], [24, -16], [0, -26], [-30, -26], [30, -26]];
 const OFF_DOWN = [[0, 0], [0, 6], [-12, 4], [12, 4], [0, 12], [0, 18]];
 const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 0], [66, 0], [0, -16], [-30, -16], [30, -16], [-90, 0], [90, 0], [0, 8]];
 // a merged bubble sits over a crowd, often right on the room's label: it may climb a little higher
@@ -3804,6 +3913,8 @@ const OFF_FLOAT = [[0, 0], [0, -10], [-16, -6], [16, -6]];
 const FLOAT_LIFE = 0.9; // s a floater chip shows (polish round 2; the sim keeps them 1.6 s)
 const BUBBLE_SIDE = 18; // px of a bubble left of its head point: the rest runs right, the tail sits near the left end
 const SHOW_DELAY = 0.7; // s a chip's place must stay free before it comes back
+const OCC_HIDE = 0.6; // a worker whose head is more than this share hidden by walls gets no chip (polish round 3)
+const hashStr = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
 const ENTER_S = 0.16; // chip entrance (scale from 0.9 plus fade)
 const BUBBLE_RISE = 3; // px a new speech bubble rises into place
 const HIDE_AFTER = 0.22; // s after a chip fades to 0 before it is made visibility: hidden (the fade runs meanwhile)

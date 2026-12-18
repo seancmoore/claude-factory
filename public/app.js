@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
 import { Scene2D } from './scene2d.js';
-import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits } from './portrait.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits } from './portrait.js';
 import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
@@ -1021,8 +1021,17 @@ function ticker(text, color) {
   t.prepend(el);
   // three lines at most: a fourth, hidden but not yet faded line kept the empty "Live feed" card on screen
   while (t.children.length > 3) t.lastChild.remove();
-  setTimeout(() => el.classList.add('fade'), 5200);
-  setTimeout(() => el.remove(), 6000);
+  syncTicker();
+  setTimeout(() => { el.classList.add('fade'); syncTicker(); }, 5200);
+  setTimeout(() => { el.remove(); syncTicker(); }, 5600);
+}
+// The card is sized to its live rows (polish round 3): a row on its way out folds away, and a card with one row left
+// is a single-line pill ("Live feed · Pip · Reading x").
+function syncTicker() {
+  const t = $('ticker');
+  const n = t.querySelectorAll(':scope > .tick:not(.fade)').length;
+  t.classList.toggle('one', n === 1);
+  t.classList.toggle('none', n === 0);
 }
 
 // ---------- tooltip ----------
@@ -1084,9 +1093,60 @@ function renderPanels() {
   document.title = (n ? `● ${n} live · ` : '') + 'Claude Factory';
   $('empty').classList.toggle('hidden', !!S.meta);
   $('welcome').classList.toggle('hidden', !!S.meta || !!$('log').firstElementChild);
+  renderLiveCard(working, st);
+  updateFold();
   renderLiveTabs();
   renderBuildings();
 }
+
+// The Main terminal's live card (polish round 3): while a shift is on screen it sits under the log and takes whatever
+// height the log does not use, so the column never shows a dead band. The Foreman (M), what he is doing, the crew on
+// the floor (faces, done ones dimmed) when there is room, and a thin strip with one segment per worker.
+const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);
+const prewarmed = new Set();
+function renderLiveCard(working, st) {
+  const card = $('liveCard');
+  const show = !!S.meta && $('welcome').classList.contains('hidden');
+  if (card.classList.contains('hidden') === show) { card.classList.toggle('hidden', !show); if (show) paintAvatars(card.querySelector('.lc-head')); }
+  if (!show) return;
+  const n = S.order.length, done = n - working;
+  const failed = S.order.filter((id) => BAD_ST.has(S.workers.get(id).status)).length;
+  const m = S.meta;
+  let title;
+  if (S.mode === 'replay') title = n ? `Replaying ${n} ${n === 1 ? 'worker' : 'workers'}` : 'Replaying the shift';
+  else if (S.ended) title = m.status === 'done' ? 'Shift complete' : m.status === 'stopped' ? 'Shift stopped' : 'Shift ended';
+  else if (S.paused) title = 'Paused for the usage limit';
+  else if (m.status === 'waiting') title = 'Waiting for your next order';
+  else if (!n) title = 'Planning the order';
+  else if (working) title = `Directing ${working} ${working === 1 ? 'worker' : 'workers'}`;
+  else title = 'Writing the answer';
+  const bits = [];
+  if (working && (S.ended || S.mode === 'replay' || n)) bits.push(`${working} working`);
+  if (done - failed > 0) bits.push(`${done - failed} done`);
+  if (failed) bits.push(`${failed} stopped`);
+  bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
+  if ($('lcTitle').textContent !== title) $('lcTitle').textContent = title;
+  const sub = bits.join(' · ');
+  if ($('lcSub').textContent !== sub) $('lcSub').textContent = sub;
+  // done workers go first in the strip, so it fills from the left like a progress bar
+  const ws = S.order.map((id) => S.workers.get(id));
+  const seg = (w) => (BAD_ST.has(w.status) ? 'bad' : w.status === 'working' ? 'run' : 'ok');
+  const order = [...ws].sort((a, b) => ['ok', 'bad', 'run'].indexOf(seg(a)) - ['ok', 'bad', 'run'].indexOf(seg(b)));
+  setHTML($('lcStrip'), n ? order.map((w) => `<i class="${seg(w)}"></i>`).join('') : '<i class="idle"></i>');
+  if (setHTML($('lcCrew'), ws.slice(0, 24).map((w) => `<span class="lc-w ${seg(w)}" title="${esc(w.name)}: ${esc(w.status)}"><canvas class="av lcw" ${avAttrs(w)}></canvas></span>`).join(''))) paintAvatars($('lcCrew'));
+  // the worker panel's banner (L, bare) of everyone on the crew, rendered in idle time before anyone opens it
+  const want = [];
+  for (const w of ws) { const k = w.morph + '|' + hatOf(w); if (!prewarmed.has(k)) { prewarmed.add(k); want.push({ morph: w.morph, hat: hatOf(w), face: 'focus', bare: true, size: 120 }); } }
+  if (want.length) prewarmPortraits(want);
+}
+
+// A soft fade at the log's lower edge while more is below (never a row cut in half at the fold).
+function updateFold() {
+  const log = $('log');
+  const more = log.scrollHeight - log.scrollTop - log.clientHeight > 4;
+  if (log.classList.contains('more-below') !== more) log.classList.toggle('more-below', more);
+}
+$('log').addEventListener('scroll', updateFold, { passive: true });
 
 // The building switch: one chip per building (status light, shift, how many are on its floor) and the block
 // view. Shown over both the 3D floor and the blueprint.
@@ -1120,6 +1180,7 @@ $('bldgBar').addEventListener('click', (e) => {
   if (!b) return;
   if (b.dataset.block != null) { if (S.block) focusBuilding(S.focus); else showBlock(); }
   else openBuilding(+b.dataset.b);
+  if (e.detail > 0) b.blur(); // the chips are rebuilt anyway; a mouse click leaves no focus ring
 });
 // Crews walk in and out between events, so the chip counts get their own slow tick.
 setInterval(() => { if (!document.hidden) renderBuildings(); }, 500);
@@ -1221,7 +1282,7 @@ const CREW_GHOSTS = `<div class="nap" aria-hidden="true"><span class="nap-rug"><
 // Crew pictures are trading-card portraits of the 3D model (portrait.js: one shared renderer, cached, queued);
 // it falls back to the 2D drawing without WebGL. A canvas.av carries its look in data attributes: morph, hat,
 // st (worker status: picks the face and the done/failed pip) and fm (the Foreman's suit and headset).
-const AV_SIZE = { gs: 38, wl: 76, 'hero-fm': 120, ft: 24, hero: 96, big: 56, rc: 40, log: 32, hs: 26, stack: 26, fmini: 26, tpl: 72, pick: 38 };
+const AV_SIZE = { lcw: 24, 'lc-fm': 40, gs: 38, wl: 76, 'hero-fm': 120, ft: 24, hero: 96, big: 56, rc: 40, log: 32, hs: 26, stack: 26, fmini: 26, tpl: 72, pick: 38 };
 function avSize(c) {
   if (c.clientWidth) return c.clientWidth;
   for (const k in AV_SIZE) if (c.classList.contains(k)) return AV_SIZE[k];
@@ -1264,7 +1325,12 @@ function renderStatus() {
   $('btnEnd').classList.toggle('hidden', !realOpen);
   $('btnNew').classList.toggle('hidden', !realOpen);
   $('btnDemo').classList.toggle('hidden', !!open);
-  $('btnSend').textContent = S.armedDemo ? 'Run demo' : realOpen ? 'Send' : 'Start shift';
+  $('btnSend').textContent = S.armedDemo ? 'Run demo' : realOpen ? 'Send' : open ? 'New shift' : 'Start shift';
+  // the gold diet (polish round 3): gold is the one thing to press on an idle screen. While a shift runs the button
+  // is a neutral "New shift" (a demo) or a lavender "Send" (a follow-up to the running Foreman).
+  const sendCls = open && !S.armedDemo ? (realOpen ? 'soft' : 'ghost') : 'primary';
+  if ($('btnSend').className !== sendCls) $('btnSend').className = sendCls;
+  $('btnSend').title = open && !realOpen && !S.armedDemo ? 'Start a separate shift with the order above, alongside this one' : '';
   $('btnSend').disabled = sending;
   $('setupBox').classList.toggle('collapsed', !!realOpen);
   $('liveHint').classList.toggle('hidden', !realOpen);
@@ -2453,7 +2519,7 @@ $('zOut').onclick = () => activeScene().zoomBy(0.8);
 $('zFit').onclick = () => activeScene().fit();
 $('rotL').onclick = () => scene3d && scene3d.rotateBy(Math.PI / 4);
 $('rotR').onclick = () => scene3d && scene3d.rotateBy(-Math.PI / 4);
-$('viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) setView(b.dataset.v); });
+$('viewSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && !b.disabled) { setView(b.dataset.v); if (e.detail > 0) b.blur(); } });
 function setTheme(t) {
   const was = document.documentElement.dataset.theme;
   document.documentElement.dataset.theme = t;
@@ -2572,7 +2638,7 @@ function liftVeil() {
   const v = $('floorVeil');
   if (!v || v.dataset.state) return;
   v.dataset.state = 'out';
-  setTimeout(() => v.remove(), 700);
+  setTimeout(() => v.remove(), 900);
 }
 function veilAfterFirstFrame() {
   const t0 = performance.now();
@@ -2592,6 +2658,9 @@ function veilAfterFirstFrame() {
   setView(view);
   setTheme(store.get('theme', 'night'));
   veilAfterFirstFrame();
+  // the Foreman's panel banner (L) is the one heavy portrait: rendered in idle time once the arrival flight is over,
+  // so opening his panel later only blits it
+  setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120 }]), 3200);
   try {
     const s = await stateP;
     S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;

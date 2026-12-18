@@ -310,6 +310,8 @@ function roundedCyl(r, h, b, seg = 20) {
 // LOD is the detail of the build in progress; every shared geometry cache is keyed by it, so both sets live side by side.
 let LOD = 'high';
 const LOD_K = 0.5; // polish round 1: was 0.62 (the floor's triangle budget; the outline hides the coarser rim)
+// polish round 3: floor-detail brimmed hats (scale, and extra tilt back in radians), see buildAxoAt
+export const FLOOR_HAT = { scale: 0.78, tilt: 0.14 };
 const lq = (n, lo = 3) => (LOD === 'high' ? n : Math.max(lo, Math.round(n * LOD_K)));
 function withLod(d, fn) { const prev = LOD; LOD = d; try { return fn(); } finally { LOD = prev; } }
 
@@ -1008,7 +1010,9 @@ function buildAxoAt(morphKey, hat, opts) {
   if (hatName === 'visor' || hatName === 'flower' || hatName === 'bucket') { hatG.position.set(0, 0, 0); hatG.rotation.x = hatName === 'bucket' ? -0.12 : 0; hatG.scale.setScalar(1); } // they wrap the head: built to fit it
   if (hatName === 'crown') { hatG.rotation.z = -0.15; hatG.position.x = -0.012; hatG.position.y = 0.13; }
   // floor detail: brimmed hats sit a little further back, so the eyes clear the brim from the floor camera
-  if (floor && hatName !== 'crown' && hatName !== 'visor' && hatName !== 'flower' && hatName !== 'bucket') { hatG.rotation.x -= 0.16; hatG.position.z -= 0.012; }
+  // polish round 3: and they are smaller (0.78, was 0.9) and tilted back a further 8 degrees, so from the fitted
+  // floor camera's height the face shows under the brim (FLOOR_HAT); 'high' detail (portraits, lab) is unchanged
+  if (floor && hatName !== 'crown' && hatName !== 'visor' && hatName !== 'flower' && hatName !== 'bucket') { hatG.rotation.x -= 0.16 + FLOOR_HAT.tilt; hatG.position.z -= 0.012; hatG.scale.setScalar(FLOOR_HAT.scale); }
   parts.hat = hatG;
   if (opts.headset) { if (floor) matteBits.push({ geo: headsetGeo(), grp: head, b: 'head' }); else buildHeadset(head); }
   // carried item slot (right hand); the Foreman holds a clipboard in his left

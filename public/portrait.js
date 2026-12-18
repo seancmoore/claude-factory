@@ -372,6 +372,16 @@ function decorate(g, px, spec, art, th, fx) {
   }
 }
 
+// The shared drawing buffer only grows (polish round 3): a resize reallocates it and stalls on the GPU (a 250 ms frame
+// in profiles when the Foreman's L banner followed a run of S stickers). Each render draws into the top-left w x h
+// corner through the viewport (GL counts y from the bottom) and the 2D copy reads that corner only.
+function fitBuffer(st, w, h) {
+  const c = st.renderer.domElement;
+  if (c.width < w || c.height < h) st.renderer.setSize(Math.max(c.width, w, 256), Math.max(c.height, h, 256), false);
+  st.renderer.setViewport(0, c.height - h, w, h);
+}
+const copyOut = (st, g, w, h) => g.drawImage(st.renderer.domElement, 0, 0, w, h, 0, 0, w, h);
+
 // The 3D render of one look (morph, hat, face, suit) at one tier: transparent, shared by every size and theme.
 const ART = { S: 128, M: 176, L: 256 };
 const FITS = new Map(); // shape key -> framing
@@ -385,7 +395,7 @@ function makeArt(spec, tier) {
   art.width = art.height = size;
   const st = stage();
   if (!st.failed && !st.lost) {
-    st.renderer.setSize(size, size, false);
+    fitBuffer(st, size, size);
     const parts = build(spec, tier);
     // the fit depends on shape only (hat, suit, face, tier), never on the morph's colours: computed once per shape
     const fk = fitKey(spec, tier);
@@ -400,7 +410,7 @@ function makeArt(spec, tier) {
     const t2 = performance.now();
     st.scene.remove(parts.root);
     dropParts(parts);
-    art.getContext('2d').drawImage(st.renderer.domElement, 0, 0);
+    copyOut(st, art.getContext('2d'), size, size);
     if (stats.split.length < 16) stats.split.push([Math.round(t1 - t0), Math.round(t2 - t1), Math.round(performance.now() - t2)]);
   } else {
     drawAxoPreview(art, spec.morph, spec.hat || 'hardhat', { size, dpr: 1, mode: 'head', face: spec.face, foreman: spec.foreman });
@@ -502,10 +512,31 @@ function silhouette(tier, th, bare) {
   SIL.set(k, c);
   return c;
 }
+// Polish round 3: the stand-in is the look's own 2D figure (scene2d.js drawAxoPreview, the no-WebGL portrait) in its
+// real colours, hat and face, so a crew card early in a busy shift shows that worker at once, never a pale disc. Drawn
+// once per look and tier (a few ms of 2D paths); the soft silhouette stays as the fallback if the sketch throws.
+const SKETCH = new Map();
+function sketch(s, tier) {
+  const k = [s.morph, s.hat || '', s.face || 'neutral', s.foreman ? 1 : 0, s.wave ? 'w' : '', tier].join('|');
+  if (SKETCH.has(k)) return SKETCH.get(k);
+  let c = null;
+  try {
+    const n = ART[tier];
+    c = document.createElement('canvas');
+    // S: head and shoulders filling the sticker; M and L: a little more of the figure
+    const inner = document.createElement('canvas');
+    drawAxoPreview(inner, s.morph, s.hat || 'hardhat', { size: n, dpr: 1, mode: 'head', face: s.face === 'sleep' ? 'neutral' : s.face, foreman: s.foreman, sleep: s.face === 'sleep' });
+    c.width = c.height = n;
+    const z = tier === 'S' ? 1.22 : tier === 'M' ? 1.08 : 1.0, dy = tier === 'S' ? 0.06 : tier === 'M' ? 0.1 : 0.04;
+    c.getContext('2d').drawImage(inner, n * (1 - z) / 2, n * (1 - z) / 2 + n * dy, n * z, n * z);
+  } catch { c = null; }
+  SKETCH.set(k, c);
+  return c;
+}
 function placeholder(s, px, th, fx) {
   const out = document.createElement('canvas');
   out.width = out.height = px;
-  decorate(out.getContext('2d'), px, s, silhouette(fx.tier, th, s.bare), th, fx);
+  decorate(out.getContext('2d'), px, s, sketch(s, fx.tier) || silhouette(fx.tier, th, s.bare), th, fx);
   return out;
 }
 function finish(spec, px, th, art, fx) {
@@ -574,6 +605,37 @@ export function prefetchPortraits(specs) {
   }
   if (waiting.size) wake();
 }
+// Render these looks only in idle time (requestIdleCallback, one look per idle period with at least 12 ms left, never
+// on a timeout, which would land in a busy frame), for the heavy panel banners: the Foreman's L and the crew's L. Opening a panel then only
+// blits a cached render instead of building and drawing a high-detail figure in the click's frame.
+const idleQ = [];
+let idleOn = false;
+export function prewarmPortraits(specs) {
+  for (const spec of specs || []) {
+    if (!spec || !spec.morph) continue;
+    const s = { ...spec, hat: spec.hat || 'hardhat', face: spec.face || 'neutral' };
+    const tier = tierOf(s, spec.size || 32);
+    idleQ.push({ s, tier });
+  }
+  pumpIdle();
+}
+function pumpIdle() {
+  if (idleOn || !idleQ.length || typeof window === 'undefined') return;
+  idleOn = true;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 16, didTimeout: true }), 200));
+  idle((dl) => {
+    idleOn = false;
+    if (!warm) { warmPortraits(); setTimeout(pumpIdle, 300); return; }
+    if (dl.timeRemaining() < 12) { pumpIdle(); return; }
+    const J = idleQ.shift();
+    if (J) {
+      const ak = artKey(J.s, J.tier);
+      if (!arts.has(ak)) { waiting.delete(ak); arts.set(ak, makeArt(J.s, J.tier)); }
+    }
+    pumpIdle();
+  });
+}
+
 // Which canvases are on screen: their looks render first.
 const io = typeof IntersectionObserver !== 'undefined'
   ? new IntersectionObserver((es) => { let any = false; for (const e of es) { e.target._onScreen = e.isIntersecting; any = any || e.isIntersecting; } if (any && waiting.size) wake(); })
@@ -641,7 +703,7 @@ function heroFrame(now) {
   if (h.spec.wave && p.arms && p.arms[1]) p.arms[1].piv.rotation.set(-0.55, 0.3 + Math.sin(t * 3) * 0.3, 1.75 + Math.sin(t * 3) * 0.15);
   const M = morphOf(h.spec.morph);
   st.lights.rim.color.set(mixHex(RIM_DEFAULT, M.ui || M.body, 0.35));
-  st.renderer.setSize(pw, ph, false);
+  fitBuffer(st, pw, ph);
   st.scene.add(p.root);
   st.renderer.render(st.scene, h.cam);
   st.scene.remove(p.root);
@@ -649,14 +711,12 @@ function heroFrame(now) {
   if (h.canvas.height !== ph) h.canvas.height = ph;
   const g = h.canvas.getContext('2d');
   g.clearRect(0, 0, pw, ph);
-  g.drawImage(st.renderer.domElement, 0, 0);
+  copyOut(st, g, pw, ph);
   return true;
 }
 
-// One loop for both: queued portraits within a time budget per frame, plus the hero. On-screen looks first, with a
-// minimum budget (ON_SCREEN_MS, at least two looks) that holds even when the floor is busy and frames are slow; then
-// looks for canvases off screen or hidden (BUDGET_MS, at least one); prefetched looks only one a frame.
-const BUDGET_MS = 9, ON_SCREEN_MS = 26;
+// One loop for both: queued portraits, one 3D render a frame at most (on-screen looks first, then looks for canvases
+// off screen or hidden, then prefetched looks), plus the hero. Every canvas already shows its stand-in meanwhile.
 let looping = false;
 function wake() { if (!looping) { looping = true; requestAnimationFrame(loop); } }
 // A job's canvases that still want its look; the job's priority: 2 on screen, 1 wanted, 0 prefetch only.
@@ -692,13 +752,10 @@ function loop(now) {
     looping = false; // warm-up wakes the loop when it is done
     return;
   }
-  for (let n = 0; waiting.size;) {
+  // polish round 3: never more than one 3D render a frame (the stand-in sketch already shows every look)
+  if (waiting.size) {
     const J = nextJob();
-    if (!J) break;
-    const spent = performance.now() - t0;
-    if (J.pri === 2 ? n >= 2 && spent >= ON_SCREEN_MS : J.pri === 1 ? n >= 1 && spent >= BUDGET_MS : n >= 1) break;
-    renderJob(J);
-    n++;
+    if (J) renderJob(J);
   }
   if (stats.first && !waiting.size && !stats.firstMs) stats.firstMs = performance.now() - stats.first;
   let more = waiting.size > 0;
@@ -733,11 +790,11 @@ export function warmPortraits() {
     else st.renderer.compile(st.scene, st.ortho);
     // then one tiny real draw: ANGLE (D3D11) builds its per-draw shader variants on first use
     await step();
-    st.renderer.setSize(32, 32, false);
+    fitBuffer(st, 32, 32);
     aimOrtho(st.ortho, { cx: models.length * 0.35, cy: 0.45, k: 0.2, el: 0.1 });
     st.renderer.render(st.scene, st.ortho);
     const probe = document.createElement('canvas'); probe.width = probe.height = 32;
-    probe.getContext('2d').drawImage(st.renderer.domElement, 0, 0); // and the first WebGL to 2D copy
+    copyOut(st, probe.getContext('2d'), 32, 32); // and the first WebGL to 2D copy
   })();
   const done = () => { for (const p of models) { st.scene.remove(p.root); dropParts(p); } warm = true; if (waiting.size || hero) wake(); return true; };
   return (warmed = run.then(done, done));

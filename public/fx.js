@@ -178,13 +178,13 @@ const FIELDS = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'age', 'life', 'size', 'alpha',
 
 // ---------- story-moment recipes (sizes in meters, positions floor-local) ----------
 // A soft pop of paper confetti plus a ring: a worker steps in.
-export function popConfetti(paper, glow, x, y, z, n = 8, ringColor = '#fff3dc') {
+export function popConfetti(paper, glow, x, y, z, n = 8, ringColor = '#fff3dc', ringAlpha = 0.9) {
   for (let k = 0; k < n; k++) {
     const a = (k / n) * TAU + rnd() * 0.6, sp = 0.5 + rnd() * 0.7;
     const i = paper.spawn(rnd() < 0.7 ? FRAME.confetti : FRAME.disc, x, y, z, Math.cos(a) * sp, 1.3 + rnd() * 1.1, Math.sin(a) * sp, 0.11 + rnd() * 0.04, 1.2 + rnd() * 0.5, PASTELS[(rnd() * PASTELS.length) | 0]);
     paper.grav[i] = 4.2; paper.drag[i] = 1.6; paper.spin[i] = (rnd() - 0.5) * 14; paper.wob[i] = 0.35; paper.wobF[i] = 9 + rnd() * 5; paper.floorY[i] = 0.07;
   }
-  ring(glow, x, y, z, ringColor, 0.95, 0.6);
+  ring(glow, x, y, z, ringColor, 0.95, 0.6, ringAlpha);
 }
 export function ring(glow, x, y, z, color, size = 0.6, life = 0.6, alpha = 0.9) {
   const i = glow.spawn(FRAME.ring, x, y, z, 0, 0, 0, size, life, color, alpha);
@@ -227,14 +227,21 @@ export function doorGlow(glow, x, y, z) {
 }
 // Spawn (visual round 10): the street door spills warm light across the lobby floor as a worker steps in, a soft
 // pool that swells and fades with a faint sweep, never white or gold.
+// Polish round 3: in rush hour the hires stepped in 0.3 s apart and their stacked additive spills blew out into a white
+// bloom blob. Now it is one small warm amber pool on the floor (never white), 0.6 s, and at most one alive at a time
+// (DOOR_GAP), so the peak stays well under the bloom threshold however many arrive at once.
+const DOOR_GAP = 0.6;
+let doorLast = -1e9;
 export function doorSpill(glow, x, y, z) {
-  let i = glow.spawn(FRAME.glow, x, 0.09, z, 0, 0, 0, 1.5, 1.2, '#ffcf9e', 0.42);
+  const now = performance.now() / 1000;
+  if (now - doorLast < DOOR_GAP) return;
+  doorLast = now;
+  const i = glow.spawn(FRAME.glow, x, 0.09, z, 0, 0, 0, 0.95, 0.6, '#f2a868', 0.2);
   glow.curve[i] = CURVE.puff;
-  i = glow.spawn(FRAME.glow, x, y, z, 0, 0.08, 0, 0.7, 0.8, '#ffe2bf', 0.5);
-  glow.curve[i] = CURVE.pop;
-  i = glow.spawn(FRAME.sweep, x, y + 0.08, z, 0, 0.04, 0, 0.75, 0.75, '#ffe7c8', 0.55);
-  glow.curve[i] = CURVE.hold; glow.rot[i] = -0.8; glow.spin[i] = 2.2;
 }
+// The pop ring for a worker stepping in at the street door (polish round 3): warm and dim, so rings of hires that
+// arrive close together never add up past the bloom threshold.
+export const DOOR_RING = { color: '#e9b585', alpha: 0.32 };
 // Shift complete (visual round 10): the Foreman's cheer, a gentle puff of pastel paper over his desk with a few warm
 // twinkles; the shower below keeps it going.
 export function cheerBurst(paper, glow, x, y, z) {

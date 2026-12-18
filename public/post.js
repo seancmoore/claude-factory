@@ -65,6 +65,12 @@ const GradeShader = {
     uWarm: { value: new THREE.Vector3(1.035, 1.0, 0.95) },
     uWarmAmt: { value: 0.6 },
     uVignette: { value: 0.15 },
+    // polish round 3: the vignette's tone. Night (w = 0) multiplies toward black as before; day (w = 1) eases the
+    // corners toward a warm grey, a slight darkening that never lifts toward white
+    uVigTone: { value: new THREE.Vector4(0.66, 0.61, 0.55, 0) },
+    // polish round 3: FXAA (after Timothy Lottes' FXAA 3.11 console, simplified) on the scene before the sharpen, so
+    // thin bright wall caps and parapets stop stair-stepping; 0 = off
+    uFxaa: { value: 1 },
     uSat: { value: 1.0 },
     uContrast: { value: 1.0 },
     uPivot: { value: 0.5 }, // polish round 2: the contrast pivot (sRGB); night sets it low so the darks deepen
@@ -118,7 +124,24 @@ const GradeShader = {
     // areas and hard edges get little, soft detail the most), is computed on Reinhard-compressed values so lamps and
     // HDR highlights never ring, and fades out with depth so the painted sky is left alone. It runs on the scene only,
     // before the glow is added, so the bloom halo is never sharpened.
-    uniform vec2 uSrcTexel; uniform float uSharp; uniform vec2 uSharpFar;
+    uniform vec2 uSrcTexel; uniform float uSharp; uniform vec2 uSharpFar; uniform float uFxaa;
+    // FXAA on tone-compressed luma (HDR lamps never ring): find the local edge direction from the four diagonal
+    // neighbours, blend two and four taps along it, keep the four-tap blend unless it overshoots the neighbourhood
+    float fxL(vec3 c) { c = c / (1.0 + c); return dot(c, vec3(0.299, 0.587, 0.114)); }
+    vec3 fxaa(vec3 cM) {
+      vec2 t = uSrcTexel;
+      float lNW = fxL(texture2D(tDiffuse, vUv + vec2(-t.x, -t.y)).rgb), lNE = fxL(texture2D(tDiffuse, vUv + vec2(t.x, -t.y)).rgb);
+      float lSW = fxL(texture2D(tDiffuse, vUv + vec2(-t.x, t.y)).rgb), lSE = fxL(texture2D(tDiffuse, vUv + vec2(t.x, t.y)).rgb), lM = fxL(cM);
+      float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+      if (lMax - lMin < max(0.0312, lMax * 0.125)) return cM;
+      vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+      float red = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125), rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + red);
+      dir = clamp(dir * rcp, -8.0, 8.0) * t;
+      vec3 a = 0.5 * (texture2D(tDiffuse, vUv + dir * (1.0 / 3.0 - 0.5)).rgb + texture2D(tDiffuse, vUv + dir * (2.0 / 3.0 - 0.5)).rgb);
+      vec3 b = a * 0.5 + 0.25 * (texture2D(tDiffuse, vUv - dir * 0.5).rgb + texture2D(tDiffuse, vUv + dir * 0.5).rgb);
+      float lB = fxL(b);
+      return (lB < lMin || lB > lMax) ? a : b;
+    }
     vec3 cas(vec3 c) {
       vec3 a = texture2D(tDiffuse, vUv + vec2(0.0, uSrcTexel.y)).rgb, b = texture2D(tDiffuse, vUv - vec2(uSrcTexel.x, 0.0)).rgb;
       vec3 d = texture2D(tDiffuse, vUv + vec2(uSrcTexel.x, 0.0)).rgb, e = texture2D(tDiffuse, vUv - vec2(0.0, uSrcTexel.y)).rgb;
@@ -130,12 +153,15 @@ const GradeShader = {
       vec3 o = (w * (a + b + d + e) + c) / (1.0 + 4.0 * w);
       return max(o, vec3(0.0));
     }
-    uniform vec3 uLift; uniform float uLiftAmt; uniform vec3 uWarm; uniform float uWarmAmt; uniform float uVignette; uniform float uSat; uniform float uContrast; uniform float uPivot;
+    uniform vec3 uLift; uniform float uLiftAmt; uniform vec3 uWarm; uniform float uWarmAmt; uniform float uVignette; uniform vec4 uVigTone; uniform float uSat; uniform float uContrast; uniform float uPivot;
     #include <tonemapping_pars_fragment>
     #include <colorspace_pars_fragment>
     void main() {
       vec4 c = texture2D(tDiffuse, vUv);
-      if (uSharp > 0.0) c.rgb = cas(c.rgb);
+      // FXAA first, then the sharpen scaled down where FXAA found an edge (so it never re-sharpens the stairs)
+      vec3 c0 = c.rgb;
+      if (uFxaa > 0.0) c.rgb = mix(c.rgb, fxaa(c.rgb), uFxaa);
+      if (uSharp > 0.0) { vec3 s = cas(c0); float e = clamp(length(c.rgb - c0) * 6.0, 0.0, 1.0); c.rgb = mix(c.rgb + (s - c0), c.rgb, e); }
       // AO with a slight curve: contact shadows under feet and props read at the default camera, open floor stays clean
       if (uAO > 0.0) c.rgb *= mix(1.0, pow(aoAt(vUv), 1.35), uAO);
       if (uTilt > 0.0) {
@@ -164,7 +190,8 @@ const GradeShader = {
       c.rgb = mix(c.rgb, c.rgb * uWarm, uWarmAmt * smoothstep(0.35, 0.95, l));
       vec2 d = vUv - 0.5;
       float r2 = dot(d, d) * 2.0;
-      c.rgb *= 1.0 - uVignette * smoothstep(0.1, 0.55, r2);
+      float vg = uVignette * smoothstep(0.1, 0.55, r2);
+      c.rgb = mix(c.rgb * (1.0 - vg), mix(c.rgb, min(c.rgb, uVigTone.rgb * 1.25) * 0.9 + uVigTone.rgb * 0.1, vg * 1.6), uVigTone.w);
       // event pulse: a screen-blended wash, strongest at the edges (a glow around the frame, never a flat flash)
       if (uPulse.a > 0.0) c.rgb = 1.0 - (1.0 - c.rgb) * (1.0 - uPulse.rgb * uPulse.a * (0.1 + 0.9 * smoothstep(0.04, 0.6, r2)));
       // dither (1/255) against banding in the sky and the light pools
@@ -395,6 +422,8 @@ export class Post {
     if (o.warm != null) u.uWarmAmt.value = o.warm;
     if (o.sat != null) u.uSat.value = o.sat;
     if (o.vignette != null) u.uVignette.value = o.vignette;
+    // polish round 3: day looks (the high bloom threshold of the sunny grade) take the warm grey vignette tone
+    if (o.bloom) u.uVigTone.value.w = o.vigTone ?? (o.bloom[2] > 1.4 ? 1 : 0);
     u.uContrast.value = o.contrast ?? 1;
     u.uPivot.value = o.pivot ?? 0.5;
     if (o.ao != null) this.aoLook = o.ao;
