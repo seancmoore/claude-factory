@@ -386,9 +386,9 @@ const copyOut = (st, g, w, h) => g.drawImage(st.renderer.domElement, 0, 0, w, h,
 const ART = { S: 128, M: 176, L: 256 };
 const FITS = new Map(); // shape key -> framing
 const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier, spec.wave ? 'w' : ''].join('|');
-const stats = { looks: 0, ms: 0, max: 0, first: 0, firstMs: 0, split: [] };
+const stats = { looks: 0, ms: 0, max: 0, first: 0, firstMs: 0, split: [], recent: [] };
 export function portraitFits() { return Object.fromEntries([...FITS].map(([k, f]) => [k, { head: f.head, eye: f.eye, why: f.why }])); }
-export function portraitStats() { return { ...stats, pending: waiting.size, warm }; }
+export function portraitStats() { return { ...stats, recent: [...stats.recent], pending: waiting.size, warm, idleQ: idleQ.length }; }
 function makeArt(spec, tier) {
   const t0 = performance.now();
   const size = ART[tier], art = document.createElement('canvas');
@@ -417,6 +417,7 @@ function makeArt(spec, tier) {
   }
   const ms = performance.now() - t0;
   stats.looks++; stats.ms += ms; stats.max = Math.max(stats.max, ms);
+  stats.recent.push(artKey(spec, tier) + ' ' + Math.round(ms) + 'ms'); if (stats.recent.length > 6) stats.recent.shift();
   return art;
 }
 
@@ -546,6 +547,8 @@ function finish(spec, px, th, art, fx) {
   return out;
 }
 // CSS hooks for this canvas (see the header).
+// paintAvatars (app.js) reads every canvas's hooks before it paints any, so the style is computed once per batch
+export function portraitHooks(canvas, spec) { return hooks(canvas, spec); }
 function hooks(canvas, spec) {
   let cs = null;
   try { cs = getComputedStyle(canvas); } catch { /* detached */ }
@@ -560,7 +563,8 @@ export function paintPortrait(canvas, spec) {
   const size = spec.size || canvas.clientWidth || parseFloat(canvas.style.width) || 32;
   const px = Math.round(size * DPR), th = spec.theme || theme();
   const s = { ...spec, face: spec.face || (spec.status ? portraitFace(spec.status) : 'neutral') };
-  const tier = tierOf(s, size), fx = s.bare ? { tier } : { tier, ...hooks(canvas, s) };
+  const pre = s.hooks; delete s.hooks; // read ahead by the caller; never kept (a theme switch changes them)
+  const tier = tierOf(s, size), fx = s.bare ? { tier } : { tier, ...(pre || hooks(canvas, s)) };
   const ak = artKey(s, tier);
   const key = [ak, px, th, s.bare ? 'bare' : '', fx.pip ? 'pip' : '', fx.ring || '', fx.inner || ''].join('|');
   canvas._por = { spec: s, size };
@@ -605,17 +609,21 @@ export function prefetchPortraits(specs) {
   }
   if (waiting.size) wake();
 }
-// Render these looks only in idle time (requestIdleCallback, one look per idle period with at least 12 ms left, never
-// on a timeout, which would land in a busy frame), for the heavy panel banners: the Foreman's L and the crew's L. Opening a panel then only
-// blits a cached render instead of building and drawing a high-detail figure in the click's frame.
+// Render these looks in idle time (requestIdleCallback, one look per idle period with at least 12 ms left), for the
+// heavy panel banners: the Foreman's L and the crew's L. Opening a panel then only blits a cached render instead of
+// building and drawing a high-detail figure (and linking its shaders) in the click's frame. A look marked `urgent`
+// (the Foreman's L, asked for once the arrival has landed on a quiet floor) goes first and, if the page never goes
+// idle (a slow GPU keeps every frame busy), still renders after 1.5 s: one long frame on the quiet floor instead of
+// on the click. Every other look waits for real idle time.
 const idleQ = [];
 let idleOn = false;
 export function prewarmPortraits(specs) {
   for (const spec of specs || []) {
     if (!spec || !spec.morph) continue;
     const s = { ...spec, hat: spec.hat || 'hardhat', face: spec.face || 'neutral' };
+    delete s.urgent;
     const tier = tierOf(s, spec.size || 32);
-    idleQ.push({ s, tier });
+    if (spec.urgent) idleQ.unshift({ s, tier, urgent: true }); else idleQ.push({ s, tier });
   }
   pumpIdle();
 }
@@ -626,14 +634,14 @@ function pumpIdle() {
   idle((dl) => {
     idleOn = false;
     if (!warm) { warmPortraits(); setTimeout(pumpIdle, 300); return; }
-    if (dl.timeRemaining() < 12) { pumpIdle(); return; }
+    if (dl.timeRemaining() < 12 && !(dl.didTimeout && idleQ[0] && idleQ[0].urgent)) { pumpIdle(); return; }
     const J = idleQ.shift();
     if (J) {
       const ak = artKey(J.s, J.tier);
       if (!arts.has(ak)) { waiting.delete(ak); arts.set(ak, makeArt(J.s, J.tier)); }
     }
     pumpIdle();
-  });
+  }, idleQ[0] && idleQ[0].urgent ? { timeout: 1500 } : undefined);
 }
 
 // Which canvases are on screen: their looks render first.

@@ -474,7 +474,7 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
   // the reading turn (archive): eased, back to the sim's heading the moment anything else happens or they walk
   const read = walking ? (A.read = 0) : (A.read += (A.turnWant - A.read) * (1 - Math.exp(-wallDt / 0.16))); // wall clock, like the open-side turn
   // the open side (polish round 1): standing still, a worker whose heading points away from +z (the floor's south,
-  // where the default camera stands; a fixed direction, never the camera) turns toward it (showTurn: at most 50
+  // where the default camera stands; a fixed direction, never the camera) turns toward it (showTurn: at most 70
   // degrees), plus up to SHOW_HEAD more in the head, so the face reads three-quarter while the hands stay at the station. Eased in about
   // 0.4 s after arriving, eased out in the last 0.3 s before a planned walk sets off (simNow, the sim clock). Display only: w.face is untouched.
   const soon = w.walk && !w.walk.started && (simNow == null || w.walk.t0 - simNow < 0.3); // a planned walk about to start
@@ -504,8 +504,8 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
 // change it. The standing spots themselves face +z (sim.js); this display turn only covers the last 32 degrees.
 // Polish round 3: the fit's yaw is 0.38 rad (22 degrees; scene3d.js HERO_THETA imports OPEN_HEADING) and a still
 // worker turns up to 70 degrees (SHOW_ROOT 1.22) toward it, so the crew at stations that face a wall or machine reads
-// three-quarter instead of showing a back.
-export const SHOW_CHIN = 0.14, SHOW_ROOT = 1.22, SHOW_HEAD = 0.45, SHOW_FREE = 0.15, OPEN_HEADING = 0.38;
+// three-quarter instead of showing a back; the head adds up to 34 degrees (SHOW_HEAD 0.6, was 0.45) for one facing straight away.
+export const SHOW_CHIN = 0.14, SHOW_ROOT = 1.22, SHOW_HEAD = 0.6, SHOW_FREE = 0.15, OPEN_HEADING = 0.38;
 // Polish round 2: the floor draws the crew this much larger than the sim footprint scale (display only; FOOT, CLEAR
 // and every spot are unchanged). The Foreman gets FOREMAN_FLOOR_SCALE on top of scene3d's 1.55.
 export const FLOOR_SCALE = 1.28, FOREMAN_FLOOR_SCALE = 1.15, FLOOR_CHIN = 0.08;

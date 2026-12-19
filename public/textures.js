@@ -162,6 +162,10 @@ const ASSET_ALIAS = { woodFine: 'woodfine' };
 // setTextureDetail(level) applies to maps asked for after the call (call it before the floor is built; switching
 // back to 'high' hands out the full maps again, cached separately). Default 'high', so nothing changes unless called.
 const DETAIL_DROP = { high: '', balanced: 'n', low: 'nr' };
+// Polish round 3 (WS4): on 'balanced' the roughness maps become flat too: a 1 x 1 texture holding the map's mean
+// value (worked out once its image arrives), so a material keeps the same average roughness while the floors (the
+// biggest area on screen) skip a full size anisotropic fetch per pixel. 'low' still drops them outright.
+const DETAIL_FLAT = { high: '', balanced: 'r', low: '' };
 let detail = 'high';
 export function setTextureDetail(level) { if (DETAIL_DROP[level] != null) detail = level; return detail; }
 export function textureDetail() { return detail; }
@@ -185,9 +189,31 @@ export function assetMaps(name, rx, ry = rx) {
   };
   if (has.includes('c')) out.map = one('c', true);
   if (has.includes('n')) out.normalMap = one('n', false);
-  if (has.includes('r')) out.roughnessMap = one('r', false);
+  if (has.includes('r')) out.roughnessMap = (DETAIL_FLAT[detail] || '').includes('r') ? flatMap(`assets/tex/${name}_r.webp`, rx, ry) : one('r', false);
   assetCache.set(key, out);
   return out;
+}
+
+// A 1 x 1 stand-in for a data map (balanced tier): white until the image loads, then its mean grey. t.userData.flat
+// lists every texture sharing its source (floorMaps adds its copies), so all of them upload the new value.
+function flatMap(url, rx, ry) {
+  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.needsUpdate = true;
+  t.userData.flat = [t];
+  loader.load(url, (img) => {
+    const im = img.image, n = Math.min(256, im.width || 256), c = canvas(n), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(im, 0, 0, n, n);
+    const d = g.getImageData(0, 0, n, n).data;
+    let s = 0;
+    for (let i = 1; i < d.length; i += 4) s += d[i]; // roughness reads the green channel
+    const v = Math.round(s / (d.length / 4));
+    t.image.data.set([v, v, v, 255]);
+    for (const x of t.userData.flat) x.needsUpdate = true;
+    img.dispose();
+  });
+  return t;
 }
 
 // Room floors at their real size: floorMaps(kind, wMeters, hMeters, { unitUV }) -> { map, roughnessMap, normalMap,
@@ -218,10 +244,11 @@ export function floorMaps(kind, w = 4, h = 3, o = {}) {
     if (!t || !t.isTexture) continue;
     // a new texture on the same image source (not clone(): that marks it for upload before the image exists);
     // it is marked now if the image is in, else when the load lands
-    const c = new THREE.Texture();
+    const c = t.isDataTexture ? new THREE.DataTexture() : new THREE.Texture();
     c.source = t.source;
     c.colorSpace = t.colorSpace; c.wrapS = c.wrapT = THREE.RepeatWrapping; c.anisotropy = t.anisotropy;
     if (t.image && t.image.width) c.needsUpdate = true; else { if (!pendingClones.has(t)) pendingClones.set(t, []); pendingClones.get(t).push(c); }
+    if (t.userData.flat) t.userData.flat.push(c); // a flat stand-in (balanced): follow its mean when it lands
     if (o.unitUV) { c.repeat.set(w * rep, h * rep); c.offset.set(0, 0); } else { c.repeat.set(rep, rep); c.offset.set(snap(w), snap(h)); }
     out[k] = c;
   }
@@ -233,7 +260,8 @@ export function floorMaps(kind, w = 4, h = 3, o = {}) {
 const cache = new Map();
 // surface('concrete') -> { map, bumpMap, roughnessMap } THREE textures (shared; clone() them to change repeat)
 export function surface(kind, size = 512) {
-  const key = kind + size;
+  const flat = (DETAIL_FLAT[detail] || '').includes('r'); // balanced: the roughness map as its mean (see DETAIL_FLAT)
+  const key = kind + size + (flat ? 'f' : '');
   if (cache.has(key)) return cache.get(key);
   const s = SURFACES[kind](size);
   const cc = canvas(size), hc = canvas(size), rc = canvas(size);
@@ -241,14 +269,25 @@ export function surface(kind, size = 512) {
   if (s.extra) s.extra(g, size);
   paintPixels(hc, (u, v, x, y) => { const k = clamp(s.height(u, v, x, y) * 255); return [k, k, k]; });
   paintPixels(rc, (u, v, x, y) => { const k = clamp(s.rough(u, v, x, y)); return [k, k, k]; });
-  const out = { map: tex(cc, true), bumpMap: tex(hc, false), roughnessMap: tex(rc, false) };
+  const out = { map: tex(cc, true), bumpMap: tex(hc, false), roughnessMap: flat ? meanTex(rc) : tex(rc, false) };
   cache.set(key, out);
   return out;
 }
 
+// A 1 x 1 repeat-wrapped texture holding the mean green value of a grey data canvas.
+function meanTex(c) {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let s = 0;
+  for (let i = 1; i < d.length; i += 4) s += d[i];
+  const v = Math.round(s / (d.length / 4)), t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
 // Same textures with a different repeat (textures share the canvas, so this is cheap).
 export function surfaceRepeat(kind, rx, ry = rx) {
-  const key = `${kind}@${rx.toFixed(2)}x${ry.toFixed(2)}`;
+  const key = `${kind}@${rx.toFixed(2)}x${ry.toFixed(2)}${(DETAIL_FLAT[detail] || '').includes('r') ? 'f' : ''}`;
   if (cache.has(key)) return cache.get(key);
   const base = surface(kind);
   const out = {};

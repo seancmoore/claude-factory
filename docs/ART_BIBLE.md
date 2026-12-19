@@ -299,13 +299,19 @@ not a solid colour block. Inputs are soft wells (`--well`) with a gold focus rin
 No emoji and no unicode glyph icons (arrows, crosses, play symbols, moons) anywhere in the chrome. User data (a
 factory's own emoji icon) may still show emoji; that is content, not chrome.
 
-**The gold rule.** Gold (`--gold`) is the one accent and it means "this is the thing to press" or "this is the
-boss". Allowed: the Start shift button (the only gold button on screen), the selected building chip's ring, focus
-rings, the running status dot (status colours match `STATUS_COLORS`), the Foreman and his crown. Toggles-on and
-slider thumbs may be gold in the Hiring hall's Settings; in the always-visible composer the checkbox is soft
-lavender (`--lav`) and the slider thumb cream, so the idle screen never shows more than two gold elements besides
-the logo. Everything else is neutral or soft indigo-lavender (`--lav`), with peach (`--peach`) only for warmth
-(the 5-hour limit bar, the horizon glow).
+**The gold rule (polish round 3, the gold diet).** Gold (`--gold`) is the one accent and it means "this is the thing
+to press" or "this is the boss". On screen it is only the logo crown, the one primary button (Start shift on an idle
+composer; Save factory in the Hiring hall, where nothing gold shows dimmed behind the sheet), the answer tick on the
+replay bar, and the Foreman himself (his portrait, crown and floor model). At most 2 gold elements in any frame besides
+the logo (measured: components of hue 35 to 50, saturation over 45 %, area over 40 px, outside the logo and the 3D
+canvas; portraits are characters, not chrome). While a shift runs Start shift becomes a neutral ghost "New shift"
+beside Stop (a lavender "Send" while the Foreman takes follow-ups). Everything that used to borrow the gold uses the
+lavender accent (`--accent`, night `#b4a8f4`, day `#6e62b8`): the active building chip, Block, the hall tabs and list
+rows, focus rings (only on `:focus-visible`), switches, checkboxes, the selected crew card, the inbox badge, the
+problems and limits pills. A running status (status pill dot, building chip dot, crew pips, live tabs) is the warm
+peach lamp (`--live`, `#f3b48a`). Room-label dots use the room's own tint, and rooms tinted gold in sim.js (the
+Foreman's Office, the Shipping Dock) read as warm peach cream in the chrome. Everything else is neutral or soft
+indigo-lavender (`--lav`), with peach (`--peach`) for warmth (the 5-hour limit bar, the horizon glow).
 
 **Motion.** `--ease-out` = cubic-bezier(.2,.8,.2,1). `--dur` 180 ms for hovers and state changes, `--dur-slow`
 220 ms for entrances. Buttons and pills lift 1 px on hover with a slightly larger shadow and settle back on press.
@@ -361,20 +367,34 @@ at the top of the composer (in flow, never over a terminal card) that appears on
 floor is empty, and leaves after 6 s. The Live feed heading shows only with a visible line under it.
 
 **First paint (polish round 1).** Nothing is ever blank or an empty box, not even for a frame:
-- The floor panel shows its veil until the 3D canvas has drawn: the dusk gradient over a blurred still of the fitted
-  idle floor in the current theme (`assets/ui/floor-veil-night.webp` / `-day.webp`, baked from the app) and a quiet
-  "Opening the factory" chip with a breathing lavender dot; it fades out over 400 ms. The page paints in the saved
-  theme from the first frame (an inline head script reads `factory.theme`).
+- The floor panel shows its veil until the 3D canvas has drawn (polish round 3: a title moment, not a loading state):
+  a blue-hour sky falling to a soft peach horizon glow (lavender-pink and cream by day, a few painted stars at night),
+  the Fraunces wordmark at 44 px in the text cream and the shift chip (moon or sun) under it; no blur, no spinner, no
+  "loading" copy. After the first frame the title lifts 10 px and the sky cross-fades into the arrival flight over
+  700 ms. The page paints in the saved theme from the first frame (an inline head script reads `factory.theme`).
 - Portraits paint the moment they are asked for. The first-load looks (the waving Foreman, his M and S cards, the
   three sleepers) ship as exact stills of the live render (`assets/ui/por-*.webp`), so the swap to the live render is
-  invisible; any other look shows its own tinted disc with a soft axolotl silhouette (head, three gill stalks a side,
-  shoulders on M and L) until its render lands. On-screen portraits render first; the Hiring hall's crew renders in
+  invisible; any other look shows its own tinted disc with that look's own 2D figure (polish round 3: the Blueprint's
+  axolotl drawing in its real colours, hat and face, never a pale disc; the soft silhouette is only the fallback if the
+  sketch fails) until its 3D render lands, at most one 3D render a frame. On-screen portraits render first; the Hiring hall's crew renders in
   the background as soon as the crew is known, so the hall opens fully painted even during rush hour.
 - The Factory and Folder fields show their last-known values (or Auto) before the state arrives.
 - Stat tiles never show a bare dash or a placeholder 0: a demo's cost reads "demo", a number still on its way reads
   "…"; the Foreman's tiles are Hires, Tool calls (his own tools plus one Agent call per hire), Tokens and Cost.
 - The header status pill is a small lamp in the status colour with a halo that breathes out of it (lavender idle,
-  gold only while a shift runs, green waiting, blue done, red failed, slower when calm), with tabular text.
+  peach while a shift runs, green waiting, blue done, red failed, slower when calm), with tabular text.
+
+**The Main terminal while a shift runs (polish round 3).** The column never shows a dead band: under the log sits the
+live card (the Foreman's M portrait, what he is doing, "Directing 11 workers" / "Writing the answer" / "Shift complete",
+up to three counts, the crew's faces with done ones dimmed when the card is tall enough, and a thin strip with one
+segment per worker, done green from the left, stopped red, working lavender). The log keeps its content height and
+the card takes the rest (at least 84 px). The log follows its newest entry unless the owner scrolls back, and its
+edges fade (30 px at the foot, 26 px at the top once scrolled) so no row is ever cut in half at a fold. The Live feed
+card on the floor is sized to its rows: a row leaving folds away, one row left makes it a single-line pill, none hides
+it. The shift-complete banner wraps to two lines (duration, then reports and tool calls), never an ellipsis. Nothing
+from the 3D floor is legible behind a sheet: the sheet backdrop is a 62 % dusk scrim with a 6 px blur and the floor's
+HTML labels hide while a sheet is open.
+
 
 ## 8. Assets and licences
 
@@ -524,3 +544,10 @@ harder to read, and tests are green.
   the terminal, the floor keeps one slim chip, the sleepers doze on a rug), and the General factory shows its crew.
   Because the idle card covered the hero building, the floor panel was squeezed by a mostly empty Crew column and the
   empty states read as loading.
+- 2026-12-18 polish round 3 (WS3): the gold diet (section 7: at most 2 gold elements in any frame besides the logo; the
+  lavender `--accent` for selection, focus and toggles, the peach `--live` for running), Start shift becomes "New
+  shift" while a shift runs, the veil is a dusk title moment instead of a blurred loading still, the Main terminal
+  gets the live card and pinned, faded edges, the Live feed shrinks to its rows, the done banner wraps, sheets hide
+  the floor labels, early portraits show their own 2D figure. Because judges counted five or six gold elements in one
+  frame, read the veil as loading, and saw a dead gap in the terminal, a mostly empty Live feed box, a truncated done
+  banner, room labels inside the Hiring hall form and a white disc for a portrait 3 s into rush hour.

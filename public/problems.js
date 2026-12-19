@@ -16,12 +16,12 @@ const css = `
   padding: 5px 12px 5px 10px; border-radius: 999px; font: 600 12px/1.2 var(--sans); color: var(--text);
   background: color-mix(in srgb, var(--bad) 11%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 28%, transparent);
   transition: background .18s, box-shadow .18s; animation: pr-pop .3s ease-out; }
-#btnProblems.pr-warn { background: color-mix(in srgb, var(--warn) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 26%, transparent); }
+#btnProblems.pr-warn { background: color-mix(in srgb, var(--peach) 10%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--peach) 26%, transparent); }
 #btnProblems:hover { background: var(--card-hi); }
-#btnProblems.pr-on, #btnProblems:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--gold); }
+#btnProblems.pr-on, #btnProblems:focus-visible { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent); }
 #btnProblems.pr-none { position: absolute; width: 0; height: 0; padding: 0; margin: 0; overflow: hidden; visibility: hidden; animation: none; }
 #btnProblems .pr-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 20%, transparent); }
-#btnProblems.pr-warn .pr-dot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 20%, transparent); }
+#btnProblems.pr-warn .pr-dot { background: var(--peach); box-shadow: 0 0 0 3px color-mix(in srgb, var(--peach) 20%, transparent); }
 @keyframes pr-pop { 0% { transform: scale(.7); opacity: 0; } 70% { transform: scale(1.05); } 100% { transform: none; opacity: 1; } }
 #problems { position: fixed; z-index: 30; width: 392px; max-width: calc(100vw - 24px); border-radius: 22px; background: var(--panel);
   box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); color: var(--text); font: 13px/1.45 var(--sans);
@@ -34,7 +34,7 @@ const css = `
 .pr-head .pr-links { margin-left: auto; display: flex; gap: 12px; }
 .pr-link { background: none; border: 0; padding: 0; font: 600 12px var(--sans); color: var(--soft); cursor: pointer; border-radius: 6px; }
 .pr-link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.pr-link:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pr-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pr-list { display: flex; flex-direction: column; gap: 4px; padding: 0 10px 12px; max-height: min(560px, 64vh); overflow-y: auto; }
 .pr-group { margin: 8px 8px 2px; color: var(--faint); font: 600 11px var(--sans); letter-spacing: .4px; text-transform: uppercase; }
 .pr-row { display: grid; grid-template-columns: 10px 1fr; column-gap: 11px; padding: 11px 12px 12px; border-radius: 16px; background: color-mix(in srgb, var(--card) 55%, transparent); }
@@ -59,7 +59,7 @@ const css = `
 .pr-acts { display: flex; gap: 8px; margin-top: 4px; }
 .pr-btn { border: 0; cursor: pointer; font: 600 11.5px var(--sans); padding: 5px 12px; border-radius: 999px; background: var(--card); color: var(--soft); box-shadow: inset 0 0 0 1px var(--ring-hi); }
 .pr-btn:hover { color: var(--text); background: var(--card-hi); }
-.pr-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.pr-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pr-empty { padding: 26px 20px 30px; text-align: center; color: var(--faint); font-size: 12.5px; }
 .pr-empty b { display: block; color: var(--soft); font-weight: 600; font-size: 13px; margin-bottom: 3px; }
 `;

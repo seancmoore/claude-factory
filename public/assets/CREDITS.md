@@ -23,6 +23,7 @@ Conversion scripts live outside the repo: `cf-tools/scripts/hdr2jpg.cjs`, `acg.c
 |---|---|---|---|---|
 | `assets/models/city.glb` (89 KB, re-baked in visual round 4) | Kenney City Kit (Suburban) https://kenney.nl/assets/city-kit-suburban (building-type-a, c, f, j, m) | Kenney | CC0 1.0 | baked to vertex colours, window panes tagged in `_GLOW`, welded, simplified with meshoptimizer (MIT) to about 30 %, shipped without normals (flat facets made at load), quantised with glTF-Transform (MIT) |
 | (same file) | Kenney Car Kit https://kenney.nl/assets/car-kit (taxi, sedan, van) | Kenney | CC0 1.0 | same bake |
+| `assets/p8-2/far.glb` (157 KB, polish round 3) | Kenney City Kit (Commercial and Suburban) https://kenney.nl/assets (eight buildings, nodes `heroA`, `heroC`, `heroE`, `heroH`, `heroK`, `heroSb`, `heroSd`, `heroSg`) | Kenney | CC0 1.0 | the far bank's hero buildings (city.js `useFarHeroes`): one mesh each, quantised with glTF-Transform 4.5 (MIT); merged at load into the landmark mesh with vertex colours |
 | `vendor/addons/loaders/GLTFLoader.js` | three.js r187 examples/jsm https://github.com/mrdoob/three.js | three.js authors | MIT | bare 'three' import rewritten to ../../three.module.js |
 | `vendor/addons/utils/BufferGeometryUtils.js` | three.js r187 examples/jsm | three.js authors | MIT | same import rewrite |
 | `vendor/addons/utils/SkeletonUtils.js` | three.js r187 examples/jsm (GLTFLoader dependency) | three.js authors | MIT | same import rewrite |
@@ -121,7 +122,7 @@ only) for frame cutting, playwright-core (Apache-2.0) for screenshots, screencas
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
 | `ui/por-*.webp` (6 files, 33 KB) | rendered from the app's own crew model (`portrait.js` `renderArt()`) | Claude Factory contributors | MIT (the project licence) | not third-party: transparent stills of the first-load portraits, painted before the live render is ready |
-| `ui/floor-veil-night.webp`, `ui/floor-veil-day.webp` | screenshots of the app's own idle floor | Claude Factory contributors | MIT (the project licence) | not third-party: blurred, 640 px, webp; the floor panel's veil until the 3D canvas draws |
+| `ui/floor-veil-night.webp`, `ui/floor-veil-day.webp` | screenshots of the app's own idle floor | Claude Factory contributors | MIT (the project licence) | not third-party: blurred, 640 px, webp; the floor panel's veil until the 3D canvas drew. Unused since polish round 3 (the veil is now pure CSS) |
 | `icons/icons.svg` (16 new `i-<name>-fill` symbols) | Phosphor Icons core 2.1.1, fill weight (https://github.com/phosphor-icons/core) | Phosphor Icons (Helena Zhang, Tobias Fried) | MIT | wrapped as sprite symbols by `cf-tools/scripts/icons/build-sprite.mjs`; the regular symbols are unchanged |
 
 Tools used outside the repo (nothing from them ships): playwright-core (Apache-2.0) and sharp (Apache-2.0) for the stills.

@@ -496,7 +496,6 @@ function M(x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) {
   tmpQ.setFromEuler(tmpE);
   return tmpM.clone().compose(tmpV.set(x, y, z), tmpQ, tmpS.set(sx, sy, sz));
 }
-const DBG = (globalThis.__decorDbg = {}); // DBG-WS4
 class Batch {
   constructor() { this.parts = []; }
   get count() { let n = 0; for (const p of this.parts) n += p.g.attributes.position.count; return n; }
@@ -508,7 +507,6 @@ class Batch {
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (uvFn) { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const [u, v] = uvFn(uv.getX(i), uv.getY(i), p.getX(i), p.getY(i), p.getZ(i)); uv.setXY(i, u, v); } }
     g.applyMatrix4(m);
-    { const pr = geo.parameters || {}, key = (this.tag || '?') + ':' + geo.type + ':' + ['widthSegments', 'heightSegments', 'radialSegments', 'tubularSegments', 'segments', 'curveSegments'].map((k) => pr[k]).filter((v) => v != null).join('x'); DBG[key] = (DBG[key] || 0) + g.attributes.position.count / 3; } // DBG-WS4
     this.parts.push({ g, color: color ? new THREE.Color(color) : null, alpha, ao, flag: this.flag || 0 });
   }
   // flags: also write each part's `flag` (the batch's flag when it was added) as a float attribute aFlag, which a
@@ -1008,9 +1006,11 @@ export function buildDecor(scene) {
   const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.clutter, roughness: 0.74 });
   // Polish round 3 (WS4): shades, lit lips and cords are one draw. Shades (aFlag 0) are lit with a warm emissive;
   // lips and cords (aFlag 1) are unlit, their colour in the vertex colours (the lips over 1, for the glow, rewritten
-  // on a theme change). The cords fade out upward through vertex alpha, dithered (alphaHash), so the whole lamp
-  // draws opaque; their back faces are dropped (the old cord material was single sided).
-  const shadeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, emissive: '#ffc98a', emissiveIntensity: th0.shadeE, side: THREE.DoubleSide, alphaHash: true });
+  // on a theme change). The cords fade out upward through vertex alpha, so the lamp draws in the transparent pass,
+  // still writing depth (the shades are fully opaque) and in a single pass (forceSinglePass: a double sided
+  // transparent material would otherwise draw twice); the cords' back faces are dropped (the old cord material was
+  // single sided).
+  const shadeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, emissive: '#ffc98a', emissiveIntensity: th0.shadeE, side: THREE.DoubleSide, transparent: true, depthWrite: true, forceSinglePass: true });
   const poolMat = new THREE.MeshBasicMaterial({ map: poolTex(), vertexColors: true, transparent: true, opacity: th0.pool, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   shadeMat.userData.roomLit = true; // keep scene3d's room light off it
   // Pendant sway (visual round 10): shades, lips and cords swing a hair (about 2 degrees, under 3 cm at the shade)
@@ -1052,7 +1052,13 @@ export function buildDecor(scene) {
     ['#include <opaque_fragment>', 'if ( vFlag > 0.5 ) outgoingLight = diffuseColor.rgb;\n#include <opaque_fragment>'],
   ]);
 
-  // Take each room's lamp like everything else on the floor. scene3d.js patches every material in the world with its\n  // room light (roomLit) before merging; when decor is built after that pass (or from the console), borrow the same\n  // shader patch from a floor material that already has it.\n  const lit = Object.values(scene.roomMats || {}).find((m) => m && m.userData && m.userData.roomLit);\n  if (lit) for (const m of [printMat, paintMat, matMat, wallMat, clutterMat]) { if (m.userData.roomLit) continue; m.onBeforeCompile = lit.onBeforeCompile; m.customProgramCacheKey = lit.customProgramCacheKey; m.userData.roomLit = true; m.needsUpdate = true; }\n  // Polish round 3 (WS4): the outside window panes (aFlag 1) draw with the prints: their own colour, a stronger\n  // glow from the atlas window cell, their own roughness and metalness (each theme's winOut)
+  // Take each room's lamp like everything else on the floor. scene3d.js patches every material in the world with its
+  // room light (roomLit) before merging; when decor is built after that pass (or from the console), borrow the same
+  // shader patch from a floor material that already has it.
+  const lit = Object.values(scene.roomMats || {}).find((m) => m && m.userData && m.userData.roomLit);
+  if (lit) for (const m of [printMat, paintMat, matMat, wallMat, clutterMat]) { if (m.userData.roomLit) continue; m.onBeforeCompile = lit.onBeforeCompile; m.customProgramCacheKey = lit.customProgramCacheKey; m.userData.roomLit = true; m.needsUpdate = true; }
+  // Polish round 3 (WS4): the outside window panes (aFlag 1) draw with the prints: their own colour, a stronger
+  // glow from the atlas window cell, their own roughness and metalness (each theme's winOut)
   const winU = { uWinCol: { value: new THREE.Color(th0.winOut[0]) }, uWinE: { value: th0.winOut[1] }, uWinRM: { value: new THREE.Vector2(th0.winOut[2], th0.winOut[3]) } };
   flagPatch(printMat, 'winpanes', winU, [
     ['#include <common>', '#include <common>\nuniform vec3 uWinCol; uniform float uWinE; uniform vec2 uWinRM;'],
@@ -1064,7 +1070,6 @@ export function buildDecor(scene) {
 
   // round 9: 10 meshes. Frames are drawn with the clutter, the skirting with the wainscot (wallp)
   const prints = new Batch(), frames = new Batch(), decals = new Batch(), mats = new Batch();
-  prints.tag = 'prints'; frames.tag = 'frames'; decals.tag = 'decals'; mats.tag = 'mats'; // DBG-WS4
   const PG = plaqueGeo();
 
   // --- plaques
@@ -1111,7 +1116,7 @@ export function buildDecor(scene) {
   // Visual round 8: a real wainscot. The lower 35 % of every inner wall face (and the camera-facing outer south face)
   // is panelled in a darker, desaturated room tint with faint raised panel lines, capped by a slim rounded chair rail;
   // the plaster above stays the shared wall colour. Vertex colours carry the tint, wallMat's colour the theme.
-  const wallp = new Batch(); wallp.tag = 'wall'; // DBG-WS4
+  const wallp = new Batch();
   const DADO = 0.135, RAIL = 0.011;
   const desat = (hex, k) => mix(hex, '#a8a2b4', k);
   for (const key of Object.keys(ROOMS)) {
@@ -1239,8 +1244,10 @@ export function buildDecor(scene) {
     if (o.fringe) for (const s of [-1, 1]) for (let i = 0; i < Math.floor((d - 0.04) / 0.025); i++) mats.add(GEO.flat, M(X(x) + s * (w / 2 + 0.012), y0 - MT / 2 + 0.0004, Z(y) - d / 2 + 0.03 + i * 0.025, 0.026, 1, 0.008), o.fringe, 1, fabUV);
   };
   const ovalRug = (x, y, rx, rz, cols) => {
-    // a flat cylinder per ring, each a hair above the last (outer border, field, inner band, field, centre)
-    cols.forEach(([k, c], i) => mats.add(cylG(1, 36), M(X(x), MY - MT / 2 + i * 0.001, Z(y), rx * k, MT, rz * k), c, 1, fabUV));
+    // a flat disc per ring, each a hair above the last (outer border, field, inner band, field, centre). Polish round
+    // 3 (WS4): only the top face, like roundSlab (it was a 1 to 5 mm cylinder whose sides and bottom never showed)
+    const top = cached('rugTop36', () => new THREE.CircleGeometry(1, 36).rotateX(-Math.PI / 2).translate(0, 0.5, 0));
+    cols.forEach(([k, c], i) => mats.add(top, M(X(x), MY - MT / 2 + i * 0.001, Z(y), rx * k, MT, rz * k), c, 1, fabUV));
   };
   {
     // visual round 9: the Crew Desks runner is 60 % of its old width, with a woven border (cream and plum ticks
@@ -1401,7 +1408,6 @@ export function buildDecor(scene) {
   // --- visual round 8: clutter, wall-hung things, windows, pendants
   const clutter = new Batch(), shades = new Batch(), cords = new Batch(), pools = new Batch(), rims = cords;
   cords.flag = 1; // lips and cords: the unlit look of the lamp material
-  clutter.tag = 'clutter'; shades.tag = 'shades'; cords.tag = 'cords'; pools.tag = 'pools'; // DBG-WS4
   const kC = new Kit(clutter), kF = new Kit(frames, false), kP = new Kit(prints, false);
   buildClutter(kC, prints);
   // cable covers: low rounded ramps over the floor (radio: dish to consoles, engine: racks to the engine)
@@ -1560,7 +1566,7 @@ export function buildDecor(scene) {
   // lamps: shades (flag 0), then lips and cords (flag 1) in one draw
   const lips0 = shades.count;
   shades.parts.push(...cords.parts); cords.parts = [];
-  const lampMesh = put(shades.mesh(shadeMat, { colors: true, alpha: true, flags: true }));
+  const lampMesh = put(shades.mesh(shadeMat, { colors: true, alpha: true, flags: true }), { order: 2 });
   put(pools.mesh(poolMat, { colors: true }), { receive: false, order: 2 });
   // theme colours baked into vertex runs: the skirting (over the wainscot colour), the lit shade lips, the clock hands
   const tmpC = new THREE.Color(), tmpD = new THREE.Color();

@@ -71,7 +71,7 @@ const HERO_THETA = OPEN_HEADING ?? 0.38, HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1,
 // 1.7:1 slab's screen box comes close to the squarish floor panel. Every outer wall corner (floor and wall top) and
 // every room label (measured chip, at the scale the overlay will draw it) sits FIT_MARGIN px inside the panel, under
 // the top controls. The canvas edge is feathered over FIT_MARGIN px in overlay.css, so the street fades into the panel.
-const FIT_MARGIN = 24;
+const FIT_MARGIN = 18; // polish round 3: was 24
 // tilt from vertical: 0.61 rad (55 degrees above the floor) on a squarish panel, down to 0.72 (49 degrees) on a wide one
 // polish round 3: 0.66 rad (52 degrees above the floor) on a squarish panel down to 0.74 (48 degrees) on a wide one
 const heroPhi = (aspect) => Math.max(0.66, Math.min(0.74, 0.66 + (aspect - 1) * 0.3));
@@ -80,7 +80,7 @@ const heroPhi = (aspect) => Math.max(0.66, Math.min(0.74, 0.66 + (aspect - 1) * 
 // sides by up to FIT_CROP m (the outer rooms' far walls; every room label's anchor still sits inside the panel, the
 // layout nudges its chip in), less on wider panels, which need it less. FIT_LABEL_K is the share of each room
 // label's chip the fit itself keeps inside.
-const fitCrop = (aspect) => Math.max(1.2, Math.min(3.5, 3.5 - (aspect - 1.05) * 9));
+const fitCrop = (aspect) => Math.max(2.2, Math.min(3.8, 3.8 - (aspect - 1.05) * 6));
 const FIT_LABEL_K = 0;
 const CREW_K = 1.08; // floor crew display scale on top of axoanim's FLOOR_SCALE (polish round 3)
 const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
@@ -3546,7 +3546,10 @@ export class Scene3D {
       const [w, h] = this.elSize(L.el);
       // polish round 3: room labels outrank every chip on the floor (the Foreman's plate, the selected worker's chip and
       // bubble included), so a room never loses its name; pills move up and away or wait
-      this.ovItem(L.el, Math.round(p[0] - (w * tagScale) / 2), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 1.06e7 : 1e7) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
+      // the tighter fit crops the outer rooms' far walls: a label whose anchor is on the panel slides in from the edge
+      // (its chip grows with the count badge) instead of being dropped for running off it
+      const lx = p[0] >= 0 && p[0] <= this.cw ? Math.max(6, Math.min(this.cw - w * tagScale - 6, p[0] - (w * tagScale) / 2)) : p[0] - (w * tagScale) / 2;
+      this.ovItem(L.el, Math.round(lx), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 1.06e7 : 1e7) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
     }
     // the Foreman: his bubble always shows; his name plate fades while someone stands at the inbox in front of the
     // desk, so it never covers their head
@@ -3589,7 +3592,8 @@ export class Scene3D {
       const show = live && !(v.occ > OCC_HIDE);
       const feet = show && this.proj(X(w.x), 0, Z(w.y));
       const head = show && this.proj(X(w.x), (0.62 * rs + 0.05) * k, Z(w.y));
-      if (!feet || !head) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
+      // a worker whose head is above the panel's top edge (a close zoom) gets no chip: it would float under a body cut off
+      if (!feet || !head || head[1] < 0) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       const sel = w.id === this.selected || w.id === this.hover;
       if (v.tag.style.display) v.tag.style.display = '';
       if (v.tag.classList.contains('sel') !== sel) v.tag.classList.toggle('sel', sel);

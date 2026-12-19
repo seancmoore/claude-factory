@@ -19,7 +19,8 @@ day theme with block-wide shadows.
 Visual round 10 (2026-12-15): see "Round 10" at the end of this file (WS1 floor arrival, sharpen and idle life; WS2
 far-bank town and roof dioramas; WS3 logo, empty states, README media).
 Polish round 1 (2026-12-15): see "Polish round 1" at the end of this file (never blank on load, portraits always
-painted, placeholder sweep, readable crew on the floor).
+painted, placeholder sweep, readable crew on the floor). Polish rounds 2 and 3 (2026-12-15 to 12-18): see their
+sections at the end (round 3: the gold diet, a live Main terminal, the dusk title veil, a closer floor fit).
 
 Art direction: `docs/ART_BIBLE.md` is binding for every visual change (palette, light, shape, characters, assets,
 performance); every third-party file is listed in `docs/ASSETS.md` (source, author, licence, what changed).
@@ -1021,3 +1022,122 @@ the block view only; `updateTilt()` blends the grade's lift and contrast from `T
 block tilt-shift ease), so the floor keeps WS2's crisp grade and the postcard sits back inside its night level
 (3D panel mean luminance 37.3 idle at 1600 x 1000, was 31.5 to 34 with the floor grade). Integrated standard tour
 (1600 x 1000, angle GPU, headless): 16 shots, 0 console errors; `npm test` 231 tests, 229 pass, 2 todo.
+
+## Polish round 3 (2026-12-18)
+Goal: lift both judges' 7/10 toward 7.5 and 8. Round 3's builders hit a usage limit mid-work (their edits were kept as
+one WIP commit); a finishing round completed each workstream.
+
+WS1 (floor hero; from its notes):
+- Floor fit (scene3d.js): `HERO_THETA` = axoanim `OPEN_HEADING` 0.38 rad (22 degrees off axis, was 32); `heroPhi(aspect)`
+  0.66 to 0.74 rad from vertical (52 to 48 degrees above the floor). The fit may crop the slab's two short ends by
+  `fitCrop(aspect)` m (3.8 on a squarish panel down to 2.2 on wide ones; `fitPoints(l, crop)`), `FIT_MARGIN` 18 px
+  (was 24). Room labels whose anchor is on the panel slide in from the edge instead of hiding. Slab coverage
+  (`scene3d.slabProbe().frac`) about 64 % at 1280x800, 1600x1000 and 1920x1080 (was about 50 %).
+  `scene3d.tune = { phi, theta, top, margin, crop }` overrides the fit for experiments (null in production).
+- Crew: `CREW_K` 1.08 (floor display scale); floor-detail brimmed hats `FLOOR_HAT` 0.78 and tilted back a further
+  0.14 rad (axo3d.js); 'high' detail (lab, portraits) unchanged. Median worker about 36 px at the 1600x1000 fit.
+- Facing: standing still, a worker turns the root up to `SHOW_ROOT` 1.22 rad (70 degrees) toward the fixed
+  `OPEN_HEADING` and the head up to `SHOW_HEAD` 0.6 rad more; nothing reads the live camera. sim.js face angles were
+  not changed (rotating the switchboard and workbench spots breaks the PROPS footprint test).
+- Honest pills: `occludedFrac(w, rs)` raycasts five head points against `wallBoxes` every third frame per worker; over
+  `OCC_HIDE` 0.6 the worker gets no chip and no bubble, nor does a worker whose head is above the panel top. Room labels
+  outrank every chip (priority 1e7). All floor chips hide in the block view and from the moment the camera heads out.
+- Block camera: tilt searched in `BLOCK_PHI` 0.733 to 0.908 rad (48 to 38 degrees above the ground); the frame keeps
+  the south lane's far kerb (`city.laneZ`).
+- fx.js `doorSpill`: one small warm amber pool (0.95 m, alpha 0.2, 0.6 s), at most one alive (`DOOR_GAP`); the spawn
+  ring uses `DOOR_RING` (`#e9b585`, 0.32).
+- `prewarm()`: `renderer.compileAsync(scene, camera)` once at the start of the arrival flight.
+- Probes: `window.factory.scene3d.crewProbe()` -> { n, median, facing, crew: [...] }; `slabProbe()` -> { frac, theta,
+  phi, elevDeg, r }. Numbers (1600x1000, headless, contended GPU): floor 01 shot 156 to 167 draws / 192k to 198k
+  triangles; block 72 draws.
+
+WS2 (block view; `city.js`, `shell.js`, `skyline.js`): the far bank gained hero buildings from Kenney's City Kit
+(`assets/p8-2/far.glb`, CC0, eight buildings merged into the landmark mesh by `useFarHeroes()`) inside a lot-based far
+town (`buildFarTown`: terrace, corner, court, civic, market, villas, flats, green and hero lots). See the code
+comments in city.js for the lot kinds.
+- Far bank grid (`layoutFar`): turned 0.11 rad and bowed (rows are arcs round a centre 300 m north, `F.gridAt`,
+  `F.frame`); lots are 1 x 1, 2 x 1 or 1 x 2 cells, one typology each, never the same as a lot they touch (0 of 31 at
+  seed 2027). No diagonal avenue. The quay wedge is a garden with a terrace row where deeper than 2.5 m; corner and hero
+  lots get a short `backRow` terrace. Lots run to the backdrop (BACKDROP + 2.2), trees stop at BACKDROP - 2.6, bushes
+  at BACKDROP - 4; hazed back rows (`plain`) have wider houses and no chimneys.
+- Heroes: six of far.glb's models are placed (heroA, heroSb, heroE, heroSd, heroC, heroSg; a 2 x 1 lot takes two),
+  baked into the landmark draw (`useFarHeroes`, `paintHeroes`): 0 extra draws, about 900 triangles each. `heroH` (a
+  glass tower) is not placed: it read as a black slab (drop it in a later rebake).
+- Day haze: `uHazeB` 36.6 m to BACKDROP - 0.1 and a shared cap `uHazeMax` (night 1, day 0.72), so the back streets still
+  read; skyline.js by day continues the nearest painted row below the horizon (feet fade to 60 % haze), `tintMix` 0.44,
+  lighter painted haze. No flat milky band between the 3D town and the painted skyline.
+- Lamps: street lamp pools (`cookieMat`) MULTIPLY the ground (CustomBlending dst x (1 + src)), at most about 1.25x the
+  paving under them; ellipses along their street, at most 1.5 x 0.85 m. Shell dock and street-door lantern pools are
+  retired (`pool.visible` false, also in `setTheme`, which used to turn them back on at night: the orange discs).
+- Landmark tower windows 0.34 / 0.26, clock 0.42 (under the bloom knee). post.js: day vignette eases toward warm grey
+  (`uVigTone`), never white; FXAA (simplified 3.11, `uFxaa`, whenever post runs) before CAS, which backs off on edges.
+- Triangle cuts: deck AO grid 0.45 m (1840 triangles a deck, was 4200), porthole rims 48, boat windows and cabins
+  simpler, far tree crowns `BLOB_LO` 5 x 4. Block view at 1600 x 1000 rush: about 69 draws / 199k triangles.
+
+WS4 (perf diet):
+- decor.js: pendant shades, lips and cords are one mesh (cords fade upward); round rugs are only their top face. Decor
+  is 7 draws / about 26k triangles. interior.js and stations.js share one material per plain colour so each merges into
+  one draw; every moving station part is one mesh. interior.glb simplified again (16.9k to 13.8k triangles, meshopt,
+  error 0.06). stations.glb stays at its round-2 version: any simplification erases the small props.
+- textures.js: on Balanced, roughness maps are replaced by a 1 x 1 texture of the map's average value.
+- Rush hour, High, full tree: 164 draws, about 202k triangles (round 2: about 190+ draws). GPU time did NOT move
+  (about 30 ms both ways): the floor is fill bound and the post stack is about half the GPU frame. A cheaper Balanced
+  needs a cheaper post path (lower aoDiv, half-res bloom, or no AO on Balanced). Auto on this iGPU starts Balanced.
+
+WS3 (chrome, the gold diet, empty and early states, Foreman panel spike):
+- Gold diet (style.css tokens): `--accent` (night `#b4a8f4`, day `#6e62b8`, `--accent-glow`, `--on-accent`) replaces
+  `--gold` for every selection, focus ring, toggle, tab, chip outline, checkbox, slider focus and link in style.css,
+  panels.css, overlay.css and the add-on modules (attention.js inbox badge and switch, guard.js, problems.js; the
+  problems pill's warning dot is `--peach`). `--live` (`#f3b48a` / `#e0915e`) is the running status (status pill,
+  building chip dot, crew pips, live tabs, `.st.working`). Gold stays on the logo crown, `.primary` (Start shift on an
+  idle composer, Save factory in the hall) and the replay answer tick. `renderStatus()`: while a shift is open
+  `#btnSend` is a ghost "New shift" (a demo alongside) or a lavender `.soft` "Send" (follow-up to a real shift).
+  overlay.css maps the gold room tint (`#e2bd6a` / `#e6c27a` written inline by the scene for the Foreman's Office and
+  the Shipping Dock) to peach cream on room-label dots, bubbles and ticker dots. Focus rings only on `:focus-visible`;
+  view segments and building chips blur after a mouse click. Day `.primary` shadow is neutral (its gold glow counted
+  as extra gold).
+- Sheets: `.sheet` backdrop is a 62 % dusk scrim with a 6 px blur and 0.35 saturation (day: warm 34 % scrim); the 3D
+  overlay labels and the ticker are `visibility: hidden` while any `body > .sheet` is open; `.hall-edit` has the same
+  opaque surface as the Saved crew cards.
+- Main terminal live card (`#liveCard` under `#log` in index.html; app.js `renderLiveCard()` from `renderPanels`):
+  shown while a shift is on screen. Foreman M portrait, a title ("Directing n workers", "Writing the answer", "Shift
+  complete", "Paused for the usage limit", ...), up to three counts (tool calls only join a shorter line), the crew's
+  faces (`.lc-crew`, container query: hidden under 118 px, larger over 200 px) and `.lc-strip` (one segment per worker,
+  done first). It also prewarms each crew look's L banner (`prewarmPortraits`). panels.css: `.terminal > .live-card`
+  is `flex: 1 0 84px`; with it shown `#log` is `flex: 0 1 auto`, so the log keeps its content height and the card
+  takes what is left (measured terminal gaps 12 to 29 px).
+- Log pinning: `#log` no longer uses `scroll-behavior: smooth` (a smooth scroll in flight read as "scrolled back" and
+  the log stopped following; the answer ended below the fold, at 1280x800 the log stayed on its first line). A
+  ResizeObserver and a subtree MutationObserver keep it on the newest entry while `logPinned`; only the owner's own
+  scroll (wheel, touch, pointer, key within 800 ms) unpins it, reaching the bottom pins it again. `updateFold()` (on
+  scroll and from those observers, no longer from every `renderPanels`) sets `.more-below` (30 px fade at the foot)
+  and `.more-above` (26 px fade at the top).
+- Live feed (`ticker()`, `syncTicker()`): `.ticker.one` is a single-line pill (heading and row side by side),
+  `.ticker.none` hides it; a fading row folds away (removed at 5.6 s).
+- Done banner (`.toast .tt`): two lines (duration, then reports and tool calls), wraps, never an ellipsis; checked at
+  1280x800 and 1600x1000.
+- Veil (`#floorVeil`): a CSS dusk title moment (indigo sky, lavender and peach horizon glows, eight painted stars at
+  night; cream sky by day), `.fv-word` "Claude Factory" in Fraunces at 44 px in `--text`, the shift chip with the moon
+  or sun sprite; no blur. `liftVeil()` sets `data-state="out"`: the title lifts 10 px and the veil fades over 700 ms,
+  removed at 900 ms. `assets/ui/floor-veil-*.webp` are no longer used (kept on disk; safe to delete with the bake step).
+- Portraits (portrait.js): a stand-in is the look's own 2D figure (`sketch()`: scene2d `drawAxoPreview` in its real
+  colours, cached per look and tier; `silhouette()` only if it throws). At most one 3D render a frame (`loop`). The
+  shared buffer only grows (`fitBuffer`: a resize stalled the GPU) and each render reads its top-left corner
+  (`copyOut`). `prewarmPortraits(specs)` renders looks in idle time (12 ms or more left); `urgent: true` goes first and
+  runs after 1.5 s even if the page never idles. `portraitHooks(canvas, spec)` lets `paintAvatars` read every
+  canvas's size and CSS hooks before painting any (painting resizes a canvas, so interleaved reads forced one layout
+  per portrait). `portraitStats().recent` lists the last six looks rendered with their cost.
+- Foreman panel spike: app.js boot asks for the Foreman's L banner (`urgent`) at +3.2 s, and at +3.6 s
+  `prewarmFloorPrograms()` runs `compileAsync` for the post stack's scene target (`post.sceneRT`; a program compiled
+  for the canvas is a different variant), then `drawHiddenOnce()` draws every hidden part (selection rings, block-only
+  meshes) into one scissored pixel of that target: ANGLE on Direct3D 11 builds a draw's real shader only at its first
+  draw. Measured (headless, CPU at 100 % from other sessions, so frame times are inflated): baseline c2c092a opening
+  the panel produced a 861 ms long task next to 57 to 180 ms floor frames; now the worst frame in the second after the
+  click is 150 to 234 ms next to floor frames of 100 to 150 ms, with the click handler itself 3 to 17 ms and no shader
+  compile in the profile. The 120 ms target was not provable on this machine.
+- Measuring tour (local cf-tools folder, `p9b3/run.mjs`, shoot.mjs steps plus gold count, hall diff, portraits, gap,
+  feed, segment, toast and Foreman cost checks): night and day standard tours, done banner at 1280 and 1600, 0 console
+  errors. Gold in chrome (hue 35 to 50, saturation over 45 %, area over 40 px, outside the logo, the 3D canvas and
+  portraits) at most 1 per shot in the app (the lab page shows 2); the remaining hits are character colours (a yellow
+  worker's name-tag dot).
+

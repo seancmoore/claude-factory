@@ -50,11 +50,11 @@ const PALETTES = {
     sky: [['#d9d6d4', 0], ['#c9d2de', 1.8], ['#b6c5d7', 6], ['#a3b8d0', 22], ['#8fa9c8', 90]],
     glow: [214, 222, 232, 0.16], stars: 0, moon: null, // round 9: a cool glow (the warm one read as a cream band)
     // polish round 2: the painted town by day is a town (pastel walls, a sprinkle of dark window glass), not a haze band
-    far: '#b3bccb', mid: '#a3adbe', near: '#97a2b6', lit: ['#7f8da6', '#8b97ad', '#93a0b8'], litChance: [0.16, 0.22, 0.28], tintMix: 0.38,
+    far: '#b3bccb', mid: '#a3adbe', near: '#97a2b6', lit: ['#7f8da6', '#8b97ad', '#93a0b8'], litChance: [0.16, 0.22, 0.28], tintMix: 0.44, // finishing pass: 0.44 (was 0.38), a touch deeper so the painted town reads as buildings, not mist
     // pastel walls for the painted far city by day (each building picks one), so it reads as a town, not fog
     tints: ['#d6c3b8', '#c3cdd8', '#c9d1c0', '#d9cfbd', '#cfc3cf', '#bfcbd0'],
     // polish round 2: less haze on the painted town by day, so the horizon is a town in the air, not a pale band
-    haze: { far: [0.34, 0.16], mid: [0.2, 0.08], near: [0.1, 0.02], win: 0.18 },
+    haze: { far: [0.24, 0.1], mid: [0.13, 0.05], near: [0.05, 0.0], win: 0.18 }, // finishing pass: less again, no milky band
     photo: true, hazeM: 3.2, blendM: 2.6,
   },
 };
@@ -160,7 +160,7 @@ function paint(theme, radius) {
     // round 10: a thinner band (2.4 m, was 3.5) so the sunny town reads right up to the horizon
     // polish round 2: lighter (0.4 at the horizon): the clouds come down to the town; the alpha haze ramp eases the join
     const lo = g.createLinearGradient(0, rowAt(3.4), 0, HROW);
-    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.5, 'rgba(174,191,210,0.12)'); lo.addColorStop(1, 'rgba(174,191,210,0.4)'); // #aebfd2, the day fog
+    lo.addColorStop(0, 'rgba(174,191,210,0)'); lo.addColorStop(0.5, 'rgba(174,191,210,0.12)'); lo.addColorStop(1, 'rgba(174,191,210,0.3)'); // #aebfd2, the day fog
     g.fillStyle = lo; g.fillRect(0, rowAt(3.4), W, HROW - rowAt(3.4));
   }
   const rnd = mulberry(theme === 'night' ? 11 : 12);
@@ -255,6 +255,13 @@ function paint(theme, radius) {
   const block = (x, w, hm, color, hz2, chance, scale) => {
     const top = rowAt(hm), hh = HROW - top;
     sil((c) => roundTop(c, x, top, w, hh + 2, 6 * scale), color, hz2, top);
+    // finishing pass: by day the nearest row carries on below the horizon line (its feet fade into the haze toward the
+    // bottom), so where the 3D town meets the backdrop the town continues in paint instead of a flat band of haze
+    if (P.photo && scale > 0.62) {
+      g.fillStyle = color; g.fillRect(x, HROW, w, H - HROW);
+      const fg = h.createLinearGradient(0, HROW, 0, H); fg.addColorStop(0, grey(hz2[0])); fg.addColorStop(1, grey(0.6));
+      h.fillStyle = fg; h.fillRect(x, HROW, w, H - HROW);
+    }
     const r = rnd();
     if (r < 0.22 && w > 40) { const t2 = top - hh * 0.1; sil((c) => roundTop(c, x + w * 0.22, t2, w * 0.56, hh * 0.1 + 3, 5 * scale), color, hz2, t2); }
     else if (r < 0.3 && w > 26) { const tx = x + w * (0.25 + rnd() * 0.4), t2 = top - 12 * scale; sil((c) => { roundTop(c, tx, t2, 10 * scale, 8 * scale, 3 * scale); c.rect(tx + 1, top - 5 * scale, 1.5, 5 * scale); c.rect(tx + 7.5 * scale, top - 5 * scale, 1.5, 5 * scale); }, color, hz2, t2); }

@@ -138,7 +138,7 @@ const CYL = new THREE.CylinderGeometry(1, 1, 1, 14), CYL8 = new THREE.CylinderGe
 const CONE = new THREE.ConeGeometry(1, 1, 20), BALL = new THREE.SphereGeometry(1, 12, 8), BALL_S = new THREE.SphereGeometry(1, 8, 5);
 const DOME = new THREE.SphereGeometry(1, 14, 6, 0, TAU, 0, Math.PI / 2);
 const ARCH = new THREE.TorusGeometry(1, 0.11, 3, 8, Math.PI); // upper half ring in the xy plane, radius 1
-const RING = new THREE.TorusGeometry(1, 0.2, 4, 10);
+const RING = new THREE.TorusGeometry(1, 0.2, 3, 8); // finishing pass: 48 triangles (was 80; porthole rims are a few px)
 const HALFCYL = new THREE.CylinderGeometry(1, 1, 1, 24, 1, false, 0, Math.PI);
 const HALFTUBE = new THREE.CylinderGeometry(1, 1, 1, 24, 1, true, 0, Math.PI);
 const HALFDISC = new THREE.CircleGeometry(1, 14, 0, Math.PI);
@@ -821,7 +821,7 @@ function shellGeometry(d, variant) {
   }
 
   {
-    const step = 0.3, nx = Math.ceil((2 * ix) / step), nz = Math.ceil((2 * iz) / step);
+    const step = 0.45, nx = Math.ceil((2 * ix) / step), nz = Math.ceil((2 * iz) / step);
     const deck = new THREE.PlaneGeometry(2 * ix, 2 * iz, nx, nz);
     deck.rotateX(-Math.PI / 2);
     deck.translate(0, rt, 0);
@@ -1231,7 +1231,7 @@ export class Shell {
     this.poolBase = night ? 0.2 : 0;
     this.shadeBase = night ? 0.36 : 0.42;
     this.WU.uNight.value = night ? 1 : 0;
-    this.pool.visible = night;
+    this.pool.visible = false; // polish round 3: the dock pools are retired (see the constructor)
     this.lit = -1;
     this.open = -1; // re-apply the fade with the new bases
     this.setActivity(this.crew || 0, this.busy);

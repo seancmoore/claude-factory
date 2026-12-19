@@ -35,10 +35,10 @@ const state = {
 const css = `
 #btnInbox { position: relative; }
 #btnInbox svg { width: 17px; height: 17px; display: block; }
-#btnInbox.ib-on { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--gold); }
+#btnInbox.ib-on { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ib-badge { position: absolute; top: -5px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
-  background: var(--gold); color: #1a1508; font: 700 10.5px/18px var(--sans); text-align: center; font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 2px var(--bg1), 0 4px 12px var(--gold-glow); pointer-events: none; animation: ib-pop .28s ease-out; }
+  background: var(--accent); color: var(--on-accent); font: 700 10.5px/18px var(--sans); text-align: center; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--bg1), 0 4px 12px var(--accent-glow); pointer-events: none; animation: ib-pop .28s ease-out; }
 @keyframes ib-pop { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
 #inbox { position: fixed; z-index: 30; width: 360px; max-width: calc(100vw - 24px); border-radius: 22px; background: var(--panel);
   box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); color: var(--text); font: 13px/1.45 var(--sans);
@@ -83,9 +83,9 @@ const css = `
 .ib-sw input { opacity: 0; width: 0; height: 0; position: absolute; }
 .ib-sw i { position: absolute; inset: 0; border-radius: 99px; background: var(--card-hi); box-shadow: inset 0 0 0 1px var(--ring-hi); transition: background .2s; cursor: pointer; }
 .ib-sw i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--soft); transition: transform .2s, background .2s; }
-.ib-sw input:checked + i { background: var(--gold); }
-.ib-sw input:checked + i::after { transform: translateX(18px); background: #1a1508; }
-.ib-sw input:focus-visible + i { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ib-sw input:checked + i { background: var(--accent); }
+.ib-sw input:checked + i::after { transform: translateX(18px); background: var(--on-accent); }
+.ib-sw input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
 `;
 
 const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 10a6 6 0 0 1 12 0c0 4.2 1.4 5.9 2.2 6.7.3.3.1.8-.3.8H4.1c-.4 0-.6-.5-.3-.8C4.6 15.9 6 14.2 6 10z"/><path d="M10 20.2a2.2 2.2 0 0 0 4 0"/></svg>';

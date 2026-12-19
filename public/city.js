@@ -143,7 +143,7 @@ const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), CYL10 = new THREE.
 // round 9 (triangle budget): small street parts use the cheap shapes; BOX is a plain box for parts too small to show
 // a rounded edge from any camera (bench slats and legs, shelter posts)
 const BOX = new THREE.BoxGeometry(1, 1, 1), CYL6C = new THREE.CylinderGeometry(1, 1, 1, 6), BUD = new THREE.SphereGeometry(1, 5, 3);
-const DOME6 = new THREE.SphereGeometry(1, 6, 2, 0, TAU, 0, Math.PI / 2);
+const DOME6 = new THREE.SphereGeometry(1, 6, 2, 0, TAU, 0, Math.PI / 2), TIRE = new THREE.TorusGeometry(0.05, 0.022, 4, 8);
 const TAPER6 = new THREE.CylinderGeometry(0.62, 1, 1, 6, 1, true), CONE6 = new THREE.ConeGeometry(1, 1, 6, 1, true);
 const DOME = new THREE.SphereGeometry(1, 12, 6, 0, TAU, 0, Math.PI / 2), DOME8 = new THREE.SphereGeometry(1, 8, 3, 0, TAU, 0, Math.PI / 2), BALL6 = new THREE.SphereGeometry(1, 8, 6), BALL4 = new THREE.SphereGeometry(1, 6, 4);
 
@@ -188,7 +188,7 @@ function paintRoles(geo) {
 // The haze fades everything into the sky colour with distance from the block, so the town dissolves into the dusk and
 // the world never ends in a hard edge. It uses the scene fog colour (copied every frame), so it matches the sky.
 const U = {
-  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) }, uHazeL: { value: new THREE.Vector2(40, 72) }, uHazeF: { value: new THREE.Vector2(0, -1) },
+  uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) }, uHazeL: { value: new THREE.Vector2(40, 72) }, uHazeF: { value: new THREE.Vector2(0, -1) }, uHazeMax: { value: 1 },
   uWinI: { value: 1 }, uGlassMix: { value: 0.75 }, uWinFrac: { value: 0.15 }, uGlass: { value: new THREE.Color('#262a40') }, uGlowI: { value: 1 },
   uWin0: { value: new THREE.Color() }, uWin1: { value: new THREE.Color() }, uWin2: { value: new THREE.Color() }, uWin3: { value: new THREE.Color() },
   uTime: { value: 0 },
@@ -248,7 +248,7 @@ ${hip ? 'attribute float aHip;' : ''}`);
 }`);
     f = f.replace('#include <common>', `#include <common>
 varying vec3 vHzW;
-uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL; uniform vec2 uHazeF;
+uniform float uHazeMax; uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL; uniform vec2 uHazeF;
 ${glow || panes ? 'varying float vGlow; uniform float uGlowI;' : ''}
 ${panes || blocks ? `uniform float uWinI; uniform float uGlassMix; uniform float uWinFrac; uniform vec3 uGlass; uniform vec3 uWin0; uniform vec3 uWin1; uniform vec3 uWin2; uniform vec3 uWin3;
 float hzHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }` : ''}
@@ -323,7 +323,7 @@ ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying floa
     vec2 hzD = vHzW.xz - uHazeC;
     float hzA = dot( hzD, uHazeF ), hzL = hzD.x * uHazeF.y - hzD.y * uHazeF.x;
     float hzK = smoothstep( uHaze${range}.x, uHaze${range}.y, length( vec2( hzL * ${HAZE_LAT.toFixed(2)}, hzA < 0.0 ? hzA * 0.4 : hzA ) ) );
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, hzK );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, hzK * uHazeMax ); // finishing pass: by day the far back keeps a trace of the town (uHazeMax)
     // polish round 2: lights carry through the haze (lit windows, painted lamp pools), softer toward the backdrop's
     // foot, so the far town's last rows are a glimmer of lights in the dusk, not a flat band
     gl_FragColor.rgb += totalEmissiveRadiance * hzK * 0.7 * ( 1.0 - smoothstep( 0.82, 1.0, hzK ) );
@@ -523,7 +523,7 @@ function roofGeometry(hip) {
 }
 
 // ---------- rounded stylised trees (art bible: two or three overlapping soft blobs, gradient shaded) ----------
-const BLOB = new THREE.SphereGeometry(1, 7, 4), BLOB_LO = new THREE.SphereGeometry(1, 6, 4); // round 9: 7 x 5 (was 10 x 7), p8: 7 x 4: trees are the town's biggest triangle bill
+const BLOB = new THREE.SphereGeometry(1, 7, 4), BLOB_LO = new THREE.SphereGeometry(1, 5, 4); // finishing pass: the far crowns 5 x 4; round 9: 7 x 5 (was 10 x 7), p8: 7 x 4: trees are the town's biggest triangle bill
 const TREES = {
   round: [['foliage', [0, 0.6, 0, 0.31, 0.27], [0.13, 0.76, -0.05, 0.22, 0.2], [-0.13, 0.71, 0.09, 0.2, 0.18]]],
   cone: [['foliage3', [0, 0.5, 0, 0.27, 0.19], [0, 0.71, 0, 0.2, 0.16], [0, 0.88, 0, 0.12, 0.12]]],
@@ -731,7 +731,10 @@ export class City {
     // Polish round 3: calm lamps. Each pool is an ellipse along its street (lamp entry [6]: 1 = the street runs
     // along z), at most about 1.5 m long and 0.85 m across, and faint (opacity 0.05: the pool's peak stays within
     // about 1.25 x the street round it); the lantern heads are small self-lit dots under the bloom knee (lampParts).
-    this.cookieMat = new THREE.MeshBasicMaterial({ map: cookieTexture(true), color: '#ffffff', transparent: true, opacity: 0.05, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false });
+    // Finishing pass: the pools MULTIPLY the ground (dst x (1 + src), premultiplied by the cookie's alpha) instead of
+    // adding light, so a pool is at most about 1.4x the paving under it in linear light (about 1.15x on screen) on
+    // dark asphalt and cream pavement alike; an additive pool read as a bright orange disc on the dark road.
+    this.cookieMat = new THREE.MeshBasicMaterial({ map: cookieTexture(true), color: new THREE.Color(0.42, 0.42, 0.42), transparent: true, premultipliedAlpha: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, fog: false, toneMapped: false });
     this.glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.cookieMat, lit.length);
     this.glows.renderOrder = 1;
     const pool = new THREE.Color('#ffc98a');
@@ -930,7 +933,7 @@ export class City {
   // in buildFarTown, never the same as a neighbour's. The straight diagonal avenue of polish round 1 is gone.
   layoutFar() {
     const zq = this.river.far - 1.0, zr = zq - 1.2, PX = 6.0, ST = 1.2, PZ = 4.6, STZ = 1.0, ROT = 0.11, RC = 300;
-    const F = (this.far = { x0: -46, x1: 56, z0: -42.5, z1: zq + 0.02, zq, zr, PX, ST, PZ, STZ, ROT, RC, lots: [], pools: [], poles: [], quay: [] });
+    const F = (this.far = { x0: -46, x1: 56, z0: -45, z1: zq + 0.02, zq, zr, PX, ST, PZ, STZ, ROT, RC, lots: [], pools: [], poles: [], quay: [] });
     const cx = this.centre.x, cz = this.centre.y, rnd = mulberry(909);
     const metric = (x, z) => Math.hypot((x - cx) * HAZE_LAT, cz - z);
     this.farMetric = metric;
@@ -946,7 +949,7 @@ export class City {
     // cells: (col, row); a lot's ground in grid coordinates is [u0, u1] x [v0, v1]
     const ROWS = 6, cells = new Map();
     const cellU = (c) => [c * PX + ST / 2, (c + 1) * PX - ST / 2], cellV = (r) => [STZ + r * PZ, (r + 1) * PZ];
-    const inside = (c, r) => { const [u0, u1] = cellU(c), [v0, v1] = cellV(r), f = frame((u0 + u1) / 2, (v0 + v1) / 2); return metric(f.x, f.z) < BACKDROP + 1.2 && f.x > F.x0 + 3 && f.x < F.x1 - 3 && f.z > F.z0 + 2; };
+    const inside = (c, r) => { const [u0, u1] = cellU(c), [v0, v1] = cellV(r), f = frame((u0 + u1) / 2, (v0 + v1) / 2); return metric(f.x, f.z) < BACKDROP + 2.2 && f.x > F.x0 + 3 && f.x < F.x1 - 3 && f.z > F.z0 + 2; };
     for (let r = 0; r < ROWS; r++) for (let c = -14; c <= 14; c++) {
       if (cells.has(`${c},${r}`) || !inside(c, r)) continue;
       if (r === 0 && frame(cellU(c)[0], cellV(0)[1] - 0.8).z > zr && frame(cellU(c)[1], cellV(0)[1] - 0.8).z > zr) continue; // all under the quay road
@@ -1382,7 +1385,7 @@ export class City {
         const ov = s.ridgeX ? 0.02 : 0.14;
         pitched[0].push([tx, ty + th - 0.01, tz, (along ? tw : td) + ov, rh, (along ? td : tw) + 0.14, ry + (along ? 0 : Math.PI / 2)]); pitched[1].push(s.roofRole || roofR); pitched[2].push(s.roof === 'hip' ? 1 : 0);
         // brick chimney stacks near the ridge (terraces: at some of the party walls)
-        for (const ch of s.chimneys || (s.chimney ? [s.chimney * (tw / 2 - 0.2)] : [])) put(tox + ch, ty + th + rh * 0.25, toz - td * 0.12, 0.15, rh * 0.75 + 0.16, 0.15, 'chim', 'chim');
+        if (!s.plain) for (const ch of s.chimneys || (s.chimney ? [s.chimney * (tw / 2 - 0.2)] : [])) put(tox + ch, ty + th + rh * 0.25, toz - td * 0.12, 0.15, rh * 0.75 + 0.16, 0.15, 'chim', 'chim');
         continue;
       }
       if (s.plain) continue; // the back rows: simple masses, no roof clutter
@@ -1446,19 +1449,28 @@ export class City {
   buildFarTown(slots, farTrees) {
     const F = this.far, rnd = mulberry(2027), cx = this.centre.x;
     const lerp = (a, b, t) => a + (b - a) * t;
-    const W8 = { terrace: [3, 2.4, 2, 1.4], corner: [2.4, 1.4, 0.8, 0.4], court: [0.9, 1.5, 2, 2], villas: [1, 1.6, 1.4, 0.8], flats: [0.5, 1.1, 1.8, 2.2], civic: [0.8, 0.8, 0.5, 0], market: [1.2, 0.3, 0, 0], green: [0.3, 0.6, 0.8, 1], hero: [2.6, 1.6, 0, 0] };
+    const W8 = { terrace: [3, 2.4, 2, 1.4], corner: [2.4, 1.4, 0.8, 0.4], court: [0.9, 1.5, 2, 2], villas: [1, 1.6, 1.4, 0.8], flats: [0.5, 1.1, 1.8, 2.2], civic: [0.8, 0.8, 0.5, 0], market: [1.2, 0.3, 0, 0], green: [0.25, 0.35, 0.45, 0.5], hero: [0, 0, 0, 0] };
     const CAP = { civic: 3, market: 2, hero: 8, green: 5 }, count = {};
-    const HEROES = ['heroA', 'heroSb', 'heroE', 'heroH', 'heroSd', 'heroC', 'heroK', 'heroSg'];
+    const HEROES = ['heroA', 'heroSb', 'heroE', 'heroSd', 'heroC', 'heroSg', 'heroK']; // heroH (a glass tower) read as a black slab
     this.farHeroSlots = [];
     // the town hall (round 10's clock tower) keeps a lot left of centre in the second row
     const lots = [...F.lots].sort((a, b) => a.m - b.m);
     const hall = lots.find((L) => L.row === 1 && L.cells.length === 2 && L.cells[0][1] === L.cells[1][1] && L.x < cx - 4 && L.x > cx - 22) || lots.find((L) => L.row === 1 && L.x < cx - 4);
     if (hall) hall.kind = 'hall';
+    // finishing pass: the Kenney heroes are placed first, up to 7 on lots in the first three rows within sight of the
+    // block camera, never two side by side (they share the landmark draw, about 900 triangles each)
+    let nHero = 0;
+    for (const L of lots) {
+      if (nHero >= 7 || L.kind || L.row > 2 || L.m > 34.5 || Math.abs(L.x - cx) > 32 || L.w < 4.2) continue;
+      if (L.nb.some((o) => o.kind === 'hero') || rnd() > 0.85) continue;
+      L.kind = 'hero'; nHero++;
+    }
+    count.hero = nHero;
     for (const L of lots) {
       if (L.kind) continue;
       const row = Math.min(3, L.row), taken = new Set(L.nb.map((o) => o.kind).filter(Boolean));
       const ok = (k) => W8[k][row] > 0 && !taken.has(k) && (count[k] || 0) < (CAP[k] ?? 1e9) &&
-        (k !== 'court' || (L.w > 3.6 && L.d > 3.3)) && (k !== 'hero' || (L.m < 30 && Math.abs(L.x - cx) < 26)) && (k !== 'market' || L.row === 0);
+        (k !== 'court' || (L.w > 3.6 && L.d > 3.3)) && (k !== 'hero' || (L.m < 33 && Math.abs(L.x - cx) < 30)) && (k !== 'market' || L.row === 0);
       const cand = Object.keys(W8).filter(ok);
       let kind = 'green';
       if (cand.length) { let u = rnd() * cand.reduce((t, k) => t + W8[k][row], 0); kind = cand.find((k) => (u -= W8[k][row]) <= 0) || cand[0]; }
@@ -1469,13 +1481,13 @@ export class City {
     const other = (n, not) => { let k = (rnd() * n) | 0; if (k === not) k = (k + 1 + ((rnd() * (n - 1)) | 0)) % n; return k; };
     for (const L of F.lots) {
       const ca = Math.cos(L.ang), sa = Math.sin(L.ang), W = L.w, D = L.d, ry = -L.ang;
-      const hk = 1 - 0.5 * smooth(27, 39, L.m), plain = L.m > 33, back = L.m > BACKDROP - 1.3;
+      const hk = 1 - 0.3 * smooth(27, 39, L.m), plain = L.m > 33, back = L.m > BACKDROP + 0.8; // finishing pass: built right up to the backdrop
       L.ground = []; L.shade = []; L.spill = [];
       const P = (lx, lz) => [L.x + lx * ca - lz * sa, L.z + lx * sa + lz * ca];
       // the quay road cuts the first row's lots where the turned grid runs into it: nothing stands south of its kerb
       const dry = (lx, lz, hw = 0, hd = 0) => { for (const a of [-1, 1]) for (const b of [-1, 1]) if (P(lx + a * hw, lz + b * hd)[1] > F.zr - 0.14) return false; return true; };
-      const tree = (lx, lz, s) => { if (!dry(lx, lz, 0.2, 0.2)) return; const [x, z] = P(lx, lz); farTrees.push([x, 0.004, z, s, rnd(), rnd()]); };
-      const bush = (lx, lz, s) => { if (!dry(lx, lz, 0.15, 0.15)) return; const [x, z] = P(lx, lz); this.bushAt.push([x, 0.004, z, s, rnd()]); };
+      const tree = (lx, lz, s) => { if (!dry(lx, lz, 0.2, 0.2)) return; const [x, z] = P(lx, lz); if (this.farMetric(x, z) > BACKDROP - 2.6) return; farTrees.push([x, 0.004, z, s, rnd(), rnd()]); };
+      const bush = (lx, lz, s) => { if (!dry(lx, lz, 0.15, 0.15)) return; const [x, z] = P(lx, lz); if (this.farMetric(x, z) > BACKDROP - 4) return; this.bushAt.push([x, 0.004, z, s, rnd()]); };
       const tints = () => { lastTint = other(6, lastTint); lastRoof = other(5, lastRoof); return { tint: lastTint, roofC: lastRoof }; };
       const B = (lx, lz, o) => {
         if (back) return;
@@ -1485,6 +1497,13 @@ export class City {
         L.shade.push([lx + (o.foot ? o.foot[2] || 0 : 0), lz + (o.foot ? o.foot[3] || 0 : 0), fw, fd]);
       };
       const x0 = -W / 2 + 0.24, x1 = W / 2 - 0.24, z0 = -D / 2 + 0.24, z1 = D / 2 - 0.24;
+      // finishing pass: a short terrace row along the lot's north street, so a lot is built on both its streets
+      const backRow = (a, b, hd = 0.95) => {
+        const h = (rnd() < 0.5 ? 0.82 : 1.1) * hk, tiers = [], chim = [];
+        let x = a;
+        while (x < b - 0.4) { let w = plain ? lerp(1.3, 1.9, rnd()) : lerp(0.7, 1.0, rnd()); if (b - (x + w) < 0.5) w = b - x; tiers.push([0, w - 0.02, hd, h, x + w / 2 - (a + b) / 2, 0, other(6, tiers.length ? tiers[tiers.length - 1][6] : -1)]); if (x > a + 0.1 && rnd() < 0.5) chim.push(x - (a + b) / 2); x += w; }
+        if (tiers.length) B((a + b) / 2, z0 + hd / 2 + 0.04, { tiers, roof: 'gable', ridgeX: true, chimneys: chim, roofTier: [0, b - a, hd, h, 0, 0], noCap: true, foot: [b - a, hd] });
+      };
       const fronts = D > 3 ? [1, -1] : [1];
       switch (L.kind) {
         case 'hall': {
@@ -1502,7 +1521,7 @@ export class City {
               const h = (rnd() < 0.55 ? 0.9 : 1.2) * hk, tiers = [], chim = [];
               let x = a;
               while (x < b - 0.4) {
-                let w = lerp(0.68, 1.02, rnd());
+                let w = plain ? lerp(1.3, 1.9, rnd()) : lerp(0.68, 1.02, rnd()); // finishing pass: hazed back rows, fewer wider houses
                 if (b - (x + w) < 0.55) w = b - x;
                 tiers.push([0, w - 0.02, hd, h, x + w / 2 - (a + b) / 2, 0, other(6, tiers.length ? tiers[tiers.length - 1][6] : -1)]);
                 if (x > a + 0.1 && rnd() < 0.55) chim.push(x - (a + b) / 2);
@@ -1529,7 +1548,7 @@ export class City {
             while (x < b - 0.4) { let w = lerp(0.7, 1.0, rnd()); if (b - (x + w) < 0.5) w = b - x; tiers.push([0, w - 0.02, hd, h, x + w / 2 - (a + b) / 2, 0, other(6, -1)]); x += w; }
             B((a + b) / 2, z1 - hd / 2, { tiers, roof: 'gable', ridgeX: true, chimneys: [0], roofTier: [0, b - a, hd, h, 0, 0], noCap: true, foot: [b - a, hd] });
           }
-          tree(-cs * W * 0.18, z0 + 0.6, 0.95); tree(cs * W * 0.2, z0 + 0.5, 0.85);
+          if (D > 6) { tree(-cs * W * 0.18, z0 + 0.6, 0.95); tree(cs * W * 0.2, z0 + 0.5, 0.85); } else { backRow(x0 + 0.1, x1 - 1.3 * (cs > 0 ? 0 : 1) - 0.1); tree(cs > 0 ? x1 - 0.5 : x0 + 0.5, z0 + 0.45, 0.9); }
           if (D > 6) B(-cs * (W / 2 - 1.0), z0 + 0.75, { tiers: [[0, 1.5, 1.1, 0.72 * hk, 0, 0]], roof: 'hip', chimney: 1 });
           break;
         }
@@ -1597,16 +1616,24 @@ export class City {
           break;
         }
         case 'hero': {
-          const name = HEROES[this.farHeroSlots.length % HEROES.length], s = name === 'heroK' ? 1.45 : name.startsWith('heroS') ? 1.25 : 1.65;
-          const lx = (rnd() - 0.5) * (W - 3.2) * 0.6, lz = z1 - 0.95;
-          if (!dry(lx, lz, 1.0, 0.8)) break;
-          const [x, z] = P(lx, lz);
-          this.farHeroSlots.push({ name, x, z, ry, s, ...tints() });
-          L.shade.push([lx, lz, 1.9, 1.5]);
-          if (L.row === 0) L.spill.push([lx, z1 + 0.05, 1.4, 0.2]);
-          for (const u of [x0 + 0.35, x1 - 0.35]) if (Math.abs(u - lx) > 1.4) tree(u, z1 - 0.5, 0.95);
-          tree(lx + 0.6, z0 + 0.5, 1.0); tree(lx - 0.7, z0 + 0.55, 0.9);
-          if (D > 6) B(0, z0 + 0.8, { tiers: [[0, Math.min(W - 1.2, 2.4), 1.1, 0.82 * hk, 0, 0]], roof: 'gable', ridgeX: true, noCap: true });
+          // finishing pass: a wide (2 x 1) lot takes two heroes, one in each half
+          const spots = W > 8 ? [-W / 4 + (rnd() - 0.5) * 0.6, W / 4 + (rnd() - 0.5) * 0.6] : [(rnd() - 0.5) * (W - 3.2) * 0.6];
+          let front = false;
+          for (const lx of spots) {
+            const name = HEROES[this.farHeroSlots.length % HEROES.length], s = name === 'heroK' ? 1.45 : name.startsWith('heroS') ? 1.25 : 1.65;
+            let lz = z1 - 0.95;
+            if (!dry(lx, lz, 1.0, 0.8)) lz = 0; // a front cut by the quay road: stand it in the middle of the lot
+            if (!dry(lx, lz, 1.0, 0.8)) continue;
+            const [x, z] = P(lx, lz);
+            this.farHeroSlots.push({ name, x, z, ry, s, ...tints() });
+            L.shade.push([lx, lz, 1.9, 1.5]);
+            if (L.row === 0) L.spill.push([lx, z1 + 0.05, 1.4, 0.2]);
+            if (lz > 0.5) front = true;
+          }
+          for (const u of [x0 + 0.35, x1 - 0.35]) if (spots.every((lx) => Math.abs(u - lx) > 1.4)) tree(u, z1 - 0.5, 0.95);
+          if (W > 8) tree(0, z1 - 0.6, 1.0);
+          if (D > 6) { tree(spots[0] + 0.6, z0 + 0.5, 1.0); tree(spots[0] - 0.7, z0 + 0.55, 0.9); B(0, z0 + 0.8, { tiers: [[0, Math.min(W - 1.2, 2.4), 1.1, 0.82 * hk, 0, 0]], roof: 'gable', ridgeX: true, noCap: true }); }
+          else if (front) backRow(x0 + 0.3, x1 - 0.3);
           break;
         }
         default: { // green: a tree square with crossing paths and a round middle
@@ -1620,10 +1647,29 @@ export class City {
       }
     }
     // the quay garden (the wedge between the straight quay road and the bowed grid): trees where it is deep enough
-    let last = -9;
+    // finishing pass: where the wedge is deep enough, a quay-front terrace row stands behind the garden walk (gaps with
+    // trees between the rows), so the west end of the bank is a town by the water, not an empty lawn
+    const depthAt = (x) => { let best = F.quay[0]; for (const q of F.quay) if (Math.abs(q[0] - x) < Math.abs(best[0] - x)) best = q; return F.zr - best[1]; };
+    const qz = F.zr - 0.8 - 0.5; // the row's centre line: behind the walk (zr - 0.55), 1 m deep
+    let qx = F.x0 + 1, last = -99;
+    while (qx < F.x1 - 1) {
+      const len = lerp(2.4, 4.4, rnd());
+      let ok = true;
+      for (let u = 0; u <= len; u += 0.4) if (depthAt(qx + u) < 2.5 || this.farMetric(qx + u, qz) > BACKDROP - 0.6) { ok = false; break; }
+      if (!ok) { qx += 0.5; continue; }
+      const h = (rnd() < 0.5 ? 0.86 : 1.16) * (1 - 0.3 * smooth(27, 39, this.farMetric(qx + len / 2, qz))), tiers = [], chim = [];
+      let x = 0;
+      while (x < len - 0.4) { let w = lerp(0.7, 1.05, rnd()); if (len - (x + w) < 0.5) w = len - x; tiers.push([0, w - 0.02, 1.0, h, x + w / 2 - len / 2, 0, other(6, tiers.length ? tiers[tiers.length - 1][6] : -1)]); if (x > 0.1 && rnd() < 0.5) chim.push(x - len / 2); x += w; }
+      lastTint = other(6, lastTint); lastRoof = other(5, lastRoof);
+      slots.push({ kind: 'block', far: true, x: qx + len / 2, z: qz, ry: 0, r: rnd(), face: 1, tint: lastTint, roofC: lastRoof, tiers, roof: 'gable', ridgeX: true, chimneys: chim, roofTier: [0, len, 1.0, h, 0, 0], noCap: true });
+      for (let u = 0.3; u < len; u += 1.1 + rnd() * 0.6) if (depthAt(qx + u) > 3.4) farTrees.push([qx + u, 0.004, qz - 1.0 - rnd() * 0.3, 0.8 + rnd() * 0.3, rnd(), rnd()]);
+      const gap = lerp(0.9, 1.6, rnd());
+      farTrees.push([qx + len + gap / 2, 0.004, qz + 0.1, 0.9 + rnd() * 0.25, rnd(), rnd()]);
+      qx += len + gap;
+    }
     for (const [x, z] of F.quay) {
       const depth = F.zr - z;
-      if (depth > 1.4 && x - last > 1.6 + rnd() * 1.2 && this.farMetric(x, z) < BACKDROP - 2) { farTrees.push([x, 0.004, F.zr - 0.25 - rnd() * Math.min(0.5, depth - 1.0), 0.85 + rnd() * 0.3, rnd(), rnd()]); last = x; }
+      if (depth > 1.4 && depth < 2.5 && x - last > 1.6 + rnd() * 1.2 && this.farMetric(x, z) < BACKDROP - 2) { farTrees.push([x, 0.004, F.zr - 0.25 - rnd() * Math.min(0.5, depth - 1.0), 0.85 + rnd() * 0.3, rnd(), rnd()]); last = x; }
     }
   }
   roleColor(role) { const m = /^(bldTint|roof|carTint|homeTint)(\d)$/.exec(role); return new THREE.Color(m ? PAL[THEME][{ roof: 'roofs', carTint: 'carTints', homeTint: 'homeTints', bldTint: 'bldTints' }[m[1]]][+m[2]] : P(role)); }
@@ -1897,17 +1943,18 @@ void main() {
     for (let k = 1; k < 3; k++) { const z = -width / 2 + 0.1 + span * k; parts.push([rbox(bw + 0.1, 0.22, pier + 0.06, 0.08, 1), TM(bx, -0.02, mid + z), 'bank']); }
     // moored boats along the near quay (a tug and a houseboat with lit windows) and a rowboat at the far quay,
     // one vertex-coloured mesh that rocks very gently on the ripples
+    // finishing pass: window strips are plain boxes and cabins one bevel step (about 2.2k triangles less)
     const boats = [];
     const tx = this.b.x1 - 3.4, tz = near - 0.55;
     boats.push([slab(1.25, 0.5, 0.2, 0.24, 0.05, 4, 2), TM(tx, -0.04, tz), 'tugHull'], [slab(1.3, 0.55, 0.04, 0.26, 0.015, 4, 1), TM(tx, 0.13, tz), 'tire']);
-    boats.push([rbox(0.46, 0.26, 0.36, 0.06, 2), TM(tx - 0.08, 0.3, tz), 'tugCab'], [rbox(0.5, 0.04, 0.4, 0.02, 1), TM(tx - 0.08, 0.44, tz), 'boatRoof']);
-    boats.push([rbox(0.3, 0.07, 0.01, 0.005, 1), TM(tx - 0.08, 0.33, tz + 0.182), 'boatWin', 1.2], [rbox(0.3, 0.07, 0.01, 0.005, 1), TM(tx - 0.08, 0.33, tz - 0.182), 'boatWin', 1.2]);
+    boats.push([rbox(0.46, 0.26, 0.36, 0.06, 1), TM(tx - 0.08, 0.3, tz), 'tugCab'], [rbox(0.5, 0.04, 0.4, 0.02, 1), TM(tx - 0.08, 0.44, tz), 'boatRoof']);
+    boats.push([BOX, TM(tx - 0.08, 0.33, tz + 0.182, 0.3, 0.07, 0.01), 'boatWin', 1.2], [BOX, TM(tx - 0.08, 0.33, tz - 0.182, 0.3, 0.07, 0.01), 'boatWin', 1.2]);
     boats.push([CYL10, TM(tx + 0.2, 0.42, tz, 0.07, 0.3, 0.07), 'tugHull'], [CYL10, TM(tx + 0.2, 0.58, tz, 0.08, 0.04, 0.08), 'iron']);
-    for (const k of [-0.36, 0, 0.36]) boats.push([new THREE.TorusGeometry(0.05, 0.022, 6, 12), TM(tx + k, 0.06, tz + 0.27), 'tire']);
+    for (const k of [-0.36, 0, 0.36]) boats.push([TIRE, TM(tx + k, 0.06, tz + 0.27), 'tire']);
     const hx = 12.6, hz = near - 0.6;
-    boats.push([slab(2.2, 0.66, 0.16, 0.2, 0.04, 4, 2), TM(hx, -0.04, hz), 'houseboat'], [rbox(1.6, 0.34, 0.52, 0.06, 2), TM(hx - 0.1, 0.27, hz), 'tugCab']);
+    boats.push([slab(2.2, 0.66, 0.16, 0.2, 0.04, 4, 2), TM(hx, -0.04, hz), 'houseboat'], [rbox(1.6, 0.34, 0.52, 0.06, 1), TM(hx - 0.1, 0.27, hz), 'tugCab']);
     boats.push([rbox(1.75, 0.05, 0.62, 0.025, 1), TM(hx - 0.1, 0.46, hz), 'boatRoof'], [rbox(0.4, 0.16, 0.4, 0.05, 1), TM(hx + 0.85, 0.2, hz), 'boatWood']);
-    for (const [u, lit] of [[-0.6, 1.3], [-0.2, 0], [0.2, 1.1], [0.55, 0]]) for (const sz of [-1, 1]) boats.push([rbox(0.2, 0.12, 0.01, 0.005, 1), TM(hx - 0.1 + u, 0.3, hz + sz * 0.262), lit ? 'boatWin' : 'glass', lit]);
+    for (const [u, lit] of [[-0.6, 1.3], [-0.2, 0], [0.2, 1.1], [0.55, 0]]) for (const sz of [-1, 1]) boats.push([BOX, TM(hx - 0.1 + u, 0.3, hz + sz * 0.262, 0.2, 0.12, 0.01), lit ? 'boatWin' : 'glass', lit]);
     for (const k of [-0.6, 0, 0.6]) boats.push([BALL6, TM(hx + k, 0.5, hz, 0.03, 0.03, 0.03), 'boatWin', 1.4]); // string lights on the roof
     const rx = bx + 3.2, rz = far + 0.45;
     boats.push([slab(0.8, 0.3, 0.1, 0.15, 0.03, 4, 2), TM(rx, -0.03, rz), 'boatWood'], [rbox(0.06, 0.03, 0.26, 0.01, 1), TM(rx - 0.15, 0.07, rz), 'bench'], [rbox(0.06, 0.03, 0.26, 0.01, 1), TM(rx + 0.15, 0.07, rz), 'bench']);
@@ -1916,13 +1963,13 @@ void main() {
     // portholes, and a little cabin cruiser with a mast dressed overall
     const bulbs = (pts, n, glow = 1.5) => { for (let k = 0; k <= n; k++) { const t = k / n, i = Math.min(pts.length - 2, Math.floor(t * (pts.length - 1))), u = t * (pts.length - 1) - i, a = pts[i], b = pts[i + 1]; boats.push([BALL4, TM(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u, 0.028, 0.028, 0.028), k % 5 === 2 ? 'festB' : 'festA', glow]); } };
     const nx = 5.2, nz = far + 0.5;
-    boats.push([slab(2.9, 0.48, 0.16, 0.2, 0.04, 4, 2), TM(nx, -0.04, nz), 'houseboat'], [rbox(2.2, 0.26, 0.38, 0.05, 2), TM(nx - 0.15, 0.22, nz), 'tugHull'], [rbox(2.3, 0.04, 0.44, 0.02, 1), TM(nx - 0.15, 0.36, nz), 'boatRoof']);
+    boats.push([slab(2.9, 0.48, 0.16, 0.2, 0.04, 4, 2), TM(nx, -0.04, nz), 'houseboat'], [rbox(2.2, 0.26, 0.38, 0.05, 1), TM(nx - 0.15, 0.22, nz), 'tugHull'], [rbox(2.3, 0.04, 0.44, 0.02, 1), TM(nx - 0.15, 0.36, nz), 'boatRoof']);
     for (let k = 0; k < 7; k++) boats.push([CYL8, TM(nx - 1.05 + k * 0.3, 0.24, nz + 0.192, 0.045, 0.01, 0.045, 0, Math.PI / 2), k % 3 === 1 ? 'glass' : 'boatWin', k % 3 === 1 ? 0 : 1.3]);
     boats.push([CYL10, TM(nx + 0.95, 0.42, nz, 0.03, 0.12, 0.03), 'iron'], [rbox(0.34, 0.1, 0.3, 0.03, 1), TM(nx + 1.2, 0.1, nz), 'boatWood']);
     bulbs([[nx - 1.3, 0.4, nz], [nx - 0.3, 0.46, nz], [nx + 0.95, 0.5, nz]], 12);
     const cx2 = 20.5, cz2 = far + 0.52;
-    boats.push([slab(1.5, 0.52, 0.2, 0.24, 0.05, 4, 2), TM(cx2, -0.04, cz2), 'ferry'], [rbox(0.62, 0.22, 0.38, 0.07, 2), TM(cx2 - 0.15, 0.26, cz2), 'tugCab'], [rbox(0.7, 0.04, 0.44, 0.02, 1), TM(cx2 - 0.15, 0.38, cz2), 'boatRoof']);
-    for (const s of [-1, 1]) boats.push([rbox(0.4, 0.07, 0.01, 0.005, 1), TM(cx2 - 0.15, 0.29, cz2 + s * 0.192), 'boatWin', 1.2]);
+    boats.push([slab(1.5, 0.52, 0.2, 0.24, 0.05, 4, 2), TM(cx2, -0.04, cz2), 'ferry'], [rbox(0.62, 0.22, 0.38, 0.07, 1), TM(cx2 - 0.15, 0.26, cz2), 'tugCab'], [rbox(0.7, 0.04, 0.44, 0.02, 1), TM(cx2 - 0.15, 0.38, cz2), 'boatRoof']);
+    for (const s of [-1, 1]) boats.push([BOX, TM(cx2 - 0.15, 0.29, cz2 + s * 0.192, 0.4, 0.07, 0.01), 'boatWin', 1.2]);
     boats.push([CYL6, TM(cx2 + 0.15, 0.75, cz2, 0.014, 1.0, 0.014), 'iron']);
     bulbs([[cx2 - 0.72, 0.18, cz2], [cx2 + 0.15, 1.24, cz2], [cx2 + 0.74, 0.18, cz2]], 14);
     this.boats = this.vc(boats);
@@ -2039,8 +2086,11 @@ void main() {
     // so the far bank's back row runs straight into the painted skyline with no flat haze band between them (at night
     // the lights carry through it, see patch)
     // polish round 3: by day the haze takes only the very back (38.6 m, was 37.5), so no milky band lies over the town
-    U.uHazeB.value.set(night ? 35 : 38.6, BACKDROP - 0.1);
+    U.uHazeB.value.set(night ? 35 : 36.6, BACKDROP - 0.1); // finishing pass: 36.6 by day (38.6 cut the town off in a hard curve)
     U.uHazeL.value.set(night ? 37 : 39, BACKDROP + 2);
+    // finishing pass: by day the haze never quite swallows the far bank's back streets, which meet the backdrop's
+    // painted town (skyline.js carries its nearest row below the horizon), so no flat band of haze lies between them
+    U.uHazeMax.value = night ? 1 : 0.72;
     if (this.farMat) this.paintFar();
     if (this.nearGroundMat) this.paintNear();
     U.uHazeR.value.copy(U.uHazeB.value);

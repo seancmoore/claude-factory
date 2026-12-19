@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
 import { Scene2D } from './scene2d.js';
-import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits } from './portrait.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks } from './portrait.js';
 import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
@@ -1009,7 +1009,7 @@ function addChip(ev) {
   const log = $('log');
   if (log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight; // not while reading back
 }
-function flash(el) { el.animate([{ boxShadow: '0 0 0 3px var(--gold)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 700 }); }
+function flash(el) { el.animate([{ boxShadow: '0 0 0 3px var(--accent)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 700 }); }
 
 // ---------- ticker ----------
 function ticker(text, color) {
@@ -1094,7 +1094,6 @@ function renderPanels() {
   $('empty').classList.toggle('hidden', !!S.meta);
   $('welcome').classList.toggle('hidden', !!S.meta || !!$('log').firstElementChild);
   renderLiveCard(working, st);
-  updateFold();
   renderLiveTabs();
   renderBuildings();
 }
@@ -1124,7 +1123,8 @@ function renderLiveCard(working, st) {
   if (working && (S.ended || S.mode === 'replay' || n)) bits.push(`${working} working`);
   if (done - failed > 0) bits.push(`${done - failed} done`);
   if (failed) bits.push(`${failed} stopped`);
-  bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
+  // three counts fill the 324 px column; the tool calls only join a shorter line (they are in the stats capsule too)
+  if (bits.length < 3) bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
   if ($('lcTitle').textContent !== title) $('lcTitle').textContent = title;
   const sub = bits.join(' · ');
   if ($('lcSub').textContent !== sub) $('lcSub').textContent = sub;
@@ -1145,8 +1145,27 @@ function updateFold() {
   const log = $('log');
   const more = log.scrollHeight - log.scrollTop - log.clientHeight > 4;
   if (log.classList.contains('more-below') !== more) log.classList.toggle('more-below', more);
+  const above = log.scrollTop > 4;
+  if (log.classList.contains('more-above') !== above) log.classList.toggle('more-above', above);
 }
-$('log').addEventListener('scroll', updateFold, { passive: true });
+// The log stays pinned to its newest entry (polish round 3), also when its box shrinks (the live card or the done
+// banner arriving under it) or an entry grows after it was appended (a hire group taking one more face): neither moves
+// the scrollbar by itself, so the newest lines slid under the fold and the answer was never seen. Only the owner's own
+// scrolling (wheel, touch, keys, a drag on the scrollbar, within 800 ms) unpins it; scrolling back to the bottom pins
+// it again.
+let logPinned = true, logUser = -1e9;
+{
+  const L = $('log');
+  for (const t of ['wheel', 'touchstart', 'pointerdown', 'keydown']) L.addEventListener(t, () => { logUser = performance.now(); }, { passive: true });
+  L.addEventListener('scroll', () => {
+    if (L.scrollHeight - L.scrollTop - L.clientHeight < 24) logPinned = true;
+    else if (performance.now() - logUser < 800) logPinned = false;
+    updateFold();
+  }, { passive: true });
+  const pin = () => { if (logPinned && !S.instant && L.scrollHeight > L.clientHeight) L.scrollTop = L.scrollHeight; updateFold(); };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(pin).observe(L);
+  new MutationObserver(pin).observe(L, { childList: true, subtree: true });
+}
 
 // The building switch: one chip per building (status light, shift, how many are on its floor) and the block
 // view. Shown over both the 3D floor and the blueprint.
@@ -1288,11 +1307,17 @@ function avSize(c) {
   for (const k in AV_SIZE) if (c.classList.contains(k)) return AV_SIZE[k];
   return 32;
 }
+// Every size is read first (one layout), then every canvas painted: painting resizes a canvas, so reading the next
+// one's size after it forced a fresh layout per portrait (most of the Foreman panel's first frame, polish round 3).
 function paintAvatars(root) {
-  for (const c of root.querySelectorAll('canvas.av')) {
+  const cs = [...root.querySelectorAll('canvas.av')];
+  const specs = cs.map((c) => {
     const d = c.dataset;
-    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) });
-  }
+    const spec = { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) };
+    if (!spec.bare) spec.hooks = portraitHooks(c, spec);
+    return spec;
+  });
+  cs.forEach((c, i) => paintPortrait(c, specs[i]));
 }
 const FOREMAN_LOOK = 'data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"';
 const FOREMAN_MINI = `<canvas class="av fmini" ${FOREMAN_LOOK}></canvas>`;
@@ -2631,14 +2656,61 @@ for (const id of ['hallClose', 'shiftsClose']) { const b = $(id); if (b && !b.qu
   }
   if (!opt.cwd.value) { opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || store.get('defaultCwd', ''); markCwd(); }
 }
-// The floor panel's veil (#floorVeil: a dusk gradient and a blurred still of the fitted floor) stays until the 3D
-// canvas has drawn its first frame (renderer.info.render.frame, then two more rAFs so it is on screen), then fades
-// out over 400 ms. Without a 3D floor, or on the Blueprint, it lifts as soon as the view is set.
+// The floor panel's veil (#floorVeil, polish round 3: a dusk title moment, sky, peach horizon and the wordmark) stays
+// until the 3D canvas has drawn its first frame (renderer.info.render.frame, then two more rAFs so it is on screen),
+// then cross-fades into the arrival flight over 700 ms. Without a 3D floor, or on the Blueprint, it lifts as soon as
+// the view is set.
 function liftVeil() {
   const v = $('floorVeil');
   if (!v || v.dataset.state) return;
   v.dataset.state = 'out';
   setTimeout(() => v.remove(), 900);
+}
+// Polish round 3: link every floor shader in the background once the arrival has landed, for the target the floor
+// really draws into (the post stack's scene target when there is one; a program compiled for the canvas is a
+// different variant). Parts that only show on a click (the Foreman's selection ring, hover rings) then never link in
+// the click's frame: that was most of the long frame on opening the Foreman panel. Idle time only, once a page.
+let floorWarm = false;
+function prewarmFloorPrograms() {
+  if (floorWarm || !scene3d || !scene3d.renderer || !scene3d.renderer.compileAsync) return;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
+  idle(() => {
+    if (floorWarm) return;
+    floorWarm = true;
+    const r = scene3d.renderer, prev = r.getRenderTarget();
+    let p = null;
+    try {
+      r.setRenderTarget((scene3d.post && scene3d.post.sceneRT) || null);
+      p = r.compileAsync(scene3d.scene, scene3d.camera);
+    } catch { /* the first click compiles instead */ }
+    r.setRenderTarget(prev);
+    Promise.resolve(p).catch(() => {}).then(() => idle(drawHiddenOnce, { timeout: 4000 }));
+  }, { timeout: 4000 });
+}
+// ANGLE (Direct3D 11, every Windows laptop) builds the real shader of a draw only at its first draw, so a linked
+// program is not enough: the selection rings and the other parts that only show on a click are drawn once, into one
+// pixel of the floor's own target (scissored, so nothing reaches the screen), then hidden again.
+function drawHiddenOnce() {
+  const s = scene3d, r = s && s.renderer;
+  if (!r || !s.scene || !s.camera) return;
+  const shown = [];
+  s.scene.traverseVisible((o) => { for (const c of o.children) if (!c.visible && (c.isMesh || c.isGroup || c.isObject3D)) shown.push(c); });
+  const flipped = [];
+  for (const o of shown) o.traverse((c) => { if (!c.visible) { c.visible = true; flipped.push(c); } });
+  const prev = r.getRenderTarget(), auto = r.autoClear, sm = r.shadowMap.autoUpdate;
+  const rt = (s.post && s.post.sceneRT) || null;
+  // a render target carries its own scissor; the canvas uses the renderer's
+  const rtSc = rt && [rt.scissor.clone(), rt.scissorTest];
+  try {
+    r.autoClear = false; r.shadowMap.autoUpdate = false;
+    if (rt) { rt.scissor.set(0, 0, 1, 1); rt.scissorTest = true; } else { r.setScissor(0, 0, 1, 1); r.setScissorTest(true); }
+    r.setRenderTarget(rt);
+    r.render(s.scene, s.camera);
+  } catch { /* the first click draws it instead */ }
+  if (rt) { rt.scissor.copy(rtSc[0]); rt.scissorTest = rtSc[1]; } else r.setScissorTest(false);
+  r.autoClear = auto; r.shadowMap.autoUpdate = sm;
+  r.setRenderTarget(prev);
+  for (const c of flipped) c.visible = false;
 }
 function veilAfterFirstFrame() {
   const t0 = performance.now();
@@ -2660,7 +2732,8 @@ function veilAfterFirstFrame() {
   veilAfterFirstFrame();
   // the Foreman's panel banner (L) is the one heavy portrait: rendered in idle time once the arrival flight is over,
   // so opening his panel later only blits it
-  setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120 }]), 3200);
+  setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
+  setTimeout(prewarmFloorPrograms, 3600);
   try {
     const s = await stateP;
     S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;

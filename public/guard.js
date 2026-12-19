@@ -22,7 +22,7 @@ const css = `
 #btnLimits { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 #btnLimits svg { width: 13px; height: 13px; flex: none; opacity: .8; }
 #btnLimits.gd-set { color: var(--text); }
-#btnLimits.gd-open { box-shadow: inset 0 0 0 1.5px var(--gold); color: var(--text); }
+#btnLimits.gd-open { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
 #gdPop { position: fixed; z-index: 30; width: 300px; border-radius: 22px; background: var(--panel); color: var(--text);
   box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); font: 13px/1.45 var(--sans); padding: 16px 16px 14px;
   animation: gd-in .18s ease-out; }
@@ -37,7 +37,7 @@ const css = `
 .gd-in { position: relative; }
 .gd-in input { width: 100%; border: 0; border-radius: 12px; padding: 8px 10px; background: var(--term); color: var(--text);
   font: 600 13px var(--sans); font-variant-numeric: tabular-nums; text-align: right; box-shadow: inset 0 0 0 1px var(--ring-hi); }
-.gd-in input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--gold), 0 0 0 3px var(--gold-glow); }
+.gd-in input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-glow); }
 .gd-in input::placeholder { color: var(--faint); font-weight: 500; }
 .gd-in .gd-pre { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); font-size: 12px; pointer-events: none; }
 .gd-note { color: var(--faint); font-size: 11.5px; margin: 10px 0 12px; line-height: 1.45; }
