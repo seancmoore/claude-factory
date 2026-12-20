@@ -91,20 +91,47 @@ export const INBOX = { x: 1015, y: 262 };
 export const INBOX_STAND = { x: 951, y: 292 };
 export const FOREMAN_POS = { x: 900, y: 150 };
 export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually draw him: on his pouf behind the desk
-// Danielle, the front-desk prompt translator: always behind the reception desk in the Lobby (like the Foreman in his
+// The Secretary (the front desk), the built-in prompt translator: always behind the reception desk in the Lobby (like the Foreman in his
 // office), just inside the aisle door, facing west across the room to the street door; the counter is on her west
 // side, between her and the door. (Nearer the room's centre she closes the way between the ticket queue and the aisle
 // door, and rush hours miss the 6 s tool-start bound; the break spots leave no room for her further south.) The desk
 // is the 'front desk' row in PROPS; her own footprint is a stand spot (kind 'frontdesk'), and the planner gives her
 // CLEAR like everybody else (blockers, timelines, solids).
 export const FRONT_DESK = { x: 264, y: 478, face: [114, 478] };
-// The saved hire whose work Danielle does at the desk: a worker of this subagent_type never walks the floor.
-export const FRONT_DESK_TYPE = 'danielle';
-// Her look in both views and her portraits: pastel sky, a silver tiara, a rose dress (trim and sky sash, axo3d.js
-// dressGeo) instead of the crew overalls. Never gold (that is the Foreman's).
-export const FRONT_DESK_LOOK = { morph: 'sky', hat: 'tiara', vest: '#d98fa6', dress: { trim: '#fff4ec', sash: '#9cc8ea' }, name: 'Danielle' };
-export const CALL_TIME = 2.6; // seconds the Foreman and Danielle are on the phone about a new order
-// The task card: Danielle hands every worker who walks in from the street their rewritten brief as they pass closest
+// The built-in subagent whose work she does at the desk: a worker of this subagent_type never walks the floor.
+// 'danielle' was her id when she was a saved hire; shifts recorded then still replay at the desk.
+export const FRONT_DESK_TYPE = 'secretary';
+export const isFrontDeskType = (t) => t === FRONT_DESK_TYPE || t === 'danielle';
+// The built-in staff, as the owner named and dressed them in the Hiring hall (Staff tab; server/staff.js keeps the
+// same defaults). Only names and looks: their instructions are built into the server.
+export const STAFF_DEFAULTS = Object.freeze({
+  foreman: Object.freeze({ name: 'Foreman', morph: 'gold', hat: 'crown' }),
+  secretary: Object.freeze({ name: 'Secretary', morph: 'sky', hat: 'tiara' }),
+});
+export const STAFF = { foreman: { ...STAFF_DEFAULTS.foreman }, secretary: { ...STAFF_DEFAULTS.secretary } };
+// Her look in both views and her portraits: by default pastel sky and a silver tiara; always the rose dress (trim and
+// sky sash, axo3d.js dressGeo) instead of the crew overalls. Live: setStaff() updates morph, hat and name.
+export const FRONT_DESK_DEFAULT_LOOK = Object.freeze({ ...STAFF_DEFAULTS.secretary, vest: '#d98fa6', dress: Object.freeze({ trim: '#fff4ec', sash: '#9cc8ea' }) });
+export const FRONT_DESK_LOOK = { ...FRONT_DESK_DEFAULT_LOOK };
+// Apply staff settings from the server ({ foreman, secretary }, each { name, morph, hat }); missing or unknown
+// values keep the defaults. Returns which of the two changed ({ foreman, secretary } booleans).
+export function setStaff(s) {
+  const changed = { foreman: false, secretary: false };
+  for (const role of ['foreman', 'secretary']) {
+    const src = (s && s[role]) || {}, d = STAFF_DEFAULTS[role];
+    const next = {
+      name: typeof src.name === 'string' && src.name.trim() ? src.name.trim() : d.name,
+      morph: MORPHS[src.morph] ? src.morph : d.morph,
+      hat: typeof src.hat === 'string' && src.hat ? src.hat : d.hat,
+    };
+    const cur = STAFF[role];
+    if (cur.name !== next.name || cur.morph !== next.morph || cur.hat !== next.hat) { Object.assign(cur, next); changed[role] = true; }
+  }
+  Object.assign(FRONT_DESK_LOOK, STAFF.secretary);
+  return changed;
+}
+export const CALL_TIME = 2.6; // seconds the Foreman and the front desk are on the phone about a new order
+// The task card: she hands every worker who walks in from the street their rewritten brief as they pass closest
 // to her desk. Display only: she holds it out for CARD_LEAD seconds before that moment, the worker holds it for
 // CARD_HOLD seconds after (sim.frontDesk.cards; renderers pose both from it).
 export const CARD_LEAD = 0.8;
@@ -587,10 +614,11 @@ export class FloorSim {
     this.occupancy = {};
     for (const k of Object.keys(STATIONS)) this.stationLight[k] = 0;
     this.foreman = { state: 'idle', bubble: null, tokens: 0, typingUntil: 0, toolUntil: 0, station: null, look: 0, blink: 0 };
-    // Danielle at the front desk. call: the phone call about a new order ({ at, dur, followUp }); work: the id of the
-    // danielle subagent she is working as right now (typing at the desk); ids: every danielle worker of this shift.
+    // The front desk. call: the phone call about a new order ({ at, dur, followUp }); work: the id of the front-desk
+    // subagent she is working as right now (typing at the desk); ids: every front-desk worker of this shift.
+    // name: her display name (Staff tab), read live.
     // cards: task cards still being handed over ({ id, at, x, y, color, flown }, see cardFor); cardCount: all so far.
-    this.frontDesk = { bubble: null, call: null, work: null, typingUntil: 0, ids: new Set(), finished: new Set(), name: 'Danielle', cards: [], cardCount: 0 };
+    this.frontDesk = { bubble: null, call: null, work: null, typingUntil: 0, ids: new Set(), finished: new Set(), get name() { return STAFF.secretary.name; }, cards: [], cardCount: 0 };
     this.truck = { x: 0, state: 'parked', t: 0, crates: 0 };
     this.shift = { state: 'idle' };
     this.instant = false;
@@ -617,7 +645,7 @@ export class FloorSim {
     this.handoff({ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y }, { x: FRONT_DESK.x, y: FRONT_DESK.y }, '#9fd8c0', 'call');
     this.onCall && this.onCall(d.call);
   }
-  // A danielle subagent is Danielle herself: she works at the front desk instead of walking in as a new worker.
+  // A front-desk subagent is the Secretary herself: she works at the front desk instead of walking in as a new worker.
   deskSpawn(w) {
     const d = this.frontDesk;
     if (d.ids.has(w.id)) return;
@@ -643,7 +671,7 @@ export class FloorSim {
     this.floatText(INBOX.x, INBOX.y, good ? 'brief in' : status, good ? '#e6c27a' : '#ff7a7a', 60);
     this.handoff({ x: FRONT_DESK.x, y: FRONT_DESK.y }, { x: INBOX.x, y: INBOX.y }, d.color || '#9fd8c0', 'report');
   }
-  // A worker's walk in from the street is committed (wk): Danielle hands them their task card at the moment that walk
+  // A worker's walk in from the street is committed (wk): the front desk hands them their task card at the moment that walk
   // passes closest to her desk. Read off the planned samples only, so the walk itself is never touched. Once per
   // worker; never while fast-forwarding.
   cardFor(w, wk) {
@@ -680,7 +708,7 @@ export class FloorSim {
   }
 
   spawn(w) {
-    if (w.type === FRONT_DESK_TYPE) { this.deskSpawn(w); return; }
+    if (isFrontDeskType(w.type)) { this.deskSpawn(w); return; }
     if (this.workers.has(w.id)) return;
     const idx = this.order.length;
     const deskIdx = this.claimDesk(w.id);
@@ -1089,7 +1117,7 @@ export class FloorSim {
     }
     return out;
   }
-  // Everyone on the floor right now: workers who can be seen, plus the foreman and Danielle. standing: not mid-walk.
+  // Everyone on the floor right now: workers who can be seen, plus the foreman and the front desk. standing: not mid-walk.
   solids() {
     const out = [{ id: 'foreman', x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, standing: true }, { id: 'frontdesk', x: FRONT_DESK.x, y: FRONT_DESK.y, standing: true }];
     for (const w of this.workers.values()) {

@@ -1,7 +1,7 @@
 // 2D "blueprint" renderer for the factory floor: a flat canvas view of the same simulation the 3D view runs, drawn as
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
+import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
@@ -47,7 +47,17 @@ const RING = { work: '#8ee6a8', think: '#8fb3ff', idle: '#9aa3c4', walk: '#9aa3c
 const SETTLE_MS = 120;
 // Crew tokens: half the bitmap in token units, and how far the token centre sits above the feet point.
 const TOKEN = { r: 34, lift: 4 };
-const CARD_BAND = '#d98fa6'; // the rose header band of Danielle's task card (axo3d.js CARRY_BUILDERS.card)
+// Set the font for a nameplate and return the text to draw: the given size, smaller (down to 10 px) until it fits
+// maxW, then clipped with an ellipsis. Names come from the Staff tab (up to 24 characters).
+function fitText(g, text, weight, size, maxW) {
+  let s = size;
+  for (; ; s -= 0.5) { g.font = `${weight} ${s}px ${FONT}`; if (s <= 10 || g.measureText(text).width <= maxW) break; }
+  if (g.measureText(text).width <= maxW) return text;
+  let t = [...text];
+  while (t.length > 1 && g.measureText(t.join('') + '…').width > maxW) t.pop();
+  return t.join('').trimEnd() + '…';
+}
+const CARD_BAND = '#d98fa6'; // the rose header band of the Secretary's task card (axo3d.js CARRY_BUILDERS.card)
 // Footsteps: how much walk a trail keeps (floor px) and for how long (s).
 const TRAIL = { len: 150, life: 2.6, step: 13 };
 
@@ -632,7 +642,7 @@ export class Scene2D {
     for (let i = fx.length - 1; i >= 0; i--) {
       const f = fx[i], n = (this.time - f.t0) / f.life;
       if (n >= 1 || n < 0) { fx.splice(i, 1); continue; }
-      // card: Danielle's task card, a short low hop from her token to the walking-in worker's (lands at the hand-off)
+      // card: the Secretary's task card, a short low hop from her token to the walking-in worker's (lands at the hand-off)
       const h = f.h, card = h.kind === 'card', hire = h.kind === 'hire' || h.kind === 'call' || card;
       const ax = h.from.x, ay = h.from.y - 20 * sk, bx = h.to.x, by = h.to.y - (hire ? 20 * sk : 8);
       const dist = Math.hypot(bx - ax, by - ay);
@@ -890,8 +900,8 @@ export class Scene2D {
     }
   }
 
-  // The Foreman sits on his pouf behind the desk, facing it: a big token with the gold crown, his monitors live,
-  // and his nameplate on the desk front.
+  // The Foreman sits on his pouf behind the desk, facing it: a big token (by default gold with the crown; his colour
+  // and hat come from the Staff tab, sim.js STAFF), his monitors live, and his nameplate on the desk front.
   drawForeman(ctx) {
     const f = this.foreman, T = this.T, t = this.time;
     const x = FOREMAN_SEAT.x, y = FOREMAN_SEAT.y;
@@ -913,7 +923,7 @@ export class Scene2D {
       ctx.strokeStyle = T.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 37 * S, 0, 7); ctx.stroke();
     }
     const bmp = this.tokenBitmap(f, S, {
-      morph: morphOf('gold'), hat: 'crown', t, phase: 0, walking: false, blink: f.blink, think: f.state === 'thinking',
+      morph: morphOf(STAFF.foreman.morph), hat: STAFF.foreman.hat, t, phase: 0, walking: false, blink: f.blink, think: f.state === 'thinking',
       working: f.state === 'typing', vest: '#2b3150', outline: T.outline,
     });
     const R = TOKEN.r * S;
@@ -922,13 +932,14 @@ export class Scene2D {
     ctx.restore();
     // nameplate on the desk front (gold: his)
     const kp = Math.max(1, this.k * 0.75);
-    this.stamp(ctx, `fmplate|${this.themeName}`, x - 50 * kp, 214, 100, 26, kp, (g) => {
+    const fname = STAFF.foreman.name;
+    this.stamp(ctx, `fmplate|${this.themeName}|${fname}`, x - 50 * kp, 214, 100, 26, kp, (g) => {
       g.fillStyle = alpha(T.gold, 0.96); rr(g, 6, 1, 88, 24, 12); g.fill();
-      g.font = '700 14px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1a1d2b'; g.fillText('Foreman', 50, 13.5);
+      const txt = fitText(g, fname, 700, 14, 78); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1a1d2b'; g.fillText(txt, 50, 13.5);
     });
   }
 
-  // Danielle behind the front desk, facing the street door: a crew-size token, her nameplate under her (her colour,
+  // The Secretary behind the front desk, facing the street door: a crew-size token, her nameplate under her (her colour,
   // never gold), and during the phone call about a new order a ring pulse at both ends of the line (her desk and the
   // Foreman's seat) with two small sound-wave arcs, so the call reads between the two seats.
   drawFrontDesk(ctx) {
@@ -944,10 +955,11 @@ export class Scene2D {
     const R = TOKEN.r * sk;
     ctx.save(); ctx.translate(x, y - TOKEN.lift * sk); ctx.rotate(Math.atan2(FRONT_DESK.face[1] - y, FRONT_DESK.face[0] - x)); ctx.drawImage(bmp, -R, -R, R * 2, R * 2); ctx.restore();
     const kp = Math.max(1, this.k * 0.75);
-    this.stamp(ctx, `dnplate|${this.themeName}`, x - 44 * kp, y + 36, 88, 24, kp, (g) => {
+    const dname = FRONT_DESK_LOOK.name;
+    this.stamp(ctx, `dnplate|${this.themeName}|${dname}|${col}`, x - 44 * kp, y + 36, 88, 24, kp, (g) => {
       g.fillStyle = T.plate; rr(g, 4, 1, 80, 22, 11); g.fill();
       g.strokeStyle = alpha(col, 0.95); g.lineWidth = 1.6; g.stroke();
-      g.font = '700 13px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink(T, 0.92); g.fillText(FRONT_DESK_LOOK.name, 44, 12.5);
+      const txt = fitText(g, dname, 700, 13, 70); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink(T, 0.92); g.fillText(txt, 44, 12.5);
     });
     const c = d.call;
     if (!c) return;

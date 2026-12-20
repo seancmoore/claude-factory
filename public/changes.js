@@ -6,6 +6,9 @@ import { collectChanges, lineDiff, countEventPaths } from './changes-data.js';
 import { openTranscript } from './transcript.js';
 import { esc } from './md.js';
 
+// The Foreman's display name (Hiring hall, Staff tab; app.js puts the live staff on window.factory).
+const foremanName = () => window.factory?.staff?.foreman?.name || 'Foreman';
+
 const factory = () => window.factory || {};
 const appS = () => factory().S || null;
 const $ = (id) => document.getElementById(id);
@@ -247,7 +250,7 @@ async function load({ force = false, quiet = false } = {}) {
     if (token !== state.token) return;
     const names = namesFor(job, workers);
     const data = collectChanges([
-      { worker: 'foreman', name: 'Foreman', items: fore.items },
+      { worker: 'foreman', name: foremanName(), items: fore.items },
       ...workers.map((w, i) => ({ worker: w.id, name: names[w.id].name, items: per[i]?.items })),
     ]);
     state.data = data; state.names = names; state.error = '';
@@ -401,7 +404,7 @@ function onBodyClick(e) {
     const names = state.names || {};
     const nm = names[o.worker];
     close(); // one sheet at a time: the transcript's Esc then returns to the floor
-    openTranscript({ job, worker: o.worker, title: o.worker === 'foreman' ? 'Foreman' : nm?.name || o.name, color: o.worker === 'foreman' ? '#e2bd6a' : nm?.color, live: isLive(job), names });
+    openTranscript({ job, worker: o.worker, title: o.worker === 'foreman' ? foremanName() : nm?.name || o.name, color: o.worker === 'foreman' ? '#e2bd6a' : nm?.color, live: isLive(job), names });
   }
 }
 

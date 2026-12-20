@@ -120,7 +120,7 @@ const POSE = { S: { root: 0.2, head: -0.06, el: 6 }, M: { root: 0.34, head: -0.0
 function build(spec, tier = 'L') {
   const M = morphOf(spec.morph);
   const opts = spec.foreman ? { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' } : { accent: M.ui };
-  // Danielle (spec.dress): her front-desk dress, as on the floor
+  // The Secretary (spec.dress): her front-desk dress, as on the floor
   if (spec.dress && !spec.foreman) Object.assign(opts, { vest: FRONT_DESK_LOOK.vest, dress: FRONT_DESK_LOOK.dress });
   const parts = AXO.buildAxo(spec.morph, spec.hat || 'hardhat', { ...opts, detail: 'high' });
   if (parts.blob) parts.blob.visible = false;

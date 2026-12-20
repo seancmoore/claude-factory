@@ -17,6 +17,8 @@ const { buildTranscript, listWorkers } = require('./transcript');
 const { parseReset } = require('./limits');
 const { buildMarkdown } = require('./export');
 const guardLib = require('./guard');
+const staffLib = require('./staff');
+const frontDeskLib = require('./front-desk');
 
 const PORT = Number(process.env.FACTORY_PORT || 8795);
 const HOST = process.env.FACTORY_HOST || '127.0.0.1';
@@ -95,6 +97,7 @@ let jobs = readJSON(INDEX, []);
 for (const j of jobs) if (j.status === 'running' || j.status === 'waiting') j.status = 'interrupted';
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 30, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
+config.staff = staffLib.normalizeStaff(config.staff); // the Foreman's and the Secretary's names and looks (Staff tab)
 let crew = crewLib.loadCrew(CREW);
 if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
@@ -465,11 +468,12 @@ function runReal(body, extra = {}) {
   if (model) args.push('--model', model);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
-    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew }));
+    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff: config.staff }));
     args.push('--append-system-prompt-file', sp);
   }
-  // Auto (no profile) puts every saved worker on call, as its foreman prompt says.
-  const agents = crewLib.agentsFor(profile, crew);
+  // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,
+  // with the owner's private house notes (<data>/front-desk.md) if there are any.
+  const agents = crewLib.agentsFor(profile, crew, { staff: config.staff, notes: frontDeskLib.readNotes(DATA) });
   if (Object.keys(agents).length) {
     const ap = path.join(runDir, 'agents.json');
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
@@ -827,7 +831,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         ...publicState(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
         settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard },
-        options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
+        staff: config.staff, staffDefaults: staffLib.STAFF_DEFAULTS,
+        options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, staffHats: staffLib.STAFF_HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
         platform: process.platform,
       });
     }
@@ -885,6 +890,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(body);
     }
     if (p === '/api/crew' && req.method === 'GET') return send(res, 200, { crew });
+    if (p === '/api/staff' && req.method === 'GET') return send(res, 200, { staff: config.staff, defaults: staffLib.STAFF_DEFAULTS });
 
     if (req.method === 'POST' || req.method === 'DELETE' || req.method === 'PUT') {
       if (!okMutation(req)) return send(res, 403, { error: 'forbidden' });
@@ -936,6 +942,15 @@ const server = http.createServer(async (req, res) => {
         // Re-arm the idle close of shifts that are already waiting, so the new setting applies to them too.
         if (body.idleMinutes != null) for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing && !r.ended) armIdle(r);
         return send(res, 200, { settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard } });
+      }
+      // Rename or restyle the built-in staff: { foreman?: { name?, morph?, hat? } | null, secretary?: ... }
+      // (null = back to the default). Their instructions cannot be changed; any other field is refused (400).
+      if (p === '/api/staff' && req.method === 'PUT') {
+        const body = await readBody(req);
+        config.staff = staffLib.applyStaffPatch(config.staff, body.staff ?? body);
+        saveConfig();
+        broadcast({ type: 'staff', staff: config.staff });
+        return send(res, 200, { staff: config.staff });
       }
       // Change a live shift's limits (raise them after a warning, say). Warnings re-arm for raised limits.
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/guard$/)) && req.method === 'PUT') {

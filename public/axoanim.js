@@ -4,7 +4,7 @@
 //   animateWorker(parts, A, w, t, dt, k)     every frame for a FloorSim worker (sets root scale and every joint)
 //   animateForeman(parts, A, f, t, dt, ev, phone)   every frame for the Foreman (ev.report = a report just landed;
 //                                            phone 0..1 = on the phone to the front desk, see callEnv)
-//   animateFrontDesk(parts, A, d, t, dt, phone, card, yaw)   every frame for Danielle at the front desk (d = sim.frontDesk;
+//   animateFrontDesk(parts, A, d, t, dt, phone, card, yaw)   every frame for the Secretary at the front desk (d = sim.frontDesk;
 //                                            card = the task card she is handing out, yaw = toward its worker)
 //   clipPlayer(parts, name) / poseClip(parts, name, t)   animlab: plays a named clip; poseClip replays 0..t exactly
 //   dressCrew(parts, THREE)                  once per character: slim soft-glow selection ring + foot-sized contact shadow
@@ -425,7 +425,7 @@ export function animateWorker(P, A, w, t, dt, k = 1) {
   // breathing, about 0.3 Hz, whenever the feet are still
   if (!walking) { const br = 0.5 + 0.5 * Math.sin(u * TAU * 0.3); Q.sy *= 1 + br * 0.015; Q.sxz *= 1 - br * 0.004; }
 
-  // Danielle's task card just landed in their hand (scene sets A.cardAt): a quick nod and a smile
+  // The Secretary's task card just landed in their hand (scene sets A.cardAt): a quick nod and a smile
   if (A.cardAt != null) {
     const c = t - A.cardAt;
     if (c >= 0 && c < 0.9) { const e = Math.sin((c / 0.9) * Math.PI); Q.headX += 0.16 * e; Q.headZ += 0.05 * e; face = 'happy'; }
@@ -548,7 +548,7 @@ export function animateForeman(P, A, f, t, dt, report, phone = 0) {
   apply(P, A);
 }
 
-// ---------- the phone call (Danielle's front desk) ----------
+// ---------- the phone call (the Secretary's front desk) ----------
 // How far into a phone call { at, dur } (sim seconds) someone is at sim time now: 0 hung up, 1 handset at the ear.
 // Lifting and hanging up take 0.35 s each. The scene shows the handset (setCarry 'phone') above about 0.3.
 export function callEnv(call, now) {
@@ -570,7 +570,7 @@ function phonePose(A, k, u, face) {
   return k > 0.5 ? (Math.sin(u * 3.1) > 0.2 ? 'happy' : 'neutral') : face;
 }
 
-// ---------- Danielle, the front desk ----------
+// ---------- The Secretary, the front desk ----------
 // d: sim.frontDesk ({ work, typingUntil, bubble, call }); t is sim time. She types while she works as a danielle
 // subagent (or just had a tool), otherwise idles behind the counter: breathing, weight shifts, look-arounds and blinks
 // from her own clock (never Math.random), and a friendly smile now and then.
@@ -618,7 +618,7 @@ export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0
 }
 
 // ---------- the task card ----------
-// card: { at } from sim.frontDesk.cards (sim seconds). How far Danielle's arm is out at sim time now: up over the
+// card: { at } from sim.frontDesk.cards (sim seconds). How far the Secretary's arm is out at sim time now: up over the
 // CARD_LEAD seconds before the hand-off, back down in half a second after it.
 export function cardReach(card, now) {
   if (!card) return 0;
@@ -709,10 +709,10 @@ export const CLIPS = {
   'fm-think': { label: 'Foreman thinking', foreman: 'thinking' },
   'fm-report': { label: 'Foreman report', foreman: 'idle', len: 2.4 },
   'fm-phone': { label: 'Foreman on the phone', foreman: 'idle', phone: true, len: 3.4 },
-  'dn-idle': { label: 'Danielle idle', desk: 'idle' },
-  'dn-typing': { label: 'Danielle typing', desk: 'typing' },
-  'dn-phone': { label: 'Danielle on the phone', desk: 'idle', phone: true, len: 3.4 },
-  'dn-card': { label: 'Danielle hands a card', desk: 'idle', card: true, len: 3 },
+  'dn-idle': { label: 'Secretary idle', desk: 'idle' },
+  'dn-typing': { label: 'Secretary typing', desk: 'typing' },
+  'dn-phone': { label: 'Secretary on the phone', desk: 'idle', phone: true, len: 3.4 },
+  'dn-card': { label: 'Secretary hands a card', desk: 'idle', card: true, len: 3 },
 };
 const CARRY_FOR = { archive: 'book', workbench: 'wrench', engine: 'laptop', antenna: 'radio', planning: 'clipboard', switchboard: 'plug' };
 

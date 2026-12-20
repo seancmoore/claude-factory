@@ -134,6 +134,8 @@ Open the **Hiring hall** (or press **R**). Under **Saved crew** you give a worke
 
 ![The Hiring hall's Saved crew tab: Penny the stingy shopper on a turntable card, with her look, hat, tools and working style](docs/hiring-hall.jpg)
 
+Two characters come with every factory: the **Foreman** and the **Secretary** at the front desk in the Lobby, who turns each order into a clear brief before the Foreman plans it. Under **Staff** you can give them any name, color and hat. Their instructions are built in. To teach the Secretary your own terms, projects or standing rules, put them in `data/front-desk.md`; that file stays on your machine.
+
 Every worker is an axolotl built in code: a body color, a hat, a face that changes with the work. Open `/lab.html` on a running server to see the whole crew in one place.
 
 ![The crew line-up from lab.html: the crowned Foreman in his waistcoat and headset among fourteen axolotl workers in pastel colors with hard hats, berets, a chef's hat, a top hat and a flower crown](docs/lineup.jpg)

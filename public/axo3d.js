@@ -33,7 +33,7 @@
 //   cool), renderPortrait(canvas, morph, hat, opts), axoReady (a resolved promise: the model is code-built, ready at
 //   import), CARRY_BUILDERS. opts: { vest, accent, tie, headset, boss, clipboard, cast, dress }. The Foreman is built
 //   with { headset: true } (or boss: true): a 1.3x volume body, waistcoat, shirt and flat tie, clipboard, velvet crown.
-//   Danielle (front desk) is a crew build with { dress: { trim, sash } } (a dress in the vest colour instead of the
+//   The Secretary (front desk) is a crew build with { dress: { trim, sash } } (a dress in the vest colour instead of the
 //   overalls) and the 'tiara' hat (silver, pearls, rose and sky stones; gold stays the Foreman's).
 //   Rest sizes at scale 1: about 0.56 m to the head top (0.62 with gills, more with a hat); floor footprint within
 //   FOOT in sim.js (half 30, front 30, back 26 px at 100 px a metre); see measureAxo / lab.html.
@@ -474,7 +474,7 @@ const VC = {
   get matte() { return cached('vc:matte', () => phys({ vertexColors: true, roughness: 0.64, sheen: 0.3, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6 })); },
   // the Foreman's gold: warm, satin, never mirror-dark (gold belongs to him alone, ART_BIBLE rule 5)
   get gold() { return cached('vc:gold', () => phys({ vertexColors: true, metalness: 0.45, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide })); },
-  // Danielle's tiara: satin silver (a touch rougher than the Foreman's gold, never mirror-bright)
+  // The Secretary's tiara: satin silver (a touch rougher than the Foreman's gold, never mirror-bright)
   get silver() { return cached('vc:silver', () => phys({ vertexColors: true, metalness: 0.35, roughness: 0.44, clearcoat: 0.3, clearcoatRoughness: 0.45 })); },
   get velvet() { return cached('vc:velvet', () => phys({ vertexColors: true, roughness: 0.92, sheen: 1, sheenColor: new THREE.Color('#ff9fb0'), sheenRoughness: 0.35 })); },
   get silk() { return cached('vc:silk', () => phys({ vertexColors: true, roughness: 0.6, sheen: 0.9, sheenColor: new THREE.Color('#7a7f98'), sheenRoughness: 0.4 })); },
@@ -588,7 +588,7 @@ const HATS = {
     });
     return [[VC.fabric('fabric', { bump: 0.3, rough: 0.7 }), items]];
   },
-  // Danielle's tiara: a slim silver band over the top front of the head only (never a full ring, unlike the
+  // The Secretary's tiara: a slim silver band over the top front of the head only (never a full ring, unlike the
   // Foreman's gold crown), seven slender points that rise toward the middle with pearl tips, lace arches between
   // them, a rose teardrop in the middle and two sky stones. Built in head space, on the head's own surface.
   tiara: (G) => {
@@ -790,7 +790,7 @@ function outfitGeo(L, cloth, tie) {
   });
 }
 
-// Danielle's dress (crew build only; opts.dress = { trim, sash }): a fitted bodice cut from the body shell with a
+// The Secretary's dress (crew build only; opts.dress = { trim, sash }): a fitted bodice cut from the body shell with a
 // scooped neckline piped in the trim colour and three pearl buttons, a sash at the waist with a bow at the front, and
 // a pleated skirt that flares from the waist to a trim-coloured hem just above the feet. The skirt is laid out from
 // the body's own girth at the waist, so it never shows a gap; it stays outside the legs' swing (the hips are at
@@ -1012,7 +1012,7 @@ function buildAxoAt(morphKey, hat, opts) {
   // overalls (crew) or waistcoat, shirt and tie (Foreman)
   const vest = opts.vest === false ? '' : opts.vest || M.ui;
   const cloth = boss ? vest : mix(vest, '#3a3550', 0.1);
-  if (vest && opts.dress && !boss) add(body, dressGeo(L, vest, opts.dress === true ? {} : opts.dress), VC.torso, 0, 0, 0); // Danielle
+  if (vest && opts.dress && !boss) add(body, dressGeo(L, vest, opts.dress === true ? {} : opts.dress), VC.torso, 0, 0, 0); // the Secretary
   else if (vest) add(body, outfitGeo(L, cloth, opts.tie || (boss ? '#b8323f' : '')), VC.torso, 0, 0, 0);
 
   // arms (pivot at the shoulder)
@@ -1218,7 +1218,7 @@ export const CARRY_BUILDERS = {
   // a desk-phone handset (the front-desk call): grip with an earpiece and a mouthpiece, cream with a dusk-blue grip
   phone: (G) => [{ geo: G.box, m: B3(0, 0, 0.01, 0.026, 0.12, 0.024), c: '#7f93c9' }, { geo: G.box, m: B3(0, 0.055, 0.022, 0.04, 0.036, 0.034), c: '#f1e7d6' }, { geo: G.box, m: B3(0, -0.055, 0.022, 0.04, 0.036, 0.034), c: '#f1e7d6' }],
   ticket: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.1, 0.06, 0.006), c: '#f6f2ea' }, { geo: G.box, m: B3(0, 0.01, 0.004, 0.07, 0.008, 0.002), c: '#d9b25f' }],
-  // Danielle's task card (the rewritten brief): cream with a rose header band and two soft ink lines, never gold
+  // The Secretary's task card (the rewritten brief): cream with a rose header band and two soft ink lines, never gold
   card: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.085, 0.11, 0.006), c: '#fff4ec' }, { geo: G.box, m: B3(0, 0.038, 0.004, 0.085, 0.024, 0.002), c: '#d98fa6' }, { geo: G.box, m: B3(0, 0.004, 0.004, 0.06, 0.007, 0.002), c: '#9a8f98' }, { geo: G.box, m: B3(-0.008, -0.018, 0.004, 0.044, 0.007, 0.002), c: '#9a8f98' }],
 };
 

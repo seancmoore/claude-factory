@@ -163,7 +163,7 @@ function renderPill() {
 function rowHtml(it) {
   const k = rowKey(it);
   const open = state.expanded.has(k);
-  const who = it.workerId ? nameOf(it.workerId) : it.kind === 'tool' ? 'Foreman' : '';
+  const who = it.workerId ? nameOf(it.workerId) : it.kind === 'tool' ? (factory().staff?.foreman?.name || 'Foreman') : '';
   const long = it.detail && (it.detail.length > 80 || it.detail.includes('\n'));
   const w = it.workerId && factory().S?.workers?.get?.(it.workerId);
   const sub = it.summary || (it.kind === 'worker' && w && w.description) || '';

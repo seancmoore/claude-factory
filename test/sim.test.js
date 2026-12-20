@@ -345,7 +345,7 @@ simTest('floor data: every standing footprint is clear of furniture in both view
       // The one allowance: a worker at a standing desk has their hands on it. scene3d.js puts the near edge of the
       // desk 27 px from the worker's centre, 3 px inside FOOT.front.
       const ownDesk = s.kind === 'desk' && s.desk < DESKS.length && p.name === 'desk' && Math.abs((p.x0 + p.x1) / 2 - s.x) < 1 && s.y - FOOT.front >= p.y1 - 6;
-      // Danielle has her hands on the front desk the same way (its near edge 27 px in front of her, whichever way she faces).
+      // The Secretary has her hands on the front desk the same way (its near edge 27 px in front of her, whichever way she faces).
       const fd = (() => { const dx = Math.sign(s.face[0] - s.x), dy = Math.sign(s.face[1] - s.y); return dx < 0 ? s.x - p.x1 : dx > 0 ? p.x0 - s.x : dy > 0 ? p.y0 - s.y : s.y - p.y1; })();
       const frontDesk = s.kind === 'frontdesk' && p.name === 'front desk' && fd >= FOOT.front - 6;
       assert.ok(ownDesk || frontDesk, `${s.kind} spot ${s.x},${s.y} in ${s.room}: the footprint touches ${p.name} (${p.view})`);
@@ -684,7 +684,7 @@ function playDemo(mod, seed, prompt, dt = DT) {
     while (i < events.length && events[i].at <= tm) feedFloor(sim, events[i++].ev, names);
     sim.update(dt);
     out.closest = Math.min(out.closest, checkFloor(mod, sim, names, `${prompt || 'default'} demo seed ${seed} t=${tm.toFixed(2)}s`));
-    out.mostVisible = Math.max(out.mostVisible, sim.solids().length - 2); // less the Foreman and Danielle
+    out.mostVisible = Math.max(out.mostVisible, sim.solids().length - 2); // less the Foreman and the Secretary
     walkStats(mod, sim, out);
     // When each tool starts: the worker turns to it (sets off, or begins on the spot), and when they are at the station.
     for (const w of sim.workers.values()) {
@@ -844,8 +844,10 @@ simTest('the default demo and the rush hour demo each show a worker on a break, 
   }
 });
 
-simTest('Danielle: every order rings the front desk, and a danielle subagent works there instead of walking in', ({ FloorSim, FRONT_DESK, FRONT_DESK_TYPE, CALL_TIME, FOREMAN_SEAT, INBOX, standSpots }) => {
-  assert.equal(FRONT_DESK_TYPE, 'danielle');
+simTest('The Secretary: every order rings the front desk, and a front-desk subagent works there instead of walking in', ({ FloorSim, FRONT_DESK, FRONT_DESK_TYPE, isFrontDeskType, CALL_TIME, FOREMAN_SEAT, INBOX, standSpots }) => {
+  assert.equal(FRONT_DESK_TYPE, 'secretary');
+  assert.ok(isFrontDeskType('secretary') && isFrontDeskType('danielle'), 'shifts recorded under her old id still play at the desk');
+  assert.ok(!isFrontDeskType('general-purpose'));
   assert.ok(standSpots().some((s) => s.kind === 'frontdesk' && s.x === FRONT_DESK.x && s.y === FRONT_DESK.y && s.room === 'lobby'));
   const sim = new FloorSim(FROZEN);
   assert.ok(sim.solids().some((s) => s.id === 'frontdesk' && s.standing), 'she counts as someone standing on the floor');
@@ -861,8 +863,8 @@ simTest('Danielle: every order rings the front desk, and a danielle subagent wor
   sim.prompt('and a hat', true);
   step(sim, 1.3);
   assert.ok(d.call && d.call.followUp, 'a follow-up rings it too');
-  // The danielle subagent: no walking worker, her tools show at the desk, her report flies from the desk to the inbox.
-  sim.spawn(worker('dn1', { type: 'danielle', name: 'Danielle', description: 'Rewrite the order' }));
+  // The front-desk subagent: no walking worker, her tools show at the desk, her report flies from the desk to the inbox.
+  sim.spawn(worker('dn1', { type: 'secretary', name: 'Secretary', description: 'Rewrite the order' }));
   assert.equal(sim.workers.size, 0, 'no separate worker walks in');
   assert.equal(d.work, 'dn1');
   sim.tool('dn1', { toolId: 't1', station: 'archive', summary: 'Reading the brief', name: 'Read' });
@@ -878,14 +880,34 @@ simTest('Danielle: every order rings the front desk, and a danielle subagent wor
   const quiet = new FloorSim(FROZEN);
   quiet.instant = true;
   quiet.prompt('x');
-  quiet.spawn(worker('dn2', { type: 'danielle' }));
+  quiet.spawn(worker('dn2', { type: 'danielle' })); // her old id, from a shift recorded before she was built in
   quiet.settle();
   assert.equal(quiet.frontDesk.call, null);
   assert.equal(quiet.frontDesk.work, 'dn2', 'still working after a rebuild');
   assert.equal(quiet.workers.size, 0);
 });
 
-simTest('Danielle hands one task card to every worker who walks in from the street, and none in a fast-forward', (mod) => {
+simTest('Staff tab names and looks reach the floor: setStaff renames her and the Foreman, bad values keep the defaults', ({ FloorSim, STAFF, STAFF_DEFAULTS, FRONT_DESK_LOOK, setStaff }) => {
+  try {
+    assert.deepEqual(STAFF.secretary, { name: 'Secretary', morph: 'sky', hat: 'tiara' });
+    assert.equal(FRONT_DESK_LOOK.name, 'Secretary');
+    const sim = new FloorSim(FROZEN);
+    assert.equal(sim.frontDesk.name, 'Secretary');
+    const ch = setStaff({ foreman: { name: 'Big Boss', morph: 'mint', hat: 'tophat' }, secretary: { name: 'Mina', morph: 'coral', hat: 'crown' } });
+    assert.deepEqual(ch, { foreman: true, secretary: true });
+    assert.deepEqual(setStaff({ foreman: { name: 'Big Boss', morph: 'mint', hat: 'tophat' }, secretary: { name: 'Mina', morph: 'coral', hat: 'crown' } }), { foreman: false, secretary: false }, 'no change, nothing to rebuild');
+    assert.equal(sim.frontDesk.name, 'Mina', 'a live floor follows the rename');
+    assert.deepEqual([FRONT_DESK_LOOK.name, FRONT_DESK_LOOK.morph, FRONT_DESK_LOOK.hat], ['Mina', 'coral', 'crown']);
+    assert.equal(FRONT_DESK_LOOK.vest, '#d98fa6', 'her dress stays');
+    sim.spawn(worker('dn1', { type: 'secretary', description: 'Rewrite the order' }));
+    assert.match(sim.foreman.bubble.text, /^Briefing Mina: /);
+    setStaff({ secretary: { name: '  ', morph: 'plaid' } });
+    assert.deepEqual(STAFF.secretary, { ...STAFF_DEFAULTS.secretary }, 'blank or unknown values fall back to the defaults');
+    assert.deepEqual(STAFF.foreman, { ...STAFF_DEFAULTS.foreman });
+  } finally { setStaff(null); }
+});
+
+simTest('The Secretary hands one task card to every worker who walks in from the street, and none in a fast-forward', (mod) => {
   const { FloorSim, FRONT_DESK, ROOMS, CARD_LEAD, CARD_HOLD } = mod;
   for (const [prompt, seed] of [['rush hour', 1], ['', 2]]) {
     const events = rushEvents(seed, prompt);

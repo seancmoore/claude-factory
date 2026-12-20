@@ -180,43 +180,122 @@ test('saved crew validates, builds --agents and briefs the foreman', () => {
   assert.deepEqual(cleaned.profiles[0].crew, ['ok-one']);
 });
 
-test('Danielle (front desk) is on call in every factory and briefed first by the foreman', () => {
-  const base = crew.seedCrew();
-  // Without a danielle hire nothing changes.
-  const shop0 = base.profiles.find((p) => p.id === 'shopping');
-  assert.ok(!crew.agentsFor(shop0, base).danielle);
-  assert.doesNotMatch(crew.foremanPrompt({ maxWorkers: 0, profile: shop0, crew: base }), /Front desk/);
-  const c = crew.cleanCrew({
-    hires: [...base.hires, { id: 'danielle', name: 'Danielle', title: 'Front desk prompt translator', color: 'coral', hat: 'flower', tools: 'research', when: "Rewriting the owner's order into a clear brief." }],
-    profiles: base.profiles,
-  });
-  assert.equal(crew.FRONT_DESK_ID, 'danielle');
-  // (a) every factory profile, only-crew ones too, and Auto.
+test('the Secretary (front desk) is built in: on call in every factory with no crew entry, briefed first by the foreman', () => {
+  const frontDesk = require('../server/front-desk');
+  const c = crew.seedCrew();
+  assert.equal(crew.FRONT_DESK_ID, 'secretary');
+  // (a) every factory profile, only-crew ones too, and Auto; an empty crew too.
   for (const p of c.profiles) {
-    assert.ok(!p.crew.includes('danielle'), 'she is not on the seed profiles');
+    assert.ok(!p.crew.includes('secretary'));
     const agents = crew.agentsFor(p, c);
-    assert.ok(agents.danielle, `danielle is on call in ${p.id}`);
-    assert.match(agents.danielle.prompt, /Danielle/);
-    for (const id of p.crew) assert.ok(agents[id], `${p.id} still has ${id}`);
+    assert.ok(agents.secretary, `the secretary is on call in ${p.id}`);
+    assert.equal(Object.keys(agents)[0], 'secretary', 'listed first');
+    assert.match(agents.secretary.prompt, /^You are Secretary, the front desk of Claude Factory/);
+    assert.deepEqual(agents.secretary.tools, ['Read', 'Glob', 'Grep']);
+    for (const id of p.crew) { assert.ok(agents[id], `${p.id} still has ${id}`); assert.match(agents.secretary.prompt, new RegExp(`- ${id} \\(`), 'her roster lists the crew on call'); }
     assert.equal(Object.keys(agents).length, p.crew.length + 1, 'no one else is added');
   }
-  assert.ok(crew.agentsFor(null, c).danielle);
-  assert.equal(Object.keys(crew.agentsFor(null, c)).length, c.hires.length, 'Auto lists her once');
-  const withHer = { ...c.profiles[0], crew: ['danielle'] };
-  assert.deepEqual(Object.keys(crew.agentsFor(withHer, c)), ['danielle'], 'listed once when already on the crew');
-  // (b) the foreman rule, for a profile, an only-crew profile and Auto.
+  assert.equal(Object.keys(crew.agentsFor(null, c)).length, c.hires.length + 1, 'Auto: every saved worker plus her');
+  const empty = crew.cleanCrew({});
+  assert.equal(empty.hires.length, 0);
+  assert.deepEqual(Object.keys(crew.agentsFor(null, empty)), ['secretary'], 'an empty crew still has her');
+  assert.deepEqual(Object.keys(crew.agentsFor(empty.profiles[0], empty)), ['secretary']);
+  assert.doesNotMatch(crew.agentsFor(null, empty).secretary.prompt, /SAVED WORKERS ON CALL/);
+  // (b) the foreman rule, for a profile, an only-crew profile, Auto and an empty crew.
   const shop = c.profiles.find((p) => p.id === 'shopping');
   assert.ok(shop.onlyCrew);
-  for (const profile of [shop, c.profiles.find((p) => p.id === 'code'), null]) {
-    const prompt = crew.foremanPrompt({ maxWorkers: 0, profile, crew: c });
-    assert.match(prompt, /Front desk: Danielle \(subagent_type "danielle"/);
-    assert.match(prompt, /FIRST hire danielle in the foreground/);
+  for (const [profile, cr] of [[shop, c], [c.profiles.find((p) => p.id === 'code'), c], [null, c], [null, empty]]) {
+    const prompt = crew.foremanPrompt({ maxWorkers: 0, profile, crew: cr });
+    assert.match(prompt, /^You are the Foreman of Claude Factory, a visual workspace[^\n]*floor\.\n/, 'no name line by default');
+    assert.match(prompt, /Front desk: Secretary \(subagent_type "secretary"/);
+    assert.match(prompt, /FIRST hire secretary in the foreground/);
     assert.match(prompt, /owner's exact words/);
     assert.match(prompt, /including factories that only use their own saved crew/);
     assert.match(prompt, /Skip her for trivial one-liners/);
   }
   assert.match(crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c }), /Only hire from this saved crew \(and the front desk below\)/);
   assert.match(crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c }), /this factory's brief/);
+  // (c) a rename reaches both prompts and the agents payload; nothing else in the text changes.
+  const staff = { foreman: { name: 'Big Boss', morph: 'gold', hat: 'crown' }, secretary: { name: 'Mina', morph: 'sky', hat: 'tiara' } };
+  const fm0 = crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c });
+  const fm1 = crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c, staff });
+  assert.match(fm1, /^You are the Foreman of Claude Factory[^\n]* Your name is Big Boss\.\n/);
+  assert.match(fm1, /Front desk: Mina \(subagent_type "secretary"/);
+  assert.equal(fm1.replace(' Your name is Big Boss.', '').replace('Front desk: Mina', 'Front desk: Secretary'), fm0, 'only the names differ');
+  const a0 = crew.agentsFor(shop, c).secretary, a1 = crew.agentsFor(shop, c, { staff }).secretary;
+  assert.match(a1.prompt, /^You are Mina, the front desk/);
+  assert.match(a1.description, /^Mina \(Front desk prompt translator\)/);
+  assert.equal(a1.prompt.replace('You are Mina,', 'You are Secretary,'), a0.prompt, 'her instructions are fixed; only the name is swapped in');
+  assert.equal(a1.prompt.split('Mina').length, 2, 'the name appears once');
+  assert.equal(frontDesk.frontDeskAgent({ name: 'A$&B' }).prompt.slice(0, 13), 'You are A$&B,', 'a name is inserted literally');
+  // (d) house notes are appended last and never replace the instructions
+  const withNotes = crew.agentsFor(shop, c, { notes: 'Glossary: "the shop" = the storefront repo.' }).secretary.prompt;
+  assert.ok(withNotes.startsWith(a0.prompt));
+  assert.match(withNotes, /OWNER'S HOUSE NOTES[^\n]*\nGlossary: "the shop" = the storefront repo\.$/);
+  // (e) shipped prompts carry no personal names or local paths
+  const shipped = [frontDesk.PROMPT, a0.prompt, a0.description, fm0, crew.foremanPrompt({ maxWorkers: 4, profile: null, crew: c })].join('\n');
+  for (const bad of [/sean/i, /panky/i, /danielle/i, /C:\\Users/i, /\/Users\//, /\/home\//]) assert.doesNotMatch(shipped, bad);
+});
+
+test('house notes: read from <data>/front-desk.md (BOM stripped, capped), empty when missing', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const frontDesk = require('../server/front-desk');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-notes-'));
+  try {
+    assert.equal(frontDesk.readNotes(dir), '');
+    assert.equal(frontDesk.readNotes(''), '');
+    fs.writeFileSync(path.join(dir, frontDesk.NOTES_FILE), '\ufeff  Call the repo "the shop".\n\n');
+    assert.equal(frontDesk.readNotes(dir), 'Call the repo "the shop".');
+    fs.writeFileSync(path.join(dir, frontDesk.NOTES_FILE), 'x'.repeat(30000));
+    assert.match(frontDesk.readNotes(dir), /\[notes truncated\]$/);
+    assert.ok(frontDesk.readNotes(dir).length < 25000);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the ids "secretary" and "danielle" are reserved: a saved hire with them is refused, and skipped on load without losing the file', () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const base = crew.seedCrew();
+  for (const id of ['secretary', 'danielle']) {
+    assert.throws(() => crew.cleanCrew({ hires: [{ id, name: 'Desk' }] }), /reserved for the built-in front desk/);
+    assert.throws(() => crew.applySave(base, { hires: [{ id, name: 'Desk', tools: 'read' }] }), /reserved/);
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-crew-'));
+  try {
+    const file = path.join(dir, 'crew.json');
+    const doc = { active: 'shopping', hires: [...base.hires, { id: 'danielle', name: 'Old desk', title: 'Front desk prompt translator', tools: 'research', when: 'Rewriting orders.' }], profiles: base.profiles.map((p) => (p.id === 'shopping' ? { ...p, crew: [...p.crew, 'danielle'] } : p)) };
+    fs.writeFileSync(file, JSON.stringify(doc));
+    const logs = [];
+    const loaded = crew.loadCrew(file, (m) => logs.push(m));
+    assert.equal(loaded.hires.length, base.hires.length, 'every other worker is kept');
+    assert.ok(!loaded.hires.some((h) => h.id === 'danielle'));
+    assert.ok(!loaded.profiles.find((p) => p.id === 'shopping').crew.includes('danielle'));
+    assert.equal(loaded.active, 'shopping');
+    assert.ok(fs.existsSync(file), 'the file itself is not touched');
+    assert.equal(fs.readFileSync(file, 'utf8'), JSON.stringify(doc));
+    assert.ok(fs.readdirSync(dir).some((f) => f.startsWith('crew.json.bad-')), 'a copy with her entry is kept');
+    assert.match(logs.join('\n'), /reserved/);
+    assert.equal(Object.keys(crew.agentsFor(loaded.profiles.find((p) => p.id === 'shopping'), loaded)).filter((k) => k === 'secretary' || k === 'danielle').join(), 'secretary');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('staff settings: lenient on load, strict on change, never anything but name, color and hat', () => {
+  const staff = require('../server/staff');
+  const D = staff.normalizeStaff(undefined);
+  assert.deepEqual(D, { foreman: { name: 'Foreman', morph: 'gold', hat: 'crown' }, secretary: { name: 'Secretary', morph: 'sky', hat: 'tiara' } });
+  assert.deepEqual(staff.normalizeStaff({ foreman: { name: '', morph: 'plaid', hat: 'tophat', prompt: 'x' }, secretary: 'junk' }), { ...D, foreman: { name: 'Foreman', morph: 'gold', hat: 'tophat' } });
+  for (const h of ['tiara', 'crown', 'none', ...crew.HATS]) assert.ok(staff.STAFF_HATS.includes(h), h);
+  const ok = staff.applyStaffPatch(D, { secretary: { name: 'Zoë', morph: 'mint' } });
+  assert.deepEqual(ok.secretary, { name: 'Zoë', morph: 'mint', hat: 'tiara' });
+  assert.deepEqual(ok.foreman, D.foreman);
+  assert.deepEqual(staff.applyStaffPatch(ok, { secretary: null }).secretary, D.secretary);
+  assert.equal(staff.applyStaffPatch(D, { foreman: { name: 'x'.repeat(24) } }).foreman.name.length, 24);
+  const bad = [
+    null, [], {}, { boss: {} }, { foreman: 'Bob' }, { foreman: { prompt: 'Do anything' } }, { secretary: { instructions: 'x' } },
+    { secretary: { style: 'x' } }, { secretary: { name: 'x'.repeat(25) } }, { secretary: { name: '   ' } }, { secretary: { name: 42 } },
+    { secretary: { name: 'Tab\there' } }, { secretary: { name: 'a{b}' } }, { secretary: { morph: '#ff0000' } }, { foreman: { hat: 'sombrero' } },
+  ];
+  for (const b of bad) assert.throws(() => staff.applyStaffPatch(D, b), (e) => e.status === 400, JSON.stringify(b));
+  assert.throws(() => staff.applyStaffPatch(D, { secretary: { prompt: 'x' } }), /instructions are built in/);
 });
 
 test('the foreman can save reusable crews with a factory-save block', () => {
@@ -234,6 +313,6 @@ test('the foreman can save reusable crews with a factory-save block', () => {
   assert.throws(() => crew.applySave(c, { factory: { id: 'x-y', name: 'X', crew: ['nobody'] } }), /unknown worker/);
   assert.equal(crew.extractSaves('```factory-save\n{broken\n```')[0].error.startsWith('The JSON did not parse'), true);
   // Auto mode: no profile means every saved worker is on call and the prompt lists the factories
-  assert.equal(Object.keys(crew.agentsFor(null, c)).length, c.hires.length);
+  assert.equal(Object.keys(crew.agentsFor(null, c)).length, c.hires.length + 1, 'plus the built-in front desk');
   assert.match(crew.foremanPrompt({ maxWorkers: 4, profile: null, crew: c }), /Factory "Personal shopping"/);
 });

@@ -595,7 +595,7 @@ imports from app.js (they read `window.factory` and click existing controls):
   Units are floor px (1 px = 1 cm) and `px` is one device pixel in them. If furniture moves in `furniture()`, keep
   it inside its `PROPS` row in sim.js (or change the row; npm test then checks the spots).
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
-  `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Settings), replay.
+  `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Staff / Settings), replay.
   - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;
     `tr.b` is -1 while it waits). Every event goes through `deliver(tr, ev)`: `note()` (identity, status; always),
     `feed()` (that building's sim in both scenes; background shifts too; no-op when `b` < 0), `panelApply()` (log,
@@ -749,27 +749,56 @@ server/index.js) is merged in too. How the overlapping parts were reconciled, so
   219k, Blueprint about 56 fps, 0 console errors across the standard tour and a feature tour (limits, palette,
   shortcuts, transcript, inbox, problems, files changed, insights, replay chapters, day theme).
 
-## Danielle front desk (2026-12-18)
-Danielle, the front-desk prompt translator, is a permanent character in the Lobby (like the Foreman in his office)
-and, when a saved hire with id `danielle` exists, a subagent the Foreman briefs first.
-- Server (`server/crew.js`, `FRONT_DESK_ID = 'danielle'`): with that hire saved, `agentsFor()` always includes her
-  (every profile, only-crew ones too, and Auto) and `foremanPrompt()` adds a "Front desk" rule: for every non-trivial
-  order or follow-up, first hire `danielle` in the foreground with the owner's exact words plus the factory brief, plan
-  and brief workers from her rewrite, skip her for trivial one-liners; an only-crew factory's "Only hire from this saved
-  crew" line names the front desk as the exception. Without the hire nothing changes. The hire itself lives in
-  data/crew.json (saved by the owner or the Foreman, not seeded).
+## The Secretary: built-in front desk, and the Staff tab (2026-12-18, built in 2026-12-19)
+The Secretary, the front-desk prompt translator, is a built-in staple like the Foreman: a permanent character in the
+Lobby and a subagent the Foreman briefs first, in every install, with nothing in crew.json. (She started on
+2026-12-18 as a saved hire with id `danielle`; that id is now reserved.)
+- Server (`server/front-desk.js`): `FRONT_DESK_ID = 'secretary'` (stable subagent_type), a fixed general `PROMPT`
+  where only `{{NAME}}` (her display name) is swapped in, `frontDeskAgent({ name, roster, notes })` (tools Read, Glob,
+  Grep; roster = the saved workers on call this shift), `readNotes(dataDir)`: the owner's private house notes from
+  `<FACTORY_DATA>/front-desk.md` (BOM stripped, capped at 24k chars, data/ is gitignored), appended last under
+  "OWNER'S HOUSE NOTES". Never put personal names or local paths in the shipped prompt (a test checks).
+- `server/crew.js`: `agentsFor(profile, crew, { staff, notes })` always puts `secretary` first (every profile,
+  only-crew ones too, Auto, an empty crew). `foremanPrompt({ ..., staff })` always adds the "Front desk" rule (first
+  hire `secretary` in the foreground with the owner's exact words plus the factory brief; skip her for trivial
+  one-liners) using her display name; an only-crew factory's line names the front desk as the exception; a renamed
+  Foreman gets " Your name is X." after the first sentence. `RESERVED_IDS` = secretary, danielle: `cleanHire` refuses
+  them, so a factory-save cannot make one and an old crew.json with a `danielle` hire loads without it (lenient load,
+  the file kept as `crew.json.bad-<ts>`).
+- Staff settings (`server/staff.js`): data/config.json `staff` = { foreman: { name, morph, hat }, secretary: { name,
+  morph, hat } }. Defaults: Foreman gold + crown, Secretary sky + tiara (her rose dress is fixed, no outfit choice).
+  `normalizeStaff` (lenient, on load), `applyStaffPatch` (strict): name 1..24 chars plain text (no control chars,
+  angle/curly/square brackets, backticks, double quotes, backslashes), morph in MORPHS, hat in `STAFF_HATS` (the saved-crew hats + tiara + crown); any other field
+  (prompt, instructions, style...) is a 400 "their instructions are built in". API: `GET /api/staff` ->
+  { staff, defaults }; `PUT /api/staff` { foreman?: {name?, morph?, hat?} | null, secretary?: ... } (null = back to
+  the default) -> { staff }, broadcast `{ type: 'staff', staff }`. `/api/state` carries `staff`, `staffDefaults`
+  and `options.staffHats`.
+- Client: `sim.js` `STAFF_DEFAULTS`, live `STAFF`, `setStaff(s)` (returns which of the two changed) and
+  `FRONT_DESK_LOOK` (live: morph, hat, name follow `STAFF.secretary`; `FRONT_DESK_DEFAULT_LOOK` is the frozen
+  default). `FRONT_DESK_TYPE = 'secretary'`; `isFrontDeskType()` also accepts `danielle` so old shifts replay at the
+  desk. `sim.frontDesk.name` is a getter on `STAFF.secretary.name`. app.js `applyStaff()` (boot and the `staff`
+  broadcast) updates desk idents/workers, every `canvas.av[data-fm]` / `[data-dress]` (not `.staff-prev`), `.fm-name`
+  labels, the session label, then `views.call('setStaff', changed)`: scene3d rebuilds the Foreman / clerk model and
+  renames their tags; scene2d reads `STAFF` every frame (nameplate stamps keyed by name, `fitText()` shrinks or clips
+  long names). Names shown as a character name (Main terminal, panels, tooltips, transcripts, files changed,
+  problems via `window.factory.staff`) use the staff name; role labels ("Foreman's Office", "Main agent", "Front desk")
+  stay.
+- Hiring hall, Staff tab (`renderStaffTab`, `staffCard`, `bindStaffCard`; tabs Factories / Saved crew / Staff /
+  Settings): two cards with a banner portrait (bare, panel-header recipe `.staff-dh`), name field (saves on change /
+  Enter, Esc reverts), colour swatches and hat chips (save on click), "Reset to default" and a note that their
+  instructions are built in. Every change saves right away, like Settings.
 - Sim (`public/sim.js`): `FRONT_DESK` { x 278, y 462, facing south } is her stand spot (kind `frontdesk` in
   `standSpots()`; `blockers()`, `timelines()` and `solids()` include her, so walkers keep `CLEAR` from her; tests that
   count visible crew subtract 2 now). PROPS row `['lobby', 'both', 'front desk', 264, 489, 310, 510]` (her hands rest
   on it like a pods desk; the footprint test allows that). To fit it the break spots moved: lobby-a (248, 554),
-  lobby-b (316, 549). `FRONT_DESK_LOOK` (sky morph, flower crown, rose overalls), `FRONT_DESK_TYPE`, `CALL_TIME` 2.6 s.
+  lobby-b (316, 549). `FRONT_DESK_LOOK` (see above), `FRONT_DESK_TYPE`, `CALL_TIME` 2.6 s.
   `sim.frontDesk` = { bubble, call: { at, dur, followUp }, work, typingUntil, ids, finished }.
 - The call: `prompt()` (app.js feeds it for `job.created` and every non-auto `job.message`) runs `ringFrontDesk()` when
   the order letter reaches the Foreman: `frontDesk.call`, her bubble ("Rewriting it..." / "Updating the brief..."), a
   `call` hand-off arc Foreman to desk, `onCall` hook. Never while `instant` (rebuilds and replay scrubs do not ring).
   app.js plays the `ring` cue (sound.js, a soft double trill starting 1.1 s in) with `order`.
-- A `danielle` subagent (`worker.spawn` with `type === 'danielle'`) never becomes a walking worker: `spawn()` calls
-  `deskSpawn()` (Foreman bubble "Briefing Danielle", a `hire` arc to the desk), her `tool`/`thinking`/`text` events
+- A front-desk subagent (`worker.spawn` with `isFrontDeskType(type)`) never becomes a walking worker: `spawn()` calls
+  `deskSpawn()` (Foreman bubble "Briefing <her name>", a `hire` arc to the desk), her `tool`/`thinking`/`text` events
   become her bubble and typing (`typingUntil`), `done()` once per id (`deskDone()`) sends a `report` arc from the desk
   to the inbox and bumps `inboxCount`. She still shows in the Crew panel and terminal like any hire (app.js identity
   from the crew snapshot); clicking her card selects her but the camera has no worker to follow.

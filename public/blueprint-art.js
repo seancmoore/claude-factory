@@ -572,7 +572,7 @@ function furniture(g, T, px, key, night) {
       box(198, 580, 312, 600, 5); for (let x = 212; x < 300; x += 14) seg([[x, 583], [x, 597]], 0.4);
       circ(76, 452, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[76 + Math.cos(a) * 10, 452 + Math.sin(a) * 10], [76 + Math.cos(a) * 15, 452 + Math.sin(a) * 15]], 0.6, 1.3); }
       plant(g, T, px, 328, 590, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
-      // Danielle's front desk (sim.js PROPS 'front desk'): the counter, a stack of order slips, and the desk phone
+      // The Secretary's front desk (sim.js PROPS 'front desk'): the counter, a stack of order slips, and the desk phone
       // (she faces west, so the front with its band line is the west side)
       box(216, 455, 237, 501, 6); seg([[220, 459], [220, 497]], 0.45);
       rr(g, 223, 487, 10, 8, 1.5); L(0.55, 1); g.stroke();
@@ -877,7 +877,7 @@ function hatShape(g, hat, t, OL) {
         c(fx, fy, 1.6, '#fff6d8', null);
       }
       break;
-    case 'tiara': // Danielle's: a silver arc over the front of the head, pearl points, a rose stone (never gold)
+    case 'tiara': // The Secretary's: a silver arc over the front of the head, pearl points, a rose stone (never gold)
       g.strokeStyle = OL; g.lineWidth = 3.6; g.beginPath(); g.arc(9, 0, 12, -1.15, 1.15); g.stroke();
       g.strokeStyle = '#dfe3ee'; g.lineWidth = 2.2; g.beginPath(); g.arc(9, 0, 12, -1.15, 1.15); g.stroke();
       for (const a of [-1, -0.5, 0.5, 1]) c(9 + Math.cos(a) * 12.5, Math.sin(a) * 12.5, 1.7, '#f7f2fb');

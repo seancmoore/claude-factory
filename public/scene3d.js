@@ -18,7 +18,7 @@ import * as FX from './fx.js';
 import {
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
-  CARD_LEAD,
+  CARD_LEAD, STAFF,
 } from './sim.js';
 
 // Sibling modules of visual round 3 are read through guards (ST.buildEngine ? ... : fallback), so a missing export never
@@ -1048,7 +1048,7 @@ export class Scene3D {
     this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
   }
 
-  // Danielle's front desk (the 'front desk' row in sim.js PROPS): a rounded reception counter in the warm furniture
+  // The Secretary's front desk (the 'front desk' row in sim.js PROPS): a rounded reception counter in the warm furniture
   // tones with a lighter wood top, a soft rose band on its front, a desk phone, a little plant and a stack of order
   // slips. Everything stays inside the PROPS footprint; she stands behind it (buildFrontDeskClerk). The counter runs
   // across her facing (FRONT_DESK.face): its front, with the rose band, faces away from her, toward the street door.
@@ -1086,7 +1086,8 @@ export class Scene3D {
     handset.userData.dyn = true;
     return { base, handset };
   }
-  // Danielle herself: always at the front desk, like the Foreman in his office. Her look is FRONT_DESK_LOOK.
+  // The Secretary herself: always at the front desk, like the Foreman in his office. Her look is FRONT_DESK_LOOK (her
+  // dress always; colour and hat from the Staff tab, see setStaff).
   buildFrontDeskClerk() {
     const L = FRONT_DESK_LOOK;
     const parts = buildAxo(L.morph, L.hat, { vest: L.vest, dress: L.dress, accent: (MORPHS[L.morph] || MORPHS.sky).ui });
@@ -1097,7 +1098,7 @@ export class Scene3D {
     parts.ring.visible = false;
     this.floor.add(parts.root);
     this.deskParts = parts;
-    this.deskAnim = createAnim('danielle', parts);
+    this.deskAnim = createAnim('frontdesk', parts);
   }
 
   // Crew Desks: six matching desks, each with a monitor (its code screen sits in the model's bezel), keyboard, mug,
@@ -1740,8 +1741,9 @@ export class Scene3D {
     this.shower = 0; this.inboxBounce = -1;
   }
 
+  // The Foreman: his suit, headset and mug always; colour and hat from the Staff tab (sim.js STAFF, see setStaff).
   buildForeman() {
-    const parts = buildAxo('gold', 'crown', { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
+    const parts = buildAxo(STAFF.foreman.morph, STAFF.foreman.hat, { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
     parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
     dressCrew(parts, THREE, 0.3);
     parts.root.scale.setScalar(1.55);
@@ -1786,7 +1788,7 @@ export class Scene3D {
     for (const h of this.handoffs || []) {
       if (h.seen3d) continue;
       h.seen3d = true;
-      if (h.kind === 'card') continue; // Danielle's task card is handed over in her hand (renderFrontDesk), no arc
+      if (h.kind === 'card') continue; // the front desk's task card is handed over in her hand (renderFrontDesk), no arc
       const fx0 = X(h.from.x), fz0 = Z(h.from.y), tx = X(h.to.x), tz = Z(h.to.y);
       // a report leaves from the sender's hands, a step toward the inbox so it never passes through their head, and
       // lands on top of the inbox pile; a sub-hire ticket hops from above one head to above the other
@@ -1835,7 +1837,7 @@ export class Scene3D {
       ov.appendChild(el);
       this.labelEls[key] = { el, badge: el.querySelector('em'), last: -1, open: false };
     }
-    this.foremanTag = this.mkTag('Foreman', '#e2bd6a', true);
+    this.foremanTag = this.mkTag(STAFF.foreman.name, '#e2bd6a', true);
     this.foremanBubble = this.mkBubble();
     this.deskTag = this.mkTag(FRONT_DESK_LOOK.name, (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui, false);
     this.deskBubble = this.mkBubble();
@@ -1879,6 +1881,23 @@ export class Scene3D {
         if (html !== line.innerHTML) line.innerHTML = html;
       });
       this.ttObs.observe(tt, { childList: true });
+    }
+  }
+  // The Staff tab renamed or restyled the Foreman or the Secretary (app.js applyStaff; changed = { foreman, secretary }):
+  // swap their models in place and rename their tags.
+  setStaff(changed = { foreman: true, secretary: true }) {
+    if (changed.foreman && this.foremanParts) {
+      this.floor.remove(this.foremanParts.root);
+      this.buildForeman();
+      this.foremanTag.querySelector('span').textContent = STAFF.foreman.name;
+      this.foremanTag.mk = (this.foremanTag.mk | 0) + 1;
+    }
+    if (changed.secretary && this.deskParts) {
+      this.floor.remove(this.deskParts.root);
+      this.buildFrontDeskClerk();
+      this.deskTag.querySelector('span').textContent = FRONT_DESK_LOOK.name;
+      this.deskTag.style.setProperty('--c', (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui);
+      this.deskTag.mk = (this.deskTag.mk | 0) + 1;
     }
   }
   mkTag(name, color, gold) {
@@ -3014,7 +3033,7 @@ export class Scene3D {
       if (!v.anim) v.anim = createAnim(w.id, P);
       P.root.position.set(X(w.x), 0.05, Z(w.y));
       P.root.rotation.y = w.face;
-      // Danielle's task card rides their hand for a moment after she hands it over (sim.frontDesk.cards)
+      // The Secretary's task card rides their hand for a moment after she hands it over (sim.frontDesk.cards)
       const card = this.cardOf(w.id);
       v.anim.cardAt = card ? card.at : null;
       setCarry(P, cardCarry(w.carry, v.anim.cardAt, t));
@@ -3109,7 +3128,7 @@ export class Scene3D {
     if (sel) P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
   }
 
-  // Danielle at the front desk (axoanim animateFrontDesk): idle life, typing while she works as a danielle subagent,
+  // The Secretary at the front desk (axoanim animateFrontDesk): idle life, typing while she works as a front-desk subagent,
   // and the phone call about each new order (the handset leaves its cradle for her mitten).
   renderFrontDesk() {
     const P = this.deskParts, A = this.deskAnim;
@@ -3442,7 +3461,7 @@ export class Scene3D {
     const fh = this.proj(X(FOREMAN_POS.x), FOREMAN_Y + 0.75 * fk, Z(FOREMAN_POS.y + FOREMAN_DY));
     if (fh && this.foreman.bubble) this.bubbleItem(this.foremanBubble, this.foreman.bubble, fh, '#e2bd6a', true, 8e6, bs, false);
     else this.paintBubble(this.foremanBubble, null);
-    // Danielle at the front desk: a name tag in front of the counter, her bubble over her head (it counts toward
+    // The Secretary at the front desk: a name tag in front of the counter, her bubble over her head (it counts toward
     // BUBBLE_MAX like the Foreman's)
     const dk = this.charScale || 1, desk = this.frontDesk, dCol = (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui;
     const dp = this.proj(X(FRONT_DESK.x), 0, Z(FRONT_DESK.y + 52));
