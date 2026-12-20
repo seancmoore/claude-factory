@@ -127,8 +127,9 @@ the tape and the sheet's shadow (`style.css` `.sheet2d`); the canvas is the shee
   to 92 %); day is cream vellum (`#f7f2e7` to `#f1e9d8`) in indigo ink (`47,58,107`). Both carry a canvas-made
   paper grain (speckle plus short curled fibres, a 256 px tile per theme, no asset file, drawn at one device pixel
   per grain pixel) and a soft vignette. Never beige mush: the day sheet stays cream with indigo ink.
-- **Gold** (`#e2bd6a` / `#b8902f`) only on the Foreman (crown, nameplate, his monitor line), on the selected
-  worker's ring and name pill, and on the open building in the site plan. Room labels, notes, arrows, hand-off arcs
+- **Gold** (`#e2bd6a` / `#b8902f`) only on the Foreman (crown, nameplate, his monitor line) and on the selected
+  worker's ring and name pill. The open building in the site plan is outlined in the UI accent (lavender, night
+  `#b4a8f4`, day `#6e62b8`; polish round 4), so the site plan shows at most the Foreman's office glyph in gold. Room labels, notes, arrows, hand-off arcs
   and the entry mark are ink.
 - **Linework:** walls are poché, a solid paper ring with 45 degree hatch between two ink lines, rounded joints;
   room partitions 14 cm, the outer wall 18 cm. Doors are gaps with jambs, a leaf and a dashed quarter-circle swing
@@ -256,7 +257,12 @@ switched off by `prefers-reduced-motion`.
   buttons). No badges.
 - **Hats:** about 10 % smaller than the head would suggest, matte (roughness 0.6 or more), each with a contrasting
   band or brim edge so it reads from above, tilted back about 12 degrees so the eyes stay visible from the floor
-  camera. Hats that wrap the head (visor, flower crown, bucket) are built to fit it.
+  camera. Hats that wrap the head (visor, flower crown, bucket) are built to fit it. On the floor (polish round 4)
+  brimmed hats are drawn at 0.62 of that size, tilted back a further 0.24 rad, and their cloth is toned down (saturation
+  and value x 0.9) so the face, not the hat, is the biggest shape; hats listed as keep (the Foreman's crown, the
+  Lobby host's tiara) keep their size rules and colours. Hats are a table (one row per hat): a new hat is a new row.
+- **Walking:** the body follows the path, but the chest and head turn toward the open side (chest up to 0.3 rad, head
+  up to 0.9 rad, chin up a little); walking straight away, the head glances back now and then. Nothing reads the camera.
 - **Foreman:** clearly the boss: about 1.3x the body volume, waistcoat with satin lapels over a white shirt, flat
   shaped tie, gold buttons, clipboard, headset, and a crown with five soft rounded points, pearl tips, gem studs and a
   velvet cap filling the inside (never an empty ring from above), worn at a slight angle. Gold is his alone (rule 5).
@@ -312,6 +318,15 @@ problems and limits pills. A running status (status pill dot, building chip dot,
 peach lamp (`--live`, `#f3b48a`). Room-label dots use the room's own tint, and rooms tinted gold in sim.js (the
 Foreman's Office, the Shipping Dock) read as warm peach cream in the chrome. Everything else is neutral or soft
 indigo-lavender (`--lav`), with peach (`--peach`) for warmth (the 5-hour limit bar, the horizon glow).
+
+**Counts tell the truth (polish round 4).** Every "on the floor" number on screen (header, building chip, block
+label, Blueprint site plan, perf readout) is the same count at the same moment: bodies that walked in and have not
+left. Status words ("10 working") belong to the Crew panel only, and the Foreman panel's tokens are the header's.
+
+**Switches and cards (polish round 4).** By day a switch is a white knob on a recessed warm well; on, the well is the
+accent and the knob stays white (a dark knob on a white track read as a blob). The Hiring hall's hero card sits on the
+panel's own surface with at most a faint pastel halo of the worker behind the figure, never a wash of the worker's
+colour across the card; no block inside a sheet is left empty over about 120 px.
 
 **Motion.** `--ease-out` = cubic-bezier(.2,.8,.2,1). `--dur` 180 ms for hovers and state changes, `--dur-slow`
 220 ms for entrances. Buttons and pills lift 1 px on hover with a slightly larger shadow and settle back on press.
@@ -551,3 +566,13 @@ harder to read, and tests are green.
   the floor labels, early portraits show their own 2D figure. Because judges counted five or six gold elements in one
   frame, read the veil as loading, and saw a dead gap in the terminal, a mostly empty Live feed box, a truncated done
   banner, room labels inside the Hiring hall form and a white disc for a portrait 3 s into rush hour.
+- 2026-12-19 polish round 4 (WS1, WS4): floor hats smaller, tilted back and toned down, walkers turn chest and head to
+  the open side (section 6); the site plan's open building is outlined in the accent, not gold (section 4b); one
+  "on the floor" count everywhere, day switches as white knobs on a well, the hall hero card on the panel surface with
+  a Your crew row under the templates (section 7). Because judges still read hats before faces, saw three different
+  headcounts on one screen, a dark blob for a day switch, a brown wash on the hero card with an empty block under it,
+  and a gold outline in the Blueprint. WS2: the floor fit shows the whole slab again with
+  14 px margins, pills sit on the drawn head and never float without a body, crowd chips count only visible standing
+  crew. WS3: the far bank has four districts and fades by colour, never translucency; the vignette only darkens (12 %
+  cap); the status beacon is a small bead, not a disc; hover is a warm neutral, never gold. The day canvas feather is
+  8 px (24 px showed a milky cream rim).

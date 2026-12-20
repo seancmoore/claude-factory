@@ -781,3 +781,20 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .hall-edit { background: color-mix(in srgb, var(--card) 55%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring), var(--sheen); isolation: isolate; }
 [data-theme="day"] .hall-edit { background: color-mix(in srgb, var(--bg1) 40%, var(--panel)); }
 .hall-card { isolation: isolate; }
+
+/* ---------- Polish round 4 (WS4): the Foreman off the clock (app.js renderForemanIdle) ---------- */
+.detail .dbody.fm-idle { gap: 14px; }
+.fm-idle .fm-lead { margin: 0; font-size: var(--fs-m); line-height: 1.5; color: var(--soft); }
+.fm-idle .fm-last { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px 11px; border-radius: var(--radius-md); background: var(--card); box-shadow: var(--sheen), inset 0 0 0 1px var(--ring); }
+.fm-idle .fml-h { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.fm-idle .fml-h .muted { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.fm-idle .fml-t { font-size: var(--fs-m); font-weight: 600; line-height: 1.35; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fm-idle .fm-last .kv { padding: 8px 2px; }
+.fm-idle .fm-acts { display: flex; flex-direction: column; gap: 8px; }
+.fm-idle .fm-acts button { width: 100%; height: 38px; padding: 0 16px; justify-content: center; white-space: nowrap; font-size: var(--fs-m); }
+.fm-idle .fm-earlier { display: flex; flex-direction: column; gap: 2px; }
+.fm-idle .fm-earlier .fml-h { padding: 0 4px 4px; }
+.fm-idle .fm-row { display: flex; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: var(--radius-xs); text-align: left; font-size: 12.5px; color: var(--text); background: transparent; }
+.fm-idle .fm-row:hover { background: var(--well); }
+.fm-idle .fm-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fm-idle .fm-row em { flex: none; font-style: normal; font-size: 11.5px; color: var(--faint); }

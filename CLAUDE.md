@@ -1141,3 +1141,100 @@ WS3 (chrome, the gold diet, empty and early states, Foreman panel spike):
   portraits) at most 1 per shot in the app (the lab page shows 2); the remaining hits are character colours (a yellow
   worker's name-tag dot).
 
+## Polish round 4 (2026-12-19)
+Goal: lift both judges' 7.5 (52cd31d) toward 8. Four builders worked side by side in one worktree; a permanent Lobby
+character, Danielle, is being built in the live checkout at the same time, so this round made no change to the Lobby
+layout, its props or break spots, renamed nothing exported from sim.js / axo3d.js / axoanim.js, and kept the
+look / hat / portrait plumbing table-driven (additive only).
+
+WS1 (crew read as axolotls, walkers too; axoanim.js, axo3d.js; from its notes):
+- Walking (floor only): the root stays on the path heading; the chest yaws up to `WALK_CHEST` 0.3 rad and the head up
+  to `WALK_HEAD` 0.9 rad toward `OPEN_HEADING`, chin up `WALK_CHIN` 0.12, eased in over `WALK_EASE` 0.2 s (0.08 s out).
+  Walking away (heading 2.3 rad or more from it, `WALK_AWAY`) holds `WALK_AWAY_BASE` 0.3 rad and glances back by
+  `GLANCE` 0.6 rad about 60 % of a 1.5 to 2.5 s period. New export `walkTwist(A, h, t)`; `crewProbe().facing` counts
+  root plus head yaw.
+- Floor-detail hats: `FLOOR_HAT` = { scale 0.62, tilt 0.24, tone 0.9, keep: ['crown', 'tiara'] } (hat cloth saturation
+  and value x 0.9; the Foreman's crown and Danielle's tiara keep their colours). `FACE_FLOOR.eye` 1.27,
+  `blushSize` 1.29. 'high' detail (lab, portraits) unchanged; 0 extra draws.
+- Left: a walker heading straight away still shows the back of the head between glances.
+
+WS2 (floor stage; scene3d.js, stations.js; notes in `cf-tools/notes/r4-ws2.md`):
+- Fit: the whole slab again (`fitCrop = () => 0`; the slab's own corners are fit points), `FIT_MARGIN` 14 px, crew
+  display scale `CREW_K` 1.5 (`scene3d.tune.crewK` overrides). `scene3d.fitProbe()` -> px from each panel edge to the
+  slab and wall corners, `inFrame` when all >= 12 (1600x1000: l14 r14 t201 b122).
+- Pills: anchored every frame on the drawn head (`headTop(parts)`, `HEAD_TOP` 0.24, `TAG_SINK` 3 px), nudged at most
+  `OFF_TAG` 6 px. No pill for `tagGone(w)` (hidden, gone, fading at the clock) or an occluded head; `occBoxes()` =
+  wallBoxes plus one box per 3D PROPS footprint as tall as its measured geometry (`measurePropBoxes`). Standing crew
+  pills outrank room labels (`TAG_PRI`). `scene3d.pillProbe()` reports offsets and orphans.
+- Crowd chips: `crowdCountable()` counts only present, visible, standing workers (in tool rooms only with a tool open
+  there); fixed a pool bug that reused a crowd entry with its old worker list. Test: `test/render-r4.test.js`.
+- Crew Desks south wall is a 0.14 m curb (`POD_CURB`, wallBoxes match); sim.js desk spots unchanged.
+- No prop pop-in: scene3d awaits `ST.preloadModels()` (new export in stations.js) next to `loadInterior()`.
+- Close zoom: floor tilt-shift reads the dolly goal; the vignette eases to 35 % of the theme's as the camera closes in.
+- Draw diet: Office screens + coffee light join the Crew Desks screen draw, the two rugs share one material, intake
+  receiver / Archive rail / intake tube merge into existing draws, the perimeter wall casts like the room walls, the
+  Radio wave rings are one mesh (`waveRings`; `s.waves` are handles with the old fields).
+- Left: Crew Desks still holds only 0 to 1 workers in rush hour (the demo sends nobody idle there).
+
+WS3 (block postcard and post grade; city.js, skyline.js, shell.js, post.js; notes in `cf-tools/notes/r4-ws3.md`):
+- Far bank: four seeded districts by distance east (`F.district`): old town (narrow terraces, clock tower, market),
+  centre (flats, courts, the Kenney heroes, two slim towers), garden suburb (wide villas and greens, low), works (new
+  `works` kind: sawtooth sheds, an office, a brick stack). All eight far.glb heroes are placed; `heroH`'s glass is a
+  pale sky blue-grey by day (`paintHeroes`).
+- Aerial perspective, never translucency: day haze from 32 m, capped at `uHazeMax` 0.36 (was 0.72), toward a cool
+  `DAY_AIR`; night cap 0.9. Pitched roofs get a fixed south-west key (lit and shaded slope, darker eaves, ridge line).
+- Near bank south of the lane is a linear park (lawn, gravel walk, loose tree line), so the block frame's bottom edge
+  lands on lawn and trees.
+- skyline.js day: no pale band (furthest painted layer off, mid row solid blue-grey `midC`, near row `#77849f`),
+  horizon glow 0.06, low overlay 0.1, photo lift about x1.1.
+- shell.js: beacon halo 1.2 / 1.0 m at alpha <= 0.35, the day core a small amber bead; hover tint a warm neutral (the
+  gold emissive washed Factory 1 into mustard); Factory 1 night brick a touch redder. Exports unchanged.
+- post.js: the vignette only multiplies, capped at 12 % (day toward neutral grey, early ramp; night late ramp). Block
+  tilt-shift blurs only the bottom 12 %, `tiltSpread` 0.9, `skyBlur` 0.1.
+
+Integration: by day overlay.css's 24 px canvas feather showed the cream panel behind the canvas as a milky rim (WS3's
+finding); the day feather is now 8 px (`[data-theme="day"] .floor #canvas3d { --fe: 8px }`), night keeps 24 px.
+Integrated tours (1600 x 1000, seed 1, angle GPU, headless, indicative): rush hour 01 shot 155 draws night / 156 day,
+202k triangles; block view 69 / 67 draws, 194k; idle floor about 100 draws, 150k; 0 console errors on the standard
+tour night and day and the first load both themes; `npm test` 249 tests, 247 pass, 2 todo.
+
+WS4 (truthful counts, a rush hour that stays busy, UI finish, docs):
+- One "on the floor" count. app.js `crewOnFloor(workers)` counts `!w.gone && w.state !== 'hidden'`; `onFloor(b)` reads
+  it from the scene on screen (3D or Blueprint: each scene runs its own sims). The header stat (`paintFloorCount()`:
+  `onFloor(viewed building)/hired`, plain text, no count-up), the building chips, the P readout ("N on floor", the
+  focused building), the done-toast wait, scene3d's block labels (`updateShells`) and the Blueprint site plan all use
+  that rule. `watchFloorCounts()` (started right after `load3D()`, so its rAF runs after the scenes step their sims)
+  repaints header, chips and readout the frame a count changes, not only on events. Status words ("10 working ·
+  2 done") stay in the Crew panel. Measured on both tours: every eval line had header = chip = readout = block label
+  (or site plan in the Blueprint).
+- Rush hour (`server/demo.js`, not "stress"): the foreman plans faster and hires sooner (`brisk`: about 1.2 s); each
+  worker gets one or two follow-up steps (`RUSH_MORE`, fixed outcomes) and a staggered finish (`RUSH_UNTIL`, 21 to 40
+  s on the shift clock: later holds stretch up to `UNTIL_MAX` 9 s); the background run keeps its 30 s wait (that is
+  where it takes its break) but its two Bash holds are 5 s and 8 s (`RUSH_BG_HOLDS`); the final answer thinks longer
+  (22 thinking ticks), so the floor is empty at about 70 s and the shift ends at about 75 s (the replay marks test
+  needs the shift over about 75 s so the 11 hires still merge into one tick on a 600 px bar). The follow-up steps draw
+  from their own seeded stream (`extra`), so every earlier draw for a seed is what it was before (the 50k token guard
+  test relies on seed 1's usage passing through 40k to 50k). Seed 1 through the sim: 10 of 11 on the floor at 10 s,
+  12 of 12 from 23 to 37 s, 9 at 40 s, empty at 70 s; 6 s after the sixth hire 9 of 11 stand still at a station
+  or desk (base 9); 0 squeezes. In the browser the same: 10/11 at 0:10, 12/12 at 0:28 to 0:32, 9 or 10 at 0:40.
+  `cf-tools/r4-ws4/rushprobe.cjs <worktree> [seeds]` prints the curve.
+- Foreman panel: `sceneOpts.onPick('foreman')` with no shift in the focused building sets `S.foremanIdle` and opens
+  `renderForemanIdle()`: the crown banner, an "Off the clock" pill, one line on his job, the last shift (title, day and
+  time, workers, tool calls, time, outcome) or "No shifts yet", up to three earlier shifts (open the Shift log), and
+  "Start a shift" (focuses the composer) and "Watch a demo". Any other selection clears the flag. In a shift his
+  Tokens tile is now "Shift tokens", the header's own sum and formatter (his own count is in its tooltip).
+- Day switches (style.css): a white knob on a recessed warm well; on is the lavender accent with a white knob.
+- Hiring hall hero card: the panel surface (`--card-hi` to `--card`, day white to `--panel`) with only a faint halo of
+  the worker's pastel behind the figure (no morph-coloured wash); the intro's card is 284 px tall and a "Your crew" row
+  (`yourCrew()`: every saved worker's face and name, click to edit, plus New worker) fills the space under the
+  templates.
+- Blueprint site plan: the focused building's ring and label plate use the accent (`SITE_ACCENT`, night `#b4a8f4`,
+  day `#6e62b8`), no longer gold.
+- Tests: `test/app-r4.test.js` (the shared count rule run from source, every counter wired to it, the idle Foreman
+  panel, Shift tokens, Your crew, the site plan outline, and the rush hour curve through `public/sim.js` on seeds 1,
+  2, 3, 42).
+- Tours: `cf-tools/r4-ws4/tour-n.json` / `tour-d.json` (`mktour.cjs` builds them) print `COUNTS {...}` lines at 0:10,
+  0:28 to 0:32, 0:40, in the block view and the Blueprint, and `TOKENS {...}` for the Foreman panel.
+- Numbers (1600 x 1000, headless, contended iGPU, indicative): rush hour 01 shot 168 draws / 202k triangles; block
+  view 69 draws / 199k; 0 console errors on both tours and the standard tour (the lab page timed out loading once on a
+  busy machine).

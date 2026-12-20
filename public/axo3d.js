@@ -311,7 +311,10 @@ function roundedCyl(r, h, b, seg = 20) {
 let LOD = 'high';
 const LOD_K = 0.5; // polish round 1: was 0.62 (the floor's triangle budget; the outline hides the coarser rim)
 // polish round 3: floor-detail brimmed hats (scale, and extra tilt back in radians), see buildAxoAt
-export const FLOOR_HAT = { scale: 0.78, tilt: 0.14 };
+// polish round 4 (WS1): 0.62 (was 0.78) and 0.24 back (was 0.14), so the face, not the hat, is the biggest shape; floor
+// hat cloth is also toned down (`tone`: saturation and value x 0.9) so the pale head stays the brightest shape. Hats
+// listed in `keep` (the Foreman's crown, the tiara) keep their colours.
+export const FLOOR_HAT = { scale: 0.62, tilt: 0.24, tone: 0.9, keep: ['crown', 'tiara'] };
 const lq = (n, lo = 3) => (LOD === 'high' ? n : Math.max(lo, Math.round(n * LOD_K)));
 function withLod(d, fn) { const prev = LOD; LOD = d; try { return fn(); } finally { LOD = prev; } }
 
@@ -653,12 +656,26 @@ const HATS = {
   none: () => [],
 };
 const HATC = new Map();
+// floor hats (polish round 4): saturation and value times k on the merged vertex colours (the floor cache only)
+function toneDown(g, k) {
+  const c = g.getAttribute('color');
+  if (!c) return;
+  for (let i = 0; i < c.count; i++) {
+    const r = c.getX(i), gg = c.getY(i), b = c.getZ(i), l = 0.2126 * r + 0.7152 * gg + 0.0722 * b;
+    c.setXYZ(i, (l + (r - l) * k) * k, (l + (gg - l) * k) * k, (l + (b - l) * k) * k);
+  }
+  c.needsUpdate = true;
+}
 // collect (floor detail): vertex-coloured cloth pieces go into that list (for the one matte draw) instead of the
 // group; gold, the party paper and the antenna light stay their own meshes.
 function buildHat(group, hat, collect) {
   const name = HATS[hat] ? hat : 'hardhat';
   let list = HATC.get(name + ':' + LOD);
-  if (!list) { list = HATS[name](geo()).map(([mat, items]) => ({ mat, geo: merge(items) })); HATC.set(name + ':' + LOD, list); }
+  if (!list) {
+    list = HATS[name](geo()).map(([mat, items]) => ({ mat, geo: merge(items) }));
+    if (LOD === 'floor' && !FLOOR_HAT.keep.includes(name)) for (const h of list) if (h.mat.vertexColors) toneDown(h.geo, FLOOR_HAT.tone);
+    HATC.set(name + ':' + LOD, list);
+  }
   for (const h of list) {
     if (collect && h.mat.vertexColors && h.mat !== VC.gold) collect.push(h.geo);
     else group.add(new THREE.Mesh(h.geo, h.mat));
@@ -797,7 +814,8 @@ const EYE = { yaw: 0.64, pitch: 0.07 };
 // Polish round 2 (WS1): on the floor a face must read at about 28 px, so floor detail draws the eyes and the smile
 // FACE_FLOOR.eye / .mouth times larger (eye width and height, not depth, so the bead never pokes further out), the
 // strokes a touch bolder, the catch-light brighter and the blush stronger. 'high' (portraits, lab) is unchanged.
-const FACE_FLOOR = { eye: 1.15, mouth: 1.15, line: 1.2, blush: 0.8, blushSize: 1.12, hi: 1.25 };
+// polish round 4 (WS1): eyes x1.27 (was 1.15) and blush x1.29 (was 1.12) on the floor
+const FACE_FLOOR = { eye: 1.27, mouth: 1.15, line: 1.2, blush: 0.8, blushSize: 1.29, hi: 1.25 };
 const FACES = ['neutral', 'happy', 'focus', 'sad', 'surprised'];
 function faceGeo(ring, name, open) {
   return geoOnce(`face:${ring}:${name}:${open ? 1 : 0}`, () => {

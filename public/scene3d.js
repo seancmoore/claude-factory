@@ -26,12 +26,19 @@ import {
 // the real-size floors. interior.glb (interior.js) holds the warm rooms' furniture: it is loaded before the first
 // floor is built (top-level await; app.js imports this module dynamically), and if it fails those rooms keep their
 // built-in furniture.
-const INTERIOR = await loadInterior();
+// Polish round 4 (WS2): stations.glb (the five machine rooms) loads alongside it, so the first frame after the title
+// veil already shows the final Assembly Line and Engine Room furniture (no stand-in boxes popping into models).
+const [INTERIOR] = await Promise.all([loadInterior(), ST.preloadModels ? ST.preloadModels() : null]);
 
 const S = 0.01; // floor pixels -> meters
 const X = (x) => (x - W / 2) * S;
 const Z = (y) => (y - H / 2) * S;
 const WALL_H = 0.42;
+// Where a room's label pill sits along its back wall (floor px): the middle, except the Office (west of the Foreman).
+// Polish round 4 (WS2): a label no longer covers a worker standing under it (the drawn heads are taken places in
+// layoutOverlay, so it steps aside).
+const labelX = (key, r) => (key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2);
+const POD_CURB = 0.14; // polish round 4 (WS2): Crew Desks' south wall height (a curb), see buildRoom
 const FLOOR_Y = 0.065; // where model furniture stands: the room floor slab top (0.04 + 0.03), less a hair
 const PIPE_Y = 1.25;
 const TAU = Math.PI * 2;
@@ -71,7 +78,7 @@ const HERO_THETA = OPEN_HEADING ?? 0.38, HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1,
 // 1.7:1 slab's screen box comes close to the squarish floor panel. Every outer wall corner (floor and wall top) and
 // every room label (measured chip, at the scale the overlay will draw it) sits FIT_MARGIN px inside the panel, under
 // the top controls. The canvas edge is feathered over FIT_MARGIN px in overlay.css, so the street fades into the panel.
-const FIT_MARGIN = 18; // polish round 3: was 24
+const FIT_MARGIN = 14; // polish round 3: was 24; round 4: 14 (the whole slab is in frame again, at least 12 px in)
 // tilt from vertical: 0.61 rad (55 degrees above the floor) on a squarish panel, down to 0.72 (49 degrees) on a wide one
 // polish round 3: 0.66 rad (52 degrees above the floor) on a squarish panel down to 0.74 (48 degrees) on a wide one
 const heroPhi = (aspect) => Math.max(0.66, Math.min(0.74, 0.66 + (aspect - 1) * 0.3));
@@ -80,9 +87,12 @@ const heroPhi = (aspect) => Math.max(0.66, Math.min(0.74, 0.66 + (aspect - 1) * 
 // sides by up to FIT_CROP m (the outer rooms' far walls; every room label's anchor still sits inside the panel, the
 // layout nudges its chip in), less on wider panels, which need it less. FIT_LABEL_K is the share of each room
 // label's chip the fit itself keeps inside.
-const fitCrop = (aspect) => Math.max(2.2, Math.min(3.8, 3.8 - (aspect - 1.05) * 6));
+// Polish round 4 (WS2): no crop. The round-3 crop cut Planning Room, Shipping Dock and Engine Room at the panel
+// edges; the whole slab (all ten rooms and their walls) is back in frame as one diorama, and the crew make up the
+// lost size through CREW_K. scene3d.tune.crop still overrides it for experiments.
+const fitCrop = () => 0;
 const FIT_LABEL_K = 0;
-const CREW_K = 1.08; // floor crew display scale on top of axoanim's FLOOR_SCALE (polish round 3)
+const CREW_K = 1.5; // floor crew display scale on top of axoanim's FLOOR_SCALE (polish round 3: 1.08 on a cropped fit; round 4: 1.46, the whole-slab fit is about 30 % further off)
 const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
 // close-up camera (closeTilt): the tilt from vertical reached CLOSE_ZOOM x closer than the fit (0.87 rad = 50 degrees
 // from vertical, 40 degrees above the floor)
@@ -114,6 +124,23 @@ const CARRY_MAX = 24; // carried things of one kind drawn in one instanced mesh
 // Crowds (polish round 1): this many standing in one room fold their name chips into one room chip
 const CROWD_MIN = 4;
 const CROWD_VERB = { archive: 'reading', antenna: 'searching', planning: 'planning', workbench: 'editing', engine: 'running', switchboard: 'connecting', pods: 'at their desks', lobby: 'waiting', dock: 'shipping' };
+// Rooms whose crowd verb is a tool at work ("4 running"): only a worker with that tool open counts there
+const CROWD_TOOL = new Set(['archive', 'antenna', 'planning', 'workbench', 'engine', 'switchboard', 'dock']);
+// A worker whose name pill is gone (polish round 4, WS2): not on the floor, or fading out at the time clock.
+function tagGone(w) {
+  return !!(w.gone || w.state === 'hidden' || w.state === 'gone' || (w.cur && w.cur.kind === 'exit' && w.alpha < 0.98));
+}
+// Who a crowded room's chip counts (polish round 4, WS2): only present, visible workers standing still in it, and
+// in a tool room only those with a tool open there (w.cur a tool, w.state 'work'). Done or clocking-out workers
+// (doneQueued, an exit under way), walkers, and anyone the walls or furniture hide (occ over occHide) do not count,
+// so "Engine Room · 4 running" never stands over two finished workers and "Crew Desks · 4 at their desks" never
+// over an empty room. room: the room the worker stands in; occ: the hidden share of the head (occludedFrac).
+function crowdCountable(w, room, occ, occHide) {
+  if (tagGone(w) || w.doneQueued || (w.path && w.path.length) || (w.cur && w.cur.kind === 'exit')) return false;
+  if (occ > occHide) return false;
+  if (CROWD_TOOL.has(room)) return w.state === 'work' && !!w.cur && w.cur.kind === 'tool';
+  return true;
+}
 const CREW_OUTLINE = { night: ['#1b1730', 0.6], day: ['#6b5a48', 0.45] };
 const DYN = { slowMs: 20, downAfter: 2, deepMs: 1000 / 24, deepAfter: 4, fastMs: 12, upAfter: 5, settle: 1.5 };
 // A laptop GPU (Intel UHD / Iris) or a small CPU: Auto starts on Balanced there.
@@ -708,15 +735,15 @@ export class Scene3D {
   }
 
   // A low cutaway wall round the whole slab (0.32 m, under the rooms' 0.42), in the rooms' cream plaster with the
-  // same rounded cap: the street door at the lobby and the dock door stay open. No shadows (it would stripe the
-  // street at block scale); the wall bodies merge into one draw, the caps into the cream trim's.
+  // same rounded cap: the street door at the lobby and the dock door stay open. Polish round 4: it casts like the room
+  // walls (the open floor is never drawn in the block view), so all wall bodies merge into one draw, the caps into the cream trim's.
   buildPerimeter() {
     const x0 = -15, x1 = W + 15, y0 = -15, y1 = H + 15, h = 0.32, t = 0.08;
     const wallM = this.tm('wall'), capM = this.tm('wallTop');
     const seg = (ax, ay, bx, by) => {
       const horiz = ay === by, len = Math.hypot(bx - ax, by - ay) * S;
       if (len < 0.05) return;
-      this.B(horiz ? len + t : t, h, horiz ? t : len + t, wallM, (ax + bx) / 2, (ay + by) / 2, 0.04, { bevel: 0.036, seg: 1, cast: false });
+      this.B(horiz ? len + t : t, h, horiz ? t : len + t, wallM, (ax + bx) / 2, (ay + by) / 2, 0.04, { bevel: 0.036, seg: 1 }); // polish round 4 (WS2): casts like the room walls, so both merge into one draw (the open floor is never drawn in the block view)
       const cap = new THREE.Mesh(G.cyl, capM);
       cap.scale.set(t * 0.55, len, t * 0.55);
       if (horiz) cap.rotation.z = Math.PI / 2; else cap.rotation.x = Math.PI / 2;
@@ -853,22 +880,25 @@ export class Scene3D {
     // (uRLRect, same order as roomLamps), so each room's rail still glows on its own (uCapGlow, renderFloor).
     const wallM = this.tm('wall'), topM = this.capMaterial();
     const capG = this.capGeos(st.tint);
+    // polish round 4 (WS2): Crew Desks' near (south) wall is a low curb (POD_CURB), so the desk row against it and the
+    // crew standing at it read from the floor camera; every other wall keeps WALL_H
+    let wallH = WALL_H;
     const seg = (x1, y1, x2, y2) => {
       const len = Math.hypot(x2 - x1, y2 - y1) * S;
       if (len < 0.05) return;
       const horiz = y1 === y2;
-      const m = this.B(horiz ? len + 0.1 : 0.1, WALL_H, horiz ? 0.1 : len + 0.1, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04, { bevel: 0.045, seg: 1 });
+      const m = this.B(horiz ? len + 0.1 : 0.1, wallH, horiz ? 0.1 : len + 0.1, wallM, (x1 + x2) / 2, (y1 + y2) / 2, 0.04, { bevel: Math.min(0.045, wallH * 0.3), seg: 1 });
       // floor-local box of this wall (polish round 2: a name tag hides while a wall hides its worker, tagHidden)
-      (this.wallBoxes || (this.wallBoxes = [])).push(new THREE.Box3(new THREE.Vector3(X(Math.min(x1, x2)) - 0.05, 0, Z(Math.min(y1, y2)) - 0.05), new THREE.Vector3(X(Math.max(x1, x2)) + 0.05, 0.04 + WALL_H + 0.04, Z(Math.max(y1, y2)) + 0.05))); // polish round 2: one bevel step (the rail covers the top edge), a third of the triangles
+      (this.wallBoxes || (this.wallBoxes = [])).push(new THREE.Box3(new THREE.Vector3(X(Math.min(x1, x2)) - 0.05, 0, Z(Math.min(y1, y2)) - 0.05), new THREE.Vector3(X(Math.max(x1, x2)) + 0.05, 0.04 + wallH + 0.04, Z(Math.max(y1, y2)) + 0.05))); // polish round 2: one bevel step (the rail covers the top edge), a third of the triangles
       m.userData.wall = key;
       const cap = new THREE.Mesh(capG.cyl, topM);
       cap.scale.set(0.058, len, 0.058);
       if (horiz) cap.rotation.z = Math.PI / 2; else cap.rotation.x = Math.PI / 2;
-      cap.position.set(X((x1 + x2) / 2), 0.04 + WALL_H - 0.012, Z((y1 + y2) / 2));
+      cap.position.set(X((x1 + x2) / 2), 0.04 + wallH - 0.012, Z((y1 + y2) / 2));
       cap.receiveShadow = true;
       this.world.add(cap);
       // rounded ends, so a rail that stops at a doorway finishes softly instead of in a sawn-off edge
-      for (const [ex, ey] of [[x1, y1], [x2, y2]]) add(this.world, capG.knob, topM, X(ex), 0.04 + WALL_H - 0.012, Z(ey), 0.058).receiveShadow = true;
+      for (const [ex, ey] of [[x1, y1], [x2, y2]]) add(this.world, capG.knob, topM, X(ex), 0.04 + wallH - 0.012, Z(ey), 0.058).receiveShadow = true;
     };
     const run = (fixed, from, to, list, horiz) => {
       const gs = list.slice().sort((a, b) => a[0] - b[0]);
@@ -877,7 +907,9 @@ export class Scene3D {
       if (cur < to) horiz ? seg(cur, fixed, to, fixed) : seg(fixed, cur, fixed, to);
     };
     run(r.y + 4, r.x + 4, r.x + r.w - 4, gaps.n, true);
+    if (key === 'pods') wallH = POD_CURB;
     run(r.y + r.h - 4, r.x + 4, r.x + r.w - 4, gaps.s, true);
+    wallH = WALL_H;
     run(r.x + 4, r.y + 4, r.y + r.h - 4, gaps.w, false);
     run(r.x + r.w - 4, r.y + 4, r.y + r.h - 4, gaps.e, false);
   }
@@ -972,7 +1004,7 @@ export class Scene3D {
     if (!this.lib) return this.buildArchiveBasic();
     const r = ROOMS.archive;
     [['a', 137.5], ['b', 270], ['c', 402.5]].forEach(([k, x]) => this.model('archive_bookcase_' + k, x, 84.5));
-    this.model('archive_rail', 270, 106.5, { elev: FLOOR_Y + 1.2, cast: false });
+    this.model('archive_rail', 270, 106.5, { elev: FLOOR_Y + 1.2 }); // polish round 4 (WS2): casts like the other props, so it merges into their draw
     this.anim.ladder = this.model('archive_ladder', 458, 117.5); // hooked on the rail (its meshes; nothing moves it yet)
     this.model('archive_lowcase', 435, 290, { rotY: Math.PI });
     this.model('archive_armchair', 96, 292, { rotY: 2.55, s: 0.9 });
@@ -983,7 +1015,7 @@ export class Scene3D {
     shade.userData.dyn = true;
     this.world.add(shade);
     this.anim.archiveLamp = shade;
-    this.B(2.2, 0.008, 0.9, this.rugMat('#5d6fa8'), r.x + r.w / 2, r.y + 190, 0.07, { r: 0.3, cast: false });
+    this.rug('#5d6fa8', 2.2, 0.9, r.x + r.w / 2, r.y + 190, 0.3);
   }
 
   // Office: the kidney executive desk with a leather inlay, two monitors and a low console, a desk lamp, the
@@ -993,13 +1025,15 @@ export class Scene3D {
     if (!this.lib) return this.buildOfficeBasic();
     const r = ROOMS.office;
     this.buildOfficeWindows(r);
-    this.B(3.4, 0.008, 1.7, this.rugMat('#7a4f5c'), 900, 190, 0.07, { r: 0.4, cast: false });
+    this.rug('#7a4f5c', 3.4, 1.7, 900, 190, 0.4);
     const top = FLOOR_Y + 0.5; // desk top
     this.model('office_desk', 900, 192.5);
     this.officeScreens = [];
     for (let i = 0; i < 3; i++) {
       const side = i - 1, mx = FOREMAN_POS.x + side * 92;
-      const sm = new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#8fb3ff', emissiveIntensity: 0.4, emissiveMap: this.screenTex(i) });
+      // polish round 4 (WS2, draw diet): the shared Crew Desks screen material; buildPods merges these three into the
+      // desk screens' one draw (were three draws), renderFloor paints them through officeScreenDs
+      const sm = this.deskScreenMat();
       let scr;
       if (side) {
         this.model('office_monitor', mx, 186, { elev: top, rotY: side * -0.55 });
@@ -1021,11 +1055,12 @@ export class Scene3D {
     this.inboxStack.frustumCulled = false; // its matrices are rewritten as the pile grows: never culled by a stale sphere
     this.world.add(this.inboxStack);
     // intake receiver above the desk
-    this.B(0.3, 0.12, 0.3, this.tm('metal'), 900, 62, 0.85, { r: 0.06 });
+    this.B(0.3, 0.12, 0.3, this.tm('metal'), 900, 62, 0.85, { r: 0.06, cast: false }); // polish round 4: merges with the other metal trim
     this.model('office_monstera', 668, 270);
     this.model('office_fig', 1140, 272);
     this.model('office_coffee', 1150, 60);
-    this.B(0.04, 0.014, 0.01, mat('#ff7a7a', { emissive: '#ff7a7a', ei: 1 }), 1150, 71.6, FLOOR_Y + 0.33, { cast: false });
+    // the coffee machine's red light rides in the merged screens' draw (polish round 4, WS2)
+    this.officeLed = this.B(0.04, 0.014, 0.01, this.deskScreenMat(), 1150, 71.6, FLOOR_Y + 0.33, { cast: false, sharp: true });
     this.model('office_credenza', 735, 56);
     this.model('office_credenza', 1050, 56);
   }
@@ -1091,7 +1126,13 @@ export class Scene3D {
       scr.userData.faceZ = -dir; // polish round 2: only the face toward the worker glows (the back is a dark bezel)
       screens.push(scr);
     });
-    this.mergeDeskScreens(screens);
+    // polish round 4 (WS2, draw diet): the Office's three screens and its coffee machine light share this one draw
+    const extra = (this.officeScreens || []).filter((m) => m.material === this.dsMat).concat(this.officeLed ? [this.officeLed] : []);
+    this.mergeDeskScreens(screens.concat(extra));
+    this.officeScreenDs = this.deskScreens.splice(screens.length, this.officeScreens.filter((m) => m.material === this.dsMat).length);
+    const led = this.deskScreens.splice(screens.length);
+    if (led[0]) { led[0].color.set('#ff7a7a'); led[0].k = 1; this.officeScreenDs.ledD = led[0]; }
+    this.paintDeskScreens();
     this.model('pods_cooler', pr.x + pr.w - 18, pr.y + pr.h / 2 - 34);
   }
 
@@ -1230,6 +1271,18 @@ export class Scene3D {
     const a = assetMaps('fabric', 3);
     return roomLit(new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(1.15), roughness: 1, map: a.map || null, normalMap: a.normalMap || null, normalScale: new THREE.Vector2(0.6, 0.6), roughnessMap: a.roughnessMap || null }));
   }
+  // Polish round 4 (WS2, draw diet): the Archive and Office rugs share ONE woven material, each rug's colour in its
+  // vertex colours, so mergeStatic() bakes both into one draw (was one draw each).
+  rug(color, w, d, xpx, ypx, r) {
+    const m = this.rugShared || (this.rugShared = Object.assign(this.rugMat('#ffffff'), { vertexColors: true }));
+    m.color.setRGB(1, 1, 1);
+    const mesh = this.B(w, 0.008, d, m, xpx, ypx, 0.07, { r, cast: false });
+    const g = mesh.geometry = mesh.geometry.clone(), n = g.attributes.position.count, c = new THREE.Color(color).multiplyScalar(1.15);
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return mesh;
+  }
 
   screenTex(seed) {
     const t = canvasTex(128, 80, (g, w, h) => {
@@ -1296,7 +1349,8 @@ export class Scene3D {
     const m = this.deskScreenMesh;
     if (!m) return;
     const a = m.geometry.attributes.color;
-    for (const d of this.deskScreens) {
+    const o = this.officeScreenDs, list = o ? this.deskScreens.concat(o, o.ledD ? [o.ledD] : []) : this.deskScreens;
+    for (const d of list) {
       const r = d.color.r * d.k, g = d.color.g * d.k, b = d.color.b * d.k;
       for (let i = d.a; i < d.a + d.n; i++) { const l = d.lit ? d.lit[i - d.a] : 1; a.array[i * 3] = r * l; a.array[i * 3 + 1] = g * l; a.array[i * 3 + 2] = b * l; }
     }
@@ -1664,6 +1718,7 @@ export class Scene3D {
         const path = new THREE.CurvePath();
         path.add(new THREE.LineCurve3(a, b));
         const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 20, 0.055, 10, false), glass);
+        tube.renderOrder = 3; // polish round 4 (WS2): the same order as the overhead runs, so it merges into their draw
         this.world.add(tube);
         joint(a.x, a.y, a.z); // a collar where it leaves the run
         return { path };
@@ -2190,6 +2245,8 @@ export class Scene3D {
     const pts = [], e = 0.06;
     // crop (m): how far the perimeter's outer corners may run past the panel edge (pulled in toward the rooms)
     for (const x of [-15, W + 15]) for (const y of [-15, H + 15]) for (const h of [0, 0.4]) pts.push([l.x + X(x) + (x < 0 ? -e + crop : e - crop), h, l.z + Z(y) + (y < 0 ? -e + crop * 0.4 : e - crop * 0.4), 0, 0, 0, 0]);
+    // polish round 4 (WS2): with no crop, the base slab's own edge (35 px round the floor) stays in frame too
+    if (!crop) for (const x of [-35, W + 35]) for (const y of [-35, H + 35]) pts.push([l.x + X(x), 0.04, l.z + Z(y), 0, 0, 0, 0]);
     const rc = Math.max(0, crop - 0.65);
     for (const x of [ROOMS_X0, ROOMS_X1]) for (const y of [30, 1010]) pts.push([l.x + X(x) + (x < W / 2 ? rc : -rc), WALL_H, l.z + Z(y), 0, 0, 0, 0]);
     const up = Math.max(1, Math.min(1.5, this.ch / 760)), sc = 0.9 * up * ((this.tune && this.tune.labelK) ?? FIT_LABEL_K); // about the overlay's tagScale at the fit
@@ -2197,7 +2254,7 @@ export class Scene3D {
       const r = ROOMS[key], L = this.labelEls && this.labelEls[key];
       let [w, h] = L && this.meas ? this.elSize(L.el) : [0, 0];
       if (!(w > 0)) { w = 30 + STATIONS[key].label.length * 7.4; h = 26; }
-      const lx = key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2;
+      const lx = labelX(key, r);
       pts.push([l.x + X(lx), WALL_H + 0.16, l.z + Z(r.y + 4), (w * sc) / 2, (w * sc) / 2, h * sc + 2, 0]);
     }
     return pts;
@@ -2640,7 +2697,7 @@ export class Scene3D {
     // characters get a little bigger when the camera is far away so they stay readable
     // the crew is the same size at every zoom (polish round 3: CREW_K, 1.08, with the smaller floor hats; display only,
     // FOOT and every spot in sim.js are unchanged)
-    this.charScale = CREW_K;
+    this.charScale = (this.tune && this.tune.crewK) ?? CREW_K;
   }
   // One step of a critically damped spring (exact solution, stable for any dt): o[k] toward target, velocity in o[kv].
   spring(o, k, kv, target, w, dt) {
@@ -2838,7 +2895,10 @@ export class Scene3D {
     const fcur = this.floorTilt || 0;
     // round 10: it fades out as the camera dollies in (a close-up is all slab, and faces must stay sharp)
     // polish round 2: off as soon as the camera is wheeled in past the fit (it smeared conveyors and shelves)
-    const near = this.fitR ? Math.max(0, Math.min(1, (this.cam.r / this.fitR - 0.9) / 0.08)) : 1;
+    // polish round 4 (WS2): read against the dolly's goal too, so a wheel-in drops the tilt-shift at once instead of
+    // after the flight (on a slow frame rate the blur used to hang over the lower third of a close-up)
+    const near = this.fitR ? Math.max(0, Math.min(1, (Math.min(this.cam.r, this.cam.t.r) / this.fitR - 0.9) / 0.08)) : 1;
+    this.zoomNear = this.blockView ? 1 : near;
     const fwant = !this.blockView && this.post && TIERS[this.quality].floorTilt && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT * near : 0;
     this.floorTilt = fwant > fcur ? Math.min(fwant, fcur + (rawDt / 0.8) * FLOOR_TILT) : Math.max(fwant, fcur - rawDt / 0.35);
     if (!this.post) return;
@@ -2846,6 +2906,12 @@ export class Scene3D {
     const amt = block ? this.tiltAmt : this.floorTilt;
     this.post.tilt = amt;
     const T = THEMES[this.themeName], bp = T && T.blockPost, gu = this.post.grade && this.post.grade.uniforms;
+    // polish round 4 (WS2): the edge darkening eases off as the floor camera closes in (a close-up's corners stay
+    // readable); the fitted floor and the block keep the theme's vignette
+    if (gu && gu.uVignette && T && T.post && T.post.vignette != null && !this.blockView && !this.tiltAmt) {
+      const vg = T.post.vignette * (0.35 + 0.65 * this.zoomNear);
+      if (Math.abs(gu.uVignette.value - vg) > 1e-4) gu.uVignette.value = vg;
+    }
     if (bp && gu) {
       const k = this.tiltAmt || 0;
       gu.uLiftAmt.value = T.post.lift + (bp.lift - T.post.lift) * k;
@@ -2933,7 +2999,12 @@ export class Scene3D {
     const f = this.foreman;
     const fActive = f.state !== 'idle';
     const fQuiet = !fActive && this.sim.shift.state !== 'running';
-    this.officeScreens.forEach((s, i) => {
+    // polish round 4 (WS2): merged with the desk screens (officeScreenDs: colour x strength), painted with them below
+    if (this.officeScreenDs) this.officeScreenDs.forEach((d, i) => {
+      if (fQuiet) { d.color.setHSL((0.6 + Math.sin(t * 0.04 * TAU + i * 1.9) * 0.1 + 1) % 1, 0.5, 0.64); d.k = 0.32 + Math.sin(t * 0.5 + i * 2.1) * 0.08; }
+      else { d.k = fActive ? 0.8 + Math.sin(t * 9 + i) * 0.25 : 0.3; d.color.copy(fActive && i === 1 ? LAMP.screenGold : LAMP.screenBlue); }
+    });
+    else this.officeScreens.forEach((s, i) => {
       if (fQuiet) {
         // the Foreman's monitors idle on a slow screensaver: drifting pastel, soft breathing, lines creeping by
         s.material.emissive.setHSL((0.6 + Math.sin(t * 0.04 * TAU + i * 1.9) * 0.1 + 1) % 1, 0.5, 0.64);
@@ -3280,7 +3351,12 @@ export class Scene3D {
     };
     let nl = 0;
     const now = performance.now() / 1000;
+    // polish round 4 (WS2): once the standing crew's name pills are down, every drawn head on screen is taken too, so
+    // room labels, bubbles and walkers' pills step aside instead of covering a face (a pill over a label that hides
+    // its body read as a pill with no body)
+    let bodies = !this.ovBodies || !this.ovBodies.length;
     for (const it of items) {
+      if (!bodies && it.pri < TAG_PRI - 1000) { bodies = true; for (const r of this.ovBodies) placed.push(r); }
       const el = it.el;
       // a chip already on screen keeps its place on a hair less room: no flicker at the edges
       const pad = el.lshown ? 1 : 4;
@@ -3451,11 +3527,14 @@ export class Scene3D {
     for (const c of m.values()) { c.ws.length = 0; c.feet.length = 0; pool.push(c); }
     m.clear();
     for (const w of this.workers.values()) {
-      if (w.gone || w.state === 'hidden' || w.path.length || (w.cur && w.cur.kind === 'exit')) continue;
       const r = roomOf(w.x, w.y);
       if (!CROWD_VERB[r]) continue;
+      const v = this.vis.get(w.id);
+      if (!v || !v.parts.root.visible || !crowdCountable(w, r, v.occ || 0, OCC_HIDE)) continue;
       let c = m.get(r);
-      if (!c) m.set(r, (c = pool.pop() || { ws: [], feet: [] }));
+      // polish round 4 (WS2): a pooled entry is emptied when it is taken. Entries dropped below CROWD_MIN went back to
+      // the pool still holding their workers, so the next frame's crowd counted them again ("4 running" over 2)
+      if (!c) { m.set(r, (c = pool.pop() || { ws: [], feet: [] })); c.ws.length = 0; c.feet.length = 0; }
       c.ws.push(w);
     }
     for (const [r, c] of m) if (c.ws.length < CROWD_MIN) { pool.push(c); m.delete(r); }
@@ -3533,7 +3612,7 @@ export class Scene3D {
     // Polish round 2: they outrank worker bubbles (5e6 + age), so a bubble moves or waits and a room never loses its name
     for (const [key, L] of this.labelList || (this.labelList = Object.entries(this.labelEls))) {
       const r = ROOMS[key];
-      const p = this.proj(X(key === 'office' ? r.x + r.w * 0.17 : r.x + r.w / 2), WALL_H + 0.16, Z(r.y + 4));
+      const p = this.proj(X(labelX(key, r)), WALL_H + 0.16, Z(r.y + 4));
       if (!p) { L.el.style.display = 'none'; continue; }
       if (L.el.style.display) L.el.style.display = '';
       const n = key === 'office' ? 0 : this.occupancy[key] || 0;
@@ -3577,6 +3656,8 @@ export class Scene3D {
     const crowds = this.crowdRooms();
     const tagQ = this.tagQ || (this.tagQ = []);
     tagQ.length = 0;
+    const bodies = this.ovBodies || (this.ovBodies = []);
+    bodies.length = 0;
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
@@ -3589,16 +3670,23 @@ export class Scene3D {
       const live = !w.gone && w.state !== 'hidden' && v.parts.root.visible;
       if (live && (v.occT == null || (this.ovFrame + v.occPh) % 3 === 0 || this.cam.flight)) { v.occ = this.occludedFrac(w, rs); v.occT = 1; }
       if (v.occPh == null) v.occPh = hashStr(w.id) % 3;
-      const show = live && !(v.occ > OCC_HIDE);
+      // polish round 4 (WS2): nor does a worker fading out at the time clock (a pill over a ghost)
+      const show = live && !tagGone(w) && !(v.occ > OCC_HIDE);
       const feet = show && this.proj(X(w.x), 0, Z(w.y));
-      const head = show && this.proj(X(w.x), (0.62 * rs + 0.05) * k, Z(w.y));
+      // polish round 4 (WS2): the name pill rides on the drawn head (the animated model's head-top, this frame), not
+      // on the sim point under the feet, so it never drifts off its body
+      const top = show && this.headTop(v.parts);
       // a worker whose head is above the panel's top edge (a close zoom) gets no chip: it would float under a body cut off
-      if (!feet || !head || head[1] < 0) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
+      if (!feet || !top || top[1] < 0) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
+      let head = top;
+      const hc = this.headCentre(v.parts);
+      // the face (eyes to chin) is a taken place for the chips placed after the standing crew's pills
+      if (hc) { const hr = Math.max(5, (hc[1] - top[1]) * 0.75); bodies.push([hc[0] - hr, hc[1] - hr * 0.35, hc[0] + hr, hc[1] + hr * 0.7]); }
       const sel = w.id === this.selected || w.id === this.hover;
       if (v.tag.style.display) v.tag.style.display = '';
       if (v.tag.classList.contains('sel') !== sel) v.tag.classList.toggle('sel', sel);
       const alpha = w.cur && w.cur.kind === 'exit' ? w.alpha : 1;
-      const room = roomOf(w.x, w.y), crowd = !sel && !w.path.length && crowds.has(room);
+      const room = roomOf(w.x, w.y), crowd = !sel && !w.path.length && crowds.has(room) && crowds.get(room).ws.includes(w);
       const b0 = w.bubble;
       if (crowd) {
         setOp(v.tag, 0); v.tag.lmode = 'none'; v.tag.lshown = false;
@@ -3607,7 +3695,9 @@ export class Scene3D {
         continue;
       }
       const [tw, th] = this.elSize(v.tag);
-      tagQ.push({ w, v, sel, alpha, feet, x: Math.round(feet[0] - (tw * tagScale) / 2), y: Math.round(feet[1] + 6), tw, th });
+      const ty = Math.round(top[1] - th * tagScale + TAG_SINK);
+      tagQ.push({ w, v, sel, alpha, feet, top, x: Math.round(top[0] - (tw * tagScale) / 2), y: ty, tw, th });
+      head = [top[0], ty - 1]; // the speech bubble sits over the name pill
       const b = w.bubble;
       if (!b) { this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       if (!b.since) b.since = t;
@@ -3736,25 +3826,116 @@ export class Scene3D {
     for (const el of floatEls) if (el.mark !== mark) { el.remove(); floatEls.delete(el); }
   }
 
-  // How much of a worker's head the room walls hide from the camera (polish round 3): five points over the head
-  // (centre, both sides along the camera's right axis, crown, chin) raycast against the wall boxes; 0 to 1.
+  // How much of a worker's head the room walls and the furniture hide from the camera (polish round 3; round 4, WS2:
+  // the furniture's boxes too, and the drawn head, not the sim point): five points over the head (centre, both sides
+  // along the camera's right axis, crown, chin) raycast against occBoxes(); 0 to 1.
   occludedFrac(w, rs) {
-    const boxes = this.wallBoxes;
-    if (!boxes || !boxes.length) return 0;
+    const boxes = this.occBoxes();
+    if (!boxes.length) return 0;
     const ray = this.occRay || (this.occRay = new THREE.Ray()), o = this.tmpOccO || (this.tmpOccO = new THREE.Vector3()), q = this.tmpOccQ || (this.tmpOccQ = new THREE.Vector3()), hit = this.tmpOccH || (this.tmpOccH = new THREE.Vector3());
     const rt = this.tmpOccR || (this.tmpOccR = new THREE.Vector3());
     o.copy(this.camera.position); o.x -= this.ox; o.z -= this.oz;
     rt.setFromMatrixColumn(this.camera.matrixWorld, 0); rt.y = 0; rt.normalize();
-    const x = X(w.x), z = Z(w.y), k = this.charScale, hc = 0.45 * rs * k, hr = 0.12 * rs * k;
+    const v = this.vis.get(w.id), P = v && v.parts;
+    let x, z, hc, hr, up, dn;
+    if (P && P.head && P.root.visible) {
+      // the head group's world matrix from the last drawn frame: its origin is the head's centre, column 1 its up axis
+      const e = P.head.matrixWorld.elements, sy = Math.hypot(e[4], e[5], e[6]);
+      x = e[12] - this.ox; z = e[14] - this.oz; hc = e[13]; hr = 0.15 * sy; up = 0.14 * sy; dn = 0.11 * sy;
+    } else {
+      const k = this.charScale;
+      x = X(w.x); z = Z(w.y); hc = 0.45 * rs * k; hr = 0.12 * rs * k; up = hr; dn = hr;
+    }
     let blocked = 0;
     for (let i = 0; i < 5; i++) {
-      const lat = i === 1 ? -hr : i === 2 ? hr : 0, y = i === 3 ? hc + hr : i === 4 ? hc - hr : hc;
+      const lat = i === 1 ? -hr : i === 2 ? hr : 0, y = i === 3 ? hc + up : i === 4 ? hc - dn : hc;
       q.set(x + rt.x * lat, y, z + rt.z * lat).sub(o);
       const len = q.length();
       ray.set(o, q.multiplyScalar(1 / len));
       for (const b of boxes) { if (b.containsPoint(o)) continue; if (ray.intersectBox(b, hit) && hit.distanceTo(o) < len - 0.06) { blocked++; break; } }
     }
     return blocked / 5;
+  }
+  // Everything that can stand between the floor camera and a head (polish round 4, WS2): the room walls (wallBoxes)
+  // and one box per furniture footprint in sim.js PROPS (3D rows: desks with their monitors, shelves, machines,
+  // the Lobby's furniture as it is defined there), as tall as the drawn geometry inside that footprint. Measured
+  // once, after the first frame (stations.glb is in by then), by one pass over the floor's static vertices.
+  occBoxes() {
+    const walls = this.wallBoxes || [];
+    if (this.occAll && this.occAll.n === walls.length) return this.occAll.list;
+    if (!this.propBoxes) {
+      if (!this.ovFrame) return walls; // not drawn yet: the furniture's matrices may not be final
+      this.propBoxes = this.measurePropBoxes();
+    }
+    const list = walls.concat(this.propBoxes);
+    this.occAll = { n: walls.length, list };
+    return list;
+  }
+  measurePropBoxes() {
+    const rows = PROPS.filter((p) => p.view !== '2d'), top = new Float32Array(rows.length), CELL = 40, grid = new Map();
+    const IN = 3; // px inset: the drawn piece sits inside its footprint
+    rows.forEach((p, i) => {
+      for (let gx = Math.floor((p.x0 + IN) / CELL); gx <= Math.floor((p.x1 - IN) / CELL); gx++) for (let gy = Math.floor((p.y0 + IN) / CELL); gy <= Math.floor((p.y1 - IN) / CELL); gy++) {
+        const key = gx * 1000 + gy;
+        let l = grid.get(key);
+        if (!l) grid.set(key, (l = []));
+        l.push(i);
+      }
+    });
+    const skip = new Set();
+    for (const v of this.vis.values()) skip.add(v.parts.root);
+    if (this.foremanParts) skip.add(this.foremanParts.root);
+    const m = new THREE.Matrix4(), e = m.elements, ox = this.ox || 0, oz = this.oz || 0;
+    const walk = (o) => {
+      if (skip.has(o) || o.visible === false) return;
+      if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.geometry && o.geometry.attributes.position && !(o.material && o.material.transparent)) {
+        o.updateWorldMatrix(true, false);
+        m.copy(o.matrixWorld);
+        const pa = o.geometry.attributes.position, n = pa.count;
+        for (let j = 0; j < n; j++) {
+          const lx = pa.getX(j), ly = pa.getY(j), lz = pa.getZ(j);
+          const wy = e[1] * lx + e[5] * ly + e[9] * lz + e[13];
+          if (wy < 0.15 || wy > 1.6) continue; // floors and hanging signs never hide a head
+          const px = (e[0] * lx + e[4] * ly + e[8] * lz + e[12] - ox) / S + W / 2, py = (e[2] * lx + e[6] * ly + e[10] * lz + e[14] - oz) / S + H / 2;
+          const l = grid.get(Math.floor(px / CELL) * 1000 + Math.floor(py / CELL));
+          if (!l) continue;
+          for (const i of l) { const p = rows[i]; if (px > p.x0 + IN && px < p.x1 - IN && py > p.y0 + IN && py < p.y1 - IN && wy > top[i]) top[i] = wy; }
+        }
+      }
+      for (const c of o.children) walk(c);
+    };
+    walk(this.floor);
+    const out = [];
+    rows.forEach((p, i) => { if (top[i] >= 0.3) out.push(new THREE.Box3(new THREE.Vector3(X(p.x0 + IN), 0, Z(p.y0 + IN)), new THREE.Vector3(X(p.x1 - IN), top[i], Z(p.y1 - IN)))); });
+    return out;
+  }
+  // The screen point (overlay px) on top of a worker's drawn head this frame, hat included (polish round 4, WS2):
+  // the head group's origin moved HEAD_TOP along its own up axis (it follows bob, squash, nods and the display scale).
+  headTop(P) {
+    if (!P || !P.head) return null;
+    const e = P.head.matrixWorld.elements;
+    return this.projWorld(e[12] + e[4] * HEAD_TOP, e[13] + e[5] * HEAD_TOP, e[14] + e[6] * HEAD_TOP);
+  }
+  headCentre(P) {
+    if (!P || !P.head) return null;
+    const e = P.head.matrixWorld.elements;
+    return this.projWorld(e[12], e[13], e[14]);
+  }
+  // Acceptance numbers for the name pills (polish round 4, WS2): every pill on screen with its centre's offset from its
+  // worker's head-top and head centre (px), the head's hidden share, and whether a drawn body stands under it.
+  pillProbe() {
+    const out = [];
+    for (const w of this.workers.values()) {
+      const v = this.vis.get(w.id);
+      if (!v || v.tag.lmode !== 'full' || v.tag.lop === '0' || v.tag.style.display === 'none' || !v.tag.lrect) continue;
+      const r = v.tag.lrect, cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2, P = v.parts;
+      const top = this.headTop(P), e = P.head.matrixWorld.elements, hc = this.projWorld(e[12], e[13], e[14]);
+      const occ = this.occludedFrac(w, Math.max(0.6, P.root.scale.y || 1));
+      out.push({ name: w.name, state: w.state, cx: Math.round(cx), cy: Math.round(cy), dTop: top ? +Math.hypot(cx - top[0], cy - top[1]).toFixed(1) : null, dHead: hc ? +Math.hypot(cx - hc[0], cy - hc[1]).toFixed(1) : null, occ, body: P.root.visible && !tagGone(w) && occ <= OCC_HIDE });
+    }
+    const crowds = [...(this.crowdEls || new Map()).entries()].filter(([, el]) => el.lmode === 'full' && el.lop !== '0').map(([r, el]) => ({ room: r, text: el.textContent.replace(/\s+/g, ' ').trim() }));
+    const folds = [...(this.foldEls || new Map()).entries()].filter(([el]) => el.lmode === 'full' && el.lop !== '0').map(([el, ids]) => ({ text: el.textContent.replace(/\s+/g, ' ').trim(), ids: [...ids] }));
+    return { n: out.length, maxTop: out.reduce((a, o) => Math.max(a, o.dTop || 0), 0), orphans: out.filter((o) => !o.body).length, pills: out, crowds, folds };
   }
   // Numbers for acceptance checks (polish round 3): every drawn worker on the open floor with its standing height in
   // screen px (feet to the top of the skinned model, hat excluded), how squarely it faces the camera on the ground
@@ -3795,6 +3976,16 @@ export class Scene3D {
     for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; A += a[0] * b[1] - b[0] * a[1]; }
     const c = this.cam;
     return { frac: +(Math.abs(A) / 2 / (W0 * H0)).toFixed(3), cw: W0, ch: H0, theta: +c.theta.toFixed(3), phi: +c.phi.toFixed(3), elevDeg: +(90 - c.phi * 180 / Math.PI).toFixed(1), r: +c.r.toFixed(2) };
+  }
+  // Polish round 4 (WS2) fit check: the px from each panel edge to the nearest of the base slab's four corners and
+  // every room wall's top corners (negative: cut by that edge); inFrame when all four are at least 12 px.
+  fitProbe() {
+    const l = LOTS[this.focus], v = this.tmpV, m = { l: 1e9, r: 1e9, t: 1e9, b: 1e9 };
+    const at = (x, y, z) => { v.set(x, y, z).project(this.camera); const px = (v.x + 1) / 2 * this.cw, py = (1 - v.y) / 2 * this.ch; m.l = Math.min(m.l, px); m.r = Math.min(m.r, this.cw - px); m.t = Math.min(m.t, py); m.b = Math.min(m.b, this.ch - py); };
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) at(l.x + sx * LOT_HALF.x, 0, l.z + sz * LOT_HALF.z);
+    for (const r of Object.values(ROOMS)) for (const x of [r.x, r.x + r.w]) for (const y of [r.y, r.y + r.h]) at(l.x + X(x), WALL_H + 0.04, l.z + Z(y));
+    for (const k of Object.keys(m)) m[k] = Math.round(m[k]);
+    return { ...m, inFrame: Math.min(m.l, m.r, m.t, m.b) >= 12, cw: this.cw, ch: this.ch };
   }
   // A wall between the camera and the whole worker (its head top and its middle): the tag hides (polish round 2).
   tagHidden(w, rs) {
@@ -3857,11 +4048,12 @@ export class Scene3D {
         const cv = el.querySelectorAll('canvas');
         lead.forEach((w, i) => { try { paintPortrait(cv[i], { morph: w.morph, hat: w.hat || 'hardhat', status: 'working', size: 16, bare: false }); } catch (e) { /* the dot stays */ } });
       }
-      let x = 0, y = -Infinity, al = 0;
-      for (const t of g) { x += t.feet[0]; y = Math.max(y, t.feet[1]); al = Math.max(al, t.alpha); }
+      // polish round 4 (WS2): over the group's heads, like the name pills it stands for
+      let x = 0, y = Infinity, al = 0;
+      for (const t of g) { x += t.top[0]; y = Math.min(y, t.top[1]); al = Math.max(al, t.alpha); }
       x /= g.length;
       const [w, h] = this.elSize(el);
-      this.ovItem(el, Math.round(x - (w * sc) / 2), Math.round(y + 6), w, h, sc, 3.1e6 + g.length, OFF_DOWN, { lead: [x, y + 6], alpha: al, quick: true });
+      this.ovItem(el, Math.round(x - (w * sc) / 2), Math.round(y - h * sc + TAG_SINK), w, h, sc, TAG_PRI - 100 + g.length, OFF_TAG, { alpha: al, quick: true });
     }
     for (const [el] of els) {
       if (used.has(el)) continue;
@@ -3870,7 +4062,12 @@ export class Scene3D {
     }
     for (const t of q) {
       if (t.folded) continue;
-      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? 9.5e6 : (t.w.state === 'walk' ? 0.8e6 : 3e6) + (t.v.bShown ? 1 : 0), OFF_DOWN, { lead: [t.feet[0], t.feet[1] + 6], alpha: t.alpha, quick: true });
+      // polish round 4 (WS2): a pill nudges at most TAG_NUDGE px off its head (OFF_TAG), else it waits: never a pill
+      // a hairline away from its body
+      // A pill on a worker standing still outranks the room labels (TAG_PRI): a label sits on the back wall top, right
+      // where the heads of the crew along that wall come up, and it has room to step aside (OFF_LABEL); the pill has
+      // nowhere else to go. Walkers' pills give way to the labels and the faces, and beat the speech bubbles.
+      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? TAG_PRI + 1e5 : (t.w.state === 'walk' || (t.w.path && t.w.path.length) ? 6e6 : TAG_PRI) + (t.v.bShown ? 1 : 0), OFF_TAG, { alpha: t.alpha, quick: true });
     }
   }
 
@@ -3909,7 +4106,15 @@ export class Scene3D {
 // layout nudges [dx, dy] in px, tried in order (the first one is home)
 const OFF_UP = [[0, 0], [-14, 0], [14, 0], [0, -8], [-28, 0], [28, 0], [-14, -8], [14, -8], [0, -16], [-24, -16], [24, -16], [0, -26], [-30, -26], [30, -26]];
 const OFF_DOWN = [[0, 0], [0, 6], [-12, 4], [12, 4], [0, 12], [0, 18]];
-const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 0], [66, 0], [0, -16], [-30, -16], [30, -16], [-90, 0], [90, 0], [0, 8]];
+// polish round 4 (WS2): a name pill on its worker's head-top. TAG_SINK px of the pill overlap the hat's crown (it reads
+// as sitting on the head), and its nudges stay within TAG_NUDGE px (6) of that spot
+const TAG_SINK = 3, TAG_NUDGE = 6, TAG_PRI = 1.1e7;
+const HEAD_TOP = 0.24; // head-group units from the head's centre to the top of a hat (the crown is 0.15, a hard hat adds the rest)
+const OFF_TAG = [[0, 0], [0, -TAG_NUDGE], [-TAG_NUDGE, 0], [TAG_NUDGE, 0], [-TAG_NUDGE, -4], [TAG_NUDGE, -4]];
+const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 0], [66, 0], [0, -16], [-30, -16], [30, -16], [-90, 0], [90, 0], [0, 8],
+  // polish round 4 (WS2): the standing crew's pills outrank the labels now, so a label also may rise over the corridor
+  // behind its back wall rather than drop out
+  [0, -26], [-40, -26], [40, -26], [0, -36], [-70, -26], [70, -26], [0, -46]];
 // a merged bubble sits over a crowd, often right on the room's label: it may climb a little higher
 const OFF_MERGED = [...OFF_UP, [0, -24], [-30, -24], [30, -24], [0, -32], [0, -40], [-40, -40], [40, -40], [0, -48]];
 const OFF_SHELL = [[0, 0], [0, -8], [0, -16], [-30, 0], [30, 0]];

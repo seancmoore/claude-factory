@@ -38,6 +38,9 @@
   mask-image: linear-gradient(to right, transparent, #000 var(--fe), #000 calc(100% - var(--fe)), transparent), linear-gradient(to bottom, transparent, #000 var(--fe), #000 calc(100% - var(--fe)), transparent);
   mask-composite: intersect;
 }
+/* polish round 4 (integration): by day the 24 px feather showed the cream panel behind the canvas as a milky rim;
+   the day feather is 8 px, just enough to soften the cut */
+[data-theme="day"] .floor #canvas3d { --fe: 8px; }
 
 /* ---------- shared chip base ---------- */
 .floor .overlay3d > .f3-label,

@@ -490,6 +490,19 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
   // polish round 2: standing on the floor, every head-down gesture (typing, reading, tightening) is cut to a third and the
   // chin lifted a touch (FLOOR_CHIN), so from the camera's height the eyes and smile stay under the hat brim
   if (simNow != null && !walking) Q.headX = Q.headX * 0.35 - FLOOR_CHIN;
+  // polish round 4 (WS1): walking on the floor the root keeps the path heading (feet and path stay honest) and the
+  // chest and head twist toward OPEN_HEADING (walkTwist), eased on the wall clock so a corner never snaps it; the
+  // chin lifts WALK_CHIN. The lab and animlab (simNow null) get none of it.
+  if (walking) A.walkT = (A.walkT || 0) + wallDt;
+  const wt = walking && simNow != null ? walkTwist(A, w.face, A.walkT) : null;
+  const wk = 1 - Math.exp(-wallDt / (wt ? WALK_EASE : 0.08));
+  A.wkC = (A.wkC || 0) + ((wt ? wt[0] : 0) - (A.wkC || 0)) * wk;
+  A.wkH = (A.wkH || 0) + ((wt ? wt[1] : 0) - (A.wkH || 0)) * wk;
+  if (simNow != null) {
+    Q.yaw += A.wkC;
+    Q.headY += A.wkH;
+    if (walking) Q.headX -= WALK_CHIN * A.walk;
+  }
   A.turnWant = 0;
   apply(P, A);
 }
@@ -509,6 +522,32 @@ export const SHOW_CHIN = 0.14, SHOW_ROOT = 1.22, SHOW_HEAD = 0.6, SHOW_FREE = 0.
 // Polish round 2: the floor draws the crew this much larger than the sim footprint scale (display only; FOOT, CLEAR
 // and every spot are unchanged). The Foreman gets FOREMAN_FLOOR_SCALE on top of scene3d's 1.55.
 export const FLOOR_SCALE = 1.28, FOREMAN_FLOOR_SCALE = 1.15, FLOOR_CHIN = 0.08;
+// Polish round 4 (WS1): walking on the floor (floor only; 0 in the lab and animlab) the chest turns up to WALK_CHEST and
+// the head up to WALK_HEAD (never more) toward OPEN_HEADING, eased over WALK_EASE s. Walking away from it (the heading
+// over WALK_AWAY rad off), the head holds WALK_AWAY_BASE and glances back GLANCE more every 1.5 to 2.5 s (seeded).
+export const WALK_HEAD = 0.9, WALK_CHEST = 0.3, WALK_CHIN = 0.12, WALK_AWAY = 2.3, WALK_AWAY_BASE = 0.3, GLANCE = 0.6, WALK_EASE = 0.2;
+const WALK_OUT = [0, 0];
+// [chest, head] yaw in radians, signed, for a walker with heading h after wt seconds of walking (pure but for the
+// side it keeps on A.walkSide, so a worker walking straight away never flips side on a wobble).
+export function walkTwist(A, h, wt = 0) {
+  let d = OPEN_HEADING - h;
+  while (d > Math.PI) d -= TAU;
+  while (d < -Math.PI) d += TAU;
+  const ad = Math.abs(d);
+  if (ad < SHOW_FREE) { WALK_OUT[0] = WALK_OUT[1] = 0; return WALK_OUT; }
+  if (!A.walkSide || ad < Math.PI - 0.25) A.walkSide = ad >= Math.PI - 0.25 ? (A.seed < 0.5 ? 1 : -1) : Math.sign(d) || 1;
+  const s = A.walkSide, eff = s === Math.sign(d) ? ad : TAU - ad;
+  const chest = Math.min(WALK_CHEST, (eff - SHOW_FREE) * 0.3);
+  const full = Math.min(WALK_HEAD, Math.max(0, eff - SHOW_FREE - chest));
+  const away = smooth(WALK_AWAY, WALK_AWAY + 0.5, eff);
+  const per = 1.5 + A.seed; // a glance every 1.5 to 2.5 s
+  const c = fract(wt / per + A.seed * 0.37);
+  const g = smooth(0, 0.1, c) * (1 - smooth(0.55, 0.67, c)); // turn, hold about 60 % of the period, turn back
+  const head = Math.min(WALK_HEAD, lerp(full, Math.min(full, WALK_AWAY_BASE), away) + away * g * GLANCE);
+  WALK_OUT[0] = s * chest;
+  WALK_OUT[1] = s * head;
+  return WALK_OUT;
+}
 const SHOW_OUT = [0, 0];
 function showTurn(A, h) {
   let d = OPEN_HEADING - h;

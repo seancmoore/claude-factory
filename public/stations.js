@@ -8,7 +8,7 @@
 // carry a baked soft contact shade. Animation contract (read by Scene3D.renderFloor), kept in both the stand-in and
 // the models:
 //   radio        s.anim.dish (Group, rotation.y), s.anim.dishTip (Mesh, material.emissiveIntensity),
-//                s.anim.mastLight (Mesh), s.waves (3 ring meshes), s.radioScreens (materials, emissiveMap.offset.x)
+//                s.anim.mastLight (Mesh), s.waves (3 ring handles, one mesh), s.radioScreens (materials, emissiveMap.offset.x)
 //   switchboard  s.switchLamps (InstancedMesh + instanceColor), s.switchLampCount, s.cables (rotation.x sways)
 //   engine       s.pistons (position.y = 0.74 + stroke), s.flywheel (rotation.x), s.leds + s.ledCount,
 //                s.engineScreens (materials, emissiveMap.offset.y)
@@ -99,6 +99,10 @@ function loadModels() {
   }
   return modelPromise;
 }
+// Polish round 4 (WS2): scene3d.js awaits this before it builds the floor (like interior.glb), so every room's swap
+// below runs in the microtasks right after the build, before the first frame: no stand-in boxes are ever drawn.
+// Resolves (never rejects) once the file has loaded or failed.
+export function preloadModels() { return loadModels(); }
 
 // Per-scene materials for the models. The themed four follow the scene's themed material (colour, roughness) and
 // add vertex colours; only wood keeps its texture (the models carry UVs for wood, screens and livery only), the others
@@ -429,23 +433,55 @@ function waveTex() {
 // RADIO ROOM: a parabolic dish on a yoke that turns, feed horn on three struts, a lattice mast with a beacon, and
 // four radio desks (radio set with a scope, dials and knobs, a desk mic, headphones).
 // =====================================================================================================
-// Polish round 2: the dish's wave rings stay inside the Radio Room. The ring is a unit ring scaled about the dish,
-// so the shader takes its offset from the dish (object x/z times the mesh scale) and fades it out at the room's
-// inner walls (rect = x0, x1, z0, z1 in metres from the dish; kept a little in from the walls, since the rings float
-// above them and the camera looks down at an angle).
-function clipToRoom(m, rect) {
+// The radio waves as one mesh (polish round 4, WS2): three copies of the unit ring, each tagged by aRing, scaled and
+// faded in the vertex shader from its handle (uWS / uWA), additive. Polish round 2's rule stays: they fade out at the
+// Radio Room's inner walls (rect = x0, x1, z0, z1 in metres from the dish, kept a little in from the walls). The handles are
+// plain objects with the old ring meshes' fields, so Scene3D.renderFloor drives them unchanged.
+function waveRings(rect) {
+  const n = G.ring.attributes.position.count, idx = G.ring.index;
+  const geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 9), ring = new Float32Array(n * 3), ix = [];
+  for (let k = 0; k < 3; k++) {
+    pos.set(G.ring.attributes.position.array, k * n * 3);
+    ring.fill(k, k * n, (k + 1) * n);
+    for (let j = 0; j < idx.count; j++) ix.push(idx.getX(j) + k * n);
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aRing', new THREE.BufferAttribute(ring, 1));
+  geo.setIndex(ix);
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2.7); // the largest ring (scale 2.6)
+  const U = { uClip: { value: new THREE.Vector4(...rect) }, uWS: { value: [1, 1, 1] }, uWA: { value: [0, 0, 0] } };
+  const m = new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uClip = { value: new THREE.Vector4(...rect) };
+    Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-      varying vec2 vClipP;`).replace('#include <begin_vertex>', `#include <begin_vertex>
-      vClipP = position.xz * length( modelMatrix[ 0 ].xyz );`);
+      attribute float aRing; uniform float uWS[3]; uniform float uWA[3]; varying vec2 vClipP; varying float vWA;`).replace('#include <begin_vertex>', `#include <begin_vertex>
+      int wi = int( aRing + 0.5 );
+      float ws = wi == 0 ? uWS[0] : wi == 1 ? uWS[1] : uWS[2];
+      vWA = wi == 0 ? uWA[0] : wi == 1 ? uWA[1] : uWA[2];
+      transformed.xz *= ws;
+      vClipP = transformed.xz * length( modelMatrix[ 0 ].xyz );`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec2 vClipP; uniform vec4 uClip;`).replace('#include <opaque_fragment>', `
-      diffuseColor.a *= smoothstep( 0.0, 0.25, min( min( vClipP.x - uClip.x, uClip.y - vClipP.x ), min( vClipP.y - uClip.z, uClip.w - vClipP.y ) ) );
+      varying vec2 vClipP; varying float vWA; uniform vec4 uClip;`).replace('#include <opaque_fragment>', `
+      diffuseColor.a *= vWA * smoothstep( 0.0, 0.25, min( min( vClipP.x - uClip.x, uClip.y - vClipP.x ), min( vClipP.y - uClip.z, uClip.w - vClipP.y ) ) );
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'clipToRoom';
-  return m;
+  m.customProgramCacheKey = () => 'waveRings';
+  const mesh = new THREE.Mesh(geo, m);
+  mesh.userData.dyn = true;
+  mesh.visible = false;
+  const sync = () => {
+    let any = false;
+    handles.forEach((h, i) => { const on = h.on && h.material.opacity > 0; U.uWS.value[i] = h.scale.x; U.uWA.value[i] = on ? h.material.opacity : 0; any = any || on; });
+    mesh.visible = any;
+    mesh.position.y = handles[0].position.y;
+  };
+  const handles = [0, 1, 2].map(() => {
+    const h = { scale: new THREE.Vector3(1, 1, 1), position: new THREE.Vector3(0, 0.95, 0), material: { opacity: 0 }, on: false };
+    Object.defineProperty(h, 'visible', { get: () => h.on, set: (v) => { h.on = !!v; sync(); } });
+    return h;
+  });
+  mesh.userData.handles = handles;
+  return mesh;
 }
 export function buildRadio(s) {
   const r = ROOMS.antenna;
@@ -453,14 +489,12 @@ export function buildRadio(s) {
   const live = group(s, 'radio-live');
   s.radioScreens = [0, 1, 2, 3].map(() => new THREE.MeshStandardMaterial({ color: '#0b0d16', emissive: '#b59cff', emissiveIntensity: 0.4, emissiveMap: waveTex(), roughness: 0.35 }));
   // radio waves pulse out of the dish when busy
-  s.waves = [];
-  for (let i = 0; i < 3; i++) {
-    const w = new THREE.Mesh(G.ring, clipToRoom(new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), [X(r.x + 30) - cx, X(r.x + r.w - 30) - cx, Z(r.y + 30) - cz, Z(r.y + r.h - 34) - cz]));
-    w.position.set(cx, 0.95, cz);
-    w.userData.dyn = true;
-    live.add(w);
-    s.waves.push(w);
-  }
+  // Polish round 4 (WS2, draw diet): the three rings are ONE mesh (one draw, was three). s.waves keeps the contract's
+  // three handles (scale, material.opacity, visible, position.y), and the mesh reads them each frame (waveRings).
+  const wm = waveRings([X(r.x + 30) - cx, X(r.x + r.w - 30) - cx, Z(r.y + 30) - cz, Z(r.y + r.h - 34) - cz]);
+  wm.position.set(cx, 0.95, cz);
+  live.add(wm);
+  s.waves = wm.userData.handles;
 
   // stand-in
   const fb = group(s, 'radio-fallback');
@@ -501,7 +535,7 @@ export function buildRadio(s) {
     s.anim.dishTip = tip;
     s.anim.mastLight = beacon;
     // the waves leave from the dish face
-    for (const w of s.waves) w.position.y = 0.86;
+    for (const w of s.waves) w.position.y = 0.86; // (the ring mesh follows its handles' height)
     skinLater(s, [P.radio_dish]);
     mergeLater(s, P.radio);
     done(s, fb);

@@ -65,9 +65,9 @@ const GradeShader = {
     uWarm: { value: new THREE.Vector3(1.035, 1.0, 0.95) },
     uWarmAmt: { value: 0.6 },
     uVignette: { value: 0.15 },
-    // polish round 3: the vignette's tone. Night (w = 0) multiplies toward black as before; day (w = 1) eases the
-    // corners toward a warm grey, a slight darkening that never lifts toward white
-    uVigTone: { value: new THREE.Vector4(0.66, 0.61, 0.55, 0) },
+    // polish round 3: the vignette's tone. Night (w = 0) multiplies toward black as before; day (w = 1) multiplies
+    // toward a neutral dusk grey (polish round 4: was a warm grey reached through a min(), which creamed bright edges)
+    uVigTone: { value: new THREE.Vector4(0.6, 0.6, 0.66, 0) },
     // polish round 3: FXAA (after Timothy Lottes' FXAA 3.11 console, simplified) on the scene before the sharpen, so
     // thin bright wall caps and parapets stop stair-stepping; 0 = off
     uFxaa: { value: 1 },
@@ -165,7 +165,11 @@ const GradeShader = {
       // AO with a slight curve: contact shadows under feet and props read at the default camera, open floor stays clean
       if (uAO > 0.0) c.rgb *= mix(1.0, pow(aoAt(vUv), 1.35), uAO);
       if (uTilt > 0.0) {
-        float tb = clamp(max(uBand.x - vUv.y, vUv.y - uBand.y) / uBand.z, 0.0, 1.0);
+        // polish round 4: below the band the blur is kept to the frame's bottom 12 % (the near street row stays
+        // legible, only its very foot goes soft); above it the band's own ramp
+        // above the band it reaches only 45 % until the frame's top 12 % (the far bank stays readable, not milky)
+        float tbLo = clamp((min(uBand.x, 0.12) - vUv.y) / min(uBand.z, 0.1), 0.0, 1.0);
+        float tb = max(tbLo, clamp((vUv.y - uBand.y) / uBand.z, 0.0, 1.0) * mix(0.45, 1.0, smoothstep(0.86, 0.95, vUv.y)));
         float k = uTilt * smoothstep(0.0, 1.0, tb);
         // the sky above the painted horizon keeps only a touch of the blur (its far city and clouds are painted soft)
         if (uSky.w > 0.0) k *= mix(1.0, uSky.z, smoothstep(0.2, 2.6, skyHeight(vUv)));
@@ -190,8 +194,15 @@ const GradeShader = {
       c.rgb = mix(c.rgb, c.rgb * uWarm, uWarmAmt * smoothstep(0.35, 0.95, l));
       vec2 d = vUv - 0.5;
       float r2 = dot(d, d) * 2.0;
-      float vg = uVignette * smoothstep(0.1, 0.55, r2);
-      c.rgb = mix(c.rgb * (1.0 - vg), mix(c.rgb, min(c.rgb, uVigTone.rgb * 1.25) * 0.9 + uVigTone.rgb * 0.1, vg * 1.6), uVigTone.w);
+      // polish round 4: the vignette only ever multiplies (never lifts or creams an edge), is capped at 12 % and starts
+      // late, so the outer 8 % of the frame keeps at least about 90 % of its light (the corners lose the most). Night
+      // multiplies toward black; day (uVigTone.w = 1) toward a neutral dusk grey (uVigTone.rgb), scaled so the loss in
+      // luminance is the same vg either way.
+      // by day the ramp starts sooner (a framed print: the edges sit a touch under the centre, never above it); at night
+      // it starts late, so the Shipping Dock and the far corners keep their light
+      float vg = min(uVignette, 0.12) * mix(smoothstep(0.3, 1.1, r2), smoothstep(0.08, 0.75, r2), uVigTone.w);
+      vec3 vt = mix(vec3(1.0), (vec3(1.0) - uVigTone.rgb) / max(1.0 - dot(uVigTone.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.05), uVigTone.w);
+      c.rgb *= max(vec3(0.0), vec3(1.0) - vg * vt);
       // event pulse: a screen-blended wash, strongest at the edges (a glow around the frame, never a flat flash)
       if (uPulse.a > 0.0) c.rgb = 1.0 - (1.0 - c.rgb) * (1.0 - uPulse.rgb * uPulse.a * (0.1 + 0.9 * smoothstep(0.04, 0.6, r2)));
       // dither (1/255) against banding in the sky and the light pools
@@ -359,8 +370,8 @@ export class Post {
     this.tiltQuad = new FullScreenQuad(this.tiltH);
     this.tilt = 0;
     this.band = new THREE.Vector3(0.2, 0.6, 0.25);
-    this.tiltSpread = 1.2; // half-resolution pixels between taps at full blur (9 taps)
-    this.skyBlur = 0.15; // share of the tilt-shift blur kept on the painted sky above its horizon
+    this.tiltSpread = 0.9; // half-resolution pixels between taps at full blur (9 taps; polish round 4: 0.9, was 1.2)
+    this.skyBlur = 0.1; // polish round 4: 0.1 (was 0.15); share of the tilt-shift blur kept on the painted sky above its horizon
     this.toneMapping = -1;
     this.ao = true;
     this.aoLook = 1;

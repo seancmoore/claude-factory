@@ -289,9 +289,32 @@ function staged(sc, prompt) {
     const b = w.brief ? withBrief(w, 4000) : w, f = b.steps[0];
     return { ...b, quick: true, steps: f[4] ? b.steps : [[f[0], f[1], f[2], f[3], RUSH_HOLD + (i % 4) * 400], ...b.steps.slice(1)] };
   });
-  return { workers: ws.map((w, k) => (k > 5 ? { ...w, delay: (w.delay || 0) - (k - 5) * (sc.stagger - RUSH_TAIL) } : w)), stagger: sc.stagger, walkIn: sc.walkIn };
+  // Polish round 4 (WS4): a rush hour that stays busy. Each worker gets a follow-up or two (RUSH_MORE) and a staggered
+  // finish (RUSH_UNTIL, ms on the shift clock): their later holds stretch so the report lands near that time. On
+  // seed 1 that keeps 10 or more of 12 on the floor at 10 s, 8 or more at 30 s and 5 or more at 40 s, and the
+  // floor is empty at about 70 s. The background run waits a shorter test run (RUSH_BG_HOLDS) so the floor is empty by about 70 s; the Foreman then writes the final report.
+  const more = ws.map((w, i) => (w.background
+    ? { ...w, wait: RUSH_BG_WAIT, steps: w.steps.map((st, k) => (k ? [st[0], st[1], st[2], st[3], RUSH_BG_HOLDS[k - 1]] : st)) }
+    : { ...w, baseSteps: w.steps.length, steps: [...w.steps, ...(RUSH_MORE[i] || [])], until: RUSH_UNTIL[i] }));
+  return { workers: more.map((w, k) => (k > 5 ? { ...w, delay: (w.delay || 0) - (k - 5) * (sc.stagger - RUSH_TAIL) } : w)), stagger: sc.stagger, walkIn: sc.walkIn };
 }
-const RUSH_HOLD = 6500, RUSH_TAIL = 300;
+const UNTIL_MAX = 9000;
+const RUSH_HOLD = 6500, RUSH_TAIL = 300, RUSH_BG_WAIT = 30000, RUSH_BG_HOLDS = [5000, 8000];
+// Follow-up steps, in hiring order (the background run, last, has none). Every outcome is fixed (no random Bash
+// failures), so the extra steps never change who fails.
+const RUSH_MORE = [
+  [['Grep', { pattern: 'slow query' }, '312 matches in 14 files', false], ['Read', { file_path: 'logs/checkout-0413.log' }, '00:02:11 INFO checkout ok 212 ms', false]],
+  [['Grep', { pattern: 'loadOrders' }, 'src/routes/checkout.js:18\nsrc/db/orders.js:7', false]],
+  [],
+  [['mcp__github__get_issue', { number: 490 }, '#490 Pay button spins forever on mobile (6 reactions)', false], ['WebFetch', { url: 'https://github.com/example/storefront/pull/492' }, 'Revert order history on checkout (draft)', false]],
+  [['mcp__sentry__list_events', { project: 'storefront', query: 'transaction:/checkout age:-10m' }, '38 events, p95 0.3s', false]],
+  [['Read', { file_path: 'metrics/checkout-latency-live.csv' }, 'ts,p50,p95\n12:40,170,280', false], ['Edit', { file_path: 'reports/checkout-latency.html', old_string: '</svg>', new_string: '<line class="fix"/></svg>' }, 'The file has been updated.', false]],
+  [['WebSearch', { query: 'example-pay api latency checkout 2026' }, '4 results', false]],
+  [['Read', { file_path: 'docs/payments-keys.md' }, 'Sandbox keys rotate every 90 days. Last rotated: January.', false]],
+  [['Bash', { command: 'npm test -- ops/alerts' }, '6 passed', false], ['TodoWrite', { todos: [{ content: 'Alert on slow queries', status: 'completed' }] }, 'Todos updated', false]],
+  [['Read', { file_path: 'reports/checkout-latency.html' }, '<svg> ... </svg>', false], ['Edit', { file_path: 'docs/incident-0412.md', old_string: 'TBD', new_string: 'Fixed at 12:40 PM' }, 'The file has been updated.', false]],
+];
+const RUSH_UNTIL = [24000, 28000, 34000, 30000, 27000, 37000, 23000, 21000, 29000, 40000];
 
 // Small seeded generator (mulberry32). Every random choice in a demo comes from one of these, so the same
 // prompt and seed always build the same timeline: ids, timings and which Bash calls fail.
@@ -328,7 +351,11 @@ function cleanSeed(seed) {
 function buildTimeline(prompt, seed) {
   const sc = SCENARIOS.find((s) => s.match.test(prompt || '')) || SCENARIOS[SCENARIOS.length - 1];
   seed = cleanSeed(seed);
-  const rand = seeded(seed);
+  const main = seeded(seed);
+  // Polish round 4: the rush hour's follow-up steps (RUSH_MORE) draw from their own stream, so every draw before them
+  // (ids, timings, usage, which Bash fails) is the same as it was without them for the same seed.
+  const extra = seeded(seed ^ 0x5bd1e995);
+  let rand = main;
   const token = (n) => { let out = ''; while (out.length < n) out += Math.floor(rand() * 36).toString(36); return out; };
   const rid = () => 'toolu_demo' + token(10);
   const tid = () => 'a' + token(12);
@@ -340,8 +367,11 @@ function buildTimeline(prompt, seed) {
   const jitter = (a, b) => a + rand() * (b - a);
 
   at(t, { type: 'system', subtype: 'init', session_id: session, model: 'demo-foreman', cwd: 'demo', permissionMode: 'demo', tools: new Array(42).fill(0), agents: ['general-purpose', 'Explore', 'Plan', 'web-fetch'], claude_code_version: 'demo' });
-  for (let k = 1; k <= 4; k++) { t += 350; at(t, { type: 'system', subtype: 'thinking_tokens', estimated_tokens: k * 90 }); }
-  t += 600;
+  // Polish round 4: the rush hour foreman plans a little faster and hires sooner (about 1.2 s), so 10 of 12 are on the
+  // floor by 10 s.
+  const brisk = sc.id === 'rush' && !STRESS.test(prompt || '');
+  for (let k = 1; k <= 4; k++) { t += brisk ? 200 : 350; at(t, { type: 'system', subtype: 'thinking_tokens', estimated_tokens: k * 90 }); }
+  t += brisk ? 300 : 600;
   at(t, { type: 'assistant', parent_tool_use_id: null, message: { id: mid(), model: 'demo-foreman', content: [{ type: 'text', text: sc.plan }], usage: { input_tokens: 2, cache_read_input_tokens: 14000, output_tokens: 120 } } });
 
   const t0 = t;
@@ -367,6 +397,7 @@ function buildTimeline(prompt, seed) {
     wt += w.wait || 0;
     let tokens = 12000;
     w.steps.forEach(([name, input, result, forceError, holdMs], s) => {
+      rand = s < (w.baseSteps ?? w.steps.length) ? main : extra;
       const tu = rid();
       if ((s === 0 && !w.quick) || (s > 0 && rand() < 0.4)) {
         at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), content: [{ type: 'thinking', thinking: '' }] } });
@@ -374,7 +405,11 @@ function buildTimeline(prompt, seed) {
       }
       const usage = { input_tokens: 3, cache_read_input_tokens: Math.round(jitter(8000, 20000)), cache_creation_input_tokens: Math.round(jitter(500, 3000)), output_tokens: Math.round(jitter(80, 400)) };
       at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), model: 'demo-worker', content: [{ type: 'tool_use', id: tu, name, input }], usage } });
-      wt += holdMs || jitter(2600, 5200); // walk + work
+      // `until`: a later step stretches (up to UNTIL_MAX) so the report lands near that time; the first step's own
+      // hold is never touched (it paces the opening).
+      let hold = holdMs || jitter(2600, 5200);
+      if (w.until && s > 0) hold = Math.max(hold, Math.min(UNTIL_MAX, (w.until - wt) / (w.steps.length - s) - 1000));
+      wt += hold; // walk + work
       if (s === w.steps.length - 1) wt = Math.max(wt, notBefore);
       const isError = !!forceError || (name === 'Bash' && forceError === undefined && rand() < 0.12);
       at(wt, { type: 'user', parent_tool_use_id: id, message: { content: [{ type: 'tool_result', tool_use_id: tu, content: isError ? (forceError ? result : 'Error: command exited with code 1') : result, is_error: isError }] } });
@@ -382,6 +417,7 @@ function buildTimeline(prompt, seed) {
       totalTools++;
       at(wt + 50, { type: 'system', subtype: 'task_progress', task_id: task, tool_use_id: id, description: w.steps[s + 1] ? `Working on ${w.description.toLowerCase()}` : 'Writing report', last_tool_name: name, usage: { total_tokens: tokens, tool_uses: s + 1, duration_ms: Math.round(wt - t0) } });
       wt += jitter(300, 900);
+      rand = main;
       // The Agent call blocks its caller, so the parent carries on only after the helper reports back.
       if (w.sub && (w.sub.after ?? 0) === s) wt = emitWorker(w.sub, wt, id) + jitter(500, 1100);
     });
@@ -397,10 +433,10 @@ function buildTimeline(prompt, seed) {
 
   const usageTotal = { input_tokens: 40, cache_read_input_tokens: 180000, cache_creation_input_tokens: 42000, output_tokens: 6200 };
   // The foreman reads what came back, writes `text`, and the turn ends with a `result` line.
-  const answer = (from, text) => {
+  const answer = (from, text, think = 3) => {
     let ft = from + 3200; // workers walk back to the office
     at(ft, { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: { five_hour: { utilization: 0.12 }, seven_day: { utilization: 0.08 } } } });
-    for (let k = 1; k <= 3; k++) { ft += 400; at(ft, { type: 'system', subtype: 'thinking_tokens', estimated_tokens: k * 120 }); }
+    for (let k = 1; k <= think; k++) { ft += 400; at(ft, { type: 'system', subtype: 'thinking_tokens', estimated_tokens: k * 120 }); }
     ft += 900;
     at(ft, { type: 'assistant', parent_tool_use_id: null, message: { id: mid(), content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_read_input_tokens: 30000, output_tokens: 420 } } });
     ft += 400;
@@ -409,7 +445,7 @@ function buildTimeline(prompt, seed) {
   };
 
   const stagger = opening.stagger || 650;
-  const startOf = (w) => t + 700 + workers.indexOf(w) * stagger + (w.delay || 0);
+  const startOf = (w) => t + (brisk ? 400 : 700) + workers.indexOf(w) * stagger + (w.delay || 0);
   const fg = workers.filter((w) => !w.background);
   const bg = workers.filter((w) => w.background);
   let end = t;
@@ -420,7 +456,8 @@ function buildTimeline(prompt, seed) {
     end = firstAnswer;
     for (const w of bg) end = Math.max(end, emitWorker(w, startOf(w), null, firstAnswer + 3500));
   }
-  answer(end, sc.final);
+  // Rush hour: the floor is empty while the Foreman writes the long final report (more thinking).
+  answer(end, sc.final, brisk ? 22 : 3);
 
   out.sort((a, b) => a.at - b.at);
   return { prompt: prompt || sc.prompt, timeline: out, scenario: sc.id, profileId: sc.profileId || 'auto', seed };

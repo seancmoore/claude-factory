@@ -113,6 +113,8 @@ const sceneOpts = {
   onPick: (id) => {
     // A click inside a building whose shift is not the one in the panels views that shift first.
     const tr = trackIn(S.focus);
+    // Polish round 4: the Foreman of a building with no shift still opens his panel, off the clock (foremanIdle).
+    if (id === 'foreman' && !tr) { S.foremanIdle = true; selectWorker('foreman'); return; }
     if (id && tr && !viewed(tr)) viewShift(tr.job);
     selectWorker(id && tr && viewed(tr) ? id : null);
   },
@@ -160,8 +162,16 @@ const views = {
   call(method, ...args) { for (const s of scenes) if (typeof s[method] === 'function') s[method](...args); },
   set(key, value) { for (const s of scenes) s[key] = value; },
 };
-// Who is on building b's floor right now (walked in, not yet left).
-function onFloor(b) { let n = 0; for (const w of scenes[0].sims[b].workers.values()) if (!w.gone && w.state !== 'hidden') n++; return n; }
+// Who is on building b's floor right now (walked in, not yet left). Polish round 4: ONE rule for every "on the floor"
+// number on screen: the header stat, the building chips, the P perf readout, the toast wait, scene3d's block labels
+// and the Blueprint's site plan all count `!gone && state !== 'hidden'` (crewOnFloor), read from the scene on screen
+// (each scene runs its own sims), so the numbers agree at the same moment. Status words ("11 working") are the Crew
+// panel's only.
+function crewOnFloor(workers) { let n = 0; for (const w of workers) if (!w.gone && w.state !== 'hidden') n++; return n; }
+function onFloor(b) {
+  const sc = view === '3d' && scene3d ? scene3d : scene2d;
+  return b >= 0 && sc.sims && sc.sims[b] ? crewOnFloor(sc.sims[b].workers.values()) : 0;
+}
 let view = store.get('view', '3d');
 // View switch: body.view-2d turns the floor panel into a drafting table (style.css). A switch after boot also
 // cross-fades: .vx-to2d / .vx-to3d on #floor keep the outgoing canvas on screen for 260 ms while it fades out and
@@ -1063,8 +1073,8 @@ function markDirty() {
 }
 
 function renderPanels() {
-  const working = S.order.filter((id) => S.workers.get(id).status === 'working').length;
-  tickText($('stWorkers'), [working, S.order.length], ([a, b]) => (b ? `${a}/${b}` : '0'));
+  const working = S.order.filter((id) => S.workers.get(id).status === 'working').length; // the Crew panel's status words
+  paintFloorCount();
   const st = S.stats || freshStats();
   tickText($('stTools'), [st.tools], ([n]) => fmtNum(n));
   tickText($('stTokens'), [st.tokensOut + sumWorkerTokens()], ([n]) => fmtNum(n));
@@ -1165,6 +1175,33 @@ let logPinned = true, logUser = -1e9;
   const pin = () => { if (logPinned && !S.instant && L.scrollHeight > L.clientHeight) L.scrollTop = L.scrollHeight; updateFold(); };
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(pin).observe(L);
   new MutationObserver(pin).observe(L, { childList: true, subtree: true });
+}
+
+// The header's "On the floor": who is on the viewed shift's floor right now over everyone it hired (onFloor, the
+// same count as the building chip, the block label, the site plan and the perf readout). Plain text, no count-up, so
+// it never shows a number the chip does not.
+function paintFloorCount() {
+  const n = S.order.length, el = $('stWorkers');
+  const text = n ? `${onFloor(viewedBuilding())}/${n}` : '0';
+  if (el.textContent !== text) el.textContent = text;
+  ticks.delete(el);
+}
+// Bodies walk in and out between events, so the counts are watched every frame (after the scenes have stepped their
+// sims: started once the 3D scene's own loop runs) and repainted the frame they change.
+let floorSig = '';
+function watchFloorCounts() {
+  const step = () => {
+    let sig = view + '|' + viewedBuilding() + '|' + S.order.length;
+    for (let b = 0; b < BUILDINGS; b++) sig += '|' + onFloor(b);
+    if (sig !== floorSig) {
+      floorSig = sig;
+      paintFloorCount();
+      renderBuildings();
+      if (perf.on && perf.sample && perf.sample.workers !== onFloor(S.focus)) { perf.sample.workers = onFloor(S.focus); $('perf').textContent = perfLine(perf.sample); }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 // The building switch: one chip per building (status light, shift, how many are on its floor) and the block
@@ -1405,6 +1442,7 @@ function elapsed(w) {
 
 // ---------- worker detail ----------
 function selectWorker(id) {
+  if (id !== 'foreman') S.foremanIdle = false;
   S.selected = id;
   views.set('selected', id);
   // Selection and follow belong to the viewed shift's building; go there if the floor is showing another one.
@@ -1515,9 +1553,44 @@ function foremanSummary() {
   }
   const m = S.meta;
   const status = !m ? 'no shift yet' : S.ended ? 'clocked out' : S.paused ? 'paused for the usage limit' : m.status === 'waiting' ? 'waiting for orders' : 'running the shift';
-  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, hires: S.order.length, tokens, cost, share, status, answer: S.finalText };
+  // shiftTokens: the header's Tokens stat, so the panel never contradicts it (polish round 4)
+  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, hires: S.order.length, tokens, shiftTokens: stt.tokensOut + sumWorkerTokens(), cost, share, status, answer: S.finalText };
+}
+// Off the clock: his panel with no shift on this floor. The crown portrait, "Off the clock", the last shift on the
+// block (or an empty-state line) and the two ways to start one.
+function renderForemanIdle(box) {
+  const past = (S.jobs || []).filter((j) => j && j.createdAt && !S.live.has(j.id)).sort((a, b) => b.createdAt - a.createdAt);
+  const last = past[0];
+  const pills = '<span class="pl" title="The main agent, between shifts">Off the clock</span>';
+  const clock = (j) => dayLabel(j.createdAt) + ', ' + new Date(j.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+  const earlier = past.slice(1, 4).map((j) => `<button type="button" class="fm-row" data-fa="log" title="Open the Shift log"><span>${esc(j.title || '(no title)')}</span><em>${esc(clock(j))}</em></button>`).join('');
+  let lastHtml;
+  if (last) {
+    const when = clock(last);
+    const nw = last.workers || 0, nt = last.tools || 0;
+    const outcome = last.status === 'failed' ? 'Ended with a problem' : last.status === 'interrupted' ? 'Stopped early' : 'Clocked out';
+    lastHtml = `<div class="fm-last"><div class="fml-h"><span>Last shift</span><span class="muted">${esc(when)}</span></div><b class="fml-t">${esc(last.title || '(no title)')}</b>
+      <div class="kv">${statTile('Workers', String(nw))}${statTile('Tool calls', String(nt))}${statTile('Time', last.durationMs ? fmtDur(last.durationMs) : '…')}</div>
+      <span class="muted tiny">${esc(outcome)}${last.demo ? ' · demo' : ''}</span></div>`;
+  } else {
+    lastHtml = '<div class="fm-last fm-none"><b class="fml-t">No shifts yet</b><span class="muted tiny">Give him an order and he hires a crew for it. A demo shows a busy floor without spending tokens.</span></div>';
+  }
+  const html = `
+    ${detailHead('gold', FOREMAN_LOOK, 'Foreman', pills)}
+    <div class="dbody fm-idle">
+      <p class="fm-lead">He plans each order, hires the crew and writes the answer. Nothing is running on this floor right now.</p>
+      ${lastHtml}
+      ${earlier ? `<div class="fm-earlier"><div class="fml-h"><span>Earlier</span></div>${earlier}</div>` : ''}
+      <div class="fm-acts"><button type="button" class="soft" data-fa="start">${icon('terminal')}Start a shift</button><button type="button" class="ghost" data-fa="demo">${icon('play')}Watch a demo</button></div>
+    </div>`;
+  if (!setHTML(box, html)) return false;
+  box.querySelector('[data-fa="start"]').onclick = () => { selectWorker(null); $('prompt').focus(); };
+  box.querySelector('[data-fa="demo"]').onclick = () => { selectWorker(null); startDemo(); };
+  box.querySelectorAll('[data-fa="log"]').forEach((b) => (b.onclick = () => openShifts()));
+  return true;
 }
 function renderForemanDetail(box, openIds) {
+  if (S.foremanIdle || !S.meta) return renderForemanIdle(box);
   const f = foremanSummary();
   const tl = timelineHtml(S.foreman.items, openIds, FOREMAN_LOOK);
   const costText = S.meta?.demo ? 'demo' : f.cost == null ? '…' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
@@ -1528,7 +1601,7 @@ function renderForemanDetail(box, openIds) {
   const html = `
     ${detailHead('gold', FOREMAN_LOOK, 'Foreman', pills)}
     <div class="dbody">
-      <div class="kv">${statTile('Hires', String(f.hired.length), f.hires > f.hired.length ? `${f.hired.length} hired by him, ${f.hires - f.hired.length} more by his crew` : 'Workers he hired this shift')}${statTile('Tool calls', String(calls), `${f.hired.length} ${f.hired.length === 1 ? 'hire' : 'hires'} and ${f.tools.length} ${f.tools.length === 1 ? 'tool' : 'tools'} of his own${f.turns ? `, over ${f.turns} ${f.turns === 1 ? 'turn' : 'turns'}` : ''}`)}${statTile('Tokens', f.tokens ? fmtNum(f.tokens) : '…', 'Tokens he wrote himself')}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
+      <div class="kv">${statTile('Hires', String(f.hired.length), f.hires > f.hired.length ? `${f.hired.length} hired by him, ${f.hires - f.hired.length} more by his crew` : 'Workers he hired this shift')}${statTile('Tool calls', String(calls), `${f.hired.length} ${f.hired.length === 1 ? 'hire' : 'hires'} and ${f.tools.length} ${f.tools.length === 1 ? 'tool' : 'tools'} of his own${f.turns ? `, over ${f.turns} ${f.turns === 1 ? 'turn' : 'turns'}` : ''}`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
       <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
@@ -2371,7 +2444,7 @@ function renderCrewTab(body) {
       </div>
       <div class="hall-edit">${editing ? hireEditor(editing, inFactories(editing.id)) : crewIntro()}</div>
     </div>`;
-  body.querySelectorAll('.hl-item[data-h]').forEach((b) => (b.onclick = () => {
+  body.querySelectorAll('.hl-item[data-h], .yc-item[data-h]').forEach((b) => (b.onclick = () => {
     if (hall.dirty && !confirmDiscard('row')) return;
     hall.warned = false;
     hall.hireId = b.dataset.h;
@@ -2391,7 +2464,17 @@ function crewIntro() {
       <p>A saved worker keeps their name, look and working style between shifts. Add them to a factory and the foreman rehires them whenever their specialty fits. For example, a personal shopping factory can always send <b>Penny the stingy shopper</b> to find the lowest price.</p>`)}
     <div class="tpl-h">Start from a template</div>
     <div class="tpl-row">${TEMPLATES.map((t, i) => `<button class="tpl" data-tpl="${i}" style="${tintVars(t.color)}"><canvas class="av tpl" data-morph="${t.color}" data-hat="${t.hat}" data-face="happy"></canvas><span><b>${esc(t.name)}</b><small>${esc(t.title)}</small></span></button>`).join('')}</div>
+    ${yourCrew()}
   </div>`;
+}
+// Polish round 4: "Your crew" under the templates: every saved worker's face (click to edit) and New worker, so the
+// intro has no empty block under the templates. With nobody saved it says so and offers New worker.
+function yourCrew() {
+  const hires = (S.crew && S.crew.hires) || [];
+  const faces = hires.slice(0, 12).map((h) => `<button type="button" class="yc-item" data-h="${esc(h.id)}" title="${esc(h.name)}${h.title ? ': ' + esc(h.title) : ''}"><canvas class="av yc" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span>${esc(h.name)}</span></button>`).join('');
+  const more = hires.length > 12 ? `<span class="yc-more">+${hires.length - 12}</span>` : '';
+  return `<div class="your-crew"><div class="tpl-h">Your crew <span class="muted">${hires.length ? hires.length + ' saved' : 'nobody saved yet'}</span></div>
+    <div class="yc-row">${faces}${more}<button type="button" class="yc-item yc-new" data-h="__new"><span class="yc-plus">${icon('plus')}</span><span>New worker</span></button></div></div>`;
 }
 // The Hiring hall's trading card: a live figure on the left, the worker's name, role and look on the right.
 function heroCard(morph, hat, info, id = '') {
@@ -2577,10 +2660,8 @@ function perfTick(now) {
   perf.frames++;
   if (now - perf.since >= 500) {
     const info = view === '3d' && scene3d && scene3d.renderer ? scene3d.renderer.info.render : null;
-    let onFloor = 0;
-    for (const w of activeScene().sims[S.focus].workers.values()) if (!w.gone) onFloor++;
     perf.sample = {
-      fps: (perf.frames * 1000) / (now - perf.since), worstMs: perf.worst, workers: onFloor, view: view === '3d' ? '3D' : 'Blueprint',
+      fps: (perf.frames * 1000) / (now - perf.since), worstMs: perf.worst, workers: onFloor(S.focus), view: view === '3d' ? '3D' : 'Blueprint',
       calls: info ? info.calls : null, triangles: info ? info.triangles : null,
       // "Balanced · 85 %": the tier being drawn and the dynamic render scale
       quality: info && scene3d.qualityLabel ? scene3d.qualityLabel() : null, tier: info ? scene3d.quality : null, scale: info ? scene3d.renderScale : null,
@@ -2726,6 +2807,7 @@ function veilAfterFirstFrame() {
   const stateP = api('/api/state');
   stateP.catch(() => {}); // handled below, after the floor
   await load3D();
+  watchFloorCounts();
   views.call('setFocus', S.focus, { snap: true }); // both scenes start on building 1, not on the block
   setView(view);
   setTheme(store.get('theme', 'night'));

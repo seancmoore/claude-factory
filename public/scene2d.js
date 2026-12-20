@@ -39,6 +39,8 @@ const SIM_STATE = ['workers', 'foreman', 'time', 'stationLight', 'inboxCount', '
 // CSS px at the top of the canvas kept clear for controls drawn over it. 0 since the Blueprint canvas became the
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
+// the UI accent (style.css --accent per theme) for the Blueprint site plan's focused building
+const SITE_ACCENT = { night: '#b4a8f4', day: '#6e62b8' };
 const STATUS_TINT = { free: null, running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
 // A worker's small status ring: busy at a station, thinking, walking or idle, in trouble (STATUS_COLORS hues, but
 // never the gold: that is the Foreman's and the selection's).
@@ -414,11 +416,12 @@ export class Scene2D {
         ctx.globalAlpha = 1;
         if (cnt) { ctx.font = `700 ${Math.round(rad * 1.15)}px ` + FONT; ctx.fillStyle = '#1b2148'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(cnt), x, y + 0.5); }
       }
-      // selection: a soft gold ring on the open building, ink on hover
-      const on = c.i === this.focus, hot = c.i === this.hoverB;
+      // selection: a soft lavender ring (the UI accent, style.css --accent) on the open building, ink on hover.
+      // Polish round 4: was gold, which broke the ART_BIBLE gold rule (gold is the Foreman's and the logo's)
+      const on = c.i === this.focus, hot = c.i === this.hoverB, acc = SITE_ACCENT[this.themeName] || SITE_ACCENT.night;
       if (on || hot) {
-        ctx.strokeStyle = on ? alpha(T.gold, 0.28) : ink(T, 0.18); ctx.lineWidth = 9; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
-        ctx.strokeStyle = on ? T.gold : ink(T, 0.6); ctx.lineWidth = 2; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
+        ctx.strokeStyle = on ? alpha(acc, 0.28) : ink(T, 0.18); ctx.lineWidth = 9; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
+        ctx.strokeStyle = on ? acc : ink(T, 0.6); ctx.lineWidth = 2; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
       }
       // label plate: number in a circle, name and status, crew count; above the building (below for building 3)
       const below = c.i === 2;
@@ -435,7 +438,7 @@ export class Scene2D {
       const pw = Math.min(c.w + 40, 34 + nw + 12 + (roomFor > 24 ? ctx.measureText(title).width + 12 : 0) + cwd + 16);
       const px0 = c.x + (c.w - pw) / 2;
       ctx.fillStyle = T.plate; rr(ctx, px0, py, pw, ph, 12); ctx.fill();
-      ctx.strokeStyle = on ? alpha(T.gold, 0.85) : ink(T, 0.35); ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = on ? alpha(acc, 0.85) : ink(T, 0.35); ctx.lineWidth = 1; ctx.stroke();
       const cy = py + ph / 2;
       ctx.beginPath(); ctx.arc(px0 + 17, cy, 10, 0, 7); ctx.fillStyle = T.plate; ctx.fill(); ctx.strokeStyle = ink(T, 0.85); ctx.lineWidth = 1.3; ctx.stroke();
       ctx.font = '700 12px ' + FONT; ctx.fillStyle = ink(T, 0.95); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

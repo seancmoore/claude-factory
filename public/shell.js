@@ -30,7 +30,7 @@ export const STATUS_COLORS = { free: '#5d6684', running: '#e2bd6a', waiting: '#8
 const PAL = {
   night: {
     plinth: '#4a4656', plinthDk: '#3b3846', cap: '#d3c7b2', capDk: '#ad9f88', frame: '#2b2a36', mull: '#34333f',
-    wall0: '#9a5d4d', wallDk0: '#79463b', wall1: '#c4ad88', wallDk1: '#a08a69', wall2: '#7e958d', wallDk2: '#627870',
+    wall0: '#975246', wallDk0: '#743c34', wall1: '#c4ad88', wallDk1: '#a08a69', wall2: '#7e958d', wallDk2: '#627870',
     roof0: '#5d534f', roofDk0: '#48403e', saw0: '#7e7383', // polish round 3: warm tar paper (was plum charcoal)
     roof1: '#7a7166', roofDk1: '#5a5148', saw1: '#9a6f64', // p8: sand-gravel deck (was brown), terracotta monitor roof
     roof2: '#6a7c6f', roofDk2: '#56655b', saw2: '#8b9f90',
@@ -1095,11 +1095,12 @@ const FXC = {
   smokeN: new THREE.Color('#8f89a6'), smokeWarm: new THREE.Color('#ffb27e'), steamN: new THREE.Color('#a9a6c0'),
   smokeD: new THREE.Color('#e9e6e2'), steamD: new THREE.Color('#f7f6f3'), wisp: new THREE.Color('#241c2a'), wispD: new THREE.Color('#5a5260'),
   dustN: new THREE.Color('#8d84a0'), dustD: new THREE.Color('#ddd3c2'), exhN: new THREE.Color('#7a7690'), exhD: new THREE.Color('#cfcac4'),
-  amber: new THREE.Color('#ffae42'), dim: new THREE.Color('#3b3f58'), dimD: new THREE.Color('#8b91a8'),
+  amber: new THREE.Color('#f0a35e'), dim: new THREE.Color('#3b3f58'), dimD: new THREE.Color('#8b91a8'),
 };
 
 // ---------- the shell ----------
 let shellCount = 0;
+const HOVER_TINT = '#ddd3cb'; // polish round 4: shell hover lift, a warm neutral (see setHover)
 const FAR_PX = 120; // below this many screen pixels across, a shell drops its small roof clutter
 export class Shell {
   // dims (meters, relative to the lot centre): { w, d, dock: [z0, z1], door: [z0, z1], truckX, truckZ }
@@ -1124,10 +1125,10 @@ export class Shell {
     this.roof.matrixAutoUpdate = false;
     this.lid.add(this.roof);
     this.LU = lidUniforms();
-    this.bodyMat = shellMat(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#e2bd6a', emissiveIntensity: 0 }), { lid: this.LU });
+    this.bodyMat = shellMat(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: HOVER_TINT, emissiveIntensity: 0 }), { lid: this.LU });
     this.body = new THREE.Mesh(g.body, this.bodyMat);
     this.body.receiveShadow = true;
-    this.metalMat = shellMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.25, emissive: '#e2bd6a', emissiveIntensity: 0 }), { lid: this.LU });
+    this.metalMat = shellMat(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.25, emissive: HOVER_TINT, emissiveIntensity: 0 }), { lid: this.LU });
     this.metal = new THREE.Mesh(g.metal, this.metalMat);
     this.metal.receiveShadow = true;
     const wg = new THREE.BufferGeometry();
@@ -1241,7 +1242,9 @@ export class Shell {
     if (s === 'done' && this.status !== 'done' && this.status !== 'free') this.dingT = typeof performance !== 'undefined' ? performance.now() / 1000 : 0;
     this.status = s;
   }
-  setHover(on) { this.bodyMat.emissiveIntensity = this.metalMat.emissiveIntensity = on ? 0.16 : 0; }
+  // polish round 4: the hover lift is a faint warm neutral that keeps each facade's own hue, not gold: at night the gold
+  // emissive washed building 1's brick into a flat mustard that competed with the UI
+  setHover(on) { this.bodyMat.emissiveIntensity = this.metalMat.emissiveIntensity = on ? (this.night ? 0.07 : 0.08) : 0; }
 
   // 'full' | 'far' pins the level; 'auto' (or nothing) hands it back to the camera check in autoDetail().
   setDetail(level) {
@@ -1407,15 +1410,18 @@ export class Shell {
     const p = this.roofPt(m[0], m[1], m[2]), x = p.x, y = p.y, z = p.z;
     const on = s !== 'free' && roofA > 0.01;
     // halo: big and soft at night, smaller with a solid core by day
-    if (on) fx.glow.set(G + G_HALO, x, y, z, (night ? 3.8 : 3.2) * (0.8 + 0.22 * k), c, (night ? 0.75 : 1.0) * k * roofA, 0);
+    // polish round 4: a small lamp, never a disc. The halo is under a third of its old size (1.2 / 1.0 m, was 3.8 / 3.2)
+    // at alpha 0.35 at most; the day core is a small amber bead (running) instead of a gold coin; the roof pool and
+    // the running beam are shorter and fainter
+    if (on) fx.glow.set(G + G_HALO, x, y, z, (night ? 1.2 : 1.0) * (0.85 + 0.15 * k), c, Math.min(0.35, (night ? 0.3 : 0.26) * k) * roofA, 0);
     else fx.glow.off(G + G_HALO);
-    if (on && !night) fx.puff.set(PF + P_CORE, x, y, z, 0.85 + 0.12 * k, fc.copy(c).multiplyScalar(0.8 + 0.3 * k), Math.min(1, 0.6 + 0.4 * k) * roofA, 3);
+    if (on && !night) fx.puff.set(PF + P_CORE, x, y, z, 0.34 + 0.04 * k, fc.copy(s === 'running' ? FXC.amber : c).multiplyScalar(0.75 + 0.2 * k), Math.min(0.9, 0.55 + 0.3 * k) * roofA, 3);
     else fx.puff.off(PF + P_CORE);
     // roof pool around the mast
-    if (on && night) { const q = this.roofPt(m[0], this.g.rt + 0.04, m[2]); fx.glow.set(G + G_POOL, q.x, q.y, q.z, 3.6, c, 0.3 * k * roofA, 0, 1); }
+    if (on && night) { const q = this.roofPt(m[0], this.g.rt + 0.04, m[2]); fx.glow.set(G + G_POOL, q.x, q.y, q.z, 1.6, c, 0.16 * k * roofA, 0, 1); }
     else fx.glow.off(G + G_POOL);
     // running: a slow soft beam sweeping round
-    if (on && s === 'running') { const p2 = this.roofPt(m[0], m[1], m[2]); fx.glow.set(G + G_BEAM, p2.x, p2.y, p2.z, night ? 4.2 : 2.8, c, (night ? 0.55 : 0.4) * roofA * (0.7 + 0.3 * k), 0, 2, t * 0.9 + this.si * 2); }
+    if (on && s === 'running') { const p2 = this.roofPt(m[0], m[1], m[2]); fx.glow.set(G + G_BEAM, p2.x, p2.y, p2.z, night ? 2.4 : 1.8, c, (night ? 0.28 : 0.22) * roofA * (0.7 + 0.3 * k), 0, 2, t * 0.9 + this.si * 2); }
     else fx.glow.off(G + G_BEAM);
     // done: one ding, two rings spreading out when the shift has just finished
     const da = t - this.dingT;

@@ -1014,3 +1014,45 @@ body.view-2d .bldg-bar, body.view-2d .floor-tools, body.view-2d .legend {
   .bc.rip > i::after, .floor > .pulse { display: none; }
   .toast.in, .toast.in canvas.av.tst, .toast.out { animation: none; }
 }
+
+/* Polish round 4 (WS4): by day a switch is a white knob on a recessed well (was a dark grey knob on a white track);
+   on, the well is the lavender accent and the knob stays white. */
+[data-theme="day"] .switch i { background: rgba(70, 52, 30, 0.13); box-shadow: inset 0 1px 2px rgba(70, 52, 30, 0.14), inset 0 0 0 1px rgba(70, 52, 30, 0.06); }
+[data-theme="day"] .switch i::after { background: #ffffff; box-shadow: 0 1px 2px rgba(60, 44, 24, 0.22), 0 0 0 0.5px rgba(60, 44, 24, 0.08); }
+[data-theme="day"] .switch input:checked + i { background: var(--accent); box-shadow: none; }
+[data-theme="day"] .switch input:checked + i::after { background: #ffffff; }
+
+/* Polish round 4 (WS4): the Hiring hall hero card sits on the panel's own surface (no morph-coloured wash, which read
+   as a brown-grey smear behind Penny): a quiet card gradient, with only a faint halo of the worker's pastel behind
+   the figure. */
+.hero-card {
+  background:
+    radial-gradient(300px 250px at 21% 56%, color-mix(in srgb, var(--h-hi) 26%, transparent), transparent 72%),
+    linear-gradient(160deg, var(--card-hi), var(--card) 70%);
+  box-shadow: var(--sheen), inset 0 0 0 1px var(--ring), var(--shadow-sm);
+}
+.hero-card::before { background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 60%); }
+[data-theme="day"] .hero-card {
+  background:
+    radial-gradient(300px 250px at 21% 56%, color-mix(in srgb, var(--h-hi) 30%, transparent), transparent 72%),
+    linear-gradient(160deg, #ffffff, var(--panel) 75%);
+  box-shadow: var(--sheen), inset 0 0 0 1px var(--ring), var(--shadow-sm);
+}
+[data-theme="day"] .hero-card::before { background: none; }
+.hero-card .hero-kicker { color: var(--faint); }
+.hero-card .hero-role, .hero-card .hero-info p { color: var(--soft); }
+.hero-info .sw.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--accent); }
+/* "Your crew" strip under the templates (app.js yourCrew) */
+.your-crew { display: flex; flex-direction: column; gap: 8px; }
+.your-crew .tpl-h .muted { font-weight: 500; color: var(--faint); margin-left: 4px; }
+.yc-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.yc-item { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px 0 4px; border-radius: var(--radius-pill); background: var(--panel); box-shadow: inset 0 0 0 1px var(--ring); font-size: 12px; font-weight: 600; color: var(--soft); transition: box-shadow .15s, color .15s; }
+.yc-item:hover { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+canvas.av.yc { width: 30px; height: 30px; flex: none; }
+.yc-new { padding-left: 6px; border: 0; background: transparent; box-shadow: inset 0 0 0 1px var(--ring-hi); }
+.yc-new .yc-plus { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--well); color: var(--soft); }
+.yc-more { align-self: center; font-size: 12px; color: var(--faint); padding: 0 4px; }
+.crew-intro .hero-card { min-height: 284px; }
+.crew-intro { gap: 10px; }
+.yc-item { height: 34px; }
+canvas.av.yc { width: 28px; height: 28px; }
