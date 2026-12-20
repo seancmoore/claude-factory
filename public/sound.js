@@ -43,6 +43,9 @@ export const CUES = {
   office: { voices: [{ wave: 'sine', f: 440, at: 0, a: 0.01, d: 0.1, g: 0.07 }] },
   // events
   order: { always: true, voices: [{ wave: 'triangle', f: 392, at: 0, a: 0.01, d: 0.16, g: 0.11 }, { wave: 'triangle', f: 523, at: 0.09, a: 0.01, d: 0.2, g: 0.1 }] },
+  // the Foreman phones Danielle's front desk (sim.js CALL_TIME): a soft desk-phone double trill once the order letter
+  // has reached him (the intake tube takes 1.1 s), never a harsh bell
+  ring: { voices: [0, 0.07, 0.14, 0.42, 0.49, 0.56].map((d, i) => ({ wave: 'sine', f: i % 2 ? 1568 : 1319, at: 1.1 + d, a: 0.006, d: 0.07, g: 0.045 })) },
   whoosh: { voices: [{ wave: 'noise', at: 0, a: 0.12, d: 0.5, g: 0.16, bp: 500, to: 1900, q: 1.1 }] }, // tube
   // spawn pop (visual round 7): a soft rising bubble with a tiny click on top, then the old two-note hello, quieter
   hire: { voices: [{ wave: 'sine', f: 420, to: 860, at: 0, a: 0.004, d: 0.07, g: 0.12 }, { wave: 'noise', at: 0, a: 0.001, d: 0.012, g: 0.035, bp: 3200, q: 1.2 }, { wave: 'sine', f: 660, at: 0.07, a: 0.008, d: 0.1, g: 0.06 }, { wave: 'sine', f: 880, at: 0.14, a: 0.008, d: 0.14, g: 0.055 }] },

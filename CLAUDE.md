@@ -748,3 +748,39 @@ server/index.js) is merged in too. How the overlapping parts were reconciled, so
 - Merged tour (1600 x 1000, angle GPU): floor 01 shot 233 draws / 271k triangles at about 37 fps, block 73 draws /
   219k, Blueprint about 56 fps, 0 console errors across the standard tour and a feature tour (limits, palette,
   shortcuts, transcript, inbox, problems, files changed, insights, replay chapters, day theme).
+
+## Danielle front desk (2026-12-18)
+Danielle, the front-desk prompt translator, is a permanent character in the Lobby (like the Foreman in his office)
+and, when a saved hire with id `danielle` exists, a subagent the Foreman briefs first.
+- Server (`server/crew.js`, `FRONT_DESK_ID = 'danielle'`): with that hire saved, `agentsFor()` always includes her
+  (every profile, only-crew ones too, and Auto) and `foremanPrompt()` adds a "Front desk" rule: for every non-trivial
+  order or follow-up, first hire `danielle` in the foreground with the owner's exact words plus the factory brief, plan
+  and brief workers from her rewrite, skip her for trivial one-liners; an only-crew factory's "Only hire from this saved
+  crew" line names the front desk as the exception. Without the hire nothing changes. The hire itself lives in
+  data/crew.json (saved by the owner or the Foreman, not seeded).
+- Sim (`public/sim.js`): `FRONT_DESK` { x 278, y 462, facing south } is her stand spot (kind `frontdesk` in
+  `standSpots()`; `blockers()`, `timelines()` and `solids()` include her, so walkers keep `CLEAR` from her; tests that
+  count visible crew subtract 2 now). PROPS row `['lobby', 'both', 'front desk', 264, 489, 310, 510]` (her hands rest
+  on it like a pods desk; the footprint test allows that). To fit it the break spots moved: lobby-a (248, 554),
+  lobby-b (316, 549). `FRONT_DESK_LOOK` (sky morph, flower crown, rose overalls), `FRONT_DESK_TYPE`, `CALL_TIME` 2.6 s.
+  `sim.frontDesk` = { bubble, call: { at, dur, followUp }, work, typingUntil, ids, finished }.
+- The call: `prompt()` (app.js feeds it for `job.created` and every non-auto `job.message`) runs `ringFrontDesk()` when
+  the order letter reaches the Foreman: `frontDesk.call`, her bubble ("Rewriting it..." / "Updating the brief..."), a
+  `call` hand-off arc Foreman to desk, `onCall` hook. Never while `instant` (rebuilds and replay scrubs do not ring).
+  app.js plays the `ring` cue (sound.js, a soft double trill starting 1.1 s in) with `order`.
+- A `danielle` subagent (`worker.spawn` with `type === 'danielle'`) never becomes a walking worker: `spawn()` calls
+  `deskSpawn()` (Foreman bubble "Briefing Danielle", a `hire` arc to the desk), her `tool`/`thinking`/`text` events
+  become her bubble and typing (`typingUntil`), `done()` once per id (`deskDone()`) sends a `report` arc from the desk
+  to the inbox and bumps `inboxCount`. She still shows in the Crew panel and terminal like any hire (app.js identity
+  from the crew snapshot); clicking her card selects her but the camera has no worker to follow.
+- 3D (`scene3d.js`): `buildFrontDesk()` (counter, rose band, slips, succulent, `buildPhone()`) in both lobby builders
+  (inside the PROPS row), `buildPhone()` also on the Foreman's desk (`fmPhone`), `buildFrontDeskClerk()` (her model),
+  `renderFrontDesk()` each frame, her name tag (`deskTag`) and bubble (`deskBubble`, counts toward `BUBBLE_MAX`) in the
+  overlay pass. The cradle handset hides while its owner holds the phone. A `call` arc flies like a `hire` one.
+- Motion (`axoanim.js`): `callEnv(call, now)` (0..1, 0.35 s lift and hang-up), `animateForeman(..., phone)`,
+  `animateFrontDesk(P, A, d, t, dt, phone)` (idle life, blinks, typing while working, the phone pose), clips
+  `fm-phone`, `dn-idle`, `dn-typing`, `dn-phone` in animlab.html. `setCarry(parts, 'phone')` (axo3d.js) puts the
+  handset at the side of the head on the right arm's side (the short arm only reaches the cheek), not in the mitten.
+- Blueprint: `blueprint-art.js` draws the counter and a phone symbol (and one on the Foreman's desk); `scene2d.js`
+  `drawFrontDesk()` draws her token, her nameplate (her colour, never gold), her bubble and, during a call, ring pulses
+  and sound-wave arcs at both seats; the `call` arc draws like a hire.

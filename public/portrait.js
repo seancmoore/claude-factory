@@ -23,7 +23,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import * as AXO from './axo3d.js';
-import { morphOf } from './sim.js';
+import { morphOf, FRONT_DESK_LOOK } from './sim.js';
 import { drawAxoPreview } from './scene2d.js';
 
 const DPR = 2; // portraits are always drawn for a 2x screen; a 1x screen downsamples them crisply
@@ -120,6 +120,8 @@ const POSE = { S: { root: 0.2, head: -0.06, el: 6 }, M: { root: 0.34, head: -0.0
 function build(spec, tier = 'L') {
   const M = morphOf(spec.morph);
   const opts = spec.foreman ? { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' } : { accent: M.ui };
+  // Danielle (spec.dress): her front-desk dress, as on the floor
+  if (spec.dress && !spec.foreman) Object.assign(opts, { vest: FRONT_DESK_LOOK.vest, dress: FRONT_DESK_LOOK.dress });
   const parts = AXO.buildAxo(spec.morph, spec.hat || 'hardhat', { ...opts, detail: 'high' });
   if (parts.blob) parts.blob.visible = false;
   if (parts.ring) parts.ring.visible = false;
@@ -367,7 +369,7 @@ function decorate(g, px, spec, art, th, fx) {
 // The 3D render of one look (morph, hat, face, suit) at one tier: transparent, shared by every size and theme.
 const ART = { S: 128, M: 176, L: 256 };
 const FITS = new Map(); // shape key -> framing
-const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier, spec.wave ? 'w' : ''].join('|');
+const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier, spec.wave ? 'w' : '', spec.dress ? 'd' : ''].join('|');
 const stats = { looks: 0, ms: 0, max: 0, first: 0, firstMs: 0, split: [] };
 export function portraitFits() { return Object.fromEntries([...FITS].map(([k, f]) => [k, { head: f.head, eye: f.eye, why: f.why }])); }
 export function portraitStats() { return { ...stats, pending: waiting.size, warm }; }
@@ -409,7 +411,7 @@ const cache = new Map(); // look + tier + size + theme + fx -> finished canvas
 const waiting = new Map(); // art key -> { spec, tier, canvases: Set } (renders still to do)
 const tracked = new Set(); // canvases painted since the last regen, for theme switches
 const tierOf = (spec, size) => (spec.bare ? 'L' : size < 40 ? 'S' : 'M');
-const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, spec.wave ? 'w' : '', gen].join('|');
+const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, spec.wave ? 'w' : '', spec.dress ? 'd' : '', gen].join('|');
 const artKey = (spec, tier) => lookOf(spec) + '|' + tier;
 
 function blit(canvas, img) {
@@ -566,7 +568,7 @@ function loop(now) {
 // Windows (ANGLE) the first compile costs seconds; compileAsync lets the driver do it in parallel, so the first
 // roster paint finds every program ready and costs only a few ms a look.
 let warmed = null, warm = false;
-const WARM_HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party'];
+const WARM_HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party', 'tiara'];
 export function warmPortraits() {
   if (warmed) return warmed;
   const st = stage();

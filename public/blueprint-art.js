@@ -488,6 +488,8 @@ function furniture(g, T, px, key, night) {
   const circ = (x, y, rad, a = 0.85, f = fill) => { g.beginPath(); g.arc(x, y, rad, 0, TAU); if (f) { g.fillStyle = f; g.fill(); } L(a, 1.3); g.stroke(); };
   const seg = (pts, a = 0.6, w = 1) => { line(g, pts); L(a, w); g.stroke(); };
   const label = (txt, x, y, size = 13) => { g.font = `500 ${size}px ` + FONT; g.fillStyle = ink(T, 0.6); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y); g.textBaseline = 'alphabetic'; };
+  // a desk phone seen from above: the base and the handset across its cradle
+  const phone = (x, y) => { rr(g, x - 7, y - 5, 14, 11, 3); L(0.75, 1.1); g.stroke(); rr(g, x - 8, y - 4, 16, 4, 2); g.fillStyle = ink(T, 0.35); g.fill(); L(0.8, 1); g.stroke(); };
   const crate = (x0, y0, x1, y1) => { box(x0, y0, x1, y1, 2); seg([[x0 + 3, y0 + 3], [x1 - 3, y1 - 3]], 0.45); seg([[x1 - 3, y0 + 3], [x0 + 3, y1 - 3]], 0.45); };
   const rnd = mulberry(r.x * 31 + r.y);
   g.lineCap = 'round'; g.lineJoin = 'round';
@@ -540,6 +542,7 @@ function furniture(g, T, px, key, night) {
       seg([[790, 218], [1010, 218]], 0.35);
       rr(g, 870, 169, 60, 11, 3); L(0.6, 1); g.stroke();
       for (const mx of [830, 900, 970]) { rr(g, mx - 27, 196, 54, 8, 2); g.fillStyle = T.screen; g.fill(); L(0.85, 1.2); g.stroke(); seg([[mx, 204], [mx, 210]], 0.6, 1.2); }
+      phone(941, 174);
       plant(g, T, px, 652, 294, 19, rnd); plant(g, T, px, 1150, 296, 18, rnd);
       break;
     }
@@ -569,6 +572,11 @@ function furniture(g, T, px, key, night) {
       box(198, 580, 312, 600, 5); for (let x = 212; x < 300; x += 14) seg([[x, 583], [x, 597]], 0.4);
       circ(76, 452, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[76 + Math.cos(a) * 10, 452 + Math.sin(a) * 10], [76 + Math.cos(a) * 15, 452 + Math.sin(a) * 15]], 0.6, 1.3); }
       plant(g, T, px, 328, 590, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
+      // Danielle's front desk (sim.js PROPS 'front desk'): the counter, a stack of order slips, and the desk phone
+      // (she faces west, so the front with its band line is the west side)
+      box(216, 455, 237, 501, 6); seg([[220, 459], [220, 497]], 0.45);
+      rr(g, 223, 487, 10, 8, 1.5); L(0.55, 1); g.stroke();
+      phone(229, 466);
       break;
     }
     case 'pods': {
@@ -868,6 +876,12 @@ function hatShape(g, hat, t, OL) {
         for (let i = 0; i < 5; i++) c(fx + Math.cos(i * 1.257) * 2.6, fy + Math.sin(i * 1.257) * 2.6, 2.3, col, null);
         c(fx, fy, 1.6, '#fff6d8', null);
       }
+      break;
+    case 'tiara': // Danielle's: a silver arc over the front of the head, pearl points, a rose stone (never gold)
+      g.strokeStyle = OL; g.lineWidth = 3.6; g.beginPath(); g.arc(9, 0, 12, -1.15, 1.15); g.stroke();
+      g.strokeStyle = '#dfe3ee'; g.lineWidth = 2.2; g.beginPath(); g.arc(9, 0, 12, -1.15, 1.15); g.stroke();
+      for (const a of [-1, -0.5, 0.5, 1]) c(9 + Math.cos(a) * 12.5, Math.sin(a) * 12.5, 1.7, '#f7f2fb');
+      c(9 + 12.8, 0, 2.4, '#ff8fb0');
       break;
     case 'party':
       c(9, 0, 8.5, '#ff8fb8'); g.strokeStyle = '#fff1b0'; g.lineWidth = 1.6; g.beginPath(); g.arc(9, 0, 5.5, 0.4, 2.6); g.stroke(); g.beginPath(); g.arc(9, 0, 5.5, 3.6, 5.6); g.stroke();

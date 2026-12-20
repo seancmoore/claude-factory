@@ -181,11 +181,17 @@ function agentDef(h) {
   return a;
 }
 
+// Danielle, the front-desk prompt translator: when a saved hire with this id exists she is on call in every shift
+// (every factory, only-crew ones too, and Auto), and the Foreman is told to brief her first on non-trivial orders.
+const FRONT_DESK_ID = 'danielle';
+const frontDesk = (crew) => (crew && Array.isArray(crew.hires) ? crew.hires.find((h) => h.id === FRONT_DESK_ID) : null) || null;
+
 // --agents payload for Claude Code: { slug: { description, prompt, tools?, model? } }.
-// With no profile (Auto), every saved worker is on call.
+// With no profile (Auto), every saved worker is on call. The front desk (Danielle) is always on call.
 function agentsFor(profile, crew) {
   const out = {};
-  const ids = profile ? profile.crew : crew.hires.map((h) => h.id);
+  const ids = profile ? [...profile.crew] : crew.hires.map((h) => h.id);
+  if (frontDesk(crew) && !ids.includes(FRONT_DESK_ID)) ids.unshift(FRONT_DESK_ID);
   for (const id of ids) {
     const h = crew.hires.find((x) => x.id === id);
     if (h) out[h.id] = agentDef(h);
@@ -227,7 +233,7 @@ function foremanPrompt({ maxWorkers, profile, crew }) {
       lines.push('\nThis factory keeps a saved crew. Rehire them by passing their id as subagent_type when the work fits their specialty (you can hire the same one several times in parallel):');
       for (const h of hires) lines.push(line(h));
       lines.push(profile.onlyCrew
-        ? 'Only hire from this saved crew. Do not use the built-in worker types.'
+        ? `Only hire from this saved crew${frontDesk(crew) ? ' (and the front desk below)' : ''}. Do not use the built-in worker types.`
         : 'You may still use the built-in worker types (Explore, general-purpose) for anything the saved crew does not cover.');
     }
   } else if (crew && crew.hires.length) {
@@ -241,6 +247,13 @@ function foremanPrompt({ maxWorkers, profile, crew }) {
     }
     const loose = crew.hires.filter((h) => !onProfile.has(h.id));
     if (loose.length) { lines.push('\nOther saved workers:'); for (const h of loose) lines.push(line(h)); }
+  }
+  const fd = frontDesk(crew);
+  if (fd) {
+    const brief = profile
+      ? (profile.brief ? 'this factory\'s brief (the "About this factory" text above)' : 'a note that this factory has no brief')
+      : 'the brief of the factory the order belongs to (if any)';
+    lines.push(`\nFront desk: ${fd.name} (subagent_type "${fd.id}", ${fd.title || 'front desk prompt translator'}) turns the owner's words into a clear brief. For every new order or follow-up that is more than trivial, FIRST hire ${fd.id} in the foreground (run_in_background: false) with the owner's exact words plus ${brief}. Use her rewritten brief and her suggested sub-prompts to plan the job and to brief your workers. She is allowed in every factory, including factories that only use their own saved crew. Skip her for trivial one-liners you can answer directly.`);
   }
   lines.push(...savePromptLines());
   return lines.join('\n');
@@ -333,4 +346,4 @@ function applySave(crew, data, { maxMode = 'edits' } = {}) {
   return { crew: cleaned, hires: savedHires, factory };
 }
 
-module.exports = { MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, foremanPrompt, extractSaves, applySave };
+module.exports = { FRONT_DESK_ID, MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, foremanPrompt, extractSaves, applySave };

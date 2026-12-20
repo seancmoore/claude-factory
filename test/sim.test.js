@@ -154,7 +154,7 @@ simTest('a full station: the extra worker waits at their desk and takes the next
 });
 
 simTest('routes always end exactly on the target', ({ FloorSim, aisleRoute, roomLeg, standSpots, doorOf, SLOTS, ROOMS, UA, LA, KEEP }) => {
-  const spots = standSpots().filter((s) => s.kind !== 'foreman');
+  const spots = standSpots().filter((s) => s.kind !== 'foreman' && s.kind !== 'frontdesk');
   let checked = 0;
   for (const to of spots) {
     for (const from of spots) {
@@ -329,7 +329,7 @@ const rectOf = (p) => [{ x: p.x0, y: p.y0 }, { x: p.x1, y: p.y0 }, { x: p.x1, y:
 simTest('floor data: every standing footprint is clear of furniture in both views, of walls and of every other footprint', ({ standSpots, footprint, FOOT, CLEAR, PROPS, ROOMS, DESKS, DESK_PLACES, deskSpot, SLOTS, OVERFLOW, POOLS, BREAK_SPOTS }) => {
   assert.deepEqual(FOOT, { half: 30, front: 30, back: 26 });
   const spots = standSpots();
-  assert.equal(spots.length, 1 + Object.values(SLOTS).flat().length + Object.values(OVERFLOW).flat().length + POOLS.pickup.spots.length + POOLS.inbox.spots.length + BREAK_SPOTS.length + DESK_PLACES);
+  assert.equal(spots.length, 2 + Object.values(SLOTS).flat().length + Object.values(OVERFLOW).flat().length + POOLS.pickup.spots.length + POOLS.inbox.spots.length + BREAK_SPOTS.length + DESK_PLACES);
   // footprint(): a FOOT-sized rectangle turned to face where the worker looks.
   const f = footprint({ x: 100, y: 100, face: [200, 100] }); // facing east
   assert.deepEqual([Math.min(...f.map((p) => p.x)), Math.max(...f.map((p) => p.x)), Math.min(...f.map((p) => p.y)), Math.max(...f.map((p) => p.y))].map(Math.round), [100 - FOOT.back, 100 + FOOT.front, 100 - FOOT.half, 100 + FOOT.half]);
@@ -345,7 +345,10 @@ simTest('floor data: every standing footprint is clear of furniture in both view
       // The one allowance: a worker at a standing desk has their hands on it. scene3d.js puts the near edge of the
       // desk 27 px from the worker's centre, 3 px inside FOOT.front.
       const ownDesk = s.kind === 'desk' && s.desk < DESKS.length && p.name === 'desk' && Math.abs((p.x0 + p.x1) / 2 - s.x) < 1 && s.y - FOOT.front >= p.y1 - 6;
-      assert.ok(ownDesk, `${s.kind} spot ${s.x},${s.y} in ${s.room}: the footprint touches ${p.name} (${p.view})`);
+      // Danielle has her hands on the front desk the same way (its near edge 27 px in front of her, whichever way she faces).
+      const fd = (() => { const dx = Math.sign(s.face[0] - s.x), dy = Math.sign(s.face[1] - s.y); return dx < 0 ? s.x - p.x1 : dx > 0 ? p.x0 - s.x : dy > 0 ? p.y0 - s.y : s.y - p.y1; })();
+      const frontDesk = s.kind === 'frontdesk' && p.name === 'front desk' && fd >= FOOT.front - 6;
+      assert.ok(ownDesk || frontDesk, `${s.kind} spot ${s.x},${s.y} in ${s.room}: the footprint touches ${p.name} (${p.view})`);
     }
   }
   for (let a = 0; a < spots.length; a++) for (let b = a + 1; b < spots.length; b++) {
@@ -381,7 +384,7 @@ simTest('routes inside a room go around the furniture, never through a wall, and
   let legs = 0;
   const all = standSpots();
   for (const s of all) {
-    if (s.kind === 'foreman') continue;
+    if (s.kind === 'foreman' || s.kind === 'frontdesk') continue; // both stay put: nobody walks to their places
     const door = doorOf(s.room);
     // The worst case: every other spot in the room is taken. The way in and the way out still keep CLEAR + 2 from
     // each of them, so a full room never traps anyone or forces a squeeze.
@@ -681,7 +684,7 @@ function playDemo(mod, seed, prompt, dt = DT) {
     while (i < events.length && events[i].at <= tm) feedFloor(sim, events[i++].ev, names);
     sim.update(dt);
     out.closest = Math.min(out.closest, checkFloor(mod, sim, names, `${prompt || 'default'} demo seed ${seed} t=${tm.toFixed(2)}s`));
-    out.mostVisible = Math.max(out.mostVisible, sim.solids().length - 1);
+    out.mostVisible = Math.max(out.mostVisible, sim.solids().length - 2); // less the Foreman and Danielle
     walkStats(mod, sim, out);
     // When each tool starts: the worker turns to it (sets off, or begins on the spot), and when they are at the station.
     for (const w of sim.workers.values()) {
@@ -838,5 +841,94 @@ simTest('the default demo and the rush hour demo each show a worker on a break, 
     assert.ok(who.toolCount > 0 && who.gone, `the worker who took the break (${spotKey}) went on to do their job and clocked out`);
     assert.ok([...sim.workers.values()].every((w) => w.gone));
     assert.equal(sim.squeezes, 0);
+  }
+});
+
+simTest('Danielle: every order rings the front desk, and a danielle subagent works there instead of walking in', ({ FloorSim, FRONT_DESK, FRONT_DESK_TYPE, CALL_TIME, FOREMAN_SEAT, INBOX, standSpots }) => {
+  assert.equal(FRONT_DESK_TYPE, 'danielle');
+  assert.ok(standSpots().some((s) => s.kind === 'frontdesk' && s.x === FRONT_DESK.x && s.y === FRONT_DESK.y && s.room === 'lobby'));
+  const sim = new FloorSim(FROZEN);
+  assert.ok(sim.solids().some((s) => s.id === 'frontdesk' && s.standing), 'she counts as someone standing on the floor');
+  const d = sim.frontDesk;
+  assert.equal(d.call, null);
+  sim.prompt('find me a jacket');
+  step(sim, 1.3); // the order letter reaches the Foreman, then he phones the desk
+  assert.ok(d.call && !d.call.followUp, 'a new order rings the desk');
+  assert.match(d.bubble.text, /Rewriting/);
+  assert.ok(sim.handoffs.some((h) => h.kind === 'call' && h.from.x === FOREMAN_SEAT.x && h.to.x === FRONT_DESK.x));
+  step(sim, CALL_TIME + 0.2);
+  assert.equal(d.call, null, 'they hang up');
+  sim.prompt('and a hat', true);
+  step(sim, 1.3);
+  assert.ok(d.call && d.call.followUp, 'a follow-up rings it too');
+  // The danielle subagent: no walking worker, her tools show at the desk, her report flies from the desk to the inbox.
+  sim.spawn(worker('dn1', { type: 'danielle', name: 'Danielle', description: 'Rewrite the order' }));
+  assert.equal(sim.workers.size, 0, 'no separate worker walks in');
+  assert.equal(d.work, 'dn1');
+  sim.tool('dn1', { toolId: 't1', station: 'archive', summary: 'Reading the brief', name: 'Read' });
+  assert.equal(d.bubble.text, 'Reading the brief');
+  sim.text('dn1', 'Here is the brief');
+  const inbox = sim.inboxCount;
+  sim.done('dn1', 'completed');
+  sim.done('dn1', 'completed');
+  assert.equal(d.work, null);
+  assert.equal(sim.inboxCount, inbox + 1, 'one report, however often done arrives');
+  assert.ok(sim.handoffs.some((h) => h.kind === 'report' && h.from.x === FRONT_DESK.x && h.to.x === INBOX.x));
+  // Fast-forwards (rebuild, replay scrub) never ring the phone.
+  const quiet = new FloorSim(FROZEN);
+  quiet.instant = true;
+  quiet.prompt('x');
+  quiet.spawn(worker('dn2', { type: 'danielle' }));
+  quiet.settle();
+  assert.equal(quiet.frontDesk.call, null);
+  assert.equal(quiet.frontDesk.work, 'dn2', 'still working after a rebuild');
+  assert.equal(quiet.workers.size, 0);
+});
+
+simTest('Danielle hands one task card to every worker who walks in from the street, and none in a fast-forward', (mod) => {
+  const { FloorSim, FRONT_DESK, ROOMS, CARD_LEAD, CARD_HOLD } = mod;
+  for (const [prompt, seed] of [['rush hour', 1], ['', 2]]) {
+    const events = rushEvents(seed, prompt);
+    const sim = new FloorSim(FROZEN);
+    const names = new Map();
+    const seen = new Map(), cards = new Map(), arcs = new Set();
+    const before = new Map(); // worker id -> their walk in, as it was when the card was recorded
+    let i = 0;
+    for (let tm = 0; tm < events[events.length - 1].at + 45; tm += DT) {
+      while (i < events.length && events[i].at <= tm) feedFloor(sim, events[i++].ev, names);
+      sim.update(DT);
+      for (const w of sim.workers.values()) {
+        if (!seen.has(w.id) && w.state !== 'hidden') seen.set(w.id, { x: w.x, y: w.y });
+        if (w.walk && w.carded && !before.has(w.id)) before.set(w.id, w.walk);
+      }
+      for (const c of sim.frontDesk.cards) if (!cards.has(c.id)) cards.set(c.id, c);
+      for (const h of sim.handoffs) if (h.kind === 'card') arcs.add(h);
+    }
+    const label = `${prompt || 'default'} demo, seed ${seed}`;
+    // in from the street door (west of the lobby); sub-hires step in at a room door instead
+    const walkIns = [...seen].filter(([, p]) => p.x < ROOMS.lobby.x).map(([id]) => id);
+    assert.ok(walkIns.length >= 4, `${label}: workers walked in (${walkIns.length})`);
+    assert.deepEqual([...cards.keys()].sort(), walkIns.sort(), `${label}: one card per worker who walked in from the street, none for sub-hires`);
+    assert.equal(sim.frontDesk.cardCount, walkIns.length);
+    assert.equal(arcs.size, walkIns.length, `${label}: each card hops from her desk once`);
+    for (const h of arcs) assert.ok(h.from.x === FRONT_DESK.x && h.from.y === FRONT_DESK.y && h.dur === CARD_LEAD);
+    for (const [id, c] of cards) {
+      // the moment of closest approach on the committed walk in: a sample of it, nearer the desk than any other
+      const wk = before.get(id);
+      assert.ok(wk && c.at >= wk.t0 && c.at <= wk.t1 + 1e-9, `${label}: ${names.get(id)}'s card is handed during the walk in`);
+      const dd = (x, y) => Math.hypot(x - FRONT_DESK.x, y - FRONT_DESK.y);
+      for (let k = 0; k <= wk.n; k++) assert.ok(dd(c.x, c.y) <= dd(wk.xs[k], wk.ys[k]) + 1e-9);
+    }
+    assert.equal(sim.frontDesk.cards.length, 0, `${label}: spent cards are dropped (after ${CARD_HOLD} s)`);
+    assert.equal(sim.squeezes, 0);
+    // The same shift fast-forwarded (rebuild, replay scrub): no card is handed out, and settle() leaves none behind.
+    const quiet = new FloorSim(FROZEN);
+    quiet.instant = true;
+    for (const { ev } of events) feedFloor(quiet, ev, new Map());
+    quiet.settle();
+    quiet.instant = false;
+    assert.equal(quiet.frontDesk.cardCount, 0, `${label}: no cards while instant`);
+    assert.equal(quiet.frontDesk.cards.length, 0);
+    assert.ok(!quiet.handoffs.some((h) => h.kind === 'card'));
   }
 });

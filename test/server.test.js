@@ -180,6 +180,45 @@ test('saved crew validates, builds --agents and briefs the foreman', () => {
   assert.deepEqual(cleaned.profiles[0].crew, ['ok-one']);
 });
 
+test('Danielle (front desk) is on call in every factory and briefed first by the foreman', () => {
+  const base = crew.seedCrew();
+  // Without a danielle hire nothing changes.
+  const shop0 = base.profiles.find((p) => p.id === 'shopping');
+  assert.ok(!crew.agentsFor(shop0, base).danielle);
+  assert.doesNotMatch(crew.foremanPrompt({ maxWorkers: 0, profile: shop0, crew: base }), /Front desk/);
+  const c = crew.cleanCrew({
+    hires: [...base.hires, { id: 'danielle', name: 'Danielle', title: 'Front desk prompt translator', color: 'coral', hat: 'flower', tools: 'research', when: "Rewriting the owner's order into a clear brief." }],
+    profiles: base.profiles,
+  });
+  assert.equal(crew.FRONT_DESK_ID, 'danielle');
+  // (a) every factory profile, only-crew ones too, and Auto.
+  for (const p of c.profiles) {
+    assert.ok(!p.crew.includes('danielle'), 'she is not on the seed profiles');
+    const agents = crew.agentsFor(p, c);
+    assert.ok(agents.danielle, `danielle is on call in ${p.id}`);
+    assert.match(agents.danielle.prompt, /Danielle/);
+    for (const id of p.crew) assert.ok(agents[id], `${p.id} still has ${id}`);
+    assert.equal(Object.keys(agents).length, p.crew.length + 1, 'no one else is added');
+  }
+  assert.ok(crew.agentsFor(null, c).danielle);
+  assert.equal(Object.keys(crew.agentsFor(null, c)).length, c.hires.length, 'Auto lists her once');
+  const withHer = { ...c.profiles[0], crew: ['danielle'] };
+  assert.deepEqual(Object.keys(crew.agentsFor(withHer, c)), ['danielle'], 'listed once when already on the crew');
+  // (b) the foreman rule, for a profile, an only-crew profile and Auto.
+  const shop = c.profiles.find((p) => p.id === 'shopping');
+  assert.ok(shop.onlyCrew);
+  for (const profile of [shop, c.profiles.find((p) => p.id === 'code'), null]) {
+    const prompt = crew.foremanPrompt({ maxWorkers: 0, profile, crew: c });
+    assert.match(prompt, /Front desk: Danielle \(subagent_type "danielle"/);
+    assert.match(prompt, /FIRST hire danielle in the foreground/);
+    assert.match(prompt, /owner's exact words/);
+    assert.match(prompt, /including factories that only use their own saved crew/);
+    assert.match(prompt, /Skip her for trivial one-liners/);
+  }
+  assert.match(crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c }), /Only hire from this saved crew \(and the front desk below\)/);
+  assert.match(crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c }), /this factory's brief/);
+});
+
 test('the foreman can save reusable crews with a factory-save block', () => {
   const c = crew.seedCrew();
   const block = ['Saved it.', '```factory-save', JSON.stringify({

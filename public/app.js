@@ -1,4 +1,4 @@
-import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
+import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_TYPE, FRONT_DESK_LOOK } from './sim.js';
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint } from './portrait.js';
 import { md, esc } from './md.js';
@@ -646,7 +646,7 @@ function panelApply(tr, ev) {
       if (ev.hires && ev.hires.length) logSys(`Saved crew on call: ${ev.hires.map((id) => (S.crewSnap.find((c) => c.id === id) || { name: id }).name).join(', ')}`);
       S.foreman.orders++;
       S.toasted = false;
-      cue('order'); cue('whoosh');
+      cue('order'); cue('whoosh'); cue('ring');
       break;
     case 'job.message':
       endThinking();
@@ -658,7 +658,7 @@ function panelApply(tr, ev) {
       S.paused = null;
       S.foreman.orders++;
       S.toasted = false;
-      cue('order'); cue('whoosh');
+      cue('order'); cue('whoosh'); cue('ring');
       break;
     case 'job.status':
       if (S.meta) S.meta.status = ev.status;
@@ -1200,15 +1200,17 @@ function avSize(c) {
 function paintAvatars(root) {
   for (const c of root.querySelectorAll('canvas.av')) {
     const d = c.dataset;
-    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) });
+    paintPortrait(c, { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', dress: d.dress === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) });
   }
 }
 const FOREMAN_LOOK = 'data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"';
 const FOREMAN_MINI = `<canvas class="av fmini" ${FOREMAN_LOOK}></canvas>`;
 // A panel header's tinted backdrop: the worker's colour, pushed toward the panel tone (same tint as the hero card).
 function tintVars(morph) { const T = portraitTint(morph); return `--h-hi:${T.hi};--h-mid:${T.mid};--h-lo:${T.lo}`; }
-const hatOf = (w) => w.hat || HAT_OF_TYPE[w.type] || 'hardhat';
-const avAttrs = (w, status = w.status) => `data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"`;
+// Danielle (the front desk) always wears her tiara and dress, so her portraits match her model in the Lobby
+const isDesk = (w) => w.type === FRONT_DESK_TYPE;
+const hatOf = (w) => (isDesk(w) ? FRONT_DESK_LOOK.hat : w.hat || HAT_OF_TYPE[w.type] || 'hardhat');
+const avAttrs = (w, status = w.status) => `data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"${isDesk(w) ? ' data-dress="1"' : ''}`;
 const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
 
 function renderStatus() {
@@ -1953,7 +1955,7 @@ $('rpClose').onclick = () => exitReplay();
 // ---------- Hiring hall ----------
 const TOOLSET_LABEL = { read: 'Read files only', research: 'Research (read + web)', edit: 'Research + edit files', all: 'Everything the shift allows' };
 const MODEL_LABEL = { '': 'Same as shift', haiku: 'Haiku (fast, cheap)', sonnet: 'Sonnet', opus: 'Opus (smartest)' };
-const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', party: 'Party hat', none: 'No hat' };
+const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', tiara: 'Tiara', party: 'Party hat', none: 'No hat' };
 const TEMPLATES = [
   { name: 'Penny', title: 'Stingy shopper', color: 'gold', hat: 'visor', tools: 'research', when: 'Finding the lowest real price for something.', style: 'You are extremely frugal. Hunt for coupon codes, cashback, refurbished options and cheaper equivalents. Always report the out-the-door price with shipping and tax, and link the exact listing.' },
   { name: 'Clio', title: 'Fact checker', color: 'sky', hat: 'explorer', tools: 'research', when: 'Verifying claims, numbers and quotes against primary sources.', style: 'You verify everything against primary sources. Mark each claim as confirmed, disputed or unverifiable, with a link for each.' },

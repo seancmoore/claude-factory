@@ -6,7 +6,7 @@
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
 import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
-import { createAnim, animateWorker, animateForeman, dressCrew } from './axoanim.js';
+import { createAnim, animateWorker, animateForeman, animateFrontDesk, callEnv, cardCarry, dressCrew } from './axoanim.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import * as TX from './textures.js';
 import * as DE from './decor.js';
@@ -17,7 +17,8 @@ import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometr
 import * as FX from './fx.js';
 import {
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
-  PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix,
+  PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
+  CARD_LEAD,
 } from './sim.js';
 
 // Sibling modules of visual round 3 are read through guards (ST.buildEngine ? ... : fallback), so a missing export never
@@ -453,6 +454,7 @@ export class Scene3D {
     }
     this.sun.shadow.mapSize.setScalar(TIERS[this.quality].shadow || 1024);
     this.buildForeman();
+    this.buildFrontDeskClerk();
     this.buildArcs();
     this.buildOverlay();
     this.setupPost();
@@ -511,6 +513,7 @@ export class Scene3D {
   get time() { return this.sim.time; }
   get speed() { return this.sim.speed; }
   get foreman() { return this.sim.foreman; }
+  get frontDesk() { return this.sim.frontDesk; }
   get truck() { return this.sim.truck; }
   get stationLight() { return this.sim.stationLight; }
   get occupancy() { return this.sim.occupancy; }
@@ -983,6 +986,7 @@ export class Scene3D {
       this.officeScreens.push(scr);
     }
     this.model('office_lamp', 846, 178, { elev: top, rotY: 0.5 });
+    this.fmPhone = this.buildPhone(946, 207, top, -0.35);
     this.model('office_pouf', FOREMAN_POS.x, FOREMAN_POS.y + FOREMAN_DY);
     this.model('office_printer', 668, 128);
     this.model('office_chute', 1132, 128);
@@ -1037,10 +1041,63 @@ export class Scene3D {
     this.model('lobby_coatrack', 76, 452);
     this.model('lobby_umbrella', 172, 594);
     this.model('lobby_snake', r.x + r.w - 26, 492);
+    this.buildFrontDesk();
     const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[1] + 4, 0.04);
     this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
+  }
+
+  // Danielle's front desk (the 'front desk' row in sim.js PROPS): a rounded reception counter in the warm furniture
+  // tones with a lighter wood top, a soft rose band on its front, a desk phone, a little plant and a stack of order
+  // slips. Everything stays inside the PROPS footprint; she stands behind it (buildFrontDeskClerk). The counter runs
+  // across her facing (FRONT_DESK.face): its front, with the rose band, faces away from her, toward the street door.
+  buildFrontDesk() {
+    const p = PROPS.find((q) => q.name === 'front desk');
+    if (!p) return;
+    const cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2, w = (p.x1 - p.x0) * S, d = (p.y1 - p.y0) * S;
+    const top = FLOOR_Y + 0.3;
+    const fx = Math.sign(FRONT_DESK.face[0] - FRONT_DESK.x), fy = Math.sign(FRONT_DESK.face[1] - FRONT_DESK.y);
+    const side = fx !== 0; // she faces along x: the counter is long in y
+    const len = side ? p.y1 - p.y0 : p.x1 - p.x0;
+    // floor px of a point u along the counter (from its middle) and v in from the front edge
+    const at = (u, v) => (side ? [fx < 0 ? p.x0 + v : p.x1 - v, cy + fx * u] : [cx + fy * u, fy > 0 ? p.y1 - v : p.y0 + v]);
+    const rot = side ? Math.PI / 2 : 0;
+    this.B(w - 0.03, 0.29, d - 0.04, this.tm('furniture'), ...at(0, (side ? p.x1 - p.x0 : p.y1 - p.y0) / 2 - 1), FLOOR_Y, { r: 0.05 });
+    this.B(w, 0.026, d, this.tm('wood'), cx, cy, top - 0.012, { r: 0.06 });
+    const L = len * S;
+    this.B(L - 0.06, 0.035, 0.008, mat('#d98fa6', { rough: 0.7 }), ...at(0, 2.2), FLOOR_Y + 0.17, { sharp: true, cast: false, rotY: rot });
+    this.B(L - 0.2, 0.012, 0.008, mat('#f1e7d6', { rough: 0.8 }), ...at(0, 2.2), FLOOR_Y + 0.105, { sharp: true, cast: false, rotY: rot });
+    // order slips (cream, one peach) and a small succulent at one end, the phone at the other
+    const back = (side ? p.x1 - p.x0 : p.y1 - p.y0) / 2 + 2; // a little behind the middle of the top, toward her
+    this.B(0.07, 0.012, 0.05, mat('#f6f2ea'), ...at(-len / 2 + 12, back), top + 0.012, { cast: false, rotY: rot + 0.2 });
+    this.B(0.065, 0.006, 0.045, mat('#f3c9a8'), ...at(-len / 2 + 12, back), top + 0.024, { cast: false, rotY: rot - 0.1 });
+    this.C(0.022, 0.035, mat('#c98f6a', { rough: 0.9 }), ...at(-len / 2 + 24, back - 5), top + 0.012);
+    this.C(0.026, 0.03, mat('#7fae84', { rough: 0.9 }), ...at(-len / 2 + 24, back - 5), top + 0.045, { geo: G.sphere });
+    // the phone turned toward her (its handset sits on the side nearest her)
+    this.deskPhone = this.buildPhone(...at(len / 2 - 9, back - 1), top + 0.012, Math.atan2(-fx, -fy) - Math.PI + 0.35);
+  }
+  // A desk phone: a rounded base and a handset in its cradle. The cradle handset is hidden while its owner holds the
+  // phone (the handset in the mitten is setCarry 'phone'), so it is not merged into the static meshes.
+  buildPhone(xpx, ypx, elev, rotY = 0) {
+    const base = this.B(0.1, 0.035, 0.08, mat('#3a3550', { rough: 0.55 }), xpx, ypx, elev, { rotY, r: 0.02 });
+    this.B(0.06, 0.004, 0.04, mat('#cfd6ee', { emissive: '#8fb3ff', ei: 0.25 }), xpx, ypx + 1.5, elev + 0.035, { rotY, sharp: true, cast: false });
+    const handset = this.B(0.12, 0.024, 0.03, mat('#f1e7d6', { rough: 0.6 }), xpx, ypx - 2.2, elev + 0.036, { rotY });
+    handset.userData.dyn = true;
+    return { base, handset };
+  }
+  // Danielle herself: always at the front desk, like the Foreman in his office. Her look is FRONT_DESK_LOOK.
+  buildFrontDeskClerk() {
+    const L = FRONT_DESK_LOOK;
+    const parts = buildAxo(L.morph, L.hat, { vest: L.vest, dress: L.dress, accent: (MORPHS[L.morph] || MORPHS.sky).ui });
+    parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
+    dressCrew(parts, THREE);
+    parts.root.position.set(X(FRONT_DESK.x), 0.05, Z(FRONT_DESK.y));
+    parts.root.rotation.y = Math.atan2(FRONT_DESK.face[0] - FRONT_DESK.x, FRONT_DESK.face[1] - FRONT_DESK.y);
+    parts.ring.visible = false;
+    this.floor.add(parts.root);
+    this.deskParts = parts;
+    this.deskAnim = createAnim('danielle', parts);
   }
 
   // Crew Desks: six matching desks, each with a monitor (its code screen sits in the model's bezel), keyboard, mug,
@@ -1159,6 +1216,7 @@ export class Scene3D {
     // rug, desk, monitors, chair
     this.B(3.4, 0.008, 1.7, this.rugMat('#7a4f5c'), 900, 190, 0.07, { r: 0.4, cast: false });
     this.B(2.5, 0.06, 0.62, this.tm('wood'), 900, 192, 0.5, { r: 0.12 });
+    this.fmPhone = this.buildPhone(946, 207, 0.56, -0.35);
     this.B(2.4, 0.46, 0.08, this.tm('furniture'), 900, 220, 0.05);
     this.officeScreens = [];
     // two screens splayed out to the sides and a low console in the middle, so the foreman's face is never hidden
@@ -1353,6 +1411,7 @@ export class Scene3D {
     for (const ox of [-0.45, 0.45]) this.B(0.06, 0.22, 0.18, this.tm('furniture'), 255 + ox * 100, r.y + r.h - 17, 0.05);
     this.plant(r.x + r.w - 26, 492, 0.9);
     this.plant(r.x + 26, r.y + 22, 0.8);
+    this.buildFrontDesk();
     const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[1] + 4, 0.04);
@@ -1727,10 +1786,11 @@ export class Scene3D {
     for (const h of this.handoffs || []) {
       if (h.seen3d) continue;
       h.seen3d = true;
+      if (h.kind === 'card') continue; // Danielle's task card is handed over in her hand (renderFrontDesk), no arc
       const fx0 = X(h.from.x), fz0 = Z(h.from.y), tx = X(h.to.x), tz = Z(h.to.y);
       // a report leaves from the sender's hands, a step toward the inbox so it never passes through their head, and
       // lands on top of the inbox pile; a sub-hire ticket hops from above one head to above the other
-      const hire = h.kind === 'hire';
+      const hire = h.kind === 'hire' || h.kind === 'call'; // a phone call hops head to head like a hiring ticket
       let fx = fx0, fz = fz0;
       const d0 = Math.max(0.05, Math.hypot(tx - fx0, tz - fz0));
       if (!hire) { const step = Math.min(0.22, d0 * 0.4); fx += ((tx - fx0) / d0) * step; fz += ((tz - fz0) / d0) * step; }
@@ -1777,6 +1837,8 @@ export class Scene3D {
     }
     this.foremanTag = this.mkTag('Foreman', '#e2bd6a', true);
     this.foremanBubble = this.mkBubble();
+    this.deskTag = this.mkTag(FRONT_DESK_LOOK.name, (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui, false);
+    this.deskBubble = this.mkBubble();
     // one chip per closed building: status dot, name, what it is doing, and how many are on its floor
     this.shellEls = LOTS.map((_, i) => {
       const el = document.createElement('div');
@@ -2905,6 +2967,7 @@ export class Scene3D {
     this.renderArcs(rawDt * this.speed);
     this.renderWorkers();
     this.renderForeman();
+    this.renderFrontDesk();
   }
 
   renderCapsules() {
@@ -2951,7 +3014,10 @@ export class Scene3D {
       if (!v.anim) v.anim = createAnim(w.id, P);
       P.root.position.set(X(w.x), 0.05, Z(w.y));
       P.root.rotation.y = w.face;
-      setCarry(P, w.carry);
+      // Danielle's task card rides their hand for a moment after she hands it over (sim.frontDesk.cards)
+      const card = this.cardOf(w.id);
+      v.anim.cardAt = card ? card.at : null;
+      setCarry(P, cardCarry(w.carry, v.anim.cardAt, t));
       animateWorker(P, v.anim, w, t, dt, k);
       // a display-only turn on the spot (axoanim's reading turn in the Archive); the sim heading is untouched
       if (v.anim.turn) P.root.rotation.y = w.face + v.anim.turn;
@@ -3034,10 +3100,46 @@ export class Scene3D {
     if (this.fmReport) { this.fmReport = false; report = true; }
     A.sim = sim; A.inbox = n;
     P.root.scale.setScalar(1.55);
-    animateForeman(P, A, f, t, dt, report);
+    const phone = callEnv(this.frontDesk.call, t);
+    animateForeman(P, A, f, t, dt, report, phone);
+    setCarry(P, phone > 0.3 ? 'phone' : null);
+    if (this.fmPhone) this.fmPhone.handset.visible = phone <= 0.3;
     const sel = this.selected === 'foreman' || this.hover === 'foreman';
     P.ring.visible = sel;
     if (sel) P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
+  }
+
+  // Danielle at the front desk (axoanim animateFrontDesk): idle life, typing while she works as a danielle subagent,
+  // and the phone call about each new order (the handset leaves its cradle for her mitten).
+  renderFrontDesk() {
+    const P = this.deskParts, A = this.deskAnim;
+    if (!P) return;
+    const t = this.time, dt = A.lastT == null ? 0 : Math.max(0, Math.min(0.1, t - A.lastT));
+    A.lastT = t;
+    const d = this.frontDesk, phone = callEnv(d.call, t);
+    // the task card she is handing out now (sim.frontDesk.cards): the earliest one still in her hand or just handed
+    let card = null;
+    for (const c of d.cards) if (t >= c.at - CARD_LEAD && t <= c.at + 0.6 && (!card || c.at < card.at)) card = c;
+    let yaw = 0;
+    if (card) {
+      // turn toward the worker (where they stand now), relative to the way her desk faces
+      const w = this.workers.get(card.id), wx = w ? w.x : card.x, wy = w ? w.y : card.y;
+      yaw = Math.atan2(wx - FRONT_DESK.x, wy - FRONT_DESK.y) - Math.atan2(FRONT_DESK.face[0] - FRONT_DESK.x, FRONT_DESK.face[1] - FRONT_DESK.y);
+      // the hand-off itself: a few soft sparkles at the worker's hands
+      if (t >= card.at && A.cardDone !== card) {
+        A.cardDone = card;
+        if (this.active && this.sparks && FX.sparkles) FX.sparkles(this.sparks, X(wx), 0.5, Z(wy), 5, '#f3c9d6', 0.16, 0.45);
+      }
+    }
+    animateFrontDesk(P, A, d, t, dt, phone, card, yaw);
+    P.root.scale.setScalar(this.charScale || 1);
+    setCarry(P, phone > 0.3 ? 'phone' : card && t < card.at ? 'card' : null);
+    if (this.deskPhone) this.deskPhone.handset.visible = phone <= 0.3;
+  }
+  // The task card being handed to worker id, or null (a handful at most, so a plain scan).
+  cardOf(id) {
+    for (const c of this.frontDesk.cards) if (c.id === id) return c;
+    return null;
   }
 
   // A few dust motes drifting under the room lamps while no shift runs (fx.js dustMote; Low tier: none). They are
@@ -3265,6 +3367,8 @@ export class Scene3D {
     for (const L of Object.values(this.labelEls)) L.el.style.display = 'none';
     this.foremanTag.style.display = 'none';
     this.paintBubble(this.foremanBubble, null);
+    this.deskTag.style.display = 'none';
+    this.paintBubble(this.deskBubble, null);
     for (const v of this.vis.values()) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
     for (const el of this.mergeEls.values()) el.remove();
     this.mergeEls.clear();
@@ -3338,6 +3442,19 @@ export class Scene3D {
     const fh = this.proj(X(FOREMAN_POS.x), FOREMAN_Y + 0.75 * fk, Z(FOREMAN_POS.y + FOREMAN_DY));
     if (fh && this.foreman.bubble) this.bubbleItem(this.foremanBubble, this.foreman.bubble, fh, '#e2bd6a', true, 8e6, bs, false);
     else this.paintBubble(this.foremanBubble, null);
+    // Danielle at the front desk: a name tag in front of the counter, her bubble over her head (it counts toward
+    // BUBBLE_MAX like the Foreman's)
+    const dk = this.charScale || 1, desk = this.frontDesk, dCol = (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui;
+    const dp = this.proj(X(FRONT_DESK.x), 0, Z(FRONT_DESK.y + 52));
+    if (dp) {
+      if (this.deskTag.style.display) this.deskTag.style.display = '';
+      const [w, h] = this.elSize(this.deskTag);
+      this.ovItem(this.deskTag, Math.round(dp[0] - (w * tagScale) / 2), Math.round(dp[1]), w, h, tagScale, 3.5e6, OFF_DOWN, { lead: [dp[0], dp[1]] });
+    } else setOp(this.deskTag, 0);
+    const dh = this.proj(X(FRONT_DESK.x), 0.78 * dk, Z(FRONT_DESK.y));
+    const dBub = dh && desk.bubble;
+    if (dBub) { if (!desk.bubble.since) desk.bubble.since = t; this.bubbleItem(this.deskBubble, desk.bubble, dh, dCol, false, 7.5e6, bs, false); }
+    else this.paintBubble(this.deskBubble, null);
     // workers: a name tag each (a walker's tag gives way to the room labels it passes, so labels do not blink); one
     // bubble each (their latest line). Three or more in one room saying the same
     // thing share one bubble with their initials and a count.
@@ -3387,7 +3504,7 @@ export class Scene3D {
       units.push({ text, crowd, sel: crowd.some((c) => c.sel), err: false, since: since + (prev && prev.lshown ? BUBBLE_KEEP : 0), gk });
     }
     units.sort((x, y) => (y.sel - x.sel) || (y.err - x.err) || (y.since - x.since));
-    let room = BUBBLE_MAX - (fh && this.foreman.bubble ? 1 : 0);
+    let room = BUBBLE_MAX - (fh && this.foreman.bubble ? 1 : 0) - (dBub ? 1 : 0);
     const seen = new Set();
     for (const u of units) {
       const show = room > 0;
