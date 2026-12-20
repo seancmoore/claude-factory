@@ -787,11 +787,14 @@ Lobby and a subagent the Foreman briefs first, in every install, with nothing in
   Settings): two cards with a banner portrait (bare, panel-header recipe `.staff-dh`), name field (saves on change /
   Enter, Esc reverts), colour swatches and hat chips (save on click), "Reset to default" and a note that their
   instructions are built in. Every change saves right away, like Settings.
-- Sim (`public/sim.js`): `FRONT_DESK` { x 278, y 462, facing south } is her stand spot (kind `frontdesk` in
-  `standSpots()`; `blockers()`, `timelines()` and `solids()` include her, so walkers keep `CLEAR` from her; tests that
-  count visible crew subtract 2 now). PROPS row `['lobby', 'both', 'front desk', 264, 489, 310, 510]` (her hands rest
-  on it like a pods desk; the footprint test allows that). To fit it the break spots moved: lobby-a (248, 554),
-  lobby-b (316, 549). `FRONT_DESK_LOOK` (see above), `FRONT_DESK_TYPE`, `CALL_TIME` 2.6 s.
+- Sim (`public/sim.js`): `FRONT_DESK` { x 205, y 536, face [55, 536] }: mid-Lobby, facing west toward the street door
+  (`LOBBY_GATE`), so every new hire walks in toward her. It is her stand spot (kind `frontdesk` in `standSpots()`;
+  `blockers()`, `timelines()` and `solids()` include her, so walkers keep `CLEAR` from her; tests that count visible
+  crew subtract 2). PROPS row `['lobby', 'both', 'front desk', 157, 513, 178, 559]`, the counter on her west side
+  (her hands rest on it like a pods desk; the footprint test allows that). To fit her: the ticket pool (`POOLS.pickup`)
+  has a second spot at the kiosk's east side (182, 474, facing west, reached round its north); break spot lobby-a moved
+  to the Archive (key `archive`, 240, 300), lobby-b is now key `lobby` (316, 549); coat rack 314,480,338,504 (2D row
+  311,477,341,507), snake plant 316,578,340,602. `FRONT_DESK_LOOK` (see above), `FRONT_DESK_TYPE`, `CALL_TIME` 2.6 s.
   `sim.frontDesk` = { bubble, call: { at, dur, followUp }, work, typingUntil, ids, finished }.
 - The call: `prompt()` (app.js feeds it for `job.created` and every non-auto `job.message`) runs `ringFrontDesk()` when
   the order letter reaches the Foreman: `frontDesk.call`, her bubble ("Rewriting it..." / "Updating the brief..."), a

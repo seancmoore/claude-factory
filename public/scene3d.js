@@ -1038,9 +1038,9 @@ export class Scene3D {
     this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(cx), FLOOR_Y + 0.76, Z(445) + 0.047, [0.008, 0.1, 0.004]);
     this.anim.clockHand.userData.dyn = true;
     this.model('lobby_bench', 255, r.y + r.h - 17);
-    this.model('lobby_coatrack', 76, 452);
+    this.model('lobby_coatrack', 326, 492); // east wall: the north-west corner is the way round the kiosk
     this.model('lobby_umbrella', 172, 594);
-    this.model('lobby_snake', r.x + r.w - 26, 492);
+    this.model('lobby_snake', 328, 590); // south-east corner
     this.buildFrontDesk();
     const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
@@ -1410,8 +1410,8 @@ export class Scene3D {
     // bench against the south wall + plants + door frame
     this.B(1.1, 0.06, 0.2, this.tm('wood'), 255, r.y + r.h - 17, 0.26, { r: 0.06 });
     for (const ox of [-0.45, 0.45]) this.B(0.06, 0.22, 0.18, this.tm('furniture'), 255 + ox * 100, r.y + r.h - 17, 0.05);
-    this.plant(r.x + r.w - 26, 492, 0.9);
-    this.plant(r.x + 26, r.y + 22, 0.8);
+    this.plant(328, 590, 0.9);
+    this.plant(326, 492, 0.8); // inside the 'coat rack' rows
     this.buildFrontDesk();
     const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);

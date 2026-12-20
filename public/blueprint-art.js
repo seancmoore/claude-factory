@@ -570,13 +570,13 @@ function furniture(g, T, px, key, night) {
       box(101, 470, 149, 496, 6); seg([[111, 489], [139, 489]], 0.6, 1.4); label('Tickets', 125, 461);
       circ(322, 458, 12, 0.85); seg([[322, 458], [322, 450]], 0.8, 1.3); seg([[322, 458], [328, 461]], 0.8, 1.3);
       box(198, 580, 312, 600, 5); for (let x = 212; x < 300; x += 14) seg([[x, 583], [x, 597]], 0.4);
-      circ(76, 452, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[76 + Math.cos(a) * 10, 452 + Math.sin(a) * 10], [76 + Math.cos(a) * 15, 452 + Math.sin(a) * 15]], 0.6, 1.3); }
+      circ(326, 492, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[326 + Math.cos(a) * 10, 492 + Math.sin(a) * 10], [326 + Math.cos(a) * 15, 492 + Math.sin(a) * 15]], 0.6, 1.3); }
       plant(g, T, px, 328, 590, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
       // The Secretary's front desk (sim.js PROPS 'front desk'): the counter, a stack of order slips, and the desk phone
       // (she faces west, so the front with its band line is the west side)
-      box(216, 455, 237, 501, 6); seg([[220, 459], [220, 497]], 0.45);
-      rr(g, 223, 487, 10, 8, 1.5); L(0.55, 1); g.stroke();
-      phone(229, 466);
+      box(157, 513, 178, 559, 6); seg([[161, 517], [161, 555]], 0.45);
+      rr(g, 164, 545, 10, 8, 1.5); L(0.55, 1); g.stroke();
+      phone(170, 524);
       break;
     }
     case 'pods': {

@@ -1218,7 +1218,7 @@ function tintVars(morph) { const T = portraitTint(morph); return `--h-hi:${T.hi}
 // portraits match her model in the Lobby
 const isDesk = (w) => isFrontDeskType(w.type);
 const hatOf = (w) => (isDesk(w) ? FRONT_DESK_LOOK.hat : w.hat || HAT_OF_TYPE[w.type] || 'hardhat');
-const avAttrs = (w, status = w.status) => `data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"${isDesk(w) ? ' data-dress="1"' : ''}`;
+const avAttrs = (w, status = w.status) => `data-morph="${esc(isDesk(w) ? FRONT_DESK_LOOK.morph : w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"${isDesk(w) ? ' data-dress="1"' : ''}`;
 const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
 
 function renderStatus() {
