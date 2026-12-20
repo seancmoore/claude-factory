@@ -5,6 +5,9 @@ const { Normalizer, stationFor, summarize } = require('../server/normalize');
 const { buildTimeline, SCENARIOS } = require('../server/demo');
 const { parseReset, isLimitMessage } = require('../server/limits');
 const crew = require('../server/crew');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 function run(timeline) {
   const n = new Normalizer();
@@ -181,8 +184,15 @@ test('saved crew validates, builds --agents and briefs the foreman', () => {
 });
 
 test('Danielle (front desk) is on call in every factory and briefed first by the foreman', () => {
-  const base = crew.seedCrew();
-  // Without a danielle hire nothing changes.
+  // She is a staple like the Foreman: the seed crew and any loaded crew without her get the default hire.
+  const seeded = crew.seedCrew();
+  assert.equal(seeded.hires.filter((h) => h.id === 'danielle').length, 1, 'the seed crew has her once');
+  assert.equal(seeded.hires.find((h) => h.id === 'danielle').hat, 'tiara');
+  const tmp = path.join(os.tmpdir(), `cf-crew-${process.pid}-${Date.now()}.json`);
+  fs.writeFileSync(tmp, JSON.stringify({ hires: [], profiles: [] }));
+  try { assert.ok(crew.loadCrew(tmp, () => {}).hires.some((h) => h.id === 'danielle'), 'a loaded crew without her gets her'); } finally { fs.rmSync(tmp, { force: true }); }
+  // Without a danielle hire (a crew that never went through seed/load) nothing changes.
+  const base = crew.cleanCrew({ active: 'general', hires: crew.SEED_HIRES, profiles: crew.SEED_PROFILES });
   const shop0 = base.profiles.find((p) => p.id === 'shopping');
   assert.ok(!crew.agentsFor(shop0, base).danielle);
   assert.doesNotMatch(crew.foremanPrompt({ maxWorkers: 0, profile: shop0, crew: base }), /Front desk/);

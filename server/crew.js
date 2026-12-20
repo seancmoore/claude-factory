@@ -8,7 +8,7 @@ const fs = require('fs');
 
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 const MORPHS = ['pink', 'blue', 'gold', 'wild', 'lavender', 'melanoid', 'mint', 'peach', 'copper', 'snow', 'coral', 'sky'];
-const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'bucket', 'flower', 'party', 'none'];
+const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'bucket', 'flower', 'party', 'tiara', 'none'];
 const TOOLSETS = {
   read: ['Read', 'Glob', 'Grep'],
   research: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite'],
@@ -145,7 +145,7 @@ function cleanCrew(doc, { lenient = false, dropped = [] } = {}) {
 }
 
 function seedCrew() {
-  return cleanCrew({ active: 'general', hires: SEED_HIRES, profiles: SEED_PROFILES });
+  return withFrontDesk(cleanCrew({ active: 'general', hires: SEED_HIRES, profiles: SEED_PROFILES }));
 }
 
 // Never lose the user's crew file: a BOM is ignored, bad entries are skipped (not the whole roster), and a file
@@ -164,7 +164,7 @@ function loadCrew(file, log = (msg) => console.warn('[crew] ' + msg)) {
   const dropped = [];
   const crew = cleanCrew(doc, { lenient: true, dropped });
   if (dropped.length) keep(`skipped ${dropped.length} bad entr${dropped.length === 1 ? 'y' : 'ies'}: ${dropped.join('; ')}`);
-  return crew;
+  return withFrontDesk(crew);
 }
 
 function agentDef(h) {
@@ -185,6 +185,16 @@ function agentDef(h) {
 // (every factory, only-crew ones too, and Auto), and the Foreman is told to brief her first on non-trivial orders.
 const FRONT_DESK_ID = 'danielle';
 const frontDesk = (crew) => (crew && Array.isArray(crew.hires) ? crew.hires.find((h) => h.id === FRONT_DESK_ID) : null) || null;
+// She is a staple of every crew, like the Foreman: a crew without her gets this default hire (the owner may edit it).
+const FRONT_DESK_HIRE = {
+  id: FRONT_DESK_ID, name: 'Danielle', title: 'Front desk prompt translator', color: 'sky', hat: 'tiara', model: '', tools: 'read',
+  when: "First, for every non-trivial order or follow-up in any factory: send her the owner's exact words plus the factory brief and she returns a clean brief with corrected terminology, must-haves, open questions and ready-to-send worker prompts. Skip her for trivial one-liners.",
+  style: "You are Danielle at the front desk. Answer in one fast message with no research. Rewrite the owner's order as a clean brief: goal, must-haves, corrected terminology, your assumptions (marked), flags and contradictions, and done-when items, then ready-to-send prompts for the workers the factory allows. Keep every one of the owner's requirements and names; never drop or invent one. Fix typos silently. Trivial orders get one line: PASS-THROUGH: <cleaned order>.",
+};
+function withFrontDesk(crew) {
+  if (crew && Array.isArray(crew.hires) && !frontDesk(crew)) crew.hires.push({ ...FRONT_DESK_HIRE });
+  return crew;
+}
 
 // --agents payload for Claude Code: { slug: { description, prompt, tools?, model? } }.
 // With no profile (Auto), every saved worker is on call. The front desk (Danielle) is always on call.
