@@ -601,7 +601,7 @@ imports from app.js (they read `window.factory` and click existing controls):
   Units are floor px (1 px = 1 cm) and `px` is one device pixel in them. If furniture moves in `furniture()`, keep
   it inside its `PROPS` row in sim.js (or change the row; npm test then checks the spots).
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
-  `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Settings), replay.
+  `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Staff / Settings), replay.
   - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;
     `tr.b` is -1 while it waits). Every event goes through `deliver(tr, ev)`: `note()` (identity, status; always),
     `feed()` (that building's sim in both scenes; background shifts too; no-op when `b` < 0), `panelApply()` (log,
@@ -1238,3 +1238,88 @@ WS4 (truthful counts, a rush hour that stays busy, UI finish, docs):
 - Numbers (1600 x 1000, headless, contended iGPU, indicative): rush hour 01 shot 168 draws / 202k triangles; block
   view 69 draws / 199k; 0 console errors on both tours and the standard tour (the lab page timed out loading once on a
   busy machine).
+
+## The Secretary: built-in front desk, and the Staff tab (2026-12-18, built in 2026-12-19)
+The Secretary, the front-desk prompt translator, is a built-in staple like the Foreman: a permanent character in the
+Lobby and a subagent the Foreman briefs first, in every install, with nothing in crew.json. (She started on
+2026-12-18 as a saved hire with id `danielle`; that id is now reserved.)
+- Server (`server/front-desk.js`): `FRONT_DESK_ID = 'secretary'` (stable subagent_type), a fixed general `PROMPT`
+  where only `{{NAME}}` (her display name) is swapped in, `frontDeskAgent({ name, roster, notes })` (tools Read, Glob,
+  Grep; roster = the saved workers on call this shift), `readNotes(dataDir)`: the owner's private house notes from
+  `<FACTORY_DATA>/front-desk.md` (BOM stripped, capped at 24k chars, data/ is gitignored), appended last under
+  "OWNER'S HOUSE NOTES". Never put personal names or local paths in the shipped prompt (a test checks).
+- `server/crew.js`: `agentsFor(profile, crew, { staff, notes })` always puts `secretary` first (every profile,
+  only-crew ones too, Auto, an empty crew). `foremanPrompt({ ..., staff })` always adds the "Front desk" rule (first
+  hire `secretary` in the foreground with the owner's exact words plus the factory brief; skip her for trivial
+  one-liners) using her display name; an only-crew factory's line names the front desk as the exception; a renamed
+  Foreman gets " Your name is X." after the first sentence. `RESERVED_IDS` = secretary, danielle: `cleanHire` refuses
+  them, so a factory-save cannot make one and an old crew.json with a `danielle` hire loads without it (lenient load,
+  the file kept as `crew.json.bad-<ts>`).
+- Staff settings (`server/staff.js`): data/config.json `staff` = { foreman: { name, morph, hat }, secretary: { name,
+  morph, hat } }. Defaults: Foreman gold + crown, Secretary sky + tiara (her rose dress is fixed, no outfit choice).
+  `normalizeStaff` (lenient, on load), `applyStaffPatch` (strict): name 1..24 chars plain text (no control chars,
+  angle/curly/square brackets, backticks, double quotes, backslashes), morph in MORPHS, hat in `STAFF_HATS` (the saved-crew hats + tiara + crown); any other field
+  (prompt, instructions, style...) is a 400 "their instructions are built in". API: `GET /api/staff` ->
+  { staff, defaults }; `PUT /api/staff` { foreman?: {name?, morph?, hat?} | null, secretary?: ... } (null = back to
+  the default) -> { staff }, broadcast `{ type: 'staff', staff }`. `/api/state` carries `staff`, `staffDefaults`
+  and `options.staffHats`.
+- Client: `sim.js` `STAFF_DEFAULTS`, live `STAFF`, `setStaff(s)` (returns which of the two changed) and
+  `FRONT_DESK_LOOK` (live: morph, hat, name follow `STAFF.secretary`; `FRONT_DESK_DEFAULT_LOOK` is the frozen
+  default). `FRONT_DESK_TYPE = 'secretary'`; `isFrontDeskType()` also accepts `danielle` so old shifts replay at the
+  desk. `sim.frontDesk.name` is a getter on `STAFF.secretary.name`. app.js `applyStaff()` (boot and the `staff`
+  broadcast) updates desk idents/workers, every `canvas.av[data-fm]` / `[data-dress]` (not `.staff-prev`), `.fm-name`
+  labels, the session label, then `views.call('setStaff', changed)`: scene3d rebuilds the Foreman / clerk model and
+  renames their tags; scene2d reads `STAFF` every frame (nameplate stamps keyed by name, `fitText()` shrinks or clips
+  long names). Names shown as a character name (Main terminal, panels, tooltips, transcripts, files changed,
+  problems via `window.factory.staff`) use the staff name; role labels ("Foreman's Office", "Main agent", "Front desk")
+  stay.
+- Hiring hall, Staff tab (`renderStaffTab`, `staffCard`, `bindStaffCard`; tabs Factories / Saved crew / Staff /
+  Settings): two cards with a banner portrait (bare, panel-header recipe `.staff-dh`), name field (saves on change /
+  Enter, Esc reverts), colour swatches and hat chips (save on click), "Reset to default" and a note that their
+  instructions are built in. Every change saves right away, like Settings.
+- Sim (`public/sim.js`): `FRONT_DESK` { x 205, y 536, face [55, 536] }: mid-Lobby, facing west toward the street door
+  (`LOBBY_GATE`), so every new hire walks in toward her. It is her stand spot (kind `frontdesk` in `standSpots()`;
+  `blockers()`, `timelines()` and `solids()` include her, so walkers keep `CLEAR` from her; tests that count visible
+  crew subtract 2). PROPS row `['lobby', 'both', 'front desk', 157, 513, 178, 559]`, the counter on her west side
+  (her hands rest on it like a pods desk; the footprint test allows that). To fit her: the ticket pool (`POOLS.pickup`)
+  has a second spot at the kiosk's east side (182, 474, facing west, reached round its north); break spot lobby-a moved
+  to the Archive (key `archive`, 240, 300), lobby-b is now key `lobby` (316, 549); coat rack 314,480,338,504 (2D row
+  311,477,341,507), snake plant 316,578,340,602. `FRONT_DESK_LOOK` (see above), `FRONT_DESK_TYPE`, `CALL_TIME` 2.6 s.
+  `sim.frontDesk` = { bubble, call: { at, dur, followUp }, work, typingUntil, ids, finished }.
+- The call: `prompt()` (app.js feeds it for `job.created` and every non-auto `job.message`) runs `ringFrontDesk()` when
+  the order letter reaches the Foreman: `frontDesk.call`, her bubble ("Rewriting it..." / "Updating the brief..."), a
+  `call` hand-off arc Foreman to desk, `onCall` hook. Never while `instant` (rebuilds and replay scrubs do not ring).
+  app.js plays the `ring` cue (sound.js, a soft double trill starting 1.1 s in) with `order`.
+- A front-desk subagent (`worker.spawn` with `isFrontDeskType(type)`) never becomes a walking worker: `spawn()` calls
+  `deskSpawn()` (Foreman bubble "Briefing <her name>", a `hire` arc to the desk), her `tool`/`thinking`/`text` events
+  become her bubble and typing (`typingUntil`), `done()` once per id (`deskDone()`) sends a `report` arc from the desk
+  to the inbox and bumps `inboxCount`. She still shows in the Crew panel and terminal like any hire (app.js identity
+  from the crew snapshot); clicking her card selects her but the camera has no worker to follow.
+- 3D (`scene3d.js`): `buildFrontDesk()` (counter, rose band, slips, succulent, `buildPhone()`) in both lobby builders
+  (inside the PROPS row), `buildPhone()` also on the Foreman's desk (`fmPhone`), `buildFrontDeskClerk()` (her model),
+  `renderFrontDesk()` each frame, her name tag (`deskTag`) and bubble (`deskBubble`, counts toward `BUBBLE_MAX`) in the
+  overlay pass. The cradle handset hides while its owner holds the phone. A `call` arc flies like a `hire` one.
+- Motion (`axoanim.js`): `callEnv(call, now)` (0..1, 0.35 s lift and hang-up), `animateForeman(..., phone)`,
+  `animateFrontDesk(P, A, d, t, dt, phone)` (idle life, blinks, typing while working, the phone pose), clips
+  `fm-phone`, `dn-idle`, `dn-typing`, `dn-phone` in animlab.html. `setCarry(parts, 'phone')` (axo3d.js) puts the
+  handset at the side of the head on the right arm's side (the short arm only reaches the cheek), not in the mitten.
+- Blueprint: `blueprint-art.js` draws the counter and a phone symbol (and one on the Foreman's desk); `scene2d.js`
+  `drawFrontDesk()` draws her token, her nameplate (her colour, never gold), her bubble and, during a call, ring pulses
+  and sound-wave arcs at both seats; the `call` arc draws like a hire.
+
+## Merge of main (built-in Secretary, Staff tab) into polish round 4 (2026-12-20)
+- Lobby layout, PROPS, her desk, `FRONT_DESK`, the ticket pool and the Lobby break spot are main's, untouched. The
+  inbox pool keeps polish round 4's camera-facing spots; `FOREMAN_LOOK` is gone everywhere in favour of main's
+  `foremanLook()` (the idle Foreman panel and the General factory stack too). axo3d.js: the Secretary's `dressGeo`
+  goes through the floor-detail matte merge like the overalls; `paintAvatars` passes `dress` and the portrait hooks.
+- `BREAK_SPOTS`: the Lobby spot is tried first, the Archive one second (at 240, 296 facing south, 4 px north of main's
+  240, 300 so its footprint keeps off the wall while facing the open side). With the Archive spot first, by the
+  Archive door, the busier round 4 rush hour (seed 42, the mixed three-building run) had a tool 6.15 s late.
+- 3D overlay: her name tag rides on her drawn head (`headTop(deskParts)`, priority `TAG_PRI + 50`, `OFF_TAG`) with
+  her bubble over it, and her face is a taken place in `ovBodies`, so the Planning Room label steps aside instead of
+  covering her; it falls back to the spot in front of the counter without a drawn head.
+- Tests: the open-side facing test skips the `frontdesk` seat like the Foreman's; crew-r4.test.js swaps axoanim's
+  whole sim.js import (it now also takes CALL_TIME, CARD_LEAD, CARD_HOLD). `npm test`: 257 tests, 255 pass, 2 todo.
+- Numbers (1600 x 1000, headless, contended iGPU, indicative): rush hour 01 shot 173 draws / 210k triangles (the
+  Secretary, her desk and phone add about 18 draws over round 4's 155); 0 console errors on the night and day standard
+  tours and the Staff tour (views-staff2.json).

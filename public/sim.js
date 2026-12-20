@@ -97,20 +97,68 @@ export const INBOX = { x: 1015, y: 262 };
 export const INBOX_STAND = { x: 951, y: 292 };
 export const FOREMAN_POS = { x: 900, y: 150 };
 export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually draw him: on his pouf behind the desk
+// The Secretary (the front desk), the built-in prompt translator: always behind the reception desk in the Lobby (like
+// the Foreman in his office), in the middle of the room facing west to the street door, so every new hire walks in
+// toward her; the counter is on her west side, between her and the door. The ticket queue makes room for her: one
+// place in front of the kiosk, the other at its east side (reached round the north of the kiosk), and one break spot
+// moved to the Archive. The desk is the 'front desk' row in PROPS; her own footprint is a stand spot (kind
+// 'frontdesk'), and the planner gives her CLEAR like everybody else (blockers, timelines, solids).
+export const FRONT_DESK = { x: 205, y: 536, face: [55, 536] };
+// The built-in subagent whose work she does at the desk: a worker of this subagent_type never walks the floor.
+// 'danielle' was her id when she was a saved hire; shifts recorded then still replay at the desk.
+export const FRONT_DESK_TYPE = 'secretary';
+export const isFrontDeskType = (t) => t === FRONT_DESK_TYPE || t === 'danielle';
+// The built-in staff, as the owner named and dressed them in the Hiring hall (Staff tab; server/staff.js keeps the
+// same defaults). Only names and looks: their instructions are built into the server.
+export const STAFF_DEFAULTS = Object.freeze({
+  foreman: Object.freeze({ name: 'Foreman', morph: 'gold', hat: 'crown' }),
+  secretary: Object.freeze({ name: 'Secretary', morph: 'sky', hat: 'tiara' }),
+});
+export const STAFF = { foreman: { ...STAFF_DEFAULTS.foreman }, secretary: { ...STAFF_DEFAULTS.secretary } };
+// Her look in both views and her portraits: by default pastel sky and a silver tiara; always the rose dress (trim and
+// sky sash, axo3d.js dressGeo) instead of the crew overalls. Live: setStaff() updates morph, hat and name.
+export const FRONT_DESK_DEFAULT_LOOK = Object.freeze({ ...STAFF_DEFAULTS.secretary, vest: '#d98fa6', dress: Object.freeze({ trim: '#fff4ec', sash: '#9cc8ea' }) });
+export const FRONT_DESK_LOOK = { ...FRONT_DESK_DEFAULT_LOOK };
+// Apply staff settings from the server ({ foreman, secretary }, each { name, morph, hat }); missing or unknown
+// values keep the defaults. Returns which of the two changed ({ foreman, secretary } booleans).
+export function setStaff(s) {
+  const changed = { foreman: false, secretary: false };
+  for (const role of ['foreman', 'secretary']) {
+    const src = (s && s[role]) || {}, d = STAFF_DEFAULTS[role];
+    const next = {
+      name: typeof src.name === 'string' && src.name.trim() ? src.name.trim() : d.name,
+      morph: MORPHS[src.morph] ? src.morph : d.morph,
+      hat: typeof src.hat === 'string' && src.hat ? src.hat : d.hat,
+    };
+    const cur = STAFF[role];
+    if (cur.name !== next.name || cur.morph !== next.morph || cur.hat !== next.hat) { Object.assign(cur, next); changed[role] = true; }
+  }
+  Object.assign(FRONT_DESK_LOOK, STAFF.secretary);
+  return changed;
+}
+export const CALL_TIME = 2.6; // seconds the Foreman and the front desk are on the phone about a new order
+// The task card: she hands every worker who walks in from the street their rewritten brief as they pass closest
+// to her desk. Display only: she holds it out for CARD_LEAD seconds before that moment, the worker holds it for
+// CARD_HOLD seconds after (sim.frontDesk.cards; renderers pose both from it).
+export const CARD_LEAD = 0.8;
+export const CARD_HOLD = 1.5;
 
 // Short-stay standing spots that are not stations: the ticket machine queue and the inbox drop-off.
 // Spots are [x, y, faceX, faceY]. A full pool means waiting (outside for tickets, at the desk for the inbox).
 export const POOLS = {
-  pickup: { room: 'lobby', spots: [[187, 534, 187, 490], [125, 534, 125, 490]] },
+  pickup: { room: 'lobby', spots: [[182, 474, 100, 474], [125, 534, 125, 490]] }, // east of the kiosk, then in front
   // the report is held up for the camera while waiting to hand it in (the arc flies back to the tray)
   inbox: { room: 'office', spots: [[951, 292, 951, 392], [847, 292, 847, 392], [785, 292, 785, 392], [723, 292, 723, 392]] },
 };
 
 // Where an idle worker takes a break. One worker per spot. (There is no spot at the water cooler: nobody fits
-// between it, the wall and the desks without touching one of them.)
+// between it, the wall and the desks without touching one of them. The Lobby keeps one: its middle is the front desk.)
+// Merge with polish round 4: the Lobby spot is tried first and the Archive one (by its door) second, which keeps
+// the busier rush hour inside its 6 s tool bound; the Archive spot faces the open side like the rest of that room,
+// 4 px further north so its footprint keeps off the wall.
 export const BREAK_SPOTS = [
-  { key: 'lobby-a', x: 254, y: 548, room: 'lobby', face: [254, 648], say: 'Quick breather' },
-  { key: 'lobby-b', x: 316, y: 544, room: 'lobby', face: [316, 644], say: 'Stretching my gills' },
+  { key: 'lobby', x: 316, y: 549, room: 'lobby', face: [316, 440], say: 'Stretching my gills' },
+  { key: 'archive', x: 240, y: 296, room: 'archive', face: [240, 396], say: 'Quick breather' },
 ];
 export const BREAK_AFTER = 12; // seconds idle at the desk before a break
 export const BREAK_LENGTH = 16; // seconds spent at the spot before heading back
@@ -149,9 +197,10 @@ const PROP_ROWS = [
   ['antenna', '2d', 'console', 1324, 112, 1356, 196], ['antenna', '2d', 'console', 1324, 216, 1356, 300],
   ['antenna', '2d', 'console', 1704, 112, 1736, 196], ['antenna', '2d', 'console', 1704, 216, 1736, 300],
   ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 311, 438, 337, 452], ['lobby', '3d', 'bench', 200, 583, 310, 603],
-  ['lobby', '3d', 'plant', 312, 480, 336, 504], ['lobby', '3d', 'coat rack', 64, 440, 88, 464], ['lobby', '3d', 'umbrella stand', 164, 586, 180, 602],
+  ['lobby', '3d', 'plant', 316, 578, 340, 602], ['lobby', '3d', 'coat rack', 314, 480, 338, 504], ['lobby', '2d', 'coat rack', 311, 477, 341, 507], ['lobby', '3d', 'umbrella stand', 164, 586, 180, 602],
   ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 309, 445, 335, 471], ['lobby', '2d', 'bench', 198, 580, 312, 600],
   ['lobby', '2d', 'plant', 313, 575, 343, 605], ['lobby', '2d', 'plant', 59, 575, 89, 605],
+  ['lobby', 'both', 'front desk', 157, 513, 178, 559],
   ['pods', 'both', 'water cooler', 1012, 476, 1032, 496],
   ['switchboard', '3d', 'patch panel', 1124, 444, 1190, 485], ['switchboard', '3d', 'patch panel', 1330, 444, 1396, 485],
   ['switchboard', '3d', 'stool', 1130, 484, 1150, 504], ['switchboard', '3d', 'stool', 1370, 484, 1390, 504],
@@ -205,6 +254,7 @@ export function footprint(s) {
 // the places along the north wall.
 export function standSpots() {
   const out = [{ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, room: 'office', kind: 'foreman', face: [FOREMAN_SEAT.x, 200] }];
+  out.push({ x: FRONT_DESK.x, y: FRONT_DESK.y, room: 'lobby', kind: 'frontdesk', face: FRONT_DESK.face });
   for (const [room, list] of Object.entries(SLOTS)) for (const s of list) out.push({ x: s[0], y: s[1], room, kind: 'slot', face: faceOf(room, s) });
   for (const [room, list] of Object.entries(OVERFLOW)) for (const s of list) out.push({ x: s[0], y: s[1], room, kind: 'overflow', face: faceOf(room, s) });
   for (const [name, P] of Object.entries(POOLS)) for (const s of P.spots) out.push({ x: s[0], y: s[1], room: P.room, kind: name, face: [s[2], s[3]] });
@@ -574,6 +624,11 @@ export class FloorSim {
     this.occupancy = {};
     for (const k of Object.keys(STATIONS)) this.stationLight[k] = 0;
     this.foreman = { state: 'idle', bubble: null, tokens: 0, typingUntil: 0, toolUntil: 0, station: null, look: 0, blink: 0 };
+    // The front desk. call: the phone call about a new order ({ at, dur, followUp }); work: the id of the front-desk
+    // subagent she is working as right now (typing at the desk); ids: every front-desk worker of this shift.
+    // name: her display name (Staff tab), read live.
+    // cards: task cards still being handed over ({ id, at, x, y, color, flown }, see cardFor); cardCount: all so far.
+    this.frontDesk = { bubble: null, call: null, work: null, typingUntil: 0, ids: new Set(), finished: new Set(), get name() { return STAFF.secretary.name; }, cards: [], cardCount: 0 };
     this.truck = { x: 0, state: 'parked', t: 0, crates: 0 };
     this.shift = { state: 'idle' };
     this.instant = false;
@@ -586,8 +641,60 @@ export class FloorSim {
     this.shift.state = 'running';
     this.launchCapsule(PIPE_INTAKE, '#d9b25f', 1.1, () => {
       this.foreman.bubble = { text: (followUp ? 'Follow-up: ' : 'New order: ') + clipText(text, 42), kind: 'say', until: this.time + 4 };
+      this.ringFrontDesk(followUp);
       this.onIntake && this.onIntake();
     }, 'letter');
+  }
+  // The Foreman phones the front desk about every order from the owner: both hold a handset for CALL_TIME seconds
+  // (renderers pose them from frontDesk.call) and a soft arc runs between the two desks. Not while fast-forwarding.
+  ringFrontDesk(followUp) {
+    if (this.instant) return;
+    const d = this.frontDesk;
+    d.call = { at: this.time, dur: CALL_TIME, followUp: !!followUp };
+    d.bubble = { text: followUp ? 'Updating the brief...' : 'Rewriting it...', kind: 'say', until: this.time + CALL_TIME + 0.6 };
+    this.handoff({ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y }, { x: FRONT_DESK.x, y: FRONT_DESK.y }, '#9fd8c0', 'call');
+    this.onCall && this.onCall(d.call);
+  }
+  // A front-desk subagent is the Secretary herself: she works at the front desk instead of walking in as a new worker.
+  deskSpawn(w) {
+    const d = this.frontDesk;
+    if (d.ids.has(w.id)) return;
+    d.ids.add(w.id);
+    d.work = w.id;
+    d.color = w.color || d.color;
+    d.typingUntil = this.time + 3;
+    if (this.instant) return;
+    this.foreman.state = 'dispatching';
+    this.foreman.bubble = { text: `Briefing ${d.name}: ${clipText(w.description, 30)}`, kind: 'say', until: this.time + 3 };
+    d.bubble = { text: 'On it!', kind: 'say', until: this.time + 2.2 };
+    this.handoff({ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y }, { x: FRONT_DESK.x, y: FRONT_DESK.y }, w.color, 'hire');
+  }
+  // Her report: a parcel from the front desk to the Foreman's inbox, like any worker's.
+  deskDone(id, status) {
+    const d = this.frontDesk;
+    if (d.work === id) d.work = null;
+    if (this.instant) return;
+    const good = status === 'completed';
+    d.typingUntil = 0;
+    d.bubble = { text: good ? 'Brief is on its way!' : 'Had to stop here', kind: good ? 'say' : 'err', until: this.time + 2.4 };
+    this.inboxCount++;
+    this.floatText(INBOX.x, INBOX.y, good ? 'brief in' : status, good ? '#e6c27a' : '#ff7a7a', 60);
+    this.handoff({ x: FRONT_DESK.x, y: FRONT_DESK.y }, { x: INBOX.x, y: INBOX.y }, d.color || '#9fd8c0', 'report');
+  }
+  // A worker's walk in from the street is committed (wk): the front desk hands them their task card at the moment that walk
+  // passes closest to her desk. Read off the planned samples only, so the walk itself is never touched. Once per
+  // worker; never while fast-forwarding.
+  cardFor(w, wk) {
+    if (this.instant || w.carded) return;
+    w.carded = true;
+    let best = Infinity, k = 0;
+    for (let i = 0; i <= wk.n; i++) {
+      const dx = wk.xs[i] - FRONT_DESK.x, dy = wk.ys[i] - FRONT_DESK.y, d = dx * dx + dy * dy;
+      if (d < best) { best = d; k = i; }
+    }
+    const d = this.frontDesk;
+    d.cards.push({ id: w.id, at: wk.t0 + k * TICK, x: wk.xs[k], y: wk.ys[k], color: w.color, flown: false });
+    d.cardCount++;
   }
   foremanThinking(tokens) {
     this.foreman.state = 'thinking';
@@ -611,6 +718,7 @@ export class FloorSim {
   }
 
   spawn(w) {
+    if (isFrontDeskType(w.type)) { this.deskSpawn(w); return; }
     if (this.workers.has(w.id)) return;
     const idx = this.order.length;
     const deskIdx = this.claimDesk(w.id);
@@ -668,6 +776,8 @@ export class FloorSim {
   }
 
   tool(id, t) {
+    const d = this.frontDesk;
+    if (d.ids.has(id)) { d.typingUntil = this.time + 3; d.bubble = { text: t.summary, kind: 'say', until: this.time + 3 }; return; }
     const w = this.workers.get(id);
     if (!w) return;
     w.toolCount++;
@@ -692,16 +802,22 @@ export class FloorSim {
     }
   }
   thinking(id) {
+    const d = this.frontDesk;
+    if (d.ids.has(id)) { d.typingUntil = this.time + 3; if (!d.bubble) d.bubble = { kind: 'think', until: this.time + 4 }; return; }
     const w = this.workers.get(id);
     if (!w) return;
     if (!w.queue.some((a) => a.kind === 'think')) w.queue.push({ at: this.time, kind: 'think' });
   }
   text(id, text) {
+    const d = this.frontDesk;
+    if (d.ids.has(id)) { d.typingUntil = this.time + 3; d.bubble = { text: clipText(text.replace(/[#*`|>]/g, ' '), 50), kind: 'say', until: this.time + 3 }; return; }
     const w = this.workers.get(id);
     if (!w) return;
     w.queue.push({ at: this.time, kind: 'think', say: clipText(text.replace(/[#*`|>]/g, ' '), 50) });
   }
   done(id, status) {
+    const d = this.frontDesk;
+    if (d.ids.has(id)) { if (!d.finished.has(id)) { d.finished.add(id); this.deskDone(id, status); } return; }
     const w = this.workers.get(id);
     if (!w || w.doneQueued) return;
     w.doneQueued = true;
@@ -782,6 +898,9 @@ export class FloorSim {
     // don't leave a stale speech bubble over the foreman after a fast-forward
     this.foreman.bubble = null;
     this.foreman.state = 'idle';
+    this.frontDesk.bubble = null;
+    this.frontDesk.call = null;
+    this.frontDesk.cards = [];
   }
 
   // ---------- internals: who holds which spot ----------
@@ -858,9 +977,9 @@ export class FloorSim {
     if (this.instant) { onArrive && onArrive(); return; }
     this.capsules.push({ pts, color, t: 0, dur, onArrive, kind });
   }
-  handoff(from, to, color, kind) {
+  handoff(from, to, color, kind, dur = 0.9) {
     if (this.instant || this.quiet) return;
-    this.handoffs.push({ from, to, color, t: 0, dur: 0.9, kind });
+    this.handoffs.push({ from, to, color, t: 0, dur, kind });
   }
   // h = height above the floor, in floor pixels.
   floatText(x, y, text, color, h = 50) {
@@ -898,7 +1017,7 @@ export class FloorSim {
   // ---------- internals: planning a walk ----------
   // Where other characters stand, or will come to rest, in one room: the route gives each of them a wide berth.
   blockers(w) {
-    const out = [FOREMAN_SEAT];
+    const out = [FOREMAN_SEAT, FRONT_DESK];
     for (const o of this.workers.values()) {
       if (o === w || o.gone) continue;
       if (o.walk) {
@@ -977,13 +1096,15 @@ export class FloorSim {
     const t0 = this.time + dk * TICK;
     w.walk = { xs, ys, n: N, t0, t1: t0 + N * TICK, pts: pts.slice(1), target, exit, started: false };
     this.hold(w, target.claim);
+    // the first walk of someone out of sight is the walk in; sub-hires (onReveal) step in at a room door instead
+    if (w.state === 'hidden' && !w.onReveal) this.cardFor(w, w.walk);
     return true;
   }
   // What every other character is committed to, in ticks from now: { x, y } for someone standing, or
   // { xs, ys, n, off } for a planned walk (sample index = tick + off). Present from tick `from` to tick `to`,
   // at rest from tick `arr`. x0..y1 is the box they stay inside.
   timelines(w) {
-    const out = [{ x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, from: 0, to: Infinity, arr: 0, x0: FOREMAN_SEAT.x, x1: FOREMAN_SEAT.x, y0: FOREMAN_SEAT.y, y1: FOREMAN_SEAT.y }];
+    const out = [FOREMAN_SEAT, FRONT_DESK].map(({ x, y }) => ({ x, y, from: 0, to: Infinity, arr: 0, x0: x, x1: x, y0: y, y1: y }));
     for (const o of this.workers.values()) {
       if (o === w || o.gone) continue;
       const wk = o.walk;
@@ -1006,9 +1127,9 @@ export class FloorSim {
     }
     return out;
   }
-  // Everyone on the floor right now: workers who can be seen, plus the foreman. standing: not mid-walk.
+  // Everyone on the floor right now: workers who can be seen, plus the foreman and the front desk. standing: not mid-walk.
   solids() {
-    const out = [{ id: 'foreman', x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, standing: true }];
+    const out = [{ id: 'foreman', x: FOREMAN_SEAT.x, y: FOREMAN_SEAT.y, standing: true }, { id: 'frontdesk', x: FRONT_DESK.x, y: FRONT_DESK.y, standing: true }];
     for (const w of this.workers.values()) {
       if (w.gone || w.state === 'hidden') continue;
       out.push({ id: w.id, x: w.x, y: w.y, standing: !w.path.length, w });
@@ -1072,6 +1193,18 @@ export class FloorSim {
     if (f.state === 'dispatching' && !f.bubble) f.state = 'idle';
     if (f.state === 'thinking' && !f.bubble) f.state = 'idle';
     f.blink -= dt; if (f.blink < -0.15) f.blink = 2 + Math.random() * 3;
+    const fd = this.frontDesk;
+    if (fd.bubble && this.time > fd.bubble.until) fd.bubble = null;
+    if (fd.call && this.time > fd.call.at + fd.call.dur) fd.call = null;
+    if (fd.cards.length) {
+      // the card's little hop from her hand lands on the worker at the hand-off; spent cards are dropped
+      let spent = false;
+      for (const c of fd.cards) {
+        if (!c.flown && this.time >= c.at - CARD_LEAD) { c.flown = true; this.handoff({ x: FRONT_DESK.x, y: FRONT_DESK.y }, { x: c.x, y: c.y }, c.color, 'card', CARD_LEAD); }
+        if (this.time > c.at + CARD_HOLD) spent = true;
+      }
+      if (spent) fd.cards = fd.cards.filter((c) => this.time <= c.at + CARD_HOLD);
+    }
 
     // station light decays toward occupancy
     const occ = {};

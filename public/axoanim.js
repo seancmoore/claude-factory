@@ -2,7 +2,10 @@
 //
 //   const A = createAnim(id, parts)          once per character (a small struct of springs and timers)
 //   animateWorker(parts, A, w, t, dt, k)     every frame for a FloorSim worker (sets root scale and every joint)
-//   animateForeman(parts, A, f, t, dt, ev)   every frame for the Foreman (ev.report = a report just landed)
+//   animateForeman(parts, A, f, t, dt, ev, phone)   every frame for the Foreman (ev.report = a report just landed;
+//                                            phone 0..1 = on the phone to the front desk, see callEnv)
+//   animateFrontDesk(parts, A, d, t, dt, phone, card, yaw)   every frame for the Secretary at the front desk (d = sim.frontDesk;
+//                                            card = the task card she is handing out, yaw = toward its worker)
 //   clipPlayer(parts, name) / poseClip(parts, name, t)   animlab: plays a named clip; poseClip replays 0..t exactly
 //   dressCrew(parts, THREE)                  once per character: slim soft-glow selection ring + foot-sized contact shadow
 //
@@ -12,7 +15,7 @@
 // Joint contract: root, bob, head, arms[{ piv, hand, side }], tail, gills (userData.base, i, side), setEyes, setMood,
 // carry, ring, blob. Optional (newer model): legs as 4 hip pivots [FL, FR, BL, BR] (or 2), body, tailTip,
 // setFace(neutral|happy|focus|sad|surprised). Every optional joint is guarded, and a single-mesh legs[0] still rocks.
-import { DESKS } from './sim.js';
+import { DESKS, CALL_TIME, CARD_LEAD, CARD_HOLD } from './sim.js';
 
 // ---------- in-scene dressing: selection ring and contact shadow ----------
 // The ring is a slim soft glow just outside the feet (a flat textured quad, so no extra draw call against the old
@@ -86,7 +89,7 @@ export function createAnim(id, P) {
     lx: null, ly: null, lface: null, cycle: seed, spd: 0, walk: 0, wasWalking: false, startT: 9, stopT: 9,
     lean: 0, leanV: 0, roll: 0, rollV: 0, gill: 0, gillV: 0, tail: 0, tailV: 0, tip: 0, tipV: 0,
     headY: 0, headYV: 0, headX: 0, headXV: 0, sway: 0, swayV: 0,
-    pop: 1, popping: false, errT: 9, celebrT: 9, cheerT: 9, turn: 0, read: 0, turnWant: 0, show: 0, showV: 0, showH: 0, showHV: 0, showSide: 0, waveT: 0, face: '', lastResult: null, dropped: false, sad: false,
+    pop: 1, popping: false, errT: 9, celebrT: 9, cheerT: 9, turn: 0, read: 0, turnWant: 0, show: 0, showV: 0, showH: 0, showHV: 0, showSide: 0, waveT: 0, cardAt: null, face: '', lastResult: null, dropped: false, sad: false,
     // rest values of every joint we touch (the model may give them a non-zero pose)
     base: {
       bobY: P.bob.position.y, bobX: P.bob.position.x,
@@ -342,7 +345,7 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
   if ((w.appear || 0) < 1 && !A.popping && (w.appear || 0) > 0) { A.popping = true; A.pop = 0; }
   if (A.popping) { A.pop += dt; if (A.pop > 0.7) A.popping = false; }
 
-  const carry = w.carry;
+  const carry = cardCarry(w.carry, A.cardAt, t);
   const exiting = kind === 'exit';
   let face = 'neutral';
 
@@ -425,6 +428,12 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
 
   // breathing, about 0.3 Hz, whenever the feet are still
   if (!walking) { const br = 0.5 + 0.5 * Math.sin(u * TAU * 0.3); Q.sy *= 1 + br * 0.015; Q.sxz *= 1 - br * 0.004; }
+
+  // The Secretary's task card just landed in their hand (scene sets A.cardAt): a quick nod and a smile
+  if (A.cardAt != null) {
+    const c = t - A.cardAt;
+    if (c >= 0 && c < 0.9) { const e = Math.sin((c / 0.9) * Math.PI); Q.headX += 0.16 * e; Q.headZ += 0.05 * e; face = 'happy'; }
+  }
 
   // error: a brief droop, arms hanging, gills down
   if (A.errT < 1.5) {
@@ -565,7 +574,7 @@ function showTurn(A, h) {
 
 // ---------- the Foreman ----------
 // f: sim.foreman ({ state: idle|thinking|typing|tool|dispatching, blink }); report: true on the frame a report lands.
-export function animateForeman(P, A, f, t, dt, report) {
+export function animateForeman(P, A, f, t, dt, report, phone = 0) {
   dt = clamp(dt, 0, 0.05);
   A._dt = dt;
   resetQ();
@@ -602,7 +611,8 @@ export function animateForeman(P, A, f, t, dt, report) {
     Q.pitch = -0.08; Q.headX -= 0.04;
     face = foremanIdle(A, u, face);
   }
-  if (P.mug) P.mug.visible = st !== 'typing' && st !== 'tool';
+  if (phone > 0) face = phonePose(A, phone, u, face);
+  if (P.mug) P.mug.visible = st !== 'typing' && st !== 'tool' && phone < 0.3;
   // shift complete (scene3d sets A.cheerT = 0): two small hops with both arms up, beaming
   if (A.cheerT < 1.5) {
     A.cheerT += dt;
@@ -634,6 +644,92 @@ export function animateForeman(P, A, f, t, dt, report) {
     P.root.scale.setScalar(A.fmBase * FOREMAN_FLOOR_SCALE);
   }
   apply(P, A);
+}
+
+// ---------- the phone call (the Secretary's front desk) ----------
+// How far into a phone call { at, dur } (sim seconds) someone is at sim time now: 0 hung up, 1 handset at the ear.
+// Lifting and hanging up take 0.35 s each. The scene shows the handset (setCarry 'phone') above about 0.3.
+export function callEnv(call, now) {
+  if (!call) return 0;
+  const c = now - call.at;
+  if (c < 0 || c > call.dur) return 0;
+  return smooth(0, 0.35, c) * (1 - smooth(call.dur - 0.35, call.dur, c));
+}
+// The right mitten comes up to the cheek under the handset (setCarry 'phone' puts it at the side of the head), the head
+// tips into it, a small talking nod; the left arm rests. Blended over whatever pose is underneath by k.
+function phonePose(A, k, u, face) {
+  const L = A.arm[0], R = A.arm[1];
+  R[0] = lerp(R[0], -1.7, k); R[2] = lerp(R[2], 0.8, k); R[1] = lerp(R[1], -0.3, k);
+  L[0] = lerp(L[0], -0.6, k); L[2] = lerp(L[2], -0.45, k);
+  Q.headZ = lerp(Q.headZ, -0.16, k);
+  Q.headY *= 1 - k;
+  Q.headX = lerp(Q.headX, 0.02 + Math.sin(u * TAU * 1.7) * 0.05, k);
+  Q.roll += -0.03 * k;
+  return k > 0.5 ? (Math.sin(u * 3.1) > 0.2 ? 'happy' : 'neutral') : face;
+}
+
+// ---------- The Secretary, the front desk ----------
+// d: sim.frontDesk ({ work, typingUntil, bubble, call }); t is sim time. She types while she works as a danielle
+// subagent (or just had a tool), otherwise idles behind the counter: breathing, weight shifts, look-arounds and blinks
+// from her own clock (never Math.random), and a friendly smile now and then.
+export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0) {
+  dt = clamp(dt, 0, 0.05);
+  A._dt = dt;
+  resetQ();
+  const u = t * A.rate + A.off;
+  let face = 'neutral';
+  const busy = d.work != null || t < (d.typingUntil || 0);
+  if (busy) {
+    // quick typing on the counter, alternating taps, eyes on the work
+    const tL = Math.pow(Math.max(0, Math.sin(u * TAU * 4)), 2), tR = Math.pow(Math.max(0, Math.sin(u * TAU * 4 + Math.PI)), 2);
+    limbs(A, 0.55 + tL * 0.08, -1.15 + tL * 0.22, 0.55 + tR * 0.08, -1.15 + tR * 0.22);
+    Q.headX = 0.14 + Math.sin(u * TAU * 0.8) * 0.03; Q.pitch = 0.05;
+    Q.headY = Math.sin(u * 0.5) * 0.12;
+    face = 'focus';
+  } else {
+    // hands resting on the counter, a slow look round the lobby, a smile every so often
+    limbs(A, 0.5, -0.85, 0.5, -0.85);
+    idle(A, t, true);
+    if (fract(u / 11 + A.seed) < 0.22) face = 'happy';
+  }
+  // the task card: she turns toward the worker and holds it out in her right hand, then settles back (the phone wins)
+  const r = phone > 0.3 ? 0 : cardReach(card, t);
+  if (r > 0) {
+    let y = yaw;
+    while (y > Math.PI) y -= TAU;
+    while (y < -Math.PI) y += TAU;
+    y = clamp(y, -1.2, 1.2);
+    const R = A.arm[1];
+    R[0] = lerp(R[0], -1.5, r); R[1] = lerp(R[1], 0.15, r); R[2] = lerp(R[2], 0.6, r);
+    Q.yaw += y * 0.55 * r; Q.headY = lerp(Q.headY, y * 0.4, r); Q.headX = lerp(Q.headX, 0.04, r);
+    Q.pitch += 0.05 * r; Q.roll -= 0.03 * r;
+    face = 'happy';
+  }
+  if (phone > 0) face = phonePose(A, phone, u, face);
+  Q.sy *= 1 + (0.5 + 0.5 * Math.sin(u * TAU * 0.3)) * 0.014;
+  Q.tail = spring(A, 'tail', Math.sin(u * 1.5) * 0.22, 60, 6, dt);
+  Q.tip = spring(A, 'tip', Q.tail * 0.8 + Math.sin(u * 1.5 - 1) * 0.15, 50, 5, dt);
+  Q.gillLift += Math.sin(u * 2) * 0.08;
+  setFace(P, A, face);
+  if (P.setEyes) P.setEyes(face === 'happy' || fract(u / (3.3 + A.seed * 1.4)) > 0.04);
+  apply(P, A);
+}
+
+// ---------- the task card ----------
+// card: { at } from sim.frontDesk.cards (sim seconds). How far the Secretary's arm is out at sim time now: up over the
+// CARD_LEAD seconds before the hand-off, back down in half a second after it.
+export function cardReach(card, now) {
+  if (!card) return 0;
+  const c = now - card.at;
+  if (c < -CARD_LEAD || c > 0.6) return 0;
+  return smooth(-CARD_LEAD, -CARD_LEAD * 0.4, c) * (1 - smooth(0.1, 0.6, c));
+}
+// What a worker holds: the card for CARD_HOLD seconds after it is handed over (cardAt, sim seconds), unless they
+// already carry something real (a report, a tool prop); the hiring ticket gives way to it.
+export function cardCarry(carry, cardAt, now) {
+  if (cardAt == null || (carry && carry !== 'ticket')) return carry;
+  const c = now - cardAt;
+  return c >= 0 && c < CARD_HOLD ? 'card' : carry;
 }
 
 // The Foreman's quiet-office loop (visual round 10): every 24 s of his own clock he sips from his mug, shuffles the
@@ -710,6 +806,11 @@ export const CLIPS = {
   'fm-dispatch': { label: 'Foreman hiring', foreman: 'dispatching' },
   'fm-think': { label: 'Foreman thinking', foreman: 'thinking' },
   'fm-report': { label: 'Foreman report', foreman: 'idle', len: 2.4 },
+  'fm-phone': { label: 'Foreman on the phone', foreman: 'idle', phone: true, len: 3.4 },
+  'dn-idle': { label: 'Secretary idle', desk: 'idle' },
+  'dn-typing': { label: 'Secretary typing', desk: 'typing' },
+  'dn-phone': { label: 'Secretary on the phone', desk: 'idle', phone: true, len: 3.4 },
+  'dn-card': { label: 'Secretary hands a card', desk: 'idle', card: true, len: 3 },
 };
 const CARRY_FOR = { archive: 'book', workbench: 'wrench', engine: 'laptop', antenna: 'radio', planning: 'clipboard', switchboard: 'plug' };
 
@@ -754,17 +855,30 @@ export function clipPlayer(P, name, id = 'lab') {
   const A = createAnim(id + ':' + name, P);
   A.lab = true; // the animation lab keeps the model's own scale (no FOREMAN_FLOOR_SCALE)
   const w = { x: 0, y: 0 }, f = { state: C.foreman || 'idle', blink: 1 };
+  const d = { work: C.desk === 'typing' ? 'lab' : null, typingUntil: 0 }, call = { at: 0.3, dur: CALL_TIME };
+  const card = { at: 1.2 }; // dn-card: the hand-off, a little to her right (yaw 0.7)
   let fired = false;
   return {
     A, w,
     step(s, dt) {
+      // phone clips: the handset rides the right hand (the lab sets the carry from w.carry)
+      const phone = C.phone ? callEnv(call, C.len ? s % C.len : s) : 0;
+      w.carry = phone > 0.3 ? 'phone' : null;
+      if (C.card) {
+        // the card rides her hand until the hand-off, then is gone (the worker has it)
+        const tt = C.len ? s % C.len : s;
+        if (tt >= card.at - CARD_LEAD && tt < card.at) w.carry = 'card';
+        animateFrontDesk(P, A, d, tt, dt, phone, card, 0.7);
+        return;
+      }
+      if (C.desk) { animateFrontDesk(P, A, d, s, dt, phone); return; }
       if (C.foreman) {
         const tt = C.len ? s % C.len : s;
         if (name === 'fm-report' && tt < 0.4) fired = false;
         const report = name === 'fm-report' && tt >= 0.4 && !fired;
         if (report) fired = true;
         f.blink = fract(s / 4.1) < 0.035 ? -0.1 : 1;
-        animateForeman(P, A, f, s, dt, report);
+        animateForeman(P, A, f, s, dt, report, phone);
         return;
       }
       clipWorker(name, s, w);

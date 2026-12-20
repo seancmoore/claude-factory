@@ -31,8 +31,10 @@
 //   parts.skeleton       the skin's THREE.Skeleton (dispose() it when a throwaway model is dropped).
 //   Exports: buildAxo(morph, hat, opts), setCarry(parts, kind), measureAxo(parts), studioEnvironment(renderer, warm,
 //   cool), renderPortrait(canvas, morph, hat, opts), axoReady (a resolved promise: the model is code-built, ready at
-//   import), CARRY_BUILDERS. opts: { vest, accent, tie, headset, boss, clipboard, cast }. The Foreman is built with
-//   { headset: true } (or boss: true): a 1.3x volume body, waistcoat, shirt and flat tie, clipboard, velvet crown.
+//   import), CARRY_BUILDERS. opts: { vest, accent, tie, headset, boss, clipboard, cast, dress }. The Foreman is built
+//   with { headset: true } (or boss: true): a 1.3x volume body, waistcoat, shirt and flat tie, clipboard, velvet crown.
+//   The Secretary (front desk) is a crew build with { dress: { trim, sash } } (a dress in the vest colour instead of the
+//   overalls) and the 'tiara' hat (silver, pearls, rose and sky stones; gold stays the Foreman's).
 //   Rest sizes at scale 1: about 0.56 m to the head top (0.62 with gills, more with a hat); floor footprint within
 //   FOOT in sim.js (half 30, front 30, back 26 px at 100 px a metre); see measureAxo / lab.html.
 // -----------------------------------------------------------------------------------------------------------------
@@ -507,6 +509,8 @@ const VC = {
   get matte() { return cached('vc:matte', () => phys({ vertexColors: true, roughness: 0.64, sheen: 0.3, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6 })); },
   // the Foreman's gold: warm, satin, never mirror-dark (gold belongs to him alone, ART_BIBLE rule 5)
   get gold() { return cached('vc:gold', () => phys({ vertexColors: true, metalness: 0.45, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide })); },
+  // The Secretary's tiara: satin silver (a touch rougher than the Foreman's gold, never mirror-bright)
+  get silver() { return cached('vc:silver', () => phys({ vertexColors: true, metalness: 0.35, roughness: 0.44, clearcoat: 0.3, clearcoatRoughness: 0.45 })); },
   get velvet() { return cached('vc:velvet', () => phys({ vertexColors: true, roughness: 0.92, sheen: 1, sheenColor: new THREE.Color('#ff9fb0'), sheenRoughness: 0.35 })); },
   get silk() { return cached('vc:silk', () => phys({ vertexColors: true, roughness: 0.6, sheen: 0.9, sheenColor: new THREE.Color('#7a7f98'), sheenRoughness: 0.4 })); },
   fabric(kind = 'fabric', o = {}) { return fabricMat('#ffffff', kind, { ...o, extra: { vertexColors: true, ...(o.extra || {}) } }); },
@@ -618,6 +622,40 @@ const HATS = {
       }
     });
     return [[VC.fabric('fabric', { bump: 0.3, rough: 0.7 }), items]];
+  },
+  // The Secretary's tiara: a slim silver band over the top front of the head only (never a full ring, unlike the
+  // Foreman's gold crown), seven slender points that rise toward the middle with pearl tips, lace arches between
+  // them, a rose teardrop in the middle and two sky stones. Built in head space, on the head's own surface.
+  tiara: (G) => {
+    const silver = '#eef1f8', deep = '#d6dbe8', pitch = 0.72, Y = V(0, 1, 0);
+    const at = (a, off = 0.004) => surfAt(headF, HC, dirYP(a, pitch), off);
+    const band = [];
+    for (let k = 0; k <= 10; k++) band.push(at(-1.35 + k * 0.27).p);
+    const metal = [{ geo: taperTube(band, 0.0055, 0.0055, { segs: 16, radial: 6 }), c: deep }];
+    const gems = [];
+    for (const q of [band[0], band[10]]) gems.push({ geo: G.hi, m: S3(q.x, q.y, q.z, 0.0085), c: '#f7f2fb' });
+    const point = geoOnce('tiaraPoint', () => lathe([[0, 1], [0.16, 0.84], [0.28, 0.52], [0.3, 0.22], [0.42, 0]], 8));
+    const H = [0.05, 0.036, 0.027, 0.02], q = new THREE.Quaternion(), up = (s) => s.n.clone().multiplyScalar(0.3).addScaledVector(Y, 0.8).normalize();
+    for (let k = -3; k <= 3; k++) {
+      const s = at(k * 0.36, 0.006), u = up(s), h = H[Math.abs(k)], w = Math.abs(k) ? 0.026 : 0.032;
+      q.setFromUnitVectors(Y, u);
+      // flat blades: thin front to back, turned to face out from the head
+      metal.push({ geo: point, m: new THREE.Matrix4().compose(s.p, q, V(1, 1, 1)).multiply(M4(0, 0, 0, 0, Math.atan2(s.n.x, s.n.z), 0, w, h, w * 0.55)), c: silver });
+      const tip = s.p.clone().addScaledVector(u, h + 0.004);
+      gems.push({ geo: G.hi, m: S3(tip.x, tip.y, tip.z, k ? 0.0075 : 0.0095), c: '#f7f2fb' });
+      // the stones sit on the front of a point, low down
+      if (k === 0 || Math.abs(k) === 2) {
+        const g = s.p.clone().addScaledVector(u, h * 0.3).addScaledVector(s.n, 0.006);
+        gems.push({ geo: G.hi, m: onSurface(g, s.n, k ? 0.007 : 0.009, k ? 0.008 : 0.012, 0.005), c: k ? '#8fcbf2' : '#ff8fb0' });
+      }
+      // a lace arch to the next point
+      if (k < 3) {
+        const m = at((k + 0.5) * 0.36, 0.006), mu = up(m), t = at((k + 1) * 0.36).p.sub(s.p).normalize();
+        const n = V().crossVectors(t, mu).normalize(), y = V().crossVectors(n, t);
+        metal.push({ geo: torus(1, 0.16, 4, 8, Math.PI), m: new THREE.Matrix4().makeBasis(t, y, n).scale(V(0.021, 0.012, 0.017)).setPosition(m.p), c: silver });
+      }
+    }
+    return [[VC.silver, metal], [VC.face, gems]];
   },
   // a paper party cone with a pompom, worn at a jaunty tilt
   party: (G) => {
@@ -806,6 +844,88 @@ function outfitGeo(L, cloth, tie) {
   });
 }
 
+// The Secretary's dress (crew build only; opts.dress = { trim, sash }): a fitted bodice cut from the body shell with a
+// scooped neckline piped in the trim colour and three pearl buttons, a sash at the waist with a bow at the front, and
+// a pleated skirt that flares from the waist to a trim-coloured hem just above the feet. The skirt is laid out from
+// the body's own girth at the waist, so it never shows a gap; it stays outside the legs' swing (the hips are at
+// 0.078 m, the thighs within 0.135 m of the centre, the skirt 0.14 to 0.18 m) and the feet show under the hem.
+// One mesh, one draw, like the overalls.
+function dressGeo(L, cloth, D) {
+  const trimC = D.trim || '#fff4ec', sashC = D.sash || '#9cc8ea';
+  return geoOnce(`dress:${cloth}:${trimC}:${sashC}`, () => {
+    const G = geo(), B = L.body, F = bodyF(B), C = V(0, B.cy, 0);
+    const ws = 36, front = ws / 4, yw = B.cy - 0.03, yh = 0.05, top = B.cy + 0.09;
+    const items = [];
+    const cl = lin(cloth), trim = lin(trimC);
+    // bodice: from just under the sash to the neckline, which scoops 3 cm lower at the front
+    const keep = (ixc, iy, yc) => {
+      if (yc < yw - 0.012) return false;
+      const df = Math.min(Math.abs(ixc - front), ws - Math.abs(ixc - front)) / ws;
+      return yc < top - 0.03 * Math.max(0, 1 - df / 0.16);
+    };
+    const shell = sculpt(F, C, ws, 24, { offset: 0.0065, keep, fixedW: true });
+    const edge = shell.userData.edge, SP = shell.attributes.position;
+    items.push({ geo: shell, c: (i) => (edge[i] && SP.getY(i) > yw ? trim : cl) });
+    for (let i = 0; i < 3; i++) {
+      const b = surfAt(F, C, dirYP(0, 0.12 + i * 0.17), 0.008);
+      items.push({ geo: G.tip, m: onSurface(b.p, b.n, 0.0085, 0.0085, 0.005), c: '#fbf6f0' });
+    }
+    // the body's girth at the waist, per column (column 0 faces +z)
+    const segs = LOD === 'high' ? 60 : 48, R = [];
+    for (let j = 0; j <= segs; j++) { const a = (j / segs) * TAU; R.push(solve(F, 0, yw, 0, Math.sin(a), 0, Math.cos(a))); }
+    // a surface of revolution over that girth: rows of { y, d (out from the body), c }, pleat(row) in metres
+    // (step > 1 uses every step-th column: the sash needs fewer than the pleats)
+    const girth = (rows, pleat, step = 1) => {
+      const pos = [], uv = [], col = [], idx = [], cols = segs / step, n = cols + 1;
+      rows.forEach((r, i) => {
+        for (let jj = 0; jj <= cols; jj++) {
+          const j = jj * step, a = (j / segs) * TAU, w = Math.cos(a * 12), rad = R[j] + r.d + (pleat ? pleat(i) * w : 0);
+          pos.push(Math.sin(a) * rad, r.y + (r.wave || 0) * w, Math.cos(a) * rad);
+          uv.push(j / segs, r.y / 0.3);
+          col.push(...r.c);
+        }
+      });
+      for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < cols; j++) {
+        const a = i * n + j, b = a + n;
+        idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      // weld the seam's normals (column 0 and column segs are the same place)
+      const N = g.attributes.normal;
+      for (let i = 0; i < rows.length; i++) {
+        const a = i * n, b = a + cols, x = N.getX(a) + N.getX(b), y = N.getY(a) + N.getY(b), z = N.getZ(a) + N.getZ(b), l = Math.hypot(x, y, z) || 1;
+        N.setXYZ(a, x / l, y / l, z / l); N.setXYZ(b, x / l, y / l, z / l);
+      }
+      return g;
+    };
+    // the skirt: tucked under the sash, flaring, pleats deepening toward the hem, a trim band, and a lip turned under
+    const sk = lin(mix(cloth, '#ffffff', 0.06)), skD = lin(mix(cloth, '#1b1530', 0.3));
+    const skirt = [
+      { y: yw + 0.006, d: 0.002, c: sk }, { y: yw - 0.012, d: 0.009, c: sk }, { y: yw - 0.035, d: 0.021, c: sk },
+      { y: yw - 0.06, d: 0.032, c: sk }, { y: yh + 0.016, d: 0.041, c: sk }, { y: yh + 0.015, d: 0.0412, c: trim },
+      { y: yh, d: 0.046, c: trim, wave: 0.003 }, { y: yh - 0.002, d: 0.042, c: trim, wave: 0.003 }, { y: yh + 0.006, d: 0.034, c: skD },
+    ];
+    items.push({ geo: girth(skirt, (i) => [0, 0, 0.002, 0.004, 0.006, 0.006, 0.007, 0.0065, 0.005][i]) });
+    // the sash: a soft round band over the seam
+    const sa = lin(sashC), sash = [];
+    for (let k = 0; k <= 6; k++) { const v = (k / 6) * TAU; sash.push({ y: yw - Math.sin(v) * 0.011, d: 0.0105 + Math.cos(v) * 0.0055, c: sa }); }
+    items.push({ geo: girth(sash, null, LOD === 'high' ? 2 : 3) });
+    // the bow at the front: two loops, a knot and two short tails
+    const bp = V(0, yw, R[0] + 0.016), bn = V(0, 0, 1), bow = (m) => onSurface(bp, bn, 1).multiply(m);
+    for (const s of [-1, 1]) {
+      items.push({ geo: G.ball, m: bow(S3(s * 0.022, 0.004, 0.004, 0.022, 0.014, 0.008, 0, 0, s * 0.3)), c: sashC });
+      items.push({ geo: G.tip, m: bow(S3(s * 0.01, -0.02, 0.002, 0.007, 0.018, 0.004, 0, 0, s * 0.35)), c: mix(sashC, '#1b1530', 0.12) });
+    }
+    items.push({ geo: G.ball, m: bow(S3(0, 0, 0.008, 0.009, 0.01, 0.007)), c: mix(sashC, '#1b1530', 0.18) });
+    return merge(items);
+  });
+}
+
 // ---------- face ----------
 // Wide-set glossy eyes (a black bead with a dark-brown iris ring and two catch-lights) in one glossy mesh, and the
 // "ink" (smile, closed-eye arcs, brows, nostrils, blush) in one matte mesh, all placed on the head's surface (two
@@ -957,7 +1077,9 @@ function buildAxoAt(morphKey, hat, opts) {
   // pose is known); 'high' keeps one mesh per piece, exactly as before
   const floor = lod === 'floor', matteBits = floor ? [] : null, hatBits = floor ? [] : null;
   if (vest) {
-    const og = outfitGeo(L, cloth, opts.tie || (boss ? '#b8323f' : ''));
+    const og = opts.dress && !boss
+      ? dressGeo(L, vest, opts.dress === true ? {} : opts.dress) // the Secretary
+      : outfitGeo(L, cloth, opts.tie || (boss ? '#b8323f' : ''));
     if (floor) matteBits.push({ geo: og, grp: body, b: 0 });
     else add(body, og, VC.torso, 0, 0, 0);
   }
@@ -1025,7 +1147,7 @@ function buildAxoAt(morphKey, hat, opts) {
   head.add(hatG);
   const hatName = buildHat(hatG, hat, hatBits);
   if (hatName === 'antenna') hatG.position.y += 0.018;
-  if (hatName === 'visor' || hatName === 'flower' || hatName === 'bucket') { hatG.position.set(0, 0, 0); hatG.rotation.x = hatName === 'bucket' ? -0.12 : 0; hatG.scale.setScalar(1); } // they wrap the head: built to fit it
+  if (hatName === 'visor' || hatName === 'flower' || hatName === 'bucket' || hatName === 'tiara') { hatG.position.set(0, 0, 0); hatG.rotation.x = hatName === 'bucket' ? -0.12 : 0; hatG.scale.setScalar(1); } // they wrap the head: built to fit it
   if (hatName === 'crown') { hatG.rotation.z = -0.15; hatG.position.x = -0.012; hatG.position.y = 0.13; }
   // floor detail: brimmed hats sit a little further back, so the eyes clear the brim from the floor camera
   // polish round 3: and they are smaller (0.78, was 0.9) and tilted back a further 8 degrees, so from the fitted
@@ -1225,13 +1347,33 @@ export const CARRY_BUILDERS = {
   plug: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.05, 0.06, 0.05), c: '#7ad3e8' }, { geo: G.box, m: B3(-0.012, 0.045, 0, 0.008, 0.03, 0.008), c: '#d8dbe5' }, { geo: G.box, m: B3(0.012, 0.045, 0, 0.008, 0.03, 0.008), c: '#d8dbe5' }],
   package: (G) => [{ geo: G.box, m: B3(0, 0.02, 0.03, 0.15, 0.12, 0.12), c: '#d9b46a' }, { geo: G.box, m: B3(0, 0.02, 0.03, 0.03, 0.122, 0.122), c: '#b8902f' }],
   cup: (G) => [{ geo: G.cyl, m: B3(0, 0.02, 0.02, 0.03, 0.075, 0.03), c: '#f6f2ea' }, { geo: G.cyl, m: B3(0, 0.018, 0.02, 0.0315, 0.034, 0.0315), c: '#d9b25f' }, { geo: G.cyl, m: B3(0, 0.056, 0.02, 0.026, 0.004, 0.026), c: '#5a3a26' }],
+  // a desk-phone handset (the front-desk call): grip with an earpiece and a mouthpiece, cream with a dusk-blue grip
+  phone: (G) => [{ geo: G.box, m: B3(0, 0, 0.01, 0.026, 0.12, 0.024), c: '#7f93c9' }, { geo: G.box, m: B3(0, 0.055, 0.022, 0.04, 0.036, 0.034), c: '#f1e7d6' }, { geo: G.box, m: B3(0, -0.055, 0.022, 0.04, 0.036, 0.034), c: '#f1e7d6' }],
   ticket: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.1, 0.06, 0.006), c: '#f6f2ea' }, { geo: G.box, m: B3(0, 0.01, 0.004, 0.07, 0.008, 0.002), c: '#d9b25f' }],
+  // The Secretary's task card (the rewritten brief): cream with a rose header band and two soft ink lines, never gold
+  card: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.085, 0.11, 0.006), c: '#fff4ec' }, { geo: G.box, m: B3(0, 0.038, 0.004, 0.085, 0.024, 0.002), c: '#d98fa6' }, { geo: G.box, m: B3(0, 0.004, 0.004, 0.06, 0.007, 0.002), c: '#9a8f98' }, { geo: G.box, m: B3(-0.008, -0.018, 0.004, 0.044, 0.007, 0.002), c: '#9a8f98' }],
 };
 
 export function setCarry(parts, kind) {
   if (parts.carryKind === kind) return;
   parts.carryKind = kind;
   parts.carry.clear();
+  // 'phone' (the front-desk call) rides the head, not the mitten: a short chibi arm cannot reach past the wide head,
+  // so the handset sits at the side of the head on the right arm's side and the arm comes up under it (axoanim).
+  if (parts.phone) parts.phone.visible = kind === 'phone';
+  if (kind === 'phone') {
+    if (!parts.phone) {
+      const m = new THREE.Mesh(geoOnce('carry:phone', () => merge(CARRY_BUILDERS.phone(geo()))), VC.carry);
+      const side = (parts.arms && parts.arms[1] && parts.arms[1].side) || 1;
+      m.position.set(0.2 * side, -0.055, 0.07);
+      m.rotation.set(-0.6, 0.25 * side, -0.2 * side);
+      m.scale.setScalar(1.25);
+      m.castShadow = parts.cast;
+      parts.head.add(m);
+      parts.phone = m;
+    }
+    return;
+  }
   if (!kind || !CARRY_BUILDERS[kind]) return;
   const m = new THREE.Mesh(geoOnce('carry:' + kind, () => merge(CARRY_BUILDERS[kind](geo()))), VC.carry);
   m.castShadow = parts.cast;

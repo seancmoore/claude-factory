@@ -110,7 +110,7 @@ function feedFloor(b, ev) {
 }
 
 // ---------- what is checked on every step ----------
-const visible = (sim) => sim.solids().length - 1;
+const visible = (sim) => sim.solids().length - 2; // less the Foreman and the Secretary
 const allGone = (sim) => [...sim.workers.values()].every((w) => w.gone);
 const tablesOf = (sim) => [
   ['desk', sim.deskUse], ['break', sim.breakUse],

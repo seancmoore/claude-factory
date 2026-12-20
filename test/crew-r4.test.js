@@ -2,7 +2,7 @@
 // The head twist never goes over WALK_HEAD (0.9 rad) and the chest over WALK_CHEST, whatever the heading or the
 // glance phase; the lab and animlab (animateWorker without simNow, the 'high' detail pages) get none of it.
 // axoanim.js is an ES module that imports ./sim.js; the package has no "type": "module", so both load as data: URLs
-// (the sim first, then axoanim with that one import swapped for the loaded sim's DESKS).
+// (the sim first, then axoanim with its sim.js import swapped for the loaded sim's exports).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -14,9 +14,9 @@ let loading = null;
 function load() {
   loading = loading || (async () => {
     const sim = await import(asData(fs.readFileSync(path.join(PUB, 'sim.js'), 'utf8')));
-    globalThis.__cfCrewR4Desks = sim.DESKS;
+    globalThis.__cfCrewR4Sim = sim;
     const src = fs.readFileSync(path.join(PUB, 'axoanim.js'), 'utf8')
-      .replace(/import\s*\{\s*DESKS\s*\}\s*from\s*'\.\/sim\.js';/, 'const DESKS = globalThis.__cfCrewR4Desks;');
+      .replace(/import\s*\{([^}]*)\}\s*from\s*'\.\/sim\.js';/, (_, names) => `const {${names}} = globalThis.__cfCrewR4Sim;`);
     return import(asData(src));
   })();
   return loading;

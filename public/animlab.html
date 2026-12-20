@@ -48,7 +48,7 @@
 import * as THREE from './vendor/three.module.js';
 import { buildAxo, studioEnvironment, setCarry } from './axo3d.js';
 import { CLIPS, clipPlayer, poseClip, dressCrew } from './axoanim.js';
-import { MORPHS } from './sim.js';
+import { MORPHS, FRONT_DESK_LOOK } from './sim.js';
 
 const Q = new URLSearchParams(location.search);
 const DETAIL = Q.get('detail') === 'floor' ? 'floor' : 'high'; // ?detail=floor shows the factory floor's mesh
@@ -114,6 +114,7 @@ for (let i = 0; i < count; i++) {
   const fm = !!C.foreman;
   const morph = morphs[(i * 5) % morphs.length];
   const P = fm ? buildAxo('gold', 'crown', { detail: DETAIL, headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' })
+    : C.desk ? buildAxo(FRONT_DESK_LOOK.morph, FRONT_DESK_LOOK.hat, { detail: DETAIL, vest: FRONT_DESK_LOOK.vest, dress: FRONT_DESK_LOOK.dress, accent: MORPHS[FRONT_DESK_LOOK.morph].ui })
     : buildAxo(strip ? 'pink' : morph, strip ? 'hardhat' : hats[i % hats.length], { detail: DETAIL, accent: MORPHS[strip ? 'pink' : morph].ui });
   dressCrew(P, THREE);
   if (Q.get('old') === '1') { delete P.body; delete P.tailTip; delete P.setFace; }

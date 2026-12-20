@@ -1,4 +1,4 @@
-import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE } from './sim.js';
+import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff } from './sim.js';
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks } from './portrait.js';
 import { md, esc } from './md.js';
@@ -279,7 +279,7 @@ function shiftToast(title, sub, bad) {
   if (S.instant) return;
   const t = $('toast');
   t.classList.toggle('bad', !!bad);
-  t.innerHTML = `<canvas class="av tst" ${FOREMAN_LOOK}></canvas><span class="tt"><b>${esc(title)}</b><span>${esc(sub)}</span></span><button type="button" class="icon small" aria-label="Dismiss">${icon('close')}</button>`;
+  t.innerHTML = `<canvas class="av tst" ${foremanLook()}></canvas><span class="tt"><b>${esc(title)}</b><span>${esc(sub)}</span></span><button type="button" class="icon small" aria-label="Dismiss">${icon('close')}</button>`;
   if (bad) t.querySelector('canvas').dataset.face = 'sad';
   paintAvatars(t);
   t.querySelector('button').onclick = hideToast;
@@ -350,7 +350,7 @@ function resetPanels() {
   $('ticker').innerHTML = '';
   $('detail').classList.add('hidden');
   $('btnCopyResult').disabled = true;
-  $('sessionLabel').textContent = 'Foreman · no session yet';
+  $('sessionLabel').textContent = `${STAFF.foreman.name} · no session yet`;
   showTooltip(null);
   views.set('selected', null);
   views.set('followMode', false);
@@ -376,13 +376,19 @@ const viewedTrack = () => (S.mode !== 'idle' && S.viewing ? tracks.get(S.viewing
 const viewedBuilding = () => { const tr = viewedTrack(); return tr ? tr.b : -1; };
 const trackIn = (b) => { const id = jobIn(block, b); return id ? tracks.get(id) || null : null; };
 
+// The built-in front desk as a worker: her Staff tab name and look (kept up to date by applyStaff).
+function deskIdent() {
+  const L = STAFF.secretary;
+  return { name: L.name, morph: L.morph, color: morphOf(L.morph).ui, hat: L.hat, title: 'Front desk', hire: true, hireTitle: 'Front desk', desk: true };
+}
 // Name, color, morph and hat of a worker: decided once per track, so a crew looks the same whether its shift
 // was in the panels or in the background when they were hired.
 function identify(tr, ev) {
   let id = tr.idents.get(ev.workerId);
   if (id) return id;
   const hire = tr.crewSnap.find((c) => c.id === ev.type);
-  if (hire) {
+  if (isFrontDeskType(ev.type)) id = deskIdent();
+  else if (hire) {
     const n = (tr.hireCount[hire.id] = (tr.hireCount[hire.id] || 0) + 1);
     id = { name: hire.name + (n > 1 ? ' ' + n : ''), morph: hire.color, color: morphOf(hire.color).ui, hat: hire.hat, title: hire.title, hire: true, hireTitle: hire.title };
   } else id = { ...crewIdentity(tr.idents.size), hire: false };
@@ -675,7 +681,7 @@ function panelApply(tr, ev) {
       if (ev.hires && ev.hires.length) logSys(`Saved crew on call: ${ev.hires.map((id) => (S.crewSnap.find((c) => c.id === id) || { name: id }).name).join(', ')}`);
       S.foreman.orders++;
       S.toasted = false;
-      cue('order'); cue('whoosh');
+      cue('order'); cue('whoosh'); cue('ring');
       break;
     case 'job.message':
       endThinking();
@@ -687,7 +693,7 @@ function panelApply(tr, ev) {
       S.paused = null;
       S.foreman.orders++;
       S.toasted = false;
-      cue('order'); cue('whoosh');
+      cue('order'); cue('whoosh'); cue('ring');
       break;
     case 'job.status':
       if (S.meta) S.meta.status = ev.status;
@@ -695,7 +701,7 @@ function panelApply(tr, ev) {
     case 'job.init':
       if (S.meta) S.meta.sessionId = ev.sessionId;
       if (ev.model) S.foreman.model = ev.model;
-      $('sessionLabel').textContent = `Foreman · ${ev.model}${ev.permissionMode && ev.permissionMode !== 'demo' ? ' · ' + ev.permissionMode : ''}`;
+      $('sessionLabel').textContent = `${STAFF.foreman.name} · ${ev.model}${ev.permissionMode && ev.permissionMode !== 'demo' ? ' · ' + ev.permissionMode : ''}`;
       if (!S.initLogged) logSys(`Shift started · ${ev.model} · ${ev.toolCount} tools available`);
       S.initLogged = true;
       break;
@@ -708,7 +714,7 @@ function panelApply(tr, ev) {
       S.chipRow = null;
       const text = stripSaves(ev.text);
       // Remembered so job.result can turn this entry into the answer card when it carries the same text.
-      S.lastForeman = text ? { text, el: logEntry('fmsg', `<div class="who">${FOREMAN_MINI}<span class="who-t">Foreman</span></div><div class="mdx">${md(text)}</div>`) } : null;
+      S.lastForeman = text ? { text, el: logEntry('fmsg', `<div class="who">${foremanMini()}<span class="who-t fm-name">${esc(STAFF.foreman.name)}</span></div><div class="mdx">${md(text)}</div>`) } : null;
       S.finalText = text;
       if (text) S.foreman.items.push({ kind: 'note', text, t: ev.t });
       break;
@@ -720,7 +726,7 @@ function panelApply(tr, ev) {
       addChip(ev);
       S.foreman.items.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
       stationCue(ev.station);
-      ticker(`Foreman · ${ev.summary}`, '#e2bd6a');
+      ticker(`${STAFF.foreman.name} · ${ev.summary}`, '#e2bd6a');
       break;
     case 'foreman.toolResult': {
       const c = S.toolChips.get(ev.toolId);
@@ -857,7 +863,7 @@ function panelApply(tr, ev) {
       const resText = stripSaves(ev.result);
       const showCost = ev.costUsd != null && !S.meta?.demo;
       const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'turn' : 'turns'}</span><span>${S.order.length} ${S.order.length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a class="export-link" href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)">${icon('download')}Export shift</a></div>` : ''}`;
-      const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : 'From the Foreman'}</span>`;
+      const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : `From ${esc(STAFF.foreman.name === STAFF_DEFAULTS.foreman.name ? 'the Foreman' : STAFF.foreman.name)}`}</span>`;
       const prev = S.lastForeman;
       S.lastForeman = null;
       S.hireGroup = null;
@@ -871,7 +877,7 @@ function panelApply(tr, ev) {
         const log = $('log');
         if (!S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
       } else {
-        logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${FOREMAN_MINI}<span class="who-t"><b>${esc(title)}</b>${sub}</span></div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
+        logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${foremanMini()}<span class="who-t"><b>${esc(title)}</b>${sub}</span></div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
       }
       $('btnCopyResult').disabled = !S.finalText;
       // a finished turn: the whoosh, then shiftDone() below plays the 'done' chime (the old 'chord' when there is no toast)
@@ -994,7 +1000,7 @@ function logHire(w, parent, hire) {
   const role = hire ? hire.title || 'saved worker' : w.type;
   g.el.querySelector('.hg-inner').insertAdjacentHTML('beforeend', `<button type="button" class="hg-row" data-w="${esc(w.id)}"><canvas class="av" ${avAttrs(w, 'working')}></canvas><span class="hg-r"><b>${esc(w.name)}${hire ? icon('sparkle', 'saved') : ''}<em>${esc(role)}</em></b><span>${esc(w.description)}</span></span></button>`);
   paintAvatars(wrapOne(g.el.querySelector('.hg-inner').lastElementChild));
-  const who = g.parent ? g.parent.name : 'Foreman';
+  const who = g.parent ? g.parent.name : STAFF.foreman.name;
   const title = g.el.querySelector('.hg-title'), sub = g.el.querySelector('.hg-sub');
   g.el.classList.toggle('many', n > 1);
   if (n === 1) {
@@ -1049,7 +1055,7 @@ function showTooltip(id, x, y) {
   const tt = $('tooltip');
   if (!id) { tt.classList.add('hidden'); return; }
   if (id === 'foreman') {
-    tt.innerHTML = `<b>Foreman</b><span class="muted">The main agent. Plans the order, hires workers, writes the final answer. Click to open his panel.</span>`;
+    tt.innerHTML = `<b>${esc(STAFF.foreman.name)}</b><span class="muted">The Foreman, the main agent. Plans the order, hires workers, writes the final answer. Click to open his panel.</span>`;
   } else {
     const w = S.workers.get(id);
     if (!w) { tt.classList.add('hidden'); return; }
@@ -1350,18 +1356,22 @@ function paintAvatars(root) {
   const cs = [...root.querySelectorAll('canvas.av')];
   const specs = cs.map((c) => {
     const d = c.dataset;
-    const spec = { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) };
+    const spec = { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', dress: d.dress === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) };
     if (!spec.bare) spec.hooks = portraitHooks(c, spec);
     return spec;
   });
   cs.forEach((c, i) => paintPortrait(c, specs[i]));
 }
-const FOREMAN_LOOK = 'data-morph="gold" data-hat="crown" data-fm="1" data-face="happy"';
-const FOREMAN_MINI = `<canvas class="av fmini" ${FOREMAN_LOOK}></canvas>`;
+// The Foreman's portrait attributes: his suit always, his colour and hat from the Staff tab (sim.js STAFF).
+const foremanLook = () => `data-morph="${esc(STAFF.foreman.morph)}" data-hat="${esc(STAFF.foreman.hat)}" data-fm="1" data-face="happy"`;
+const foremanMini = () => `<canvas class="av fmini" ${foremanLook()}></canvas>`;
 // A panel header's tinted backdrop: the worker's colour, pushed toward the panel tone (same tint as the hero card).
 function tintVars(morph) { const T = portraitTint(morph); return `--h-hi:${T.hi};--h-mid:${T.mid};--h-lo:${T.lo}`; }
-const hatOf = (w) => w.hat || HAT_OF_TYPE[w.type] || 'hardhat';
-const avAttrs = (w, status = w.status) => `data-morph="${esc(w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"`;
+// The Secretary (the front desk) always wears her dress, and her colour and hat from the Staff tab, so her
+// portraits match her model in the Lobby
+const isDesk = (w) => isFrontDeskType(w.type);
+const hatOf = (w) => (isDesk(w) ? FRONT_DESK_LOOK.hat : w.hat || HAT_OF_TYPE[w.type] || 'hardhat');
+const avAttrs = (w, status = w.status) => `data-morph="${esc(isDesk(w) ? FRONT_DESK_LOOK.morph : w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"${isDesk(w) ? ' data-dress="1"' : ''}`;
 const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
 
 function renderStatus() {
@@ -1576,7 +1586,7 @@ function renderForemanIdle(box) {
     lastHtml = '<div class="fm-last fm-none"><b class="fml-t">No shifts yet</b><span class="muted tiny">Give him an order and he hires a crew for it. A demo shows a busy floor without spending tokens.</span></div>';
   }
   const html = `
-    ${detailHead('gold', FOREMAN_LOOK, 'Foreman', pills)}
+    ${detailHead(STAFF.foreman.morph, foremanLook(), esc(STAFF.foreman.name), pills)}
     <div class="dbody fm-idle">
       <p class="fm-lead">He plans each order, hires the crew and writes the answer. Nothing is running on this floor right now.</p>
       ${lastHtml}
@@ -1592,14 +1602,14 @@ function renderForemanIdle(box) {
 function renderForemanDetail(box, openIds) {
   if (S.foremanIdle || !S.meta) return renderForemanIdle(box);
   const f = foremanSummary();
-  const tl = timelineHtml(S.foreman.items, openIds, FOREMAN_LOOK);
+  const tl = timelineHtml(S.foreman.items, openIds, foremanLook());
   const costText = S.meta?.demo ? 'demo' : f.cost == null ? '…' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
   const costTitle = S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : f.cost == null ? 'His own share of the shift cost, once the first usage arrives; the rest goes to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
   const calls = f.tools.length + f.hired.length; // every hire of his is one Agent tool call
   const fStatus = !S.meta ? 'waiting' : S.ended ? 'done' : S.paused ? 'waiting' : S.meta.status === 'waiting' ? 'waiting' : 'running';
   const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(f.model)}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
   const html = `
-    ${detailHead('gold', FOREMAN_LOOK, 'Foreman', pills)}
+    ${detailHead(STAFF.foreman.morph, foremanLook(), esc(STAFF.foreman.name), pills)}
     <div class="dbody">
       <div class="kv">${statTile('Hires', String(f.hired.length), f.hires > f.hired.length ? `${f.hired.length} hired by him, ${f.hires - f.hired.length} more by his crew` : 'Workers he hired this shift')}${statTile('Tool calls', String(calls), `${f.hired.length} ${f.hired.length === 1 ? 'hire' : 'hires'} and ${f.tools.length} ${f.tools.length === 1 ? 'tool' : 'tools'} of his own${f.turns ? `, over ${f.turns} ${f.turns === 1 ? 'turn' : 'turns'}` : ''}`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
@@ -1607,7 +1617,7 @@ function renderForemanDetail(box, openIds) {
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
     </div>`;
   if (!setHTML(box, html)) return false;
-  wireTranscript(box, { worker: 'foreman', title: 'Foreman', color: '#e2bd6a' });
+  wireTranscript(box, { worker: 'foreman', title: STAFF.foreman.name, color: '#e2bd6a' });
   box.querySelectorAll('[data-w]').forEach((el) => (el.onclick = () => selectWorker(el.dataset.w)));
   return true;
 }
@@ -1637,6 +1647,30 @@ function onJobs(msg) {
   renderShifts();
   markDirty();
 }
+// The Foreman's and the Secretary's names and looks (Hiring hall, Staff tab), from /api/state and 'staff' broadcasts.
+// Everything already on the page follows: the front desk's worker cards, Foreman portraits and name labels, both
+// scenes (their models and name tags) and the panels.
+function applyStaff(staff) {
+  if (staff) S.staff = staff;
+  const ch = setStaff(staff);
+  if (!ch.foreman && !ch.secretary) return;
+  if (ch.secretary) {
+    const d = deskIdent();
+    for (const tr of tracks.values()) for (const id of tr.idents.values()) if (id.desk) Object.assign(id, d);
+    for (const w of S.workers.values()) if (isDesk(w)) Object.assign(w, { name: d.name, morph: d.morph, color: d.color, hat: d.hat });
+    for (const c of document.querySelectorAll('canvas.av[data-dress="1"]:not(.staff-prev)')) { c.dataset.morph = d.morph; c.dataset.hat = d.hat; }
+  }
+  if (ch.foreman) {
+    for (const c of document.querySelectorAll('canvas.av[data-fm="1"]:not(.staff-prev)')) { c.dataset.morph = STAFF.foreman.morph; c.dataset.hat = STAFF.foreman.hat; }
+    for (const el of document.querySelectorAll('.fm-name')) el.textContent = STAFF.foreman.name;
+  }
+  paintAvatars(document);
+  views.call('setStaff', ch);
+  const sl = $('sessionLabel');
+  if (sl && ch.foreman) sl.textContent = sl.textContent.replace(/^[^·]*·/, `${STAFF.foreman.name} ·`);
+  markDirty();
+}
+
 let helloSeen = false;
 function connect() {
   const es = new EventSource('/api/stream');
@@ -1647,6 +1681,7 @@ function connect() {
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
     if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); refreshHall(); }
+    if (msg.type === 'staff') { applyStaff(msg.staff); refreshHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
   es.onerror = () => { /* EventSource retries on its own */ };
@@ -2175,7 +2210,7 @@ $('rpClose').onclick = () => exitReplay();
 // ---------- Hiring hall ----------
 const TOOLSET_LABEL = { read: 'Read files only', research: 'Research (read + web)', edit: 'Research + edit files', all: 'Everything the shift allows' };
 const MODEL_LABEL = { '': 'Same as shift', haiku: 'Haiku (fast, cheap)', sonnet: 'Sonnet', opus: 'Opus (smartest)' };
-const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', party: 'Party hat', none: 'No hat' };
+const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', tiara: 'Tiara', party: 'Party hat', none: 'No hat' };
 const TEMPLATES = [
   { name: 'Penny', title: 'Stingy shopper', color: 'gold', hat: 'visor', tools: 'research', when: 'Finding the lowest real price for something.', style: 'You are extremely frugal. Hunt for coupon codes, cashback, refurbished options and cheaper equivalents. Always report the out-the-door price with shipping and tax, and link the exact listing.' },
   { name: 'Clio', title: 'Fact checker', color: 'sky', hat: 'explorer', tools: 'research', when: 'Verifying claims, numbers and quotes against primary sources.', style: 'You verify everything against primary sources. Mark each claim as confirmed, disputed or unverifiable, with a link for each.' },
@@ -2265,6 +2300,7 @@ function renderHall() {
   if (!hall.dirty) { hall.draftProfile = null; if (hall.hireId !== '__new') hall.draft = null; }
   if (hall.tab === 'factories') renderFactories(body);
   else if (hall.tab === 'crew') renderCrewTab(body);
+  else if (hall.tab === 'staff') renderStaffTab(body);
   else renderSettings(body);
   paintPreviews(body);
   // a tab switch crossfades the panel
@@ -2327,7 +2363,7 @@ function facTile(x) {
   // The built-in General factory (no saved crew, its stock icon) shows who it hires (polish round 2): the Foreman
   // and two built-in crew looks, the same stack as the other tiles.
   const looks = hires.length ? hires.map((h) => `data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"`)
-    : builtinStack(x) ? [FOREMAN_LOOK, ...BUILTIN_LOOKS.map(([m, h]) => `data-morph="${m}" data-hat="${h}"`)] : [];
+    : builtinStack(x) ? [foremanLook(), ...BUILTIN_LOOKS.map(([m, h]) => `data-morph="${m}" data-hat="${h}"`)] : [];
   const T = portraitTint(hires.length ? hires[0].color : looks.length ? 'lavender' : TILE_MORPHS[hash % TILE_MORPHS.length]);
   const style = `--t-hi:${T.hi};--t-mid:${T.mid};--t-lo:${T.lo}`;
   if (!looks.length) return `<span class="fac-tile" style="${style}" aria-hidden="true">${facIconBig(x.icon)}</span>`;
@@ -2553,6 +2589,74 @@ function bindHireEditor(h) {
   };
 }
 
+// ---------- Staff tab: the built-in Foreman and Secretary ----------
+// Two cards: a banner portrait on a tint of their colour, then name, colour and hat. Every change saves right away
+// (PUT /api/staff; the 'staff' broadcast updates other open pages). Their instructions are built in and not shown.
+const STAFF_INFO = {
+  foreman: { role: 'Main agent', blurb: 'Plans every order, hires the crew and writes the final answer.' },
+  secretary: { role: 'Front desk', blurb: 'Turns each order into a clear brief before the Foreman plans it.' },
+};
+const STAFF_HAT_LABEL = { crown: 'Crown' };
+const STAFF_HATS = () => (S.options && S.options.staffHats) || [...Object.keys(HAT_LABEL).filter((h) => h !== 'none'), 'crown', 'none'];
+const staffLook = (role, L) => `data-morph="${esc(L.morph)}" data-hat="${esc(L.hat)}" ${role === 'foreman' ? 'data-fm="1"' : 'data-dress="1"'} data-face="happy" data-bare="1"`;
+function staffCard(role) {
+  const L = STAFF[role], I = STAFF_INFO[role], D = STAFF_DEFAULTS[role];
+  const same = L.name === D.name && L.morph === D.morph && L.hat === D.hat;
+  return `<section class="staff-card" data-role="${role}">
+    <div class="staff-dh" style="${tintVars(L.morph)}">
+      <div class="dh-art"><canvas class="av hero staff-prev" ${staffLook(role, L)}></canvas></div>
+      <div class="staff-id"><span class="hero-kicker">Built in · ${I.role}</span><div class="staff-name">${esc(L.name)}</div><div class="staff-blurb">${I.blurb}</div></div>
+    </div>
+    <div class="staff-body">
+      <label class="field"><span>Name</span><input class="st-name" value="${esc(L.name)}" maxlength="24" spellcheck="false" placeholder="${esc(D.name)}"></label>
+      <div class="field"><span>Color</span><div class="swatches">${Object.keys(MORPHS).map((m) => `<button type="button" class="sw ${L.morph === m ? 'on' : ''}" data-m="${m}" title="${m}" aria-label="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
+      <div class="field"><span>Hat</span><div class="chips">${STAFF_HATS().map((k) => `<button type="button" class="chipb ${L.hat === k ? 'on' : ''}" data-hat="${k}">${HAT_LABEL[k] || STAFF_HAT_LABEL[k] || k}</button>`).join('')}</div></div>
+      <div class="staff-foot"><span class="staff-lock">${icon('info')}Their instructions are built in. Only the name and look change here.</span><button type="button" class="ghost small st-reset" ${same ? 'disabled' : ''}>Reset to default</button></div>
+    </div>
+  </section>`;
+}
+function renderStaffTab(body) {
+  body.innerHTML = `<div class="staff">
+    <p class="staff-intro">The Foreman and the Secretary come with every factory and are on call in every shift. Give them the names and looks you like.</p>
+    <div class="staff-grid">${staffCard('foreman')}${staffCard('secretary')}</div>
+    <div class="hall-actions"><span class="spacer"></span><span class="hall-msg" id="staffMsg"></span></div>
+  </div>`;
+  for (const card of body.querySelectorAll('.staff-card')) bindStaffCard(card);
+}
+function bindStaffCard(card) {
+  const role = card.dataset.role, draft = { ...STAFF[role] };
+  const cv = card.querySelector('canvas.staff-prev'), head = card.querySelector('.staff-dh'), nameEl = card.querySelector('.staff-name');
+  const input = card.querySelector('.st-name');
+  const show = () => {
+    cv.dataset.morph = draft.morph; cv.dataset.hat = draft.hat;
+    paintAvatars(wrapOne(cv));
+    head.setAttribute('style', tintVars(draft.morph));
+    nameEl.textContent = draft.name.trim() || STAFF_DEFAULTS[role].name;
+  };
+  const save = async (patch) => {
+    try {
+      const { staff } = await api('/api/staff', { method: 'PUT', body: JSON.stringify({ [role]: patch }) });
+      applyStaff(staff);
+      flashMsg(patch === null ? `${STAFF[role].name} is back to the default` : 'Saved');
+      if (patch === null || !hallFieldFocused()) renderHall();
+    } catch (e) {
+      const m = $('staffMsg');
+      if (m) { m.classList.remove('ok'); m.textContent = e.message; }
+    }
+  };
+  input.oninput = () => { draft.name = input.value; show(); };
+  input.onchange = () => {
+    const v = input.value.trim();
+    if (!v) { input.value = draft.name = STAFF[role].name; show(); return; }
+    if (v !== STAFF[role].name) save({ name: v });
+  };
+  input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = draft.name = STAFF[role].name; show(); } };
+  const sws = card.querySelectorAll('.swatches .sw'), hats = card.querySelectorAll('.chips .chipb[data-hat]');
+  sws.forEach((b) => (b.onclick = () => { draft.morph = b.dataset.m; sws.forEach((x) => x.classList.toggle('on', x === b)); show(); save({ morph: draft.morph }); }));
+  hats.forEach((b) => (b.onclick = () => { draft.hat = b.dataset.hat; hats.forEach((x) => x.classList.toggle('on', x === b)); show(); save({ hat: draft.hat }); }));
+  card.querySelector('.st-reset').onclick = () => save(null);
+}
+
 // 3D quality (visual round 9): High / Balanced / Low / Auto, saved under factory.quality (old saves were
 // high / low / auto and still load). The scene owns the tiers (scene3d.js TIERS).
 const QUALITY = [
@@ -2718,7 +2822,7 @@ function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filt
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // Handy for poking at the floor from the browser console.
-window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound };
+window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF };
 
 // ---------- boot ----------
 // Sheet close buttons and the shift search get the sprite icons (kept if the page already has them).
@@ -2820,6 +2924,7 @@ function veilAfterFirstFrame() {
     const s = await stateP;
     S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
+    applyStaff(s.staff);
     renderProfiles();
     opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;
     markCwd();

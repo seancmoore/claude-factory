@@ -152,12 +152,14 @@ export function closeTranscript() {
 
 // live: the shift is still running, so the transcript refreshes itself every few seconds while it is open.
 // names: { [agentToolUseId]: { name, color } } so hiring calls read "Hired Pip" and open that worker's transcript.
+// The Foreman's display name (Hiring hall, Staff tab; app.js puts the live staff on window.factory).
+const foremanName = () => (typeof window !== 'undefined' && window.factory && window.factory.staff && window.factory.staff.foreman && window.factory.staff.foreman.name) || 'Foreman';
 export function openTranscript({ job, worker, title, color, live = false, names = {} } = {}) {
   if (!job || !worker) return;
   build();
   if (!isOpen()) st.returnFocus = document.activeElement;
   clearTimeout(st.poll);
-  Object.assign(st, { job, worker, title: title || (worker === 'foreman' ? 'Foreman' : 'Worker'), color: color || 'var(--gold)', live: !!live, names: names || {}, data: null, sig: '', filter: 'all', q: '', expanded: new Set(), opened: new Set() });
+  Object.assign(st, { job, worker, title: title || (worker === 'foreman' ? foremanName() : 'Worker'), color: color || 'var(--gold)', live: !!live, names: names || {}, data: null, sig: '', filter: 'all', q: '', expanded: new Set(), opened: new Set() });
   $q('#txTitle').textContent = st.title;
   $q('#txDot').style.color = st.color;
   $q('#txSub').textContent = worker === 'foreman' ? 'Main agent · full transcript' : 'Full transcript';
@@ -264,7 +266,7 @@ function entryHtml(e, q) {
     const lbl = st.worker === 'foreman' ? 'Order' : 'Job ticket';
     return `<div class="tx-item tx-prompt"><div class="tx-lbl">${lbl}</div><div class="mdx">${md(e.text)}</div></div>`;
   }
-  if (e.kind === 'text') return `<div class="tx-item tx-text"><div class="tx-lbl">${st.worker === 'foreman' ? 'Foreman' : esc(st.title)} said</div><div class="mdx">${md(e.text)}</div></div>`;
+  if (e.kind === 'text') return `<div class="tx-item tx-text"><div class="tx-lbl">${esc(st.title)} said</div><div class="mdx">${md(e.text)}</div></div>`;
   if (e.kind === 'thinking') return `<div class="tx-item"><div class="tx-lbl">Thinking</div><div class="tx-think">${esc(e.text)}</div></div>`;
   const t = e.tool, r = e.result;
   const open = st.opened.has(e.key) || (q && t && json(t.input).toLowerCase().includes(q));

@@ -87,7 +87,7 @@
 </head>
 <body>
 <!-- Character art reference: the 3D crew on a studio cyclorama (turntable + line-up), the Hiring hall portraits, and the
-     size and draw cost of every hat. Open /lab.html; ?focus=foreman frames the Foreman; ?spin=1 starts the turntable;
+     size and draw cost of every hat. Open /lab.html; ?focus=foreman frames the Foreman, ?focus=secretary the front desk; ?spin=1 starts the turntable;
      ?theme=day uses the day lighting; ?tm=aces|agx|neutral picks the tone mapping; ?pose=neutral|happy|focus|sad|
      surprised|blink|step sets every face (setFace / setEyes) or walks the four leg pivots. The close-up strip shows
      the crew from the floor camera's angle (about 50 degrees down). ?portraits=1 shows only the Portrait sheet: every
@@ -120,7 +120,7 @@
 <script type="module">
 import * as THREE from './vendor/three.module.js';
 import { buildAxo, studioEnvironment, renderPortrait, measureAxo } from './axo3d.js';
-import { MORPHS } from './sim.js';
+import { MORPHS, FRONT_DESK_LOOK } from './sim.js';
 
 const Q = new URLSearchParams(location.search);
 const DETAIL = Q.get('detail') === 'floor' ? 'floor' : 'high'; // ?detail=floor shows the factory floor's mesh
@@ -218,11 +218,17 @@ hats.forEach((h, i) => {
   scene.add(p.root);
   crew.push(p);
 });
+// The Secretary, the front desk: her dress and silver tiara, at the back beside the Foreman (?focus=secretary frames her)
+const DL = FRONT_DESK_LOOK;
+const desk = buildAxo(DL.morph, DL.hat, { detail: DETAIL, vest: DL.vest, dress: DL.dress, accent: MORPHS[DL.morph].ui, cast: true });
+desk.root.position.set(-2.75, 0, 0.1); desk.root.rotation.y = 0.45; desk.setEyes(true); scene.add(desk.root);
+desk.label = DL.name;
+crew.push(desk);
 
 // Footprint and cost of each hat at scale 1, in floor pixels (100 px = 1 m). The floor allows half 30, front 30, back 26.
 const px = (v) => String(Math.round(Math.abs(v) * 1000) / 10).padStart(5);
 // budget (CLAUDE.md): about 10.3k triangles and 12 draws a worker (+15 % per round), the Foreman 1.5x
-window.lab = { crew, measure: () => [{ hat: 'foreman', ...measureAxo(fore) }, ...hats.map((h, i) => ({ hat: h, ...measureAxo(crew[i + 1]) }))] };
+window.lab = { crew, measure: () => [{ hat: 'foreman', ...measureAxo(fore) }, { hat: 'secretary', ...measureAxo(desk) }, ...hats.map((h, i) => ({ hat: h, ...measureAxo(crew[i + 1]) }))] };
 document.getElementById('box').textContent = 'hat        half  front   back  draws  triangles\n' + window.lab.measure().map((m) =>
   `${m.hat.padEnd(9)} ${px(Math.max(-m.x[0], m.x[1]))} ${px(m.z[1])} ${px(m.z[0])} ${String(m.meshes).padStart(6)} ${String(m.tris).padStart(10)}`).join('\n');
 
@@ -244,8 +250,8 @@ function placeTags() {
 // ---- camera: orbit by drag, zoom by wheel, optional slow turntable
 const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 80);
 const focus = Q.get('focus');
-const cam = focus === 'foreman' ? { t: new THREE.Vector3(0, 0.62, -0.55), r: 1.9 } : { t: new THREE.Vector3(0, 0.5, 0.6), r: 6 };
-let theta = 0, phi = focus === 'foreman' ? 1.28 : 1.27, spin = Q.get('spin') === '1';
+const cam = focus === 'foreman' ? { t: new THREE.Vector3(0, 0.62, -0.55), r: 1.9 } : focus === 'secretary' ? { t: new THREE.Vector3(-2.75, 0.34, 0.1), r: 1.5 } : { t: new THREE.Vector3(0, 0.5, 0.6), r: 6 };
+let theta = 0, phi = focus === 'foreman' || focus === 'secretary' ? 1.28 : 1.27, spin = Q.get('spin') === '1';
 // the Foreman close-up shows him alone: the front row stood between him and the camera, and one crew head, cut by the
 // near plane, read as a flat lavender disc in the corner (polish round 1)
 if (focus === 'foreman') for (const p of crew) if (p !== fore) p.root.visible = false;
@@ -253,7 +259,7 @@ Object.assign(window.lab, { set(o) { if (o.theta != null) theta = o.theta; if (o
 function size() {
   const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
   // keep the whole line-up (about 5.4 m wide) in frame whatever the window shape
-  if (focus !== 'foreman' && !cam.touched) cam.r = Math.max(4.2, 2.8 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + 0.5);
+  if (focus !== 'foreman' && focus !== 'secretary' && !cam.touched) cam.r = Math.max(4.2, 2.8 / (Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + 0.5);
 }
 let drag = null;
 canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
@@ -328,6 +334,8 @@ const closeCrew = closeSet.map(([m, h], i) => {
 });
 const cf = buildAxo('gold', 'crown', { detail: DETAIL, headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
 cf.root.scale.setScalar(1.25); cf.root.position.set(2.5, 0, -0.35); cf.root.rotation.y = -0.4; cs.add(cf.root); closeCrew.push(cf);
+const cd = buildAxo(DL.morph, DL.hat, { detail: DETAIL, vest: DL.vest, dress: DL.dress, accent: MORPHS[DL.morph].ui });
+cd.root.position.set(-2.5, 0, -0.3); cd.root.rotation.y = 0.4; cs.add(cd.root); closeCrew.push(cd);
 const ccam = new THREE.PerspectiveCamera(22, 1, 0.05, 40);
 function closeTheme() {
   const day = theme === 'day';

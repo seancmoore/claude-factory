@@ -64,7 +64,7 @@ test('the Foreman panel opens off the clock with no shift, and its tokens never 
   assert.match(fnSource(APP, 'selectWorker'), /if \(id !== 'foreman'\) S\.foremanIdle = false;/);
   assert.match(fnSource(APP, 'renderForemanDetail'), /if \(S\.foremanIdle \|\| !S\.meta\) return renderForemanIdle\(box\);/);
   const idle = fnSource(APP, 'renderForemanIdle');
-  for (const s of ['Off the clock', 'Last shift', 'No shifts yet', 'Start a shift', 'Watch a demo', 'FOREMAN_LOOK']) assert.ok(idle.includes(s), s);
+  for (const s of ['Off the clock', 'Last shift', 'No shifts yet', 'Start a shift', 'Watch a demo', 'foremanLook()']) assert.ok(idle.includes(s), s);
   assert.doesNotMatch(idle, /—/, 'no em dashes in copy');
   // the panel's token tile is the header's number (same sum, same formatter)
   assert.match(APP, /tickText\(\$\('stTokens'\), \[st\.tokensOut \+ sumWorkerTokens\(\)\], \(\[n\]\) => fmtNum\(n\)\)/);

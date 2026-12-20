@@ -5,8 +5,12 @@
 // to rehire them by subagent_type whenever their specialty fits.
 
 const fs = require('fs');
+const frontDeskLib = require('./front-desk');
 
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
+// The front desk is built in (front-desk.js): no saved hire may take her id. "danielle" was her id when she was a
+// saved hire; an old crew.json that still has that hire loads without it (kept in the crew.json.bad-<time> copy).
+const RESERVED_IDS = [frontDeskLib.FRONT_DESK_ID, 'danielle'];
 const MORPHS = ['pink', 'blue', 'gold', 'wild', 'lavender', 'melanoid', 'mint', 'peach', 'copper', 'snow', 'coral', 'sky'];
 const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'bucket', 'flower', 'party', 'none'];
 const TOOLSETS = {
@@ -84,6 +88,7 @@ const str = (v, n) => String(v ?? '').slice(0, n);
 function cleanHire(h) {
   if (!h || typeof h.id !== 'string' || !SLUG.test(h.id)) throw new Error(`Worker id must be lowercase letters, numbers and dashes (got "${h && h.id}")`);
   if (['general-purpose', 'explore', 'plan', 'web-fetch', 'claude'].includes(h.id.toLowerCase())) throw new Error(`"${h.id}" is a built-in worker type; pick another id`);
+  if (RESERVED_IDS.includes(h.id)) throw new Error(`"${h.id}" is reserved for the built-in front desk; pick another id`);
   const name = str(h.name, 30).trim();
   if (!name) throw new Error('Every worker needs a name');
   return {
@@ -181,15 +186,28 @@ function agentDef(h) {
   return a;
 }
 
+// The front desk (the Secretary, front-desk.js) is built in: on call in every shift (every factory, only-crew ones
+// too, and Auto), and the Foreman is told to brief her first on non-trivial orders. Not a saved hire.
+const FRONT_DESK_ID = frontDeskLib.FRONT_DESK_ID;
+const deskName = (staff) => (staff && staff.secretary && staff.secretary.name) || frontDeskLib.FRONT_DESK.name;
+
 // --agents payload for Claude Code: { slug: { description, prompt, tools?, model? } }.
-// With no profile (Auto), every saved worker is on call.
-function agentsFor(profile, crew) {
-  const out = {};
-  const ids = profile ? profile.crew : crew.hires.map((h) => h.id);
+// With no profile (Auto), every saved worker is on call. The front desk is always on call, listed first.
+// o: { staff (data/config.json staff, for her display name), notes (the owner's private house notes) }.
+function agentsFor(profile, crew, o = {}) {
+  const hires = [];
+  const ids = profile ? [...profile.crew] : crew.hires.map((h) => h.id);
   for (const id of ids) {
     const h = crew.hires.find((x) => x.id === id);
-    if (h) out[h.id] = agentDef(h);
+    if (h && !hires.includes(h)) hires.push(h);
   }
+  const out = {};
+  out[FRONT_DESK_ID] = frontDeskLib.frontDeskAgent({
+    name: deskName(o.staff),
+    notes: o.notes || '',
+    roster: hires.map((h) => ({ id: h.id, name: h.name, title: h.title, when: h.when })),
+  });
+  for (const h of hires) out[h.id] = agentDef(h);
   return out;
 }
 
@@ -209,10 +227,12 @@ function savePromptLines() {
   ];
 }
 
-function foremanPrompt({ maxWorkers, profile, crew }) {
+// staff: data/config.json staff (names only reach the prompt; the instructions are fixed).
+function foremanPrompt({ maxWorkers, profile, crew, staff }) {
   const cap = maxWorkers > 0 ? `up to ${maxWorkers} workers at once` : 'as many workers as the job genuinely benefits from';
+  const fmName = staff && staff.foreman && staff.foreman.name;
   const lines = [
-    'You are the Foreman of Claude Factory, a visual workspace where the user watches your crew of subagents work on a live factory floor.',
+    'You are the Foreman of Claude Factory, a visual workspace where the user watches your crew of subagents work on a live factory floor.' + (fmName && fmName !== 'Foreman' ? ` Your name is ${fmName}.` : ''),
     `For any request with more than one meaningful part, break it into independent pieces and delegate them to subagents with the Agent tool, launching several Agent calls in a single message so they run in parallel (${cap}). If one order contains several unrelated tasks, handle them all, in parallel where possible.`,
     'Give every Agent call a short, specific description of 3 to 6 words, because it is printed on the worker\'s job ticket.',
     'Run workers in the foreground (run_in_background: false) so their reports come back to you.',
@@ -227,7 +247,7 @@ function foremanPrompt({ maxWorkers, profile, crew }) {
       lines.push('\nThis factory keeps a saved crew. Rehire them by passing their id as subagent_type when the work fits their specialty (you can hire the same one several times in parallel):');
       for (const h of hires) lines.push(line(h));
       lines.push(profile.onlyCrew
-        ? 'Only hire from this saved crew. Do not use the built-in worker types.'
+        ? 'Only hire from this saved crew (and the front desk below). Do not use the built-in worker types.'
         : 'You may still use the built-in worker types (Explore, general-purpose) for anything the saved crew does not cover.');
     }
   } else if (crew && crew.hires.length) {
@@ -241,6 +261,13 @@ function foremanPrompt({ maxWorkers, profile, crew }) {
     }
     const loose = crew.hires.filter((h) => !onProfile.has(h.id));
     if (loose.length) { lines.push('\nOther saved workers:'); for (const h of loose) lines.push(line(h)); }
+  }
+  {
+    const brief = profile
+      ? (profile.brief ? 'this factory\'s brief (the "About this factory" text above)' : 'a note that this factory has no brief')
+      : 'the brief of the factory the order belongs to (if any)';
+    const fd = { id: FRONT_DESK_ID, name: deskName(staff) };
+    lines.push(`\nFront desk: ${fd.name} (subagent_type "${fd.id}", front desk prompt translator) turns the owner's words into a clear brief. For every new order or follow-up that is more than trivial, FIRST hire ${fd.id} in the foreground (run_in_background: false) with the owner's exact words plus ${brief}. Use her rewritten brief and her suggested sub-prompts to plan the job and to brief your workers. She is allowed in every factory, including factories that only use their own saved crew. Skip her for trivial one-liners you can answer directly.`);
   }
   lines.push(...savePromptLines());
   return lines.join('\n');
@@ -333,4 +360,4 @@ function applySave(crew, data, { maxMode = 'edits' } = {}) {
   return { crew: cleaned, hires: savedHires, factory };
 }
 
-module.exports = { MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, foremanPrompt, extractSaves, applySave };
+module.exports = { FRONT_DESK_ID, RESERVED_IDS, MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, foremanPrompt, extractSaves, applySave };

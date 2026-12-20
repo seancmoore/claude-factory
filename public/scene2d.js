@@ -1,7 +1,7 @@
 // 2D "blueprint" renderer for the factory floor: a flat canvas view of the same simulation the 3D view runs, drawn as
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
+import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
@@ -35,7 +35,7 @@ const alpha = rgba;
 
 // What the drawing code reads from "the floor": each is a getter onto the focused building's sim (see the end of
 // the class), so the blueprint draws building `focus` exactly the way it drew the only floor before.
-const SIM_STATE = ['workers', 'foreman', 'time', 'stationLight', 'inboxCount', 'stickies', 'truck', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
+const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'inboxCount', 'stickies', 'truck', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
 // CSS px at the top of the canvas kept clear for controls drawn over it. 0 since the Blueprint canvas became the
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
@@ -49,6 +49,17 @@ const RING = { work: '#8ee6a8', think: '#8fb3ff', idle: '#9aa3c4', walk: '#9aa3c
 const SETTLE_MS = 120;
 // Crew tokens: half the bitmap in token units, and how far the token centre sits above the feet point.
 const TOKEN = { r: 34, lift: 4 };
+// Set the font for a nameplate and return the text to draw: the given size, smaller (down to 10 px) until it fits
+// maxW, then clipped with an ellipsis. Names come from the Staff tab (up to 24 characters).
+function fitText(g, text, weight, size, maxW) {
+  let s = size;
+  for (; ; s -= 0.5) { g.font = `${weight} ${s}px ${FONT}`; if (s <= 10 || g.measureText(text).width <= maxW) break; }
+  if (g.measureText(text).width <= maxW) return text;
+  let t = [...text];
+  while (t.length > 1 && g.measureText(t.join('') + '…').width > maxW) t.pop();
+  return t.join('').trimEnd() + '…';
+}
+const CARD_BAND = '#d98fa6'; // the rose header band of the Secretary's task card (axo3d.js CARRY_BUILDERS.card)
 // Footsteps: how much walk a trail keeps (floor px) and for how long (s).
 const TRAIL = { len: 150, life: 2.6, step: 13 };
 
@@ -476,6 +487,7 @@ export class Scene2D {
     ents.sort((a, b) => a.dy - b.dy);
     for (const w of ents) this.drawWorker(ctx, w);
     this.drawForeman(ctx);
+    this.drawFrontDesk(ctx);
     this.drawParticles(ctx);
     this.drawPipes(ctx);
     const tags = this.drawNameTags(ctx, ents);
@@ -553,6 +565,15 @@ export class Scene2D {
       const fr = this.bubbleRect(ctx, fb, FOREMAN_SEAT.x, FOREMAN_SEAT.y, 60, kf, true);
       placed.push(fr);
       this.stampBubble(ctx, FOREMAN_SEAT.x, FOREMAN_SEAT.y, -60, kf, fb, this.T.gold, true, false);
+    }
+    const db = this.frontDesk && this.frontDesk.bubble;
+    if (db) {
+      // lifted clear of the Lobby's room plate, like a worker's
+      let rect = this.bubbleRect(ctx, db, FRONT_DESK.x, FRONT_DESK.y, up, k, false), lift = 0;
+      for (const tr of titles) if (hit(rect, tr, 2)) lift = Math.max(lift, rect[3] - tr[1] + 5);
+      if (lift) rect = [rect[0], rect[1] - lift, rect[2], rect[3] - lift];
+      placed.push(rect);
+      this.stampBubble(ctx, FRONT_DESK.x, FRONT_DESK.y, -up - lift / k, k, db, morphOf(FRONT_DESK_LOOK.morph).ui, false, lift > 0);
     }
     const cands = [];
     for (const w of ents) {
@@ -637,13 +658,14 @@ export class Scene2D {
     for (let i = fx.length - 1; i >= 0; i--) {
       const f = fx[i], n = (this.time - f.t0) / f.life;
       if (n >= 1 || n < 0) { fx.splice(i, 1); continue; }
-      const h = f.h, hire = h.kind === 'hire';
+      // card: the Secretary's task card, a short low hop from her token to the walking-in worker's (lands at the hand-off)
+      const h = f.h, card = h.kind === 'card', hire = h.kind === 'hire' || h.kind === 'call' || card;
       const ax = h.from.x, ay = h.from.y - 20 * sk, bx = h.to.x, by = h.to.y - (hire ? 20 * sk : 8);
       const dist = Math.hypot(bx - ax, by - ay);
       // the curve's control point sits twice as high as the arc's top, so even a 40 px hop rises 45 floor px or more
       // (a hop that is nearly straight up or down bows out to one side, or it would fold into a single line)
       const bow = Math.max(0, 60 - Math.abs(bx - ax)) * Math.min(k, 1.5) * (bx < ax ? -1 : 1);
-      const cx = (ax + bx) / 2 + bow, cy = Math.min(ay, by) - Math.max(90, 56 + dist * 0.3) * Math.min(k, 1.5);
+      const cx = (ax + bx) / 2 + bow, cy = Math.min(ay, by) - (card ? Math.max(44, 30 + dist * 0.2) : Math.max(90, 56 + dist * 0.3)) * Math.min(k, 1.5);
       const at = (u) => [(1 - u) * (1 - u) * ax + 2 * u * (1 - u) * cx + u * u * bx, (1 - u) * (1 - u) * ay + 2 * u * (1 - u) * cy + u * u * by];
       const head = ease(Math.min(1, n / 0.36)), tail = ease(Math.max(0, Math.min(1, (n - 0.52) / 0.4)));
       if (head > tail) {
@@ -665,7 +687,8 @@ export class Scene2D {
         ctx.fillStyle = T.bubble; rr(ctx, px - 7 * k, py - 5 * k, 14 * k, 10 * k, 2.5 * k); ctx.fill();
         ctx.strokeStyle = T.bubbleInk; ctx.lineWidth = 1.1 * k; ctx.stroke();
         ctx.fillStyle = h.color || T.bubbleInk;
-        if (hire) ctx.fillRect(px - 4.5 * k, py - 1 * k, 9 * k, 2 * k);
+        if (card) { ctx.fillStyle = CARD_BAND; ctx.fillRect(px - 7 * k, py - 5 * k, 14 * k, 3.2 * k); ctx.fillStyle = T.bubbleInk; ctx.fillRect(px - 4.5 * k, py + 0.5 * k, 9 * k, 1.2 * k); }
+        else if (hire) ctx.fillRect(px - 4.5 * k, py - 1 * k, 9 * k, 2 * k);
         else { ctx.beginPath(); ctx.moveTo(px - 7 * k, py - 5 * k); ctx.lineTo(px, py + 1 * k); ctx.lineTo(px + 7 * k, py - 5 * k); ctx.strokeStyle = h.color || T.bubbleInk; ctx.stroke(); }
       }
       const rk = Math.max(0, (n - 0.62) / 0.38);
@@ -893,8 +916,8 @@ export class Scene2D {
     }
   }
 
-  // The Foreman sits on his pouf behind the desk, facing it: a big token with the gold crown, his monitors live,
-  // and his nameplate on the desk front.
+  // The Foreman sits on his pouf behind the desk, facing it: a big token (by default gold with the crown; his colour
+  // and hat come from the Staff tab, sim.js STAFF), his monitors live, and his nameplate on the desk front.
   drawForeman(ctx) {
     const f = this.foreman, T = this.T, t = this.time;
     const x = FOREMAN_SEAT.x, y = FOREMAN_SEAT.y;
@@ -916,7 +939,7 @@ export class Scene2D {
       ctx.strokeStyle = T.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 37 * S, 0, 7); ctx.stroke();
     }
     const bmp = this.tokenBitmap(f, S, {
-      morph: morphOf('gold'), hat: 'crown', t, phase: 0, walking: false, blink: f.blink, think: f.state === 'thinking',
+      morph: morphOf(STAFF.foreman.morph), hat: STAFF.foreman.hat, t, phase: 0, walking: false, blink: f.blink, think: f.state === 'thinking',
       working: f.state === 'typing', vest: '#2b3150', outline: T.outline,
     });
     const R = TOKEN.r * S;
@@ -925,10 +948,54 @@ export class Scene2D {
     ctx.restore();
     // nameplate on the desk front (gold: his)
     const kp = Math.max(1, this.k * 0.75);
-    this.stamp(ctx, `fmplate|${this.themeName}`, x - 50 * kp, 214, 100, 26, kp, (g) => {
+    const fname = STAFF.foreman.name;
+    this.stamp(ctx, `fmplate|${this.themeName}|${fname}`, x - 50 * kp, 214, 100, 26, kp, (g) => {
       g.fillStyle = alpha(T.gold, 0.96); rr(g, 6, 1, 88, 24, 12); g.fill();
-      g.font = '700 14px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1a1d2b'; g.fillText('Foreman', 50, 13.5);
+      const txt = fitText(g, fname, 700, 14, 78); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1a1d2b'; g.fillText(txt, 50, 13.5);
     });
+  }
+
+  // The Secretary behind the front desk, facing the street door: a crew-size token, her nameplate under her (her colour,
+  // never gold), and during the phone call about a new order a ring pulse at both ends of the line (her desk and the
+  // Foreman's seat) with two small sound-wave arcs, so the call reads between the two seats.
+  drawFrontDesk(ctx) {
+    const d = this.frontDesk;
+    if (!d) return;
+    const T = this.T, t = this.time, x = FRONT_DESK.x, y = FRONT_DESK.y, sk = this.sk;
+    const col = morphOf(FRONT_DESK_LOOK.morph).ui;
+    const busy = d.work != null || t < (d.typingUntil || 0);
+    ctx.fillStyle = T.name === 'night' ? 'rgba(0,0,0,0.2)' : 'rgba(80,60,30,0.12)';
+    ctx.beginPath(); ctx.ellipse(x + 2, y + 4, 27 * sk, 25 * sk, 0, 0, 7); ctx.fill();
+    const blink = ((t / 3.6) % 1) < 0.04 ? -0.1 : 1;
+    const bmp = this.tokenBitmap(d, sk, { morph: morphOf(FRONT_DESK_LOOK.morph), hat: FRONT_DESK_LOOK.hat, t, phase: 0, walking: false, blink, working: busy, vest: FRONT_DESK_LOOK.vest, outline: T.outline });
+    const R = TOKEN.r * sk;
+    ctx.save(); ctx.translate(x, y - TOKEN.lift * sk); ctx.rotate(Math.atan2(FRONT_DESK.face[1] - y, FRONT_DESK.face[0] - x)); ctx.drawImage(bmp, -R, -R, R * 2, R * 2); ctx.restore();
+    const kp = Math.max(1, this.k * 0.75);
+    const dname = FRONT_DESK_LOOK.name;
+    this.stamp(ctx, `dnplate|${this.themeName}|${dname}|${col}`, x - 44 * kp, y + 36, 88, 24, kp, (g) => {
+      g.fillStyle = T.plate; rr(g, 4, 1, 80, 22, 11); g.fill();
+      g.strokeStyle = alpha(col, 0.95); g.lineWidth = 1.6; g.stroke();
+      const txt = fitText(g, dname, 700, 13, 70); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink(T, 0.92); g.fillText(txt, 44, 12.5);
+    });
+    const c = d.call;
+    if (!c) return;
+    const n = (t - c.at) / c.dur;
+    if (n < 0 || n > 1) return;
+    const fade = Math.min(1, n * 6, (1 - n) * 6);
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const [px, py] of [[x, y], [FOREMAN_SEAT.x, FOREMAN_SEAT.y]]) {
+      for (let i = 0; i < 2; i++) {
+        const p = ((t - c.at) / 0.8 + i * 0.5) % 1;
+        ctx.globalAlpha = fade * (1 - p) * 0.8;
+        ctx.strokeStyle = ink(T, 0.9); ctx.lineWidth = 1.8 * this.k;
+        ctx.beginPath(); ctx.arc(px, py, (34 + p * 34) * sk, 0, 7); ctx.stroke();
+      }
+      // two sound-wave arcs off the upper right of the seat
+      ctx.globalAlpha = fade * 0.9; ctx.strokeStyle = col; ctx.lineWidth = 2 * this.k;
+      for (let i = 1; i <= 2; i++) { ctx.beginPath(); ctx.arc(px + 22 * sk, py - 22 * sk, i * 7 * this.k, -1.3, 0.2); ctx.stroke(); }
+    }
+    ctx.restore();
   }
 
   // A worker token is about forty small paths, and small anti-aliased paths are the slow thing on a GPU canvas. So
@@ -1179,6 +1246,11 @@ function drawHat(ctx, hat, t) {
         ctx.fillStyle = '#fff6d8'; ctx.beginPath(); ctx.arc(fx, fy, 1.7, 0, 7); ctx.fill();
       }
       break;
+    case 'tiara': // silver band, three pearl-tipped points (tallest in the middle), a rose stone; never gold
+      ctx.fillStyle = '#dfe3ee'; ctx.fillRect(-10, y0 - 1, 20, 2.6);
+      ctx.beginPath(); ctx.moveTo(-8, y0); ctx.lineTo(-6, y0 - 6); ctx.lineTo(-3, y0); ctx.lineTo(0, y0 - 10); ctx.lineTo(3, y0); ctx.lineTo(6, y0 - 6); ctx.lineTo(8, y0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#f7f2fb'; for (const [px, py] of [[-6, y0 - 7], [0, y0 - 11], [6, y0 - 7]]) { ctx.beginPath(); ctx.arc(px, py, 1.6, 0, 7); ctx.fill(); }
+      ctx.fillStyle = '#ff8fb0'; ctx.beginPath(); ctx.ellipse(0, y0 - 3, 1.7, 2.3, 0, 0, 7); ctx.fill(); break;
     case 'party':
       ctx.fillStyle = '#ff8fb8'; ctx.beginPath(); ctx.moveTo(-7.5, y0 + 1); ctx.lineTo(0, y0 - 17); ctx.lineTo(7.5, y0 + 1); ctx.closePath(); ctx.fill();
       ctx.strokeStyle = '#fff1b0'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-5.2, y0 - 4); ctx.lineTo(4.4, y0 - 7); ctx.moveTo(-2.6, y0 - 10.5); ctx.lineTo(2.2, y0 - 12); ctx.stroke();
