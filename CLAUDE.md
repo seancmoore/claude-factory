@@ -1323,3 +1323,41 @@ Lobby and a subagent the Foreman briefs first, in every install, with nothing in
 - Numbers (1600 x 1000, headless, contended iGPU, indicative): rush hour 01 shot 173 draws / 210k triangles (the
   Secretary, her desk and phone add about 18 draws over round 4's 155); 0 console errors on the night and day standard
   tours and the Staff tour (views-staff2.json).
+
+## Polish round 5 (2026-12-20 to 12-21)
+Goal: lift both judges' 8/10 (b610300) to 8.5.
+
+Sim and demo (`sim.js`, `server/demo.js`):
+- Crew Desks first: a worker with nothing at a station goes to a free row desk (`deskFor`, `freeDesk`, `toFreeDesk`),
+  thinks there (`THINK_DESK` 2.2 s), and the rush hour sends some hires there first (`RUSH_DESK`), so the desk row is
+  staffed. A worker stands at a spare place while a row desk is free only for its reaction time (0.75 s, tested).
+- The street door is a line: `claimPool('pickup')` serves hidden hires in hiring order. Before, whoever retried first
+  won, and at 60 fps steps one hire kept losing (first tool 8 s late).
+- `skipStale(w, keep)`: when several tools came in at once (a hidden tab), queued tools that already have a result are
+  skipped down to `STALE_KEEP` (2); never a running tool or anything behind it.
+- Always probe lateness at 0.05, 1/30 AND 1/60 s steps: they fail differently.
+
+Characters (`axo3d.js`, `axoanim.js`): the Secretary turns to the floor between jobs (`deskTurn*`), a one-piece tiara,
+seated floor hats (`FLOOR_HAT` scale 0.66, dome 1.35, closed crowns). On the floor a brim edge is a shade of the hat
+itself (`rimC(high, floor)`) and the antenna hat is a pale dome: a bright rim or a dark disc read as an open bowl.
+
+Floor and overlay: overhead glass tubes became floor rails; the Secretary's tag folds into "Lobby · Secretary" at the
+fitted zoom (`deskMerge`); `FIT_FOOT` 56 keeps the HUD strip clear; the Lobby pendant is only its light pool (the cord
+read as a stray rod); eyes and ink are instanced (`faceInstances`). `pillProbe()` also lists overlaps.
+
+Block view: the bottom row is whole, night parks have lamps; by day the painted mid row stays under 1.1 m with no
+window dots (`midH`), so no ghost towers stand against the clouds.
+
+First load and the first seconds of a shift (`scene3d.js`, `portrait.js`, `app.js`):
+- `linkFirst()`: the first frame waits (at most `LINK_MAX` 20 s, behind the veil) until the visible materials are linked
+  in parallel, instead of linking one by one inside that frame, which froze the page.
+- `compileFor(root)` compiles for `post.sceneRT`, the target the floor really draws into. A program compiled for the
+  canvas is another variant, so the old `prewarm()` built every shader twice. `scene3d.linkInfo` has the time and count.
+- `renderer.debug.checkShaderErrors` is off (reading each program's log blocks until it is linked); `?debug` turns it on.
+  Run one tour with `?debug` after changing a shader.
+- `releasePortraits()` (from `liftVeil`): the portrait renderer starts after the floor's first frame; its warm-up links
+  and draws one look at a time. `afterHiring()`: the floor's hidden-part warm-up runs `HIDDEN_SLICE` parts at a time and
+  only once nobody was hired for 6 s. Avatars are painted in a per-frame budget that grows when frames are long.
+- Measured on a machine busy with three shifts (headless, no shader cache): floor open after 17 s (was 30 to 39 s), first
+  6 s after Demo 75 frames, worst 615 ms (was 17 frames, worst 2.2 s).
+- Tests: `test/{sim,app,render}-r5.test.js`.

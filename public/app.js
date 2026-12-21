@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff } from './sim.js';
 import { Scene2D } from './scene2d.js';
-import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats } from './portrait.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
@@ -457,6 +457,7 @@ function tidyEvent(ev) { if (ev && typeof ev.summary === 'string') ev.summary = 
 // One event of a tracked shift, live: bookkeeping, floor, and the panels if it is the viewed shift.
 function deliver(tr, ev) {
   tidyEvent(ev);
+  if (ev.kind === 'job.created' || ev.kind === 'worker.spawn') lastHiring = performance.now(); // see afterHiring()
   if (ev.seq) tr.lastSeq = ev.seq;
   tr.events.push(ev);
   note(tr, ev);
@@ -1442,8 +1443,10 @@ function avSize(c) {
 // rows of a folded hire list last. A queued canvas shows its CSS disc (the worker's tint) for a frame or two. A
 // rebuild or replay scrub (S.instant) still paints at once. portrait.js caches every look by morph and hat.
 const avQ = new Set(), avLow = new Set();
-let avRaf = 0;
-const AV_BATCH = 2, AV_FRAME_MS = 3;
+let avRaf = 0, avLast = 0;
+// the budget is AV_FRAME_MS, or an eighth of the last frame when frames are long (at 9 fps a freshly opened panel's
+// eleven faces took seconds at 3 ms a frame), never over AV_SLOW_MS
+const AV_BATCH = 2, AV_FRAME_MS = 3, AV_SLOW_MS = 16;
 function paintAvatars(root) {
   const cs = root.querySelectorAll('canvas.av');
   if (!cs.length) return;
@@ -1451,7 +1454,8 @@ function paintAvatars(root) {
   for (const c of cs) (c.closest('.hg-list') ? avLow : avQ).add(c);
   if (!avRaf) avRaf = requestAnimationFrame(pumpAvatars);
 }
-function pumpAvatars() {
+function pumpAvatars(now = 0) {
+  const budget = Math.min(AV_SLOW_MS, Math.max(AV_FRAME_MS, avLast ? (now - avLast) / 8 : 0));
   avRaf = 0;
   prof.time('avatars', () => {
     const t0 = performance.now();
@@ -1460,9 +1464,10 @@ function pumpAvatars() {
       for (const q of [avQ, avLow]) for (const c of q) { if (batch.length >= AV_BATCH) break; q.delete(c); if (c.isConnected) batch.push(c); }
       if (!batch.length) break;
       paintAvatarsNow(batch);
-    } while (performance.now() - t0 < AV_FRAME_MS);
+    } while (performance.now() - t0 < budget);
   });
-  if (avQ.size || avLow.size) avRaf = requestAnimationFrame(pumpAvatars);
+  avLast = avQ.size || avLow.size ? now : 0;
+  if (avLast) avRaf = requestAnimationFrame(pumpAvatars);
 }
 function paintAvatarsNow(cs) {
   const specs = cs.map((c) => {
@@ -2959,6 +2964,7 @@ function liftVeil() {
   const v = $('floorVeil');
   if (!v || v.dataset.state) return;
   v.dataset.state = 'out';
+  releasePortraits();
   setTimeout(() => v.remove(), 900);
 }
 // Polish round 3: link every floor shader in the background once the arrival has landed, for the target the floor
@@ -2979,17 +2985,36 @@ function prewarmFloorPrograms() {
       p = r.compileAsync(scene3d.scene, scene3d.camera);
     } catch { /* the first click compiles instead */ }
     r.setRenderTarget(prev);
-    Promise.resolve(p).catch(() => {}).then(() => idle(drawHiddenOnce, { timeout: 4000 }));
+    Promise.resolve(p).catch(() => {}).then(drawHiddenSliced);
   }, { timeout: 4000 });
 }
+// Polish round 5: the warm-up keeps out of a shift's opening (hires, walk-ins and panels need those frames), so it
+// waits until nobody has been hired for HIRING_QUIET_MS.
+const HIRING_QUIET_MS = 6000;
+let lastHiring = -1e9;
+const hiringNow = () => performance.now() - lastHiring < HIRING_QUIET_MS;
+const afterHiring = (f) => { if (hiringNow()) setTimeout(() => afterHiring(f), 1000); else f(); };
 // ANGLE (Direct3D 11, every Windows laptop) builds the real shader of a draw only at its first draw, so a linked
 // program is not enough: the selection rings and the other parts that only show on a click are drawn once, into one
 // pixel of the floor's own target (scissored, so nothing reaches the screen), then hidden again.
-function drawHiddenOnce() {
+// Polish round 5: HIDDEN_SLICE parts at a time, a slice per idle moment, never all in one frame.
+const HIDDEN_SLICE = 4;
+function drawHiddenSliced() {
+  const s = scene3d;
+  if (!s || !s.scene) return;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
+  const parts = [];
+  s.scene.traverseVisible((o) => { for (const c of o.children) if (!c.visible) parts.push(c); });
+  const next = () => {
+    if (!parts.length) return;
+    afterHiring(() => { drawHiddenOnce(parts.splice(0, HIDDEN_SLICE)); setTimeout(() => idle(next, { timeout: 1000 }), 60); });
+  };
+  idle(next, { timeout: 4000 });
+}
+function drawHiddenOnce(parts) {
   const s = scene3d, r = s && s.renderer;
   if (!r || !s.scene || !s.camera) return;
-  const shown = [];
-  s.scene.traverseVisible((o) => { for (const c of o.children) if (!c.visible && (c.isMesh || c.isGroup || c.isObject3D)) shown.push(c); });
+  const shown = parts.filter((o) => !o.visible && o.parent);
   const flipped = [];
   for (const o of shown) o.traverse((c) => { if (!c.visible) { c.visible = true; flipped.push(c); } });
   const prev = r.getRenderTarget(), auto = r.autoClear, sm = r.shadowMap.autoUpdate;
@@ -3012,7 +3037,7 @@ function veilAfterFirstFrame() {
   const tick = () => {
     const r = view === '3d' && scene3d && scene3d.renderer;
     const drawn = !r || (r.info && r.info.render && r.info.render.frame > 0);
-    if (drawn || performance.now() - t0 > 10000) requestAnimationFrame(() => requestAnimationFrame(liftVeil));
+    if (drawn || performance.now() - t0 > 22000) requestAnimationFrame(() => requestAnimationFrame(liftVeil));
     else requestAnimationFrame(tick);
   };
   tick();
@@ -3029,7 +3054,7 @@ function veilAfterFirstFrame() {
   // the Foreman's panel banner (L) is the one heavy portrait: rendered in idle time once the arrival flight is over,
   // so opening his panel later only blits it
   setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
-  setTimeout(prewarmFloorPrograms, 3600);
+  setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
   try {
     const s = await stateP;
     S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;

@@ -113,7 +113,7 @@ test('avatars are painted a few a frame (no burst of dozens in one frame), and t
   const pump = fnSource(APP, 'pumpAvatars');
   assert.match(pump, /AV_BATCH/);
   assert.match(pump, /AV_FRAME_MS/);
-  assert.match(APP, /const AV_BATCH = 2, AV_FRAME_MS = 3;/);
+  assert.match(APP, /const AV_BATCH = 2, AV_FRAME_MS = 3, AV_SLOW_MS = 16;/);
   const sync = fnSource(APP, 'syncLiveCrew');
   assert.match(sync, /if \(el\._look !== look\)/, 'a face is repainted only when its look or status changes');
   assert.doesNotMatch(fnSource(APP, 'renderLiveCard'), /setHTML\(\$\('lcCrew'\)/);

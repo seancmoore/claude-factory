@@ -98,6 +98,7 @@ const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (b
 // close-up camera (closeTilt): the tilt from vertical reached CLOSE_ZOOM x closer than the fit (0.87 rad = 50 degrees
 // from vertical, 40 degrees above the floor)
 const CLOSE_PHI = 0.87, CLOSE_ZOOM = 2.3, CLOSE_MIN = 0.42;
+const LINK_MAX = 20; // seconds the first frame may wait for its shaders (linkFirst)
 // the arrival flight on first load (startArrival): seconds, and the high block-ish pose it starts from (distance x the
 // fitted one, tilt from vertical, yaw added)
 const ARRIVAL = { dur: 2.2, r: 2.4, phi: 0.42, theta: -0.35 };
@@ -471,6 +472,9 @@ export class Scene3D {
     this.vises = LOTS.map(() => new Map()); // per building: worker id -> { parts, tag, bubble }
     this.sims = LOTS.map((_, i) => new BuildingSim(this, i, opts));
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // polish round 5: reading every new program's log blocks the page until the driver has linked it (1.5 s of the
+    // first shift's opening on ANGLE); ?debug turns the shader checks back on
+    this.renderer.debug.checkShaderErrors = /[?&]debug\b/.test(location.search);
     this.renderer.toneMapping = THREE.AgXToneMapping; // per theme, see applyTheme()
     if (this.auto) this.quality = integratedGPU(this.renderer) ? 'balanced' : 'high';
     this.renderer.shadowMap.enabled = !!TIERS[this.quality].shadow;
@@ -534,7 +538,7 @@ export class Scene3D {
       // all three floors keep running, looked at or not (a hidden tab gets no frames at all; when it comes back,
       // each sim's catch-up stepping replays the missed time quietly)
       for (const sim of this.sims) sim.update(rawDt * sim.speed);
-      if (!document.hidden) {
+      if (!document.hidden && !(this.active && !this.linked && this.linkFirst())) {
         if (this.arrivalPending) { if (!this.active) this.endArrival(); else if (++this.arrivalPending > 3) this.startArrival(); }
         this.updateCamera(rawDt);
         // the perf check gets the real frame time: a stall (shader compile, a hidden tab coming back) is skipped there
@@ -2718,7 +2722,33 @@ export class Scene3D {
   prewarm() {
     if (this.prewarmed || !this.renderer.compileAsync) return;
     this.prewarmed = true;
-    try { const p = this.renderer.compileAsync(this.scene, this.camera); if (p && p.catch) p.catch(() => {}); } catch (e) { /* first switch compiles instead */ }
+    this.compileFor(this.scene).catch(() => {}); // a failure: the first switch compiles instead
+  }
+  // Compile root's materials for the target the floor really draws into: the post stack's scene target when there is
+  // one. A program made for the canvas is a different variant (tone mapping, colour space), so compiling for that one
+  // made every shader twice, the second time inside the first frame (polish round 5).
+  compileFor(root) {
+    const r = this.renderer, prev = r.getRenderTarget();
+    try {
+      r.setRenderTarget((this.post && this.post.sceneRT) || null);
+      return r.compileAsync(root, this.camera, this.scene);
+    } catch (e) { return Promise.reject(e); } finally { r.setRenderTarget(prev); }
+  }
+  // Polish round 5: the first frame waits until what it shows is linked (in parallel, behind the veil), instead of
+  // linking one shader after another inside that frame, which froze the whole page. True while it is still waiting;
+  // LINK_MAX seconds at most.
+  linkFirst() {
+    if (!this.linkT0) {
+      this.linkT0 = performance.now();
+      if (!this.renderer.compileAsync) { this.linked = true; return false; }
+      this.updateCamera(0); this.updateShells(0); this.updateView();
+      const vis = new THREE.Object3D();
+      vis.traverse = vis.traverseVisible = (f) => this.scene.traverseVisible((o) => { if (!o.isLight) f(o); });
+      const done = () => { this.linked = true; this.linkInfo = { ms: Math.round(performance.now() - this.linkT0), programs: this.renderer.info.programs.length }; };
+      this.compileFor(vis).then(done, done);
+    }
+    if (performance.now() - this.linkT0 > LINK_MAX * 1000) this.linked = true;
+    return !this.linked;
   }
   startArrival() {
     this.prewarm();

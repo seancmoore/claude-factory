@@ -98,6 +98,7 @@ function stage() {
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
+    renderer.debug.checkShaderErrors = /[?&]debug\b/.test(location.search); // see scene3d.js
   } catch { return (ST = { failed: true }); }
   renderer.setPixelRatio(1);
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -755,6 +756,7 @@ function renderJob(J) {
   for (const c of J.live) { c._porKey = null; if (io) io.unobserve(c); paintPortrait(c, { ...c._por.spec, size: c._por.size }); }
 }
 function loop(now) {
+  if (held) { looping = false; return; } // releasePortraits() wakes it
   const t0 = performance.now();
   if (waiting.size && !stats.first) stats.first = t0;
   if (!warm) { // shaders still compiling in parallel: wait for them rather than block the page on a sync compile
@@ -776,7 +778,7 @@ function loop(now) {
 // Warm-up: build the stage and compile the crew's shaders off the critical path, as soon as the page is idle. On
 // Windows (ANGLE) the first compile costs seconds; compileAsync lets the driver do it in parallel, so the first
 // roster paint finds every program ready and costs only a few ms a look.
-let warmed = null, warm = false;
+let warmed = null, warm = false, held = true;
 const WARM_HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party', 'tiara'];
 export function warmPortraits() {
   if (warmed) return warmed;
@@ -796,18 +798,35 @@ export function warmPortraits() {
       FITS.set(fitKey(L, 'S'), fitDisc(collect(p), 'S')); // the roster's framings, ready before the roster
       p.root.position.x = models.length * 0.7; st.scene.add(p.root); models.push(p);
     }
-    if (st.renderer.compileAsync) await st.renderer.compileAsync(st.scene, st.ortho);
-    else st.renderer.compile(st.scene, st.ortho);
-    // then one tiny real draw: ANGLE (D3D11) builds its per-draw shader variants on first use
-    await step();
+    // polish round 5: one look at a time, each linked and drawn before the next is asked for. All fifteen at once held
+    // the page for 1 to 2 s, and on a busy machine that landed in the first seconds of a shift.
     fitBuffer(st, 32, 32);
     aimOrtho(st.ortho, { cx: models.length * 0.35, cy: 0.45, k: 0.2, el: 0.1 });
-    st.renderer.render(st.scene, st.ortho);
+    for (const p of models) p.root.visible = false;
+    for (const p of models) {
+      await step();
+      p.root.visible = true;
+      if (st.renderer.compileAsync) await st.renderer.compileAsync(p.root, st.ortho, st.scene);
+      else st.renderer.compile(p.root, st.ortho, st.scene);
+      // then one tiny real draw: ANGLE (D3D11) builds its per-draw shader variants on first use
+      await step();
+      st.renderer.render(st.scene, st.ortho);
+      p.root.visible = false;
+    }
     const probe = document.createElement('canvas'); probe.width = probe.height = 32;
     copyOut(st, probe.getContext('2d'), 32, 32); // and the first WebGL to 2D copy
   })();
   const done = () => { for (const p of models) { st.scene.remove(p.root); dropParts(p); } warm = true; if (waiting.size || hero) wake(); return true; };
   return (warmed = run.then(done, done));
 }
-if (typeof window !== 'undefined') setTimeout(() => { try { warmPortraits(); } catch { /* the queue compiles on demand */ } }, 0);
+// Polish round 5: on the app page the portrait renderer (a second GL context and its shaders) starts once the floor has
+// drawn its first frame (app.js liftVeil), so it never competes with it; the shipped stills and sketches show until
+// then. HOLD_MAX is a safety net.
+const HOLD_MAX = 25000;
+export function releasePortraits() {
+  if (!held) return;
+  held = false;
+  setTimeout(() => { try { warmPortraits(); } catch { /* the queue compiles on demand */ } }, 0);
+}
+if (typeof window !== 'undefined') { if (document.getElementById('floorVeil')) setTimeout(releasePortraits, HOLD_MAX); else releasePortraits(); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && (hero || waiting.size)) wake(); });
