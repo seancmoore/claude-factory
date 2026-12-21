@@ -586,6 +586,7 @@ const FADE = 0.5; // seconds a leaver takes to fade out on the street
 const WALKS = { goto: 1, break: 1, tool: 1, deliver: 1, exit: 1 }; // actions that start with a planned walk
 const TOOL_WAIT = 3; // seconds a worker waits for a full station once that tool is done or newer work is queued
 const BACKLOG_LAG = 10; // seconds behind the event stream at which a worker's backlog is collapsed (collapseBacklog)
+export const STALE_KEEP = 2; // queued tools a worker still plays out when the older ones are already over (skipStale)
 export const THINK_DESK = 2.2; // seconds of thinking with nothing queued before a worker takes it back to their desk
 const TOOL_CAP = 600; // seconds a tool with no result and nothing queued after it is shown running before giving up
 
@@ -966,6 +967,14 @@ export class FloorSim {
   // Pools (POOLS): the ticket machine queue and the inbox drop-off. One worker per spot, like slots.
   claimPool(w, name) {
     const P = POOLS[name];
+    // Polish round 5: the street door is a line, first hired first in. Without it whoever happened to retry first took
+    // the spot that had just freed up, and at 60 fps one hire kept losing it (a first tool 8 s late).
+    if (name === 'pickup' && w.state === 'hidden') {
+      for (const o of this.workers.values()) {
+        if (o === w) break;
+        if (!o.gone && o.state === 'hidden' && o.cur && o.cur.pool === 'pickup' && !o.cur.target) return null;
+      }
+    }
     const use = (this.poolUse[name] = this.poolUse[name] || []);
     for (let k = 0; k < P.spots.length; k++) {
       if (use[k]) continue;
@@ -1343,6 +1352,7 @@ export class FloorSim {
 
     if (!w.cur) {
       if (lag > BACKLOG_LAG && w.queue.length > 1) this.collapseBacklog(w);
+      else if (backlog > (this.quiet ? 1 : STALE_KEEP)) this.skipStale(w, this.quiet ? 1 : STALE_KEEP);
       w.cur = w.queue.shift() || null;
       // Work is already waiting for a new arrival: straight to the station, the desk can wait.
       while (w.cur && (w.cur.walkIn) && w.queue.some((q) => q.kind === 'tool' || q.kind === 'deliver')) w.cur = w.queue.shift() || null;
@@ -1488,6 +1498,21 @@ export class FloorSim {
       out.push(a);
     }
     w.queue = out;
+  }
+
+  // Polish round 5: a pile of tools that came in at once (a tab hidden for a few seconds, a burst of quick calls).
+  // The oldest ones that already have their result are over before their turn came: they are skipped, with the
+  // thinks before them, until STALE_KEEP tools are left (only the newest while lost time is played quietly: nobody
+  // was looking), so the newest ones still start on time. A tool that is
+  // still running is never skipped, and neither is anything behind it.
+  skipStale(w, keep = STALE_KEEP) {
+    let left = w.queue.filter((a) => a.kind === 'tool').length;
+    while (left > keep) {
+      const k = w.queue.findIndex((a) => a.kind !== 'think' && !a.walkIn);
+      if (k < 0 || w.queue[k].kind !== 'tool' || !w.queue[k].result) return;
+      w.queue = w.queue.filter((a, i) => i > k || a.walkIn);
+      left--;
+    }
   }
 
   beginAction(w, a) {

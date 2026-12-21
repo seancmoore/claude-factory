@@ -18,13 +18,13 @@ const step = (sim, s, dt = 0.05) => { for (let t = 0; t < s; t += dt) sim.update
 const worker = (id) => ({ id, name: id, color: '#f28ba8', morph: 'pink', type: 'general-purpose', description: 'Check a thing' });
 
 // Plays rush hour for a seed (dt 0.05, as the renderers clamp to) and samples the floor four times a second.
-function playRush(mod, seed) {
+function playRush(mod, seed, DT = 0.05) {
   const n = new Normalizer(), evs = [];
   for (const { at, raw } of buildTimeline('rush hour', seed).timeline) for (const ev of n.feed(raw)) evs.push({ at: at / 1000, ev });
   const sim = new mod.FloorSim(FROZEN);
   sim.prompt('rush hour');
-  const DT = 0.05, end = evs[evs.length - 1].at + 30, out = { desks: [], spareWhileFree: 0, late: 0, emptyAt: null };
-  const begun = new Set();
+  const end = evs[evs.length - 1].at + 30, out = { desks: [], spareFor: 0, late: 0, emptyAt: null };
+  const begun = new Set(), spareSince = new Map();
   let i = 0;
   for (let k = 0; k * DT < end; k++) {
     const tm = k * DT;
@@ -42,13 +42,18 @@ function playRush(mod, seed) {
     const ws = [...sim.workers.values()];
     for (const w of ws) { const a = w.cur; if (a && a.kind === 'tool' && a.arrived && !begun.has(a)) { begun.add(a); out.late = Math.max(out.late, sim.time - a.at); } }
     if (out.emptyAt == null && tm > 20 && ws.every((w) => w.gone)) out.emptyAt = tm;
-    if (k % 5 || tm < 10 || tm > 40) continue;
+    if (tm < 10 || tm > 40) continue;
     const standing = ws.filter((w) => !w.gone && w.state !== 'hidden' && !w.walk && w.spot && w.spot.room === 'pods' && w.spot.desk != null);
     const atDesk = standing.filter((w) => w.spot.desk < mod.DESKS.length);
-    out.desks.push(atDesk.length);
+    if (k % Math.round(0.25 / DT) === 0) out.desks.push(atDesk.length);
     // nobody waits at a spare place along the wall while a desk of the row stands free (nobody at it or on the way)
     const taken = new Set(ws.filter((w) => !w.gone).flatMap((w) => [w.spot && !w.walk ? w.spot.desk : null, w.walk && w.walk.target.desk]).filter((d) => d != null));
-    if (standing.some((w) => w.spot.desk >= mod.DESKS.length) && mod.DESKS.some((d, j) => !taken.has(j))) out.spareWhileFree++;
+    const free = mod.DESKS.some((d, j) => !taken.has(j));
+    for (const w of ws) {
+      if (!free || w.spot?.desk == null || w.spot.desk < mod.DESKS.length || !standing.includes(w)) { spareSince.delete(w.id); continue; }
+      if (!spareSince.has(w.id)) spareSince.set(w.id, tm);
+      out.spareFor = Math.max(out.spareFor, tm - spareSince.get(w.id));
+    }
   }
   out.squeezes = sim.squeezes;
   return out;
@@ -124,7 +129,8 @@ for (const seed of [1, 2, 3, 42]) {
     t.diagnostic(`at the desk row 10-40 s: min ${Math.min(...r.desks)}, mean ${(r.desks.reduce((a, b) => a + b, 0) / r.desks.length).toFixed(2)}, 3 or more ${(three * 100).toFixed(0)} % of samples; latest tool ${r.late.toFixed(2)} s; empty at ${r.emptyAt && r.emptyAt.toFixed(1)} s`);
     assert.ok(Math.min(...r.desks) >= MIN_DESKS, `at least ${MIN_DESKS} at a desk at every sample (got ${Math.min(...r.desks)})`);
     assert.ok(three >= SHARE_3, `3 or more at the desk row in ${(three * 100).toFixed(0)} % of samples`);
-    assert.equal(r.spareWhileFree, 0, 'nobody stands at a spare place while a desk of the row is free');
+    // they notice the free desk after half a second (idleT, a.t > 0.5) and set off at once
+    assert.ok(r.spareFor <= 0.75, `someone stood ${r.spareFor.toFixed(2)} s at a spare place while a desk of the row was free`);
     assert.ok(r.late <= 6, `a tool started ${r.late.toFixed(2)} s after its event`);
     assert.equal(r.squeezes, 0);
   });
@@ -148,6 +154,26 @@ test('the rush hour thinking beats leave every earlier seeded draw as it was (id
   assert.deepEqual(buildTimeline('', 3).timeline.length, buildTimeline('', 3).timeline.length);
 });
 
+test('a pile of tools that came in at once: finished old ones are skipped, a running one and the newest two never are', async () => {
+  const mod = await loadSim();
+  const make = (results) => {
+    const sim = new mod.FloorSim(FROZEN);
+    sim.spawn(worker('a'));
+    step(sim, 14);
+    results.forEach((done, i) => {
+      sim.tool('a', { toolId: 't' + i, station: ['archive', 'engine', 'planning', 'workbench'][i % 4], summary: 'Step ' + i, name: 'Read' });
+      if (done) sim.toolResult('a', 't' + i, false);
+    });
+    const seen = [];
+    for (let t = 0; t < 40; t += 0.05) { sim.update(0.05); const c = sim.workers.get('a').cur; if (c && c.kind === 'tool' && c.arrived && !seen.includes(c.toolId)) seen.push(c.toolId); }
+    return seen;
+  };
+  assert.deepEqual(make([true, true, true, true]).slice(-2), ['t2', 't3'], 'the newest two are always played');
+  assert.ok(!make([true, true, true, true, true]).includes('t1'), 'an old finished one is skipped');
+  assert.equal(make([false, true, true, true])[0], 't0', 'one still running is not');
+  assert.deepEqual(make([true, true]), ['t0', 't1'], 'a short queue is played in full');
+});
+
 test('a walk that waits for a clear start makes the wait up (rush hour seeds 1 to 12: every tool within 6 s, no squeezes)', async () => {
   const mod = await loadSim();
   let worst = 0;
@@ -158,4 +184,13 @@ test('a walk that waits for a clear start makes the wait up (rush hour seeds 1 t
     assert.ok(r.emptyAt != null && r.emptyAt <= 76, `seed ${seed}: floor empty at ${r.emptyAt}`);
   }
   assert.ok(worst <= 6, `worst ${worst.toFixed(2)} s`);
+});
+
+test('the street door is a line: at real 60 fps steps nobody is kept waiting outside (every tool within 6 s)', async () => {
+  const mod = await loadSim();
+  for (const seed of [1, 7, 11]) {
+    const r = playRush(mod, seed, 1 / 60);
+    assert.ok(r.late <= 6, `seed ${seed}: a tool started ${r.late.toFixed(2)} s after its event`);
+    assert.equal(r.squeezes, 0, `seed ${seed}`);
+  }
 });

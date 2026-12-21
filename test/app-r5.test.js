@@ -119,5 +119,5 @@ test('avatars are painted a few a frame (no burst of dozens in one frame), and t
   assert.doesNotMatch(fnSource(APP, 'renderLiveCard'), /setHTML\(\$\('lcCrew'\)/);
   // the opt-in frame profiler stays off unless started
   assert.match(APP, /on: false, until: 0, frames: \[\]/);
-  assert.match(APP, /window\.factory = \{[^}]*prof \};/);
+  assert.match(APP, /window\.factory = \{.*\bprof \};/);
 });
