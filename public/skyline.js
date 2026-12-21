@@ -57,7 +57,7 @@ const PALETTES = {
     tints: ['#d6c3b8', '#c3cdd8', '#c9d1c0', '#d9cfbd', '#cfc3cf', '#bfcbd0'],
     // polish round 2: less haze on the painted town by day, so the horizon is a town in the air, not a pale band
     haze: { far: [0.16, 0.06], mid: [0.04, 0.0], near: [0.0, 0.0], win: 0.12 }, // polish round 4: less again, no milky band
-    photo: true, hazeM: 1.6, blendM: 2.0, feetHaze: 0.3, noFar: true, midC: '#8b99b2', // polish round 4: the mid row is back as a solid cool blue-grey (it fills the pale band between the clouds and the town) // polish round 4: a short sky haze (1.6 m, was 3.2) and the near row's feet at 0.3 haze (was 0.6)
+    photo: true, hazeM: 1.6, blendM: 2.0, feetHaze: 0.3, noFar: true, midH: [0.5, 1.1], midC: '#8494ad', // polish round 4: the mid row is back as a solid cool blue-grey (it fills the pale band between the clouds and the town) // polish round 4: a short sky haze (1.6 m, was 3.2) and the near row's feet at 0.3 haze (was 0.6)
   },
 };
 
@@ -307,7 +307,10 @@ function paint(theme, radius) {
   stepped(W * 0.08, P.mid, P.haze.mid, P.litChance[1]);
   spire(W * 0.22, P.mid, P.haze.mid, P.litChance[1]);
   stepped(W * 0.78, P.mid, P.haze.mid, P.litChance[1]);
-  if (!P.noMid) layer(P.midC || P.mid, P.haze.mid, 0.8, 2.4, 20, 56, P.litChance[1], 0.6);
+  // polish round 5: by day the mid row stays under midH (0.5 to 1.1 m) with no window dots: taller pale blocks with
+  // punched dots stood against the clouds like ghost towers
+  const mh = P.midH || [0.8, 2.4];
+  if (!P.noMid) layer(P.midC || P.mid, P.haze.mid, mh[0], mh[1], 20, 56, P.midH ? 0 : P.litChance[1], 0.6);
   layer(P.near, P.haze.near, 0.45, 1.3, 16, 44, P.litChance[2], 0.65); // p8: smaller, closer set: the 3D town's back rows carry on in paint
 
   // merge: rgb from the colour canvas, alpha = 1 - haze; rows flipped so row 0 is the bottom of the cylinder (v = 0)

@@ -1520,7 +1520,7 @@ export function buildDecor(scene) {
   // sight), a cord that fades out above, and a warm pool on the floor under it.
   const PEND = [
     ['planning', 245, 905, 'drum'], ['planning', 300, 950, 'drum'], ['workbench', 750, 905, 'dome'], ['workbench', 1050, 905, 'dome'],
-    ['engine', 1560, 880, 'cage'], ['switchboard', 1157, 486, 'cage'], ['switchboard', 1363, 486, 'cage'], ['lobby', 200, 520, 'globe'],
+    ['engine', 1560, 880, 'cage'], ['switchboard', 1157, 486, 'cage'], ['switchboard', 1363, 486, 'cage'], ['lobby', 200, 520, 'none'],
     ['dock', 1600, 520, 'cage'],
   ];
   const PH = 0.92, shadeCol = { planning: '#e9c9b4', workbench: '#e6c4bc', engine: '#b9d2c6', switchboard: '#bcd6de', lobby: '#ece4d6', pods: '#cfcadb', dock: '#d6dccf' };
@@ -1531,6 +1531,9 @@ export function buildDecor(scene) {
   const pool = (x, z, w, d, tint) => pools.add(GEO.flat, M(x, PY, z, w, 1, d), mix('#ffc98a', tint, 0.22));
   for (const [room, px, py, kind] of PEND) {
     const x = X(px), z = Z(py), c = shadeCol[room];
+    // polish round 5: the Lobby lamp hung right behind the Secretary's head and its cord read as a stray rod under
+    // the room label, so only its pool of light is left
+    if (kind === 'none') { pool(x, z + 0.04, 2.4, 2.1, c); continue; }
     if (kind === 'drum') { kS.geo(latheG('drum', [[0.07, 0], [0.07, 0.07], [0.012, 0.074], [0, 0.074]], 14), M(x, PH, z), c); kR.geo(torusG(0.07, 14), M(x, PH, z, 0.07, 0.07, 0.07, Math.PI / 2, 0, 0), '#ffffff'); }
     else if (kind === 'globe') { kS.geo(latheG('globe', [[0.05, 0], [0.065, 0.025], [0.064, 0.05], [0.045, 0.075], [0.012, 0.085], [0, 0.086]], 14), M(x, PH, z), c); kR.geo(torusG(0.09, 14), M(x, PH, z, 0.05, 0.05, 0.05, Math.PI / 2, 0, 0), '#ffffff'); }
     else if (kind === 'cage') { kS.geo(latheG('cage', [[0.055, 0], [0.058, 0.04], [0.035, 0.07], [0.01, 0.075], [0, 0.076]], 16), M(x, PH, z), c); for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; kS.box(x + Math.cos(a) * 0.058, PH - 0.02, z + Math.sin(a) * 0.058, 0.005, 0.05, 0.005, '#5f5c74'); } kR.geo(torusG(0.1, 16), M(x, PH, z, 0.056, 0.056, 0.056, Math.PI / 2, 0, 0), '#ffffff'); }
@@ -1539,7 +1542,8 @@ export function buildDecor(scene) {
     pool(x, z + 0.04, 2.4, 2.1, shadeCol[room]);
   }
   const rim1 = rims.count;
-  for (const [, px, py] of PEND) {
+  for (const [, px, py, kind] of PEND) {
+    if (kind === 'none') continue;
     const x = X(px), z = Z(py), top = 1.75;
     cords.add(cylG(1, 5, true), M(x, (PH + 0.09 + top) / 2, z, 0.0035, top - PH - 0.09, 0.0035), '#3d3852', (xx, yy) => Math.max(0, Math.min(1, (top - yy) / 0.55)));
   }

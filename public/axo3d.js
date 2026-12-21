@@ -602,20 +602,23 @@ function tiaraPlate(at, up, hAt, fl) {
 }
 // polish round 5: floor domes stand taller (a flat dome seen from behind, lit from the front, read as the inside of a bowl)
 const domeK = () => (LOD === 'floor' ? FLOOR_HAT.dome : 1);
+// polish round 5: a bright rim round a same-colour dome is what read as an open bowl, so on the floor a brim edge is a
+// shade of the hat itself ('high' keeps its cream edge)
+const rimC = (hi, floor) => (LOD === 'floor' ? floor : hi);
 // a disc that closes an open crown from below (floor detail only; 'high' is unchanged): r, y in hat space, colour
 const shut = (G, y, rx, rz, c) => (LOD === 'floor' ? [{ geo: G.disc, m: S3(0, y, 0, rx, 1, rz, Math.PI), c }] : []);
 const HATS = {
   hardhat: (G) => [[VC.matte, [
-    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125 * domeK(), 0.158), c: '#f4c65a' },
+    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125 * domeK(), 0.158), c: rimC('#f4c65a', '#ffd873') },
     { geo: roundedCyl(0.19, 0.012, 0.006, 20), m: S3(0, 0.004, 0.018, 1, 1, 1.05), c: '#f4c65a' },
-    { geo: torus(1, 0.06, 6, 24), m: S3(0, 0.005, 0.018, 0.192, 0.2, 0.2, Math.PI / 2), c: '#fff2cf' }, // cream brim edge
+    { geo: torus(1, 0.06, 6, 24), m: S3(0, 0.005, 0.018, 0.192, 0.2, 0.2, Math.PI / 2), c: rimC('#fff2cf', '#dc9c35') }, // cream brim edge
     { geo: torus(1, 0.07, 6, 16, Math.PI), m: S3(0, 0, 0, 0.158, 0.126 * domeK(), 0.158, 0, Math.PI / 2, 0), c: '#f0b54a' },
     { geo: roundedCyl(0.024, 0.008, 0.003, 14), m: S3(0, 0.07 * domeK(), 0.132, 1, 1, 1, Math.PI / 2 - 0.62), c: '#ff9152' },
   ]]],
   explorer: (G) => [[VC.fabric('fabric', { bump: 0.5, rough: 0.85 }), [
     { geo: G.dome, m: S3(0, 0, 0, 0.142, 0.12 * domeK(), 0.142), c: '#b2cc92' },
     { geo: roundedCyl(0.225, 0.012, 0.006, 20), m: S3(0, 0.008, 0, 1), c: '#b2cc92' },
-    { geo: torus(1, 0.04, 5, 24), m: S3(0, 0.008, 0, 0.222, 0.222, 0.3, Math.PI / 2), c: '#eef3dd' },
+    { geo: torus(1, 0.04, 5, 24), m: S3(0, 0.008, 0, 0.222, 0.222, 0.3, Math.PI / 2), c: rimC('#eef3dd', '#86a266') },
     { geo: roundedCyl(0.146, 0.03, 0.01), m: S3(0, 0.03, 0, 1), c: '#5f7a48' },
     { geo: G.cyl, m: S3(0, 0.062 * domeK(), 0.128, 0.03, 0.028, 0.03, Math.PI / 2 - 0.3), c: '#8f96ab' },
     { geo: G.cyl, m: S3(0, 0.066 * domeK(), 0.143, 0.022, 0.004, 0.022, Math.PI / 2 - 0.3), c: [3, 2.8, 2, 1] },
@@ -626,8 +629,10 @@ const HATS = {
     { geo: G.cyl, m: S3(0.02, 0.085, 0, 0.008, 0.03, 0.008), c: '#de6f76' },
   ]]],
   antenna: (G) => [[VC.matte, [
-    { geo: roundedCyl(0.12, 0.024, 0.011), m: S3(0, 0, 0, 1), c: '#3d4364' },
-    { geo: torus(1, 0.08, 6, 22), m: S3(0, 0.002, 0, 0.12, 0.12, 0.15, Math.PI / 2), c: '#d9ddef' },
+    { geo: roundedCyl(0.12, 0.024, 0.011), m: S3(0, 0, 0, 1), c: rimC('#3d4364', '#8f97c9') },
+    { geo: torus(1, 0.08, 6, 22), m: S3(0, 0.002, 0, 0.12, 0.12, 0.15, Math.PI / 2), c: rimC('#d9ddef', '#7780b4') },
+    // on the floor a rounded cap, not a flat dark plate (it read as a hole in the head)
+    ...(LOD === 'floor' ? [{ geo: G.dome, m: S3(0, 0.006, 0, 0.112, 0.085, 0.112), c: '#a4abd8' }] : []),
     { geo: G.cyl, m: S3(0, 0.1, 0, 0.006, 0.19, 0.006), c: '#c7cbe0' },
     { geo: G.ball, m: S3(0, 0.014, 0, 0.024), c: '#c7cbe0' },
   ]]],
