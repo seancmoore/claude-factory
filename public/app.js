@@ -870,7 +870,7 @@ function panelApply(tr, ev) {
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'The answer';
       const resText = stripSaves(ev.result);
       const showCost = ev.costUsd != null && !S.meta?.demo;
-      const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'turn' : 'turns'}</span><span>${S.order.length} ${S.order.length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a class="export-link" href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)">${icon('download')}Export shift</a></div>` : ''}`;
+      const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'step' : 'steps'}</span><span>${S.order.length} ${S.order.length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a class="export-link" href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)">${icon('download')}Export shift</a></div>` : ''}`;
       const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : `From ${esc(STAFF.foreman.name === STAFF_DEFAULTS.foreman.name ? 'the Foreman' : STAFF.foreman.name)}`}</span>`;
       const prev = S.lastForeman;
       S.lastForeman = null;
@@ -1154,16 +1154,19 @@ function renderPanels() {
 // the floor (faces, done ones dimmed) when there is room, and a thin strip with one segment per worker.
 const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);
 // Polish round 5: one rule for the status words, shared by the Crew rail and the Main terminal card:
-// "10 working · 1 done · 1 stopped" (stopped = failed, error, killed, interrupted or stopped; done = the rest).
+// "10 working · 1 done · 1 failed" (the word on the worker's own card: failed, or stopped for killed, interrupted
+// and stopped; done = the rest).
 function crewTally(working) {
   const n = S.order.length;
-  const stopped = S.order.filter((id) => BAD_ST.has(S.workers.get(id).status)).length;
-  return { n, working, done: Math.max(0, n - working - stopped), stopped };
+  const bad = S.order.map((id) => S.workers.get(id).status).filter((s) => BAD_ST.has(s));
+  const failed = bad.filter((s) => s === 'failed' || s === 'error').length;
+  return { n, working, done: Math.max(0, n - working - bad.length), failed, stopped: bad.length - failed };
 }
 function crewWords(working) {
   const c = crewTally(working), out = [];
   if (c.working) out.push(`${c.working} working`);
   if (c.done) out.push(`${c.done} done`);
+  if (c.failed) out.push(`${c.failed} failed`);
   if (c.stopped) out.push(`${c.stopped} stopped`);
   return out;
 }
@@ -1195,7 +1198,7 @@ function renderLiveCard(working, st) {
   else if (S.paused) title = 'Paused for the usage limit';
   else if (m.status === 'waiting') title = 'Waiting for your next order';
   else if (!n) title = 'Planning the order';
-  else if (working && floorN) title = `Directing ${floorN} ${floorN === 1 ? 'worker' : 'workers'}`;
+  else if (working && floorN) { const k = Math.min(floorN, working); title = `Directing ${k} ${k === 1 ? 'worker' : 'workers'}`; } // not those on their way out
   else if (working) title = 'Hiring the crew';
   else title = 'Writing the answer';
   const bits = crewWords(working);
@@ -1338,8 +1341,25 @@ const lastHTML = new WeakMap();
 function setHTML(el, html) {
   if (lastHTML.get(el) === html) return false;
   lastHTML.set(el, html);
+  const old = el.getElementsByTagName('canvas').length ? [...el.querySelectorAll('canvas.av')].filter((c) => c._porKey) : [];
   el.innerHTML = html;
+  if (old.length) keepPortraits(old, el);
   return true;
+}
+// Polish round 6: a rebuilt panel keeps its painted portraits. New canvases are blank until the paint queue gets to
+// them, and a busy shift rebuilds the Foreman panel faster than that, so its faces kept vanishing. A canvas with the
+// same look is moved over as it is; one whose status alone changed shows the old picture until it is repainted.
+const lookOf = (c, st) => { const d = c.dataset; return [c.className, d.morph, d.hat, d.fm, d.dress, d.bare, d.wave, st ? d.st + '|' + d.face : ''].join('|'); };
+function keepPortraits(old, el) {
+  const pool = new Map();
+  for (const c of old) { const k = lookOf(c, true); if (pool.has(k)) pool.get(k).push(c); else pool.set(k, [c]); }
+  const loose = new Map(old.map((c) => [lookOf(c, false), c]));
+  for (const c of el.querySelectorAll('canvas.av')) {
+    const same = pool.get(lookOf(c, true)), keep = same && same.shift();
+    if (keep) { c.replaceWith(keep); continue; }
+    const was = loose.get(lookOf(c, false));
+    if (was && was.width) { c.width = was.width; c.height = was.height; c.style.cssText = was.style.cssText; c.getContext('2d').drawImage(was, 0, 0); }
+  }
 }
 
 // The roster keeps one element per worker. A card's head (portrait, name, status) and body (task, activity,
@@ -1727,7 +1747,7 @@ function renderForemanDetail(box, openIds) {
     ${detailHead(STAFF.foreman.morph, foremanLook(), esc(STAFF.foreman.name), pills)}
     <div class="dbody">
       <div class="kv">${statTile('Hires', String(f.hires), f.hires > f.hired.length ? `Every worker this shift (the same number as the summary): ${f.hired.length} hired by him, ${f.hires - f.hired.length} by his crew` : `Every worker this shift, all hired by him`)}${statTile('Tool calls', fmtNum(f.shiftTools), `The whole shift, crew included (the same number as the header; a hire is not counted as a tool call). His own: ${plural(f.hired.length, 'hire')} and ${plural(f.tools.length, 'tool')}${f.turns ? `, over ${plural(f.turns, 'turn')}` : ''}.`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
-      <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
+      <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}${f.hires > f.hired.length ? ` · ${f.hires - f.hired.length} more by the crew` : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
       <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
     </div>`;

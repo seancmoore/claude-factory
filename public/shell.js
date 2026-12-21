@@ -395,7 +395,7 @@ function shellGeometry(d, variant) {
   B(0, y0 + 0.16, 0, d.w + 0.06, 0.32, d.d + 0.06, variant === 1 ? 'plinthDk' : wallDk, 0.03, { pat: variant === 0 ? 1 : 0 }); // darker plinth band
   B(0, y0 + 0.36, 0, d.w + 0.1, 0.06, d.d + 0.1, 'cap', 0.025); // cream string course
   B(0, top - 0.07, 0, d.w + 0.12, 0.08, d.d + 0.12, 'capDk', 0.03); // cornice: two soft steps
-  B(0, top - 0.03, 0, d.w + 0.2, 0.1, d.d + 0.2, 'cap', 0.045, { seg: 2 }); // top face stays 3 cm under the deck
+  B(0, top - 0.075, 0, d.w + 0.2, 0.1, d.d + 0.2, 'cap', 0.045, { seg: 2 }); // polish round 6: top face 7.5 cm under the deck (3 cm fought the deck in the depth buffer from the block camera: cream stripes)
   // gutter lip along the eaves and a downpipe at each corner
   for (const s of [-1, 1]) {
     add(CYL8, TM(0, top - 0.02, s * (hd + 0.13), 0.035, d.w + 0.2, 0.035, 0, 0, Math.PI / 2), 'capDk');

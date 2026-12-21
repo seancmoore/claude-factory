@@ -442,7 +442,10 @@ float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a 
     const dist = Math.max(4, d - camS); // camera to the backdrop, along the heading
     const tanV = Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1), tanH = tanV * cam.aspect;
     // wide enough for the view's corners (a camera looking down sees the backdrop further off at its top corners)
-    const width = 2.4 * Math.hypot(dist, Math.max(0, cy + 10)) * tanH + 8;
+    // polish round 6: plus twice the camera's sideways distance from the origin: the plane stays centred on the origin's
+    // heading (so the painting does not slide on a pan), and a panned camera used to look past its end
+    const lat = Math.abs(cz * f.x - cx * f.z);
+    const width = 2.4 * Math.hypot(dist, Math.max(0, cy + 10)) * tanH + 8 + 2 * lat;
     const m = this.mesh.matrix.elements;
     // columns: x = camera right (-f.z, 0, f.x) * width, y = up * height, z = toward the camera; origin on the plane
     m[0] = -f.z * width; m[1] = 0; m[2] = f.x * width; m[3] = 0;

@@ -94,6 +94,7 @@
 .floor .overlay3d > .f3-tag.hire::before { content: none; }
 .floor .overlay3d > .f3-tag.gold svg.ic { width: 11px; height: 11px; color: #ece3d2; } /* pale champagne under 45 % saturation: the gold diet (polish round 3) leaves gold to the logo, Start shift and the answer tick */
 .floor .overlay3d > .f3-tag.gold { padding-left: 6px; }
+[data-theme="day"] .floor .overlay3d > .f3-tag.gold svg.ic { color: var(--ov-soft); } /* polish round 6: champagne vanished on the pale day pill */
 .floor .overlay3d > .f3-tag.sel,
 .floor .overlay3d > .f3-tag.gold.sel { color: var(--ov-text); background: var(--ov-glass-hi); box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-glow), var(--ov-shadow); }
 [data-theme="day"] .floor .overlay3d > .f3-tag:not(.sel):not(.gold) { background: var(--ov-glass-hi); color: var(--ov-text); box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow); }

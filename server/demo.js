@@ -474,7 +474,7 @@ function buildTimeline(prompt, seed) {
       at(wt, { type: 'user', parent_tool_use_id: id, message: { content: [{ type: 'tool_result', tool_use_id: tu, content: isError ? (forceError ? result : 'Error: command exited with code 1') : result, is_error: isError }] } });
       tokens += Math.round(jitter(1500, 4000));
       totalTools++;
-      at(wt + 50, { type: 'system', subtype: 'task_progress', task_id: task, tool_use_id: id, description: w.steps[s + 1] ? `Working on ${w.description.toLowerCase()}` : 'Writing report', last_tool_name: name, usage: { total_tokens: tokens, tool_uses: s + 1, duration_ms: Math.round(wt - t0) } });
+      at(wt + 50, { type: 'system', subtype: 'task_progress', task_id: task, tool_use_id: id, description: w.steps[s + 1] ? 'Planning the next step' : 'Writing report', last_tool_name: name, usage: { total_tokens: tokens, tool_uses: s + 1, duration_ms: Math.round(wt - t0) } });
       wt += jitter(300, 900);
       rand = main;
       // The Agent call blocks its caller, so the parent carries on only after the helper reports back.

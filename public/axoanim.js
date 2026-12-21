@@ -453,7 +453,7 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
   const tailT = Q.tail + clamp(-turn * 0.06, -0.4, 0.4);
   Q.tail = spring(A, 'tail', tailT, 90, 8, dt);
   Q.tip = spring(A, 'tip', Q.tip + Q.tail * 0.6, 60, 5, dt);
-  Q.gillTrail = spring(A, 'gill', A.walk * 0.34 * clamp(A.spd / BASE_SPEED, 0.6, 1.6), 50, 4.5, dt);
+  Q.gillTrail = spring(A, 'gill', A.walk * 0.13 * clamp(A.spd / BASE_SPEED, 0.6, 1.6), 50, 4.5, dt); // polish round 6: 0.13 (was 0.34: the stalks swept back into the skull and their tips came out behind)
   Q.gillLift += -A.gillV * 0.02;
   Q.headY += spring(A, 'headY', clamp(-turn * 0.07, -0.35, 0.35), 80, 10, dt);
 

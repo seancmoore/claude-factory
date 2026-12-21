@@ -42,13 +42,15 @@ test('plural: "(1 item)", never "(1 items)", on every event summary the app show
   assert.ok(sums.every((s) => !/\(1 items\)/.test(s)));
 });
 
-test('status words: the Crew rail and the Main terminal card say the same thing ("10 working · 1 done · 1 stopped")', () => {
+test('status words: the Crew rail and the Main terminal card say the same thing ("10 working · 1 done · 1 failed")', () => {
   const BAD = "const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);";
   assert.ok(APP.includes(BAD));
   const mk = new Function('S', `${BAD}${fnSource(APP, 'crewTally')}${fnSource(APP, 'crewWords')}; return crewWords;`);
   const workers = new Map([['a', { status: 'working' }], ['b', { status: 'completed' }], ['c', { status: 'failed' }], ['d', { status: 'working' }]]);
   const crewWords = mk({ order: ['a', 'b', 'c', 'd'], workers });
-  assert.deepEqual(crewWords(2), ['2 working', '1 done', '1 stopped']);
+  assert.deepEqual(crewWords(2), ['2 working', '1 done', '1 failed'], 'the word on the worker\'s own card');
+  workers.set('e', { status: 'killed' });
+  assert.deepEqual(mk({ order: ['a', 'c', 'e'], workers })(1), ['1 working', '1 failed', '1 stopped']);
   assert.deepEqual(mk({ order: ['b'], workers })(0), ['1 done']);
   assert.match(fnSource(APP, 'renderPanels'), /\$\('crewCount'\)\.textContent = !S\.order\.length \? 'Nobody hired yet' : crewWords\(working\)\.join\(' · '\);/);
   assert.match(fnSource(APP, 'renderLiveCard'), /const bits = crewWords\(working\);/);
@@ -57,7 +59,7 @@ test('status words: the Crew rail and the Main terminal card say the same thing 
 test('"Directing N" follows the header: on the floor of the building on screen, repainted the frame it changes', () => {
   const card = fnSource(APP, 'renderLiveCard');
   assert.match(card, /const floorN = onFloor\(viewedBuilding\(\)\);/);
-  assert.match(card, /title = `Directing \$\{floorN\} \$\{floorN === 1 \? 'worker' : 'workers'\}`/);
+  assert.match(card, /const k = Math\.min\(floorN, working\); title = `Directing \$\{k\} \$\{k === 1 \? 'worker' : 'workers'\}`/, 'never more than are still working');
   assert.doesNotMatch(card, /Directing \$\{working\}/);
   assert.match(fnSource(APP, 'watchFloorCounts'), /renderLiveCard\(workingCount\(\), S\.stats \|\| freshStats\(\)\)/);
   assert.match(fnSource(APP, 'paintFloorCount'), /onFloor\(viewedBuilding\(\)\)/, 'the header\'s own rule');
