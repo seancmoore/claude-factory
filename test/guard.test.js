@@ -217,7 +217,8 @@ const demo = (s, extra) => s.req('POST', '/api/jobs', { demo: true, prompt: 'rus
 test('a rush hour demo with a 50k token limit warns, then stops itself, and nothing works after the stop', async (t) => {
   const s = await startServer(t);
   try {
-    const job = await demo(s, { guard: { maxTokens: 50000 } });
+    // seed 2: its usage goes 26k, 44k, 61k, so the 80 % warning (40k) and the stop come from two different lines
+    const job = await demo(s, { seed: 2, guard: { maxTokens: 50000 } });
     assert.deepEqual(job.guard, { maxCostUsd: 0, maxTokens: 50000, maxMinutes: 0 });
     const end = await s.until(async () => (await s.events(job.id)).find((e) => e.kind === 'job.end'), 30000);
     assert.equal(end.status, 'stopped');

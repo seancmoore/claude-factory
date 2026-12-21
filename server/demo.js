@@ -303,7 +303,7 @@ function staged(sc, prompt) {
     if (!d) return w;
     const steps = d.first && d.firstHold ? [[...w.steps[0].slice(0, 4), d.firstHold], ...w.steps.slice(1)] : w.steps;
     return { ...w, steps, desk: d };
-  });
+  }).map((w, i) => ({ ...w, holds: RUSH_HOLDS[i], sub: w.sub && { ...w.sub, holds: RUSH_SUB_HOLDS } }));
   return { workers: desked.map((w, k) => (k > 5 ? { ...w, delay: (w.delay || 0) - (k - 5) * (sc.stagger - RUSH_TAIL) } : w)), stagger: sc.stagger, walkIn: sc.walkIn };
 }
 // Polish round 5 (WS2): Crew Desks is staffed. Some workers think at their own desk (sim.js sends a worker whose
@@ -318,28 +318,42 @@ function staged(sc, prompt) {
 // for a seed (ids, usage, which Bash fails). `cf-tools/p12-ws2/deskcurve.sh` prints the desk row over time.
 const RUSH_BEAT = [11500, 12500], BEAT_FLOOR = 2400, RUSH_BG_AFTER = 300;
 const RUSH_DESK = {
-  0: { first: [9000, 10000], firstHold: 3000, at: [29000] },
-  1: { first: [13000, 14000], firstHold: 3000, at: [25000] },
+  0: { first: [12000, 13000], firstHold: 3000 },
+  1: { first: [13000, 14000], firstHold: 3000 },
   2: {},
-  3: { at: [11000] },
-  4: { first: [14500, 15500], firstHold: 3000 },
-  5: { first: [11000, 12000], firstHold: 3000, at: [21000] },
-  6: { at: [15000] },
-  7: { at: [9000, 19000] },
-  8: { at: [25000] },
-  9: { at: [13000] },
+  7: { at: [9000] },
+  3: { at: [18000] },
+  9: { at: [20000] },
 };
+// Polish round 6: every room alive. The desk beats alone had pulled the crew out of Planning, Assembly and the
+// Switchboard (2.9 of the 7 work rooms stood empty on average between 10 and 38 s, 2.0 before them), so each worker's
+// holds are staged too (ms per step, hiring order, brief included; null keeps the drawn one): short stops where
+// everybody goes anyway (Archive), long ones in the rooms that would stand empty, handed from one worker to the next.
+// `cf-tools/r5b/rooms.mjs <worktree>` prints who is in which room every 2 s.
+const RUSH_HOLDS = [
+  [3000, 2600, 2600, 2600, 9000, 3000],
+  [3000, 2600, 2600, 9000, 3000],
+  [6500, 7000, 2600],
+  [7000, 7000, 5000, 2600, 5000, 5000],
+  [8000, 11000, 2600, 9000],
+  [8000, 2600, 5000, 13000, 5000],
+  [8000, 7000, 9000, 10000],
+  [4000, 2600, 6000, 6000, 3000],
+  [11000, 2600, 2600, 10000, 5000, 5000],
+  [4000, 2600, 9000, 5000, 2600, 4000],
+];
+const RUSH_SUB_HOLDS = [9000, 6500, 4000];
 const UNTIL_MAX = 9000;
 const RUSH_HOLD = 6500, RUSH_TAIL = 300, RUSH_BG_WAIT = 30000, RUSH_BG_HOLDS = [5000, 8000];
 // Follow-up steps, in hiring order (the background run, last, has none). Every outcome is fixed (no random Bash
 // failures), so the extra steps never change who fails.
 const RUSH_MORE = [
-  [['Grep', { pattern: 'slow query' }, '312 matches in 14 files', false], ['Read', { file_path: 'logs/checkout-0413.log' }, '00:02:11 INFO checkout ok 212 ms', false]],
+  [['TodoWrite', { todos: [{ content: 'Count the slow queries', status: 'completed' }, { content: 'Compare with yesterday', status: 'in_progress' }] }, 'Todos updated', false], ['Read', { file_path: 'logs/checkout-0413.log' }, '00:02:11 INFO checkout ok 212 ms', false]],
   [['Grep', { pattern: 'loadOrders' }, 'src/routes/checkout.js:18\nsrc/db/orders.js:7', false]],
   [],
   [['mcp__github__get_issue', { number: 490 }, '#490 Pay button spins forever on mobile (6 reactions)', false], ['WebFetch', { url: 'https://github.com/example/storefront/pull/492' }, 'Revert order history on checkout (draft)', false]],
   [['mcp__sentry__list_events', { project: 'storefront', query: 'transaction:/checkout age:-10m' }, '38 events, p95 0.3s', false]],
-  [['Read', { file_path: 'metrics/checkout-latency-live.csv' }, 'ts,p50,p95\n12:40,170,280', false], ['Edit', { file_path: 'reports/checkout-latency.html', old_string: '</svg>', new_string: '<line class="fix"/></svg>' }, 'The file has been updated.', false]],
+  [['Edit', { file_path: 'reports/checkout-latency.html', old_string: '</svg>', new_string: '<line class="fix"/></svg>' }, 'The file has been updated.', false]],
   [['WebSearch', { query: 'example-pay api latency checkout 2026' }, '4 results', false]],
   [['Read', { file_path: 'docs/payments-keys.md' }, 'Sandbox keys rotate every 90 days. Last rotated: January.', false]],
   [['Bash', { command: 'npm test -- ops/alerts' }, '6 passed', false], ['TodoWrite', { todos: [{ content: 'Alert on slow queries', status: 'completed' }] }, 'Todos updated', false]],
@@ -452,7 +466,8 @@ function buildTimeline(prompt, seed) {
       // hold is never touched (it paces the opening).
       let hold = holdMs || jitter(2600, 5200);
       if (w.until && s > 0) hold = Math.max(hold, Math.min(UNTIL_MAX, (w.until - wt) / (w.steps.length - s) - 1000));
-      if (owe > 0 && s > 0) { const cut = Math.max(0, Math.min(owe, hold - BEAT_FLOOR)); hold -= cut; owe -= cut; }
+      if (w.holds && w.holds[s]) hold = w.holds[s];
+      else if (owe > 0 && s > 0) { const cut = Math.max(0, Math.min(owe, hold - BEAT_FLOOR)); hold -= cut; owe -= cut; }
       wt += hold; // walk + work
       if (s === w.steps.length - 1) wt = Math.max(wt, notBefore);
       const isError = !!forceError || (name === 'Bash' && forceError === undefined && rand() < 0.12);
@@ -512,4 +527,4 @@ function buildTimeline(prompt, seed) {
   return { prompt: prompt || sc.prompt, timeline: out, scenario: sc.id, profileId: sc.profileId || 'auto', seed };
 }
 
-module.exports = { buildTimeline, SCENARIOS, RUSH_DESK };
+module.exports = { buildTimeline, SCENARIOS, RUSH_DESK, RUSH_MORE };

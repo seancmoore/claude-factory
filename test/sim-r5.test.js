@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { buildTimeline } = require('../server/demo');
+const { buildTimeline, RUSH_MORE } = require('../server/demo');
 const { Normalizer } = require('../server/normalize');
 
 async function loadSim() {
@@ -18,12 +18,13 @@ const step = (sim, s, dt = 0.05) => { for (let t = 0; t < s; t += dt) sim.update
 const worker = (id) => ({ id, name: id, color: '#f28ba8', morph: 'pink', type: 'general-purpose', description: 'Check a thing' });
 
 // Plays rush hour for a seed (dt 0.05, as the renderers clamp to) and samples the floor four times a second.
+const WORK_ROOMS = ['archive', 'antenna', 'planning', 'workbench', 'engine', 'switchboard', 'pods'];
 function playRush(mod, seed, DT = 0.05) {
   const n = new Normalizer(), evs = [];
   for (const { at, raw } of buildTimeline('rush hour', seed).timeline) for (const ev of n.feed(raw)) evs.push({ at: at / 1000, ev });
   const sim = new mod.FloorSim(FROZEN);
   sim.prompt('rush hour');
-  const end = evs[evs.length - 1].at + 30, out = { desks: [], spareFor: 0, late: 0, emptyAt: null };
+  const end = evs[evs.length - 1].at + 30, out = { desks: [], empty: [], spareFor: 0, late: 0, emptyAt: null };
   const begun = new Set(), spareSince = new Map();
   let i = 0;
   for (let k = 0; k * DT < end; k++) {
@@ -43,6 +44,7 @@ function playRush(mod, seed, DT = 0.05) {
     for (const w of ws) { const a = w.cur; if (a && a.kind === 'tool' && a.arrived && !begun.has(a)) { begun.add(a); out.late = Math.max(out.late, sim.time - a.at); } }
     if (out.emptyAt == null && tm > 20 && ws.every((w) => w.gone)) out.emptyAt = tm;
     if (tm < 10 || tm > 40) continue;
+    if (k % Math.round(0.25 / DT) === 0 && tm <= 38) out.empty.push(WORK_ROOMS.filter((k2) => { const r = mod.ROOMS[k2]; return !ws.some((w) => !w.gone && w.state !== 'hidden' && w.x >= r.x && w.x <= r.x + r.w && w.y >= r.y && w.y <= r.y + r.h); }).length);
     const standing = ws.filter((w) => !w.gone && w.state !== 'hidden' && !w.walk && w.spot && w.spot.room === 'pods' && w.spot.desk != null);
     const atDesk = standing.filter((w) => w.spot.desk < mod.DESKS.length);
     if (k % Math.round(0.25 / DT) === 0) out.desks.push(atDesk.length);
@@ -128,24 +130,29 @@ for (const seed of [1, 2, 3, 42]) {
     const three = r.desks.filter((d) => d >= 3).length / r.desks.length;
     t.diagnostic(`at the desk row 10-40 s: min ${Math.min(...r.desks)}, mean ${(r.desks.reduce((a, b) => a + b, 0) / r.desks.length).toFixed(2)}, 3 or more ${(three * 100).toFixed(0)} % of samples; latest tool ${r.late.toFixed(2)} s; empty at ${r.emptyAt && r.emptyAt.toFixed(1)} s`);
     assert.ok(Math.min(...r.desks) >= MIN_DESKS, `at least ${MIN_DESKS} at a desk at every sample (got ${Math.min(...r.desks)})`);
-    assert.ok(three >= SHARE_3, `3 or more at the desk row in ${(three * 100).toFixed(0)} % of samples`);
+    const mean = r.desks.reduce((a, b) => a + b, 0) / r.desks.length;
+    assert.ok(mean >= MEAN_DESKS, `${mean.toFixed(2)} at the desk row on average`);
     // they notice the free desk after half a second (idleT, a.t > 0.5) and set off at once
     assert.ok(r.spareFor <= 0.75, `someone stood ${r.spareFor.toFixed(2)} s at a spare place while a desk of the row was free`);
     assert.ok(r.late <= 6, `a tool started ${r.late.toFixed(2)} s after its event`);
     assert.equal(r.squeezes, 0);
   });
 }
-const MIN_DESKS = 1, SHARE_3 = 0.75;
+// polish round 6: about two at the desks, not three or more: the third one is what left Planning, Assembly and the
+// Switchboard empty (see 'every room is alive' below)
+const MIN_DESKS = 1, MEAN_DESKS = 1.8;
 
 test('the rush hour thinking beats leave every earlier seeded draw as it was (ids, usage, which Bash fails)', () => {
-  // sha1 of every tool_use id, message id, usage block and tool name, in id order, at b610300 (before the beats)
-  const want = { 1: 'c8a3fb7aa9f6de01a0b5008f0caedd697dda637b', 2: '286a98c87768fc3fada2c98ad08b8d9d82836e2f', 42: '6761efd2b34d0126e99faa56ac88365fc96a9f63' };
+  // sha1 of every tool_use id, message id, usage block and tool name, in id order, at b610300 (before the beats),
+  // without the follow-up steps (RUSH_MORE has its own stream and may change)
+  const more = new Set(RUSH_MORE.flat().map((x) => JSON.stringify(x[1])));
+  const want = { 1: 'a1a46b1c71168a19053a3215d77cefbcb58d22fe', 2: '5fc1fc57c8d34bbd464bd99a6dddbe5a47a1cca4', 42: '276002195d0e7403feb2766752eaeacbe8e30e0e' };
   for (const seed of [1, 2, 42]) {
     const items = [];
     for (const { raw } of buildTimeline('rush hour', seed).timeline) {
       const m = raw.message;
       if (!m || !Array.isArray(m.content)) continue;
-      for (const c of m.content) if (c.type === 'tool_use') items.push([c.id, m.id, JSON.stringify(m.usage || null), c.name]);
+      for (const c of m.content) if (c.type === 'tool_use' && !more.has(JSON.stringify(c.input))) items.push([c.id, m.id, JSON.stringify(m.usage || null), c.name]);
     }
     items.sort((a, b) => (a[0] < b[0] ? -1 : 1));
     assert.equal(crypto.createHash('sha1').update(JSON.stringify(items)).digest('hex'), want[seed], `seed ${seed}`);
@@ -192,5 +199,15 @@ test('the street door is a line: at real 60 fps steps nobody is kept waiting out
     const r = playRush(mod, seed, 1 / 60);
     assert.ok(r.late <= 6, `seed ${seed}: a tool started ${r.late.toFixed(2)} s after its event`);
     assert.equal(r.squeezes, 0, `seed ${seed}`);
+  }
+});
+
+test('every room is alive in rush hour: on average at most 1.5 of the 7 work rooms stand empty from 10 to 38 s', async (t) => {
+  const mod = await loadSim();
+  for (const seed of [1, 2, 3, 42]) {
+    const e = playRush(mod, seed).empty, mean = e.reduce((a, b) => a + b, 0) / e.length;
+    t.diagnostic(`seed ${seed}: ${mean.toFixed(2)} empty on average, at most ${Math.max(...e)}`);
+    assert.ok(mean <= 1.5, `seed ${seed}: ${mean.toFixed(2)}`); // it was 2.9 with the desk beats alone, 2.0 at b610300
+    assert.ok(Math.max(...e) <= 4, `seed ${seed}: ${Math.max(...e)} empty at once`);
   }
 });
