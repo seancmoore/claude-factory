@@ -374,3 +374,11 @@ body.view-2d .floor .tooltip .tt-name::before {
    floor are hidden while one is open, so they can never be composited over the sheet's fields */
 body:has(> .sheet:not(.hidden)) .floor .overlay3d,
 body:has(> .sheet:not(.hidden)) .floor .ticker { visibility: hidden; }
+
+/* Polish round 5 (WS3): the Lobby label carries the Secretary's name when her tag would sit right under it
+   ("Lobby · Secretary", scene3d.js deskMerge); zoomed in they split again. Her dot keeps her colour. */
+.floor .overlay3d > .f3-label .f3-with { display: none; }
+.floor .overlay3d > .f3-label.with .f3-with { display: inline-flex; align-items: center; gap: 5px; text-decoration: none; }
+.floor .overlay3d > .f3-label.with .f3-with::before { content: '·'; font-size: 12px; font-weight: 600; color: var(--ov-faint); margin-right: 1px; }
+.floor .overlay3d > .f3-label.with .f3-with i { width: 6px; height: 6px; background: var(--c, #9fc6e8); box-shadow: none; }
+.floor .overlay3d > .f3-label.with > span { display: none; }

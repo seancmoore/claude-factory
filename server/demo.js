@@ -296,8 +296,39 @@ function staged(sc, prompt) {
   const more = ws.map((w, i) => (w.background
     ? { ...w, wait: RUSH_BG_WAIT, steps: w.steps.map((st, k) => (k ? [st[0], st[1], st[2], st[3], RUSH_BG_HOLDS[k - 1]] : st)) }
     : { ...w, baseSteps: w.steps.length, steps: [...w.steps, ...(RUSH_MORE[i] || [])], until: RUSH_UNTIL[i] }));
-  return { workers: more.map((w, k) => (k > 5 ? { ...w, delay: (w.delay || 0) - (k - 5) * (sc.stagger - RUSH_TAIL) } : w)), stagger: sc.stagger, walkIn: sc.walkIn };
+  // Polish round 5 (WS2): Crew Desks thinking beats (RUSH_DESK). A worker who reads the brief at the desk first does
+  // not need the long opening hold on their first tool (it kept the opening stations busy).
+  const desked = more.map((w, i) => {
+    const d = RUSH_DESK[i];
+    if (!d) return w;
+    const steps = d.first && d.firstHold ? [[...w.steps[0].slice(0, 4), d.firstHold], ...w.steps.slice(1)] : w.steps;
+    return { ...w, steps, desk: d };
+  });
+  return { workers: desked.map((w, k) => (k > 5 ? { ...w, delay: (w.delay || 0) - (k - 5) * (sc.stagger - RUSH_TAIL) } : w)), stagger: sc.stagger, walkIn: sc.walkIn };
 }
+// Polish round 5 (WS2): Crew Desks is staffed. Some workers think at their own desk (sim.js sends a worker whose
+// think outlasts THINK_DESK with nothing queued back to their desk, and the think carries on there):
+//   first      [min, max] ms: after clocking in they sit down and read the brief before their first tool
+//   firstHold  that first tool's hold (ms), shorter than RUSH_HOLD: they were not part of the opening's stations
+//   at         [ms, ...] on the shift clock: at the first step boundary after each time, a pause of RUSH_BEAT ms
+//              between the thinking line and the next tool (about 3 to 5 s of it at the desk). The holds after it
+//              give the time back, down to BEAT_FLOOR ms each, so the report lands about where it did.
+//   wait       (any entry) while their helper works, the worker thinks too (at the desk)
+// Every length comes from its own seeded stream (`beats`), so every draw of `main` and `extra` is what it was before
+// for a seed (ids, usage, which Bash fails). `cf-tools/p12-ws2/deskcurve.sh` prints the desk row over time.
+const RUSH_BEAT = [11500, 12500], BEAT_FLOOR = 2400, RUSH_BG_AFTER = 300;
+const RUSH_DESK = {
+  0: { first: [9000, 10000], firstHold: 3000, at: [29000] },
+  1: { first: [13000, 14000], firstHold: 3000, at: [25000] },
+  2: {},
+  3: { at: [11000] },
+  4: { first: [14500, 15500], firstHold: 3000 },
+  5: { first: [11000, 12000], firstHold: 3000, at: [21000] },
+  6: { at: [15000] },
+  7: { at: [9000, 19000] },
+  8: { at: [25000] },
+  9: { at: [13000] },
+};
 const UNTIL_MAX = 9000;
 const RUSH_HOLD = 6500, RUSH_TAIL = 300, RUSH_BG_WAIT = 30000, RUSH_BG_HOLDS = [5000, 8000];
 // Follow-up steps, in hiring order (the background run, last, has none). Every outcome is fixed (no random Bash
@@ -355,6 +386,9 @@ function buildTimeline(prompt, seed) {
   // Polish round 4: the rush hour's follow-up steps (RUSH_MORE) draw from their own stream, so every draw before them
   // (ids, timings, usage, which Bash fails) is the same as it was without them for the same seed.
   const extra = seeded(seed ^ 0x5bd1e995);
+  // Polish round 5: the Crew Desks beats (RUSH_DESK) draw from a stream of their own as well.
+  const beats = seeded(seed ^ 0x27d4eb2f);
+  const think = (ms, parent, key) => at(ms, { type: 'assistant', parent_tool_use_id: parent, message: { id: 'msg_desk' + key, content: [{ type: 'thinking', thinking: '' }] } });
   let rand = main;
   const token = (n) => { let out = ''; while (out.length < n) out += Math.floor(rand() * 36).toString(36); return out; };
   const rid = () => 'toolu_demo' + token(10);
@@ -396,9 +430,18 @@ function buildTimeline(prompt, seed) {
     wt += parentId ? jitter(1200, 1800) : jitter(...(w.walkIn || opening.walkIn || [2600, 3800]));
     wt += w.wait || 0;
     let tokens = 12000;
+    let beatsTaken = 0, owe = 0;
     w.steps.forEach(([name, input, result, forceError, holdMs], s) => {
       rand = s < (w.baseSteps ?? w.steps.length) ? main : extra;
       const tu = rid();
+      const beat = w.desk && (s === 0 ? w.desk.first : w.desk.at && w.desk.at[beatsTaken] != null && wt >= w.desk.at[beatsTaken] && RUSH_BEAT);
+      if (beat) {
+        if (s > 0) beatsTaken++;
+        think(wt, id, task + s);
+        const ms = beat[0] + beats() * (beat[1] - beat[0]);
+        wt += ms;
+        if (s > 0) owe += ms;
+      }
       if ((s === 0 && !w.quick) || (s > 0 && rand() < 0.4)) {
         at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), content: [{ type: 'thinking', thinking: '' }] } });
         wt += jitter(900, 1800);
@@ -409,6 +452,7 @@ function buildTimeline(prompt, seed) {
       // hold is never touched (it paces the opening).
       let hold = holdMs || jitter(2600, 5200);
       if (w.until && s > 0) hold = Math.max(hold, Math.min(UNTIL_MAX, (w.until - wt) / (w.steps.length - s) - 1000));
+      if (owe > 0 && s > 0) { const cut = Math.max(0, Math.min(owe, hold - BEAT_FLOOR)); hold -= cut; owe -= cut; }
       wt += hold; // walk + work
       if (s === w.steps.length - 1) wt = Math.max(wt, notBefore);
       const isError = !!forceError || (name === 'Bash' && forceError === undefined && rand() < 0.12);
@@ -419,7 +463,10 @@ function buildTimeline(prompt, seed) {
       wt += jitter(300, 900);
       rand = main;
       // The Agent call blocks its caller, so the parent carries on only after the helper reports back.
-      if (w.sub && (w.sub.after ?? 0) === s) wt = emitWorker(w.sub, wt, id) + jitter(500, 1100);
+      if (w.sub && (w.sub.after ?? 0) === s) {
+        if (w.desk) think(wt, id, task + 'wait'); // thinks while the helper works (back at the desk)
+        wt = emitWorker(w.sub, wt, id) + jitter(500, 1100);
+      }
     });
     const status = w.fail ? 'failed' : 'completed';
     at(wt, { type: 'assistant', parent_tool_use_id: id, message: { id: mid(), content: [{ type: 'text', text: w.report }] } });
@@ -454,7 +501,9 @@ function buildTimeline(prompt, seed) {
     // Turn one ends while the background crew is still out; they land afterwards and the foreman answers again.
     const firstAnswer = answer(end, sc.interim || sc.final);
     end = firstAnswer;
-    for (const w of bg) end = Math.max(end, emitWorker(w, startOf(w), null, firstAnswer + 3500));
+    // Polish round 5: in the rush hour the background run lands sooner after the first answer (the crew's desk
+    // beats moved the first answer later; this keeps the floor empty by about 70 s, and the final answer thinks longer).
+    for (const w of bg) end = Math.max(end, emitWorker(w, startOf(w), null, firstAnswer + (brisk ? RUSH_BG_AFTER : 3500)));
   }
   // Rush hour: the floor is empty while the Foreman writes the long final report (more thinking).
   answer(end, sc.final, brisk ? 22 : 3);
@@ -463,4 +512,4 @@ function buildTimeline(prompt, seed) {
   return { prompt: prompt || sc.prompt, timeline: out, scenario: sc.id, profileId: sc.profileId || 'auto', seed };
 }
 
-module.exports = { buildTimeline, SCENARIOS };
+module.exports = { buildTimeline, SCENARIOS, RUSH_DESK };

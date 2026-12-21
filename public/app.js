@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff } from './sim.js';
 import { Scene2D } from './scene2d.js';
-import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks } from './portrait.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats } from './portrait.js';
 import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
@@ -448,13 +448,20 @@ function feed(tr, ev) {
   }
 }
 
+// Polish round 5: one plural rule for every count in a summary. The normalizer writes "Updating plan (N items)";
+// a count of one reads "(1 item)" everywhere it shows (terminal, panels, floor bubbles, live feed).
+function plural(n, one, many = one + 's') { return `${n} ${n === 1 ? one : many}`; }
+function tidySummary(s) { return typeof s === 'string' ? s.replace(/\((\d+) items\)/g, (m, n) => `(${plural(Number(n), 'item')})`) : s; }
+function tidyEvent(ev) { if (ev && typeof ev.summary === 'string') ev.summary = tidySummary(ev.summary); return ev; }
+
 // One event of a tracked shift, live: bookkeeping, floor, and the panels if it is the viewed shift.
 function deliver(tr, ev) {
+  tidyEvent(ev);
   if (ev.seq) tr.lastSeq = ev.seq;
   tr.events.push(ev);
   note(tr, ev);
-  feed(tr, ev);
-  if (viewed(tr)) panelApply(tr, ev);
+  prof.time('floorEvents', () => feed(tr, ev));
+  if (viewed(tr)) prof.time('panelEvents', () => panelApply(tr, ev));
   if (tr.ended && !tr.closed && !tr.replay) closeTrack(tr);
   markDirty();
 }
@@ -477,7 +484,7 @@ function clearFloor(b) { floor(b, 'reset'); floor(b, 'setSpeed', 1); }
 // Replace what a track knows with this history (from the server, or a replay scrub) and show it.
 function loadTrack(tr, events) {
   Object.assign(tr, freshTrackState());
-  tr.events = [...events];
+  tr.events = events.map(tidyEvent);
   for (const ev of events) note(tr, ev);
   const last = events[events.length - 1];
   tr.lastSeq = (last && last.seq) || 0;
@@ -1070,29 +1077,57 @@ function showTooltip(id, x, y) {
   tt.style.top = (y + 16 + tt.offsetHeight > fh - 8 ? Math.max(8, y - 12 - tt.offsetHeight) : y + 16) + 'px';
 }
 
+// ---------- opt-in frame profiler (polish round 5) ----------
+// window.factory.prof.start(ms) records every frame for ms (default 4000): its length, the app's own work in it by
+// bucket (events, panels, portraits painted) and the portrait renderer's 3D time; whatever is left is the scenes
+// (3D/2D render, model and shader builds). window.factory.prof.report() sums it up. Off unless started.
+const prof = {
+  on: false, until: 0, frames: [], acc: {}, last: 0, pms: 0,
+  start(ms = 4000) {
+    this.on = true; this.frames = []; this.acc = {}; this.until = performance.now() + ms; this.last = performance.now(); this.pms = portraitStats().ms;
+    const tick = (now) => {
+      const p = portraitStats().ms;
+      this.frames.push({ at: Math.round(now - (this.until - ms)), dt: +(now - this.last).toFixed(1), app: this.acc, portrait3d: +(p - this.pms).toFixed(1) });
+      this.acc = {}; this.last = now; this.pms = p;
+      if (now < this.until) requestAnimationFrame(tick); else this.on = false;
+    };
+    requestAnimationFrame(tick);
+    return 'profiling';
+  },
+  time(name, fn) {
+    if (!this.on) return fn();
+    const t0 = performance.now();
+    try { return fn(); } finally { this.acc[name] = +((this.acc[name] || 0) + performance.now() - t0).toFixed(2); }
+  },
+  report() {
+    const f = this.frames.slice(1), long = f.filter((x) => x.dt > 250).sort((a, b) => b.dt - a.dt);
+    const sum = {}; for (const x of f) for (const k in x.app) sum[k] = +((sum[k] || 0) + x.app[k]).toFixed(1);
+    return { frames: f.length, max: Math.max(0, ...f.map((x) => x.dt)), over250: long.length, over100: f.filter((x) => x.dt > 100).length, appTotals: sum, portrait3d: +f.reduce((a, x) => a + x.portrait3d, 0).toFixed(1), worst: long.slice(0, 6) };
+  },
+};
+
 // ---------- panels (throttled) ----------
 let dirty = false;
 function markDirty() {
   if (dirty) return;
   dirty = true;
-  requestAnimationFrame(() => { dirty = false; renderPanels(); });
+  requestAnimationFrame(() => { dirty = false; prof.time('panels', renderPanels); });
 }
 
 function renderPanels() {
   const working = S.order.filter((id) => S.workers.get(id).status === 'working').length; // the Crew panel's status words
   paintFloorCount();
   const st = S.stats || freshStats();
-  tickText($('stTools'), [st.tools], ([n]) => fmtNum(n));
+  // Polish round 5: plain text, no count-up, so the header never trails the Main terminal card or the Foreman panel.
+  const toolsText = fmtNum(st.tools), stTools = $('stTools');
+  if (stTools.textContent !== toolsText) stTools.textContent = toolsText;
   tickText($('stTokens'), [st.tokensOut + sumWorkerTokens()], ([n]) => fmtNum(n));
   const live = S.meta && !S.ended && S.meta.status === 'running';
   if (S.meta?.demo) $('stCost').textContent = 'demo';
   else if (st.cost != null && !live && !st.costTail) $('stCost').textContent = '$' + st.cost.toFixed(2);
   else if (S.meta) { const est = Math.max(st.cost || 0, liveCostEstimate()); $('stCost').textContent = est ? '≈$' + est.toFixed(2) : '…'; }
   else $('stCost').textContent = '$0.00';
-  if (S.rate && S.rate.fiveHour != null) {
-    $('stLimit').textContent = Math.round(S.rate.fiveHour * 100) + '%';
-    $('stLimitBar').style.width = Math.round(S.rate.fiveHour * 100) + '%';
-  }
+  paintLimitChip();
   renderStatus();
   const total = Object.values(st.byStation).reduce((a, b) => a + b, 0);
   // A soft stacked bar of where the tool calls went; hovering it shows the legend with counts.
@@ -1101,8 +1136,7 @@ function renderPanels() {
     <div class="sb-legend"><div class="sb-h">Where the tool calls went</div>${byStation.map(([k, v]) => { const s = STATIONS[k] || STATIONS.switchboard; return `<div class="sb-r"><i style="background:${s.tint}"></i><span>${esc(s.label)}</span><b>${v}</b><em>${Math.round((v / total) * 100)}%</em></div>`; }).join('')}</div>` : '');
   $('stationBar').classList.toggle('empty', !total);
   sound.setBusy(working, S.mode === 'replay' ? !!S.replay?.playing : !!S.meta && !S.ended);
-  const done = S.order.length - working;
-  $('crewCount').textContent = !S.order.length ? 'Nobody hired yet' : working && done ? `${working} working · ${done} done` : working ? `${working} working` : `${done} clocked out`;
+  $('crewCount').textContent = !S.order.length ? 'Nobody hired yet' : crewWords(working).join(' · ');
   renderRoster(working, st);
   if (S.selected) renderDetail();
   const n = [...S.live].length;
@@ -1118,27 +1152,52 @@ function renderPanels() {
 // height the log does not use, so the column never shows a dead band. The Foreman (M), what he is doing, the crew on
 // the floor (faces, done ones dimmed) when there is room, and a thin strip with one segment per worker.
 const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);
+// Polish round 5: one rule for the status words, shared by the Crew rail and the Main terminal card:
+// "10 working · 1 done · 1 stopped" (stopped = failed, error, killed, interrupted or stopped; done = the rest).
+function crewTally(working) {
+  const n = S.order.length;
+  const stopped = S.order.filter((id) => BAD_ST.has(S.workers.get(id).status)).length;
+  return { n, working, done: Math.max(0, n - working - stopped), stopped };
+}
+function crewWords(working) {
+  const c = crewTally(working), out = [];
+  if (c.working) out.push(`${c.working} working`);
+  if (c.done) out.push(`${c.done} done`);
+  if (c.stopped) out.push(`${c.stopped} stopped`);
+  return out;
+}
+function workingCount() { return S.order.filter((id) => S.workers.get(id).status === 'working').length; }
+// The 5h limit chip. A demo shift spends nothing, so it reads "demo" from its first frame to its last (the demo's
+// scripted rate event is not the account's real window); otherwise the latest real reading, or n/a.
+function paintLimitChip() {
+  const el = $('stLimit'), bar = $('stLimitBar'), chip = el.closest('.stat');
+  let text = 'n/a', pct = 0, title = '5-hour usage window';
+  if (S.meta?.demo) { text = 'demo'; title = 'A demo shift uses none of your 5-hour window'; }
+  else if (S.rate && S.rate.fiveHour != null) { pct = Math.round(S.rate.fiveHour * 100); text = pct + '%'; }
+  if (el.textContent !== text) el.textContent = text;
+  bar.style.width = pct + '%';
+  if (chip && chip.title !== title) chip.title = title;
+}
 const prewarmed = new Set();
 function renderLiveCard(working, st) {
   const card = $('liveCard');
   const show = !!S.meta && $('welcome').classList.contains('hidden');
   if (card.classList.contains('hidden') === show) { card.classList.toggle('hidden', !show); if (show) paintAvatars(card.querySelector('.lc-head')); }
   if (!show) return;
-  const n = S.order.length, done = n - working;
-  const failed = S.order.filter((id) => BAD_ST.has(S.workers.get(id).status)).length;
+  const n = S.order.length;
   const m = S.meta;
+  // "Directing N" uses the header's rule (on the floor of the building on screen), so the two never disagree.
+  const floorN = onFloor(viewedBuilding());
   let title;
   if (S.mode === 'replay') title = n ? `Replaying ${n} ${n === 1 ? 'worker' : 'workers'}` : 'Replaying the shift';
   else if (S.ended) title = m.status === 'done' ? 'Shift complete' : m.status === 'stopped' ? 'Shift stopped' : 'Shift ended';
   else if (S.paused) title = 'Paused for the usage limit';
   else if (m.status === 'waiting') title = 'Waiting for your next order';
   else if (!n) title = 'Planning the order';
-  else if (working) title = `Directing ${working} ${working === 1 ? 'worker' : 'workers'}`;
+  else if (working && floorN) title = `Directing ${floorN} ${floorN === 1 ? 'worker' : 'workers'}`;
+  else if (working) title = 'Hiring the crew';
   else title = 'Writing the answer';
-  const bits = [];
-  if (working && (S.ended || S.mode === 'replay' || n)) bits.push(`${working} working`);
-  if (done - failed > 0) bits.push(`${done - failed} done`);
-  if (failed) bits.push(`${failed} stopped`);
+  const bits = crewWords(working);
   // three counts fill the 324 px column; the tool calls only join a shorter line (they are in the stats capsule too)
   if (bits.length < 3) bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
   if ($('lcTitle').textContent !== title) $('lcTitle').textContent = title;
@@ -1149,11 +1208,35 @@ function renderLiveCard(working, st) {
   const seg = (w) => (BAD_ST.has(w.status) ? 'bad' : w.status === 'working' ? 'run' : 'ok');
   const order = [...ws].sort((a, b) => ['ok', 'bad', 'run'].indexOf(seg(a)) - ['ok', 'bad', 'run'].indexOf(seg(b)));
   setHTML($('lcStrip'), n ? order.map((w) => `<i class="${seg(w)}"></i>`).join('') : '<i class="idle"></i>');
-  if (setHTML($('lcCrew'), ws.slice(0, 24).map((w) => `<span class="lc-w ${seg(w)}" title="${esc(w.name)}: ${esc(w.status)}"><canvas class="av lcw" ${avAttrs(w)}></canvas></span>`).join(''))) paintAvatars($('lcCrew'));
+  syncLiveCrew(ws.slice(0, 24), seg);
   // the worker panel's banner (L, bare) of everyone on the crew, rendered in idle time before anyone opens it
   const want = [];
   for (const w of ws) { const k = w.morph + '|' + hatOf(w); if (!prewarmed.has(k)) { prewarmed.add(k); want.push({ morph: w.morph, hat: hatOf(w), face: 'focus', bare: true, size: 120 }); } }
   if (want.length) prewarmPortraits(want);
+}
+
+// The live card's row of faces, kept in step one face at a time (polish round 5): a new hire adds one canvas and a
+// status change swaps a class and repaints that face only, where the whole row used to be rebuilt and repainted.
+function syncLiveCrew(ws, seg) {
+  const box = $('lcCrew');
+  const have = new Map([...box.children].map((el) => [el.dataset.w, el]));
+  let prev = null;
+  for (const w of ws) {
+    let el = have.get(w.id);
+    have.delete(w.id);
+    const cls = `lc-w ${seg(w)}`, title = `${w.name}: ${w.status}`, look = avAttrs(w);
+    if (!el) {
+      el = document.createElement('span');
+      el.dataset.w = w.id;
+    }
+    if (el.className !== cls) el.className = cls;
+    if (el.title !== title) el.title = title;
+    if (el._look !== look) { el._look = look; el.innerHTML = `<canvas class="av lcw" ${look}></canvas>`; paintAvatars(el); }
+    const want = prev ? prev.nextSibling : box.firstChild;
+    if (want !== el) box.insertBefore(el, want);
+    prev = el;
+  }
+  for (const el of have.values()) el.remove();
 }
 
 // A soft fade at the log's lower edge while more is below (never a row cut in half at the fold).
@@ -1203,6 +1286,7 @@ function watchFloorCounts() {
       floorSig = sig;
       paintFloorCount();
       renderBuildings();
+      if (S.meta) renderLiveCard(workingCount(), S.stats || freshStats());
       if (perf.on && perf.sample && perf.sample.workers !== onFloor(S.focus)) { perf.sample.workers = onFloor(S.focus); $('perf').textContent = perfLine(perf.sample); }
     }
     requestAnimationFrame(step);
@@ -1352,8 +1436,35 @@ function avSize(c) {
 }
 // Every size is read first (one layout), then every canvas painted: painting resizes a canvas, so reading the next
 // one's size after it forced a fresh layout per portrait (most of the Foreman panel's first frame, polish round 3).
+// Polish round 5: avatars are painted a few a frame, never dozens in one (a rush hour's burst of hires repainted the
+// log, the crew rail, the live card and the roster in the same frame: up to 0.6 s of 2D work in the first seconds).
+// paintAvatars queues the canvases; pumpAvatars paints them in batches of up to AV_BATCH within AV_FRAME_MS a frame,
+// rows of a folded hire list last. A queued canvas shows its CSS disc (the worker's tint) for a frame or two. A
+// rebuild or replay scrub (S.instant) still paints at once. portrait.js caches every look by morph and hat.
+const avQ = new Set(), avLow = new Set();
+let avRaf = 0;
+const AV_BATCH = 2, AV_FRAME_MS = 3;
 function paintAvatars(root) {
-  const cs = [...root.querySelectorAll('canvas.av')];
+  const cs = root.querySelectorAll('canvas.av');
+  if (!cs.length) return;
+  if (S.instant) { prof.time('avatars', () => paintAvatarsNow([...cs])); return; }
+  for (const c of cs) (c.closest('.hg-list') ? avLow : avQ).add(c);
+  if (!avRaf) avRaf = requestAnimationFrame(pumpAvatars);
+}
+function pumpAvatars() {
+  avRaf = 0;
+  prof.time('avatars', () => {
+    const t0 = performance.now();
+    do {
+      const batch = [];
+      for (const q of [avQ, avLow]) for (const c of q) { if (batch.length >= AV_BATCH) break; q.delete(c); if (c.isConnected) batch.push(c); }
+      if (!batch.length) break;
+      paintAvatarsNow(batch);
+    } while (performance.now() - t0 < AV_FRAME_MS);
+  });
+  if (avQ.size || avLow.size) avRaf = requestAnimationFrame(pumpAvatars);
+}
+function paintAvatarsNow(cs) {
   const specs = cs.map((c) => {
     const d = c.dataset;
     const spec = { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', dress: d.dress === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) };
@@ -1564,7 +1675,7 @@ function foremanSummary() {
   const m = S.meta;
   const status = !m ? 'no shift yet' : S.ended ? 'clocked out' : S.paused ? 'paused for the usage limit' : m.status === 'waiting' ? 'waiting for orders' : 'running the shift';
   // shiftTokens: the header's Tokens stat, so the panel never contradicts it (polish round 4)
-  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, hires: S.order.length, tokens, shiftTokens: stt.tokensOut + sumWorkerTokens(), cost, share, status, answer: S.finalText };
+  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, hires: S.order.length, shiftTools: stt.tools, tokens, shiftTokens: stt.tokensOut + sumWorkerTokens(), cost, share, status, answer: S.finalText };
 }
 // Off the clock: his panel with no shift on this floor. The crown portrait, "Off the clock", the last shift on the
 // block (or an empty-state line) and the two ways to start one.
@@ -1605,13 +1716,12 @@ function renderForemanDetail(box, openIds) {
   const tl = timelineHtml(S.foreman.items, openIds, foremanLook());
   const costText = S.meta?.demo ? 'demo' : f.cost == null ? '…' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
   const costTitle = S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : f.cost == null ? 'His own share of the shift cost, once the first usage arrives; the rest goes to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
-  const calls = f.tools.length + f.hired.length; // every hire of his is one Agent tool call
   const fStatus = !S.meta ? 'waiting' : S.ended ? 'done' : S.paused ? 'waiting' : S.meta.status === 'waiting' ? 'waiting' : 'running';
   const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(f.model)}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
   const html = `
     ${detailHead(STAFF.foreman.morph, foremanLook(), esc(STAFF.foreman.name), pills)}
     <div class="dbody">
-      <div class="kv">${statTile('Hires', String(f.hired.length), f.hires > f.hired.length ? `${f.hired.length} hired by him, ${f.hires - f.hired.length} more by his crew` : 'Workers he hired this shift')}${statTile('Tool calls', String(calls), `${f.hired.length} ${f.hired.length === 1 ? 'hire' : 'hires'} and ${f.tools.length} ${f.tools.length === 1 ? 'tool' : 'tools'} of his own${f.turns ? `, over ${f.turns} ${f.turns === 1 ? 'turn' : 'turns'}` : ''}`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
+      <div class="kv">${statTile('Hires', String(f.hires), f.hires > f.hired.length ? `Every worker this shift (the same number as the summary): ${f.hired.length} hired by him, ${f.hires - f.hired.length} by his crew` : `Every worker this shift, all hired by him`)}${statTile('Tool calls', fmtNum(f.shiftTools), `The whole shift, crew included (the same number as the header; a hire is not counted as a tool call). His own: ${plural(f.hired.length, 'hire')} and ${plural(f.tools.length, 'tool')}${f.turns ? `, over ${plural(f.turns, 'turn')}` : ''}.`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
       <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
       ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
@@ -2822,7 +2932,7 @@ function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filt
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // Handy for poking at the floor from the browser console.
-window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF };
+window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
 
 // ---------- boot ----------
 // Sheet close buttons and the shift search get the sprite icons (kept if the page already has them).

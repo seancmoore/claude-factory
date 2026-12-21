@@ -586,6 +586,7 @@ const FADE = 0.5; // seconds a leaver takes to fade out on the street
 const WALKS = { goto: 1, break: 1, tool: 1, deliver: 1, exit: 1 }; // actions that start with a planned walk
 const TOOL_WAIT = 3; // seconds a worker waits for a full station once that tool is done or newer work is queued
 const BACKLOG_LAG = 10; // seconds behind the event stream at which a worker's backlog is collapsed (collapseBacklog)
+export const THINK_DESK = 2.2; // seconds of thinking with nothing queued before a worker takes it back to their desk
 const TOOL_CAP = 600; // seconds a tool with no result and nothing queued after it is shown running before giving up
 
 export class FloorSim {
@@ -909,6 +910,41 @@ export class FloorSim {
     for (let i = 0; i < DESK_PLACES; i++) if (this.deskUse[i] == null) { this.deskUse[i] = id; return i; }
     return -1;
   }
+  // Polish round 5, desks first: where a worker goes when they head for their own place. A worker whose place is
+  // one of the spare spots along the north wall takes a real desk that nobody is at or on the way to, swapping
+  // places with its owner (who gets the spare spot until they too head back and find a free desk). So the desk
+  // row fills before the wall, and Crew Desks reads as staffed.
+  // The first desk of the row nobody is at or on the way to (its owner, if any, is away), or -1.
+  freeDesk() {
+    const bound = (o, i) => (o.spot && o.spot.desk === i && !o.walk) || (o.walk && o.walk.target && o.walk.target.desk === i)
+      || (o.cur && o.cur.target && o.cur.target.desk === i);
+    for (let i = 0; i < DESKS.length; i++) {
+      const oid = this.deskUse[i];
+      const o = oid == null ? null : this.workers.get(oid);
+      if (o && (o.state === 'hidden' || !o.hasDesk || bound(o, i))) continue;
+      return i;
+    }
+    return -1;
+  }
+  deskFor(w) {
+    if (!w.hasDesk || w.desk < DESKS.length) return deskSpot(w.desk);
+    const i = this.freeDesk();
+    if (i >= 0) {
+      const oid = this.deskUse[i];
+      const o = oid == null ? null : this.workers.get(oid);
+      const j = w.desk;
+      this.deskUse[i] = w.id;
+      this.deskUse[j] = o ? o.id : null;
+      w.desk = i;
+      if (o) o.desk = j;
+    }
+    return deskSpot(w.desk);
+  }
+  // Someone thinking or idle at a spare place while a desk of the row is free moves over to it.
+  toFreeDesk(w) {
+    if (w.walk || !w.hasDesk || !w.spot || w.spot.desk == null || w.spot.desk < DESKS.length || w.queue.length || w.doneQueued) return false;
+    return this.freeDesk() >= 0;
+  }
   // Only the owner can free a desk, so a second release (exit starts, then the fade-out ends) cannot pull the
   // desk out from under whoever claimed it in between.
   releaseDesk(w) { if (w.hasDesk && this.deskUse[w.desk] === w.id) this.deskUse[w.desk] = null; }
@@ -1052,21 +1088,23 @@ export class FloorSim {
     let len = 0;
     for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
     const speed = Math.min(WALK_SPEED * 4, Math.max(WALK_SPEED * (w.hurry || 1), len / Math.max(0.6, DUE - (w.lag || 0)))) * pace;
-    const stride = speed * TICK;
-    // The walk, sampled every TICK seconds from the moment of setting off.
-    const xs = [pts[0].x], ys = [pts[0].y];
-    let seg = 1, px = pts[0].x, py = pts[0].y;
-    while (seg < pts.length) {
-      let left = stride;
+    // The walk at a given speed, sampled every TICK seconds from the moment of setting off.
+    const traj = (sp) => {
+      const stride = sp * TICK;
+      const xs = [pts[0].x], ys = [pts[0].y];
+      let seg = 1, px = pts[0].x, py = pts[0].y;
       while (seg < pts.length) {
-        const d = Math.hypot(pts[seg].x - px, pts[seg].y - py);
-        if (d <= left) { px = pts[seg].x; py = pts[seg].y; left -= d; seg++; } else { px += ((pts[seg].x - px) / d) * left; py += ((pts[seg].y - py) / d) * left; break; }
+        let left = stride;
+        while (seg < pts.length) {
+          const d = Math.hypot(pts[seg].x - px, pts[seg].y - py);
+          if (d <= left) { px = pts[seg].x; py = pts[seg].y; left -= d; seg++; } else { px += ((pts[seg].x - px) / d) * left; py += ((pts[seg].y - py) / d) * left; break; }
+        }
+        xs.push(px); ys.push(py);
       }
-      xs.push(px); ys.push(py);
-    }
-    const N = xs.length - 1;
+      return { xs, ys, N: xs.length - 1 };
+    };
+    let T = traj(speed);
     const exit = !!target.then;
-    const gone = exit ? N + Math.ceil(FADE / TICK) + 6 : Infinity; // ticks after setting off until the worker is no longer there
     let dk = 0;
     if (!force) {
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -1074,25 +1112,43 @@ export class FloorSim {
       const others = this.timelines(w).filter((o) => o.x1 > x0 - PLAN_CLEAR && o.x0 < x1 + PLAN_CLEAR && o.y1 > y0 - PLAN_CLEAR && o.y0 < y1 + PLAN_CLEAR);
       const last = Math.round(DELAY_MAX / TICK), each = Math.round(DELAY_STEP / TICK);
       const C2 = PLAN_CLEAR * PLAN_CLEAR;
-      const clearAt = (d) => {
-        for (const o of others) {
-          const end = Math.min(d + gone, Math.max(d + N, o.arr), o.to);
-          for (let k = Math.max(d, o.from); k <= end; k++) {
-            const m = Math.min(k - d, N);
-            let ox = o.x, oy = o.y;
-            if (o.xs) {
-              const j = k + o.off;
-              if (j <= 0) { ox = o.xs[0]; oy = o.ys[0]; } else if (j >= o.n) { ox = o.xs[o.n]; oy = o.ys[o.n]; } else { const j0 = Math.floor(j), f = j - j0; ox = o.xs[j0] + (o.xs[j0 + 1] - o.xs[j0]) * f; oy = o.ys[j0] + (o.ys[j0 + 1] - o.ys[j0]) * f; }
+      // The first start delay (in ticks) at which walk P keeps clear of everyone, or -1 within DELAY_MAX.
+      const search = (P) => {
+        const { xs, ys, N } = P;
+        const gone = exit ? N + Math.ceil(FADE / TICK) + 6 : Infinity; // ticks after setting off until the worker is no longer there
+        const clearAt = (d) => {
+          for (const o of others) {
+            const end = Math.min(d + gone, Math.max(d + N, o.arr), o.to);
+            for (let k = Math.max(d, o.from); k <= end; k++) {
+              const m = Math.min(k - d, N);
+              let ox = o.x, oy = o.y;
+              if (o.xs) {
+                const j = k + o.off;
+                if (j <= 0) { ox = o.xs[0]; oy = o.ys[0]; } else if (j >= o.n) { ox = o.xs[o.n]; oy = o.ys[o.n]; } else { const j0 = Math.floor(j), f = j - j0; ox = o.xs[j0] + (o.xs[j0 + 1] - o.xs[j0]) * f; oy = o.ys[j0] + (o.ys[j0 + 1] - o.ys[j0]) * f; }
+              }
+              const dx = xs[m] - ox, dy = ys[m] - oy;
+              if (dx * dx + dy * dy < C2) return false;
             }
-            const dx = xs[m] - ox, dy = ys[m] - oy;
-            if (dx * dx + dy * dy < C2) return false;
           }
-        }
-        return true;
+          return true;
+        };
+        let d = 0;
+        while (d <= last && !clearAt(d)) d += each;
+        return d > last ? -1 : d;
       };
-      while (dk <= last && !clearAt(dk)) dk += each;
-      if (dk > last) return false;
+      dk = search(T);
+      if (dk < 0) return false;
+      // Polish round 5: a walk that has to wait for a clear start makes the wait up on the way, so the wait does not
+      // push the arrival past DUE: the same route, faster, is checked the same way and kept only if it arrives sooner.
+      if (dk > 0 && w.cur && w.cur.kind === 'tool') {
+        const fast = Math.min(WALK_SPEED * 4, len / Math.max(0.6, DUE - (w.lag || 0) - dk * TICK)) * pace;
+        if (fast > speed * 1.1) {
+          const T2 = traj(fast), d2 = search(T2);
+          if (d2 >= 0 && d2 + T2.N < dk + T.N) { T = T2; dk = d2; }
+        }
+      }
     }
+    const { xs, ys, N } = T;
     const t0 = this.time + dk * TICK;
     w.walk = { xs, ys, n: N, t0, t1: t0 + N * TICK, pts: pts.slice(1), target, exit, started: false };
     this.hold(w, target.claim);
@@ -1300,7 +1356,10 @@ export class FloorSim {
       else {
         w.idleT += dt;
         const atDesk = w.spot && w.spot.desk != null;
-        if (w.idleT > 9 && !atDesk && !w.doneQueued) {
+        if (w.idleT > 0.5 && this.toFreeDesk(w)) {
+          w.cur = { kind: 'goto', desk: true };
+          this.beginAction(w, w.cur);
+        } else if (w.idleT > 9 && !atDesk && !w.doneQueued) {
           w.cur = { kind: 'goto', desk: true };
           this.beginAction(w, w.cur);
         } else if (w.idleT > BREAK_AFTER && atDesk && !w.doneQueued) {
@@ -1335,7 +1394,7 @@ export class FloorSim {
           // Time to head back. They keep the spot (and stay put) until the walk to the desk is planned.
           w.carry = null;
           w.state = 'idle';
-          a.back = true; a.arrived = false; a.target = deskSpot(w.desk); a.retryAt = 0; a.stuck = 0;
+          a.back = true; a.arrived = false; a.target = this.deskFor(w); a.retryAt = 0; a.stuck = 0;
         }
         break;
       case 'pickup':
@@ -1355,6 +1414,15 @@ export class FloorSim {
         w.state = 'think';
         if (a.say) w.bubble = { text: a.say, kind: 'say', until: this.time + 2.5 };
         else if (!w.bubble || w.bubble.kind !== 'think') w.bubble = { kind: 'think', until: this.time + 30 };
+        // Polish round 5: a long think with nothing queued behind it is done at their own place in Crew Desks
+        // (Thinking · writing), not at the station or in an aisle. The think carries on at the desk.
+        if (!w.queue.length && ((a.t > THINK_DESK && !a.toDesk && w.hasDesk && !w.doneQueued && !(w.spot && w.spot.desk != null)) || (a.t > 0.5 && this.toFreeDesk(w)))) {
+          a.toDesk = true;
+          w.queue.unshift(a);
+          w.cur = { kind: 'goto', desk: true, at: this.time, label: 'Back to my desk' };
+          this.beginAction(w, w.cur);
+          break;
+        }
         if ((w.queue.length && a.t > (w.hurry > 1.5 ? 0.1 : 0.6)) || a.t > 25) { w.cur = null; if (w.bubble && w.bubble.kind === 'think') w.bubble = null; w.idleT = 0; }
         break;
       case 'deliver':
@@ -1454,7 +1522,7 @@ export class FloorSim {
   // Where an action happens. Claims the spot; null when there is no free spot yet.
   targetFor(w, a) {
     switch (a.kind) {
-      case 'goto': return a.pool ? this.claimPool(w, a.pool) : a.desk ? deskSpot(w.desk) : a.spot;
+      case 'goto': return a.pool ? this.claimPool(w, a.pool) : a.desk ? this.deskFor(w) : a.spot;
       case 'tool': return w.held && w.held.kind === 'slot' && w.held.station === a.station && w.spot ? w.spot : this.claimSlot(w, a.station);
       case 'deliver': return this.claimPool(w, 'inbox');
       // Out through the lobby and its street door, then off down the street.

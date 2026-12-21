@@ -197,18 +197,25 @@ const U = {
   // the block view, where the camera stands far off and the fog only washed the far bank into a pale band; there the
   // haze (measured from the block, below) does all the fading
   uFogK: { value: 1 },
+  // polish round 5 (WS3): night park light on the lawns (patch opts.park): pools at the park lamps, the fountain and
+  // the bandstand [x, z, radius m, strength], their warm colour, a soft moonlit lift, and the night switch (0 by day)
+  uParkP: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 1, 0)) }, uParkC: { value: new THREE.Color('#ffc98a') }, uParkLift: { value: new THREE.Color('#44567a') }, uParkI: { value: 1 },
 };
+const PARK_N = 24;
+// lamps in each park, as shares of its width and depth: the two old corner lamps plus four by the paths (polish round
+// 5), all in the one instanced lamp set (no draw per lamp); their pools on the lawn come from uParkP
+const PARK_LAMPS = [[0.28, 0.3], [0.72, 0.7], [0.12, 0.56], [0.88, 0.44], [0.56, 0.18], [0.44, 0.82]];
 // round 10: sideways the haze counts a little less than straight ahead, so the far bank's ends stay a town, not fog
 const HAZE_LAT = 0.68; // polish round 2: 0.68 (was 0.8), the town reaches the panel corners so no flat haze fills them
 // opts: haze (fade with distance), glow (aGlow self-lit vertex colour), windows: 'blocks' (the procedural city blocks:
 // instanced unit prisms, windows laid out per facade in the block's own frame) or 'panes' (models whose small glass
 // panes carry an aGlow random: a few of them light up at night)
 function patch(mat, opts = {}) {
-  const { haze = true, glow = false, windows = false, hip = false, homes = false } = opts;
+  const { haze = true, glow = false, windows = false, hip = false, homes = false, park = false } = opts;
   const blocks = windows === 'blocks', panes = windows === 'panes';
   // haze range: R (the town), B (far buildings), L (the landmarks, which keep their silhouette further out)
   const range = opts.range || (blocks || panes ? 'B' : 'R');
-  mat.customProgramCacheKey = () => `city${+haze}${+glow}${blocks ? 'b' : panes ? 'p' : ''}${range}${hip ? 'h' : ''}${homes ? 'H' : ''}`;
+  mat.customProgramCacheKey = () => `city${+haze}${+glow}${blocks ? 'b' : panes ? 'p' : ''}${range}${hip ? 'h' : ''}${homes ? 'H' : ''}${park ? 'k' : ''}`;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     let v = sh.vertexShader, f = sh.fragmentShader;
@@ -346,6 +353,16 @@ ${hip ? 'varying float vRy; varying vec3 vRN;' : ''}`);
     // polish round 2: lights carry through the haze (lit windows, painted lamp pools), softer toward the backdrop's
     // foot, so the far town's last rows are a glimmer of lights in the dusk, not a flat band
     gl_FragColor.rgb += totalEmissiveRadiance * hzK * 0.7 * ( 1.0 - smoothstep( 0.82, 1.0, hzK ) );
+  }`);
+    // polish round 5 (WS3): lamp-lit park lawns at night. Each pool lights the grass in its own colour (warm on green
+    // reads as lamp-lit turf, never an orange disc) with a quadratic falloff; a faint moonlit lift keeps the mown
+    // stripes from going black between the pools. No extra draw: the lawn is one mesh.
+    if (park) f = f.replace('#include <common>', `#include <common>
+uniform vec4 uParkP[ ${PARK_N} ]; uniform vec3 uParkC; uniform vec3 uParkLift; uniform float uParkI;`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  if ( uParkI > 0.0 ) {
+    float pk = 0.0;
+    for ( int i = 0; i < ${PARK_N}; i ++ ) { vec4 P = uParkP[ i ]; float k = 1.0 - smoothstep( 0.0, P.z, length( vHzW.xz - P.xy ) ); pk += k * k * P.w; }
+    totalEmissiveRadiance += uParkI * diffuseColor.rgb * ( uParkLift + uParkC * min( pk, 1.4 ) * 2.0 );
   }`);
     sh.vertexShader = v; sh.fragmentShader = f;
   };
@@ -498,6 +515,9 @@ function loadModels(url = MODEL_URL) {
           if (!g.getAttribute('color')) { const c = new Float32Array(g.attributes.position.count * 3).fill(1); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
           // houses and cars come without normals (simplified in the bake): give them flat facets
           if (!g.getAttribute('normal')) { g = g.toNonIndexed(); g.computeVertexNormals(); }
+          // polish round 5 (WS3): a zero-length normal (a collapsed sliver in the simplified kit) normalises to NaN in the
+          // shader: a whole car drew as a black square with a white bloom halo. Point those up instead.
+          { const nr = g.attributes.normal.array; for (let i = 0; i < nr.length; i += 3) { const l = nr[i] * nr[i] + nr[i + 1] * nr[i + 1] + nr[i + 2] * nr[i + 2]; if (!(l > 1e-10)) { nr[i] = 0; nr[i + 1] = 1; nr[i + 2] = 0; } } }
           g.applyMatrix4(o.matrixWorld);
           const fin = g;
           // houses: calm the kit's palette to dusty pastels (saturation kept well under the art bible ceiling)
@@ -732,7 +752,7 @@ export class City {
       for (let x = l.x0 + 0.6; x <= l.x1 - 0.4; x += 4.4) lamps.push([x, l.z0 - 0.5, 0.01]);
       for (let z = l.z0 + 2.2; z <= l.z1 - 1.8; z += 4.2) { lamps.push([l.x0 - 0.5, z, 0.01, 0.01, false, 1, 1]); lamps.push([l.x1 + 0.5, z, 0.01, 0.01, false, 1, 1]); }
     }
-    for (const p of this.parks) for (const [u, v] of [[0.28, 0.3], [0.72, 0.7]]) lamps.push([p.x0 + (p.x1 - p.x0) * u, p.z0 + (p.z1 - p.z0) * v, 0.06]);
+    for (const p of this.parks) for (const [u, v] of PARK_LAMPS) lamps.push([p.x0 + (p.x1 - p.x0) * u, p.z0 + (p.z1 - p.z0) * v, 0.06]);
     for (let z = ring.z0 + 3; z < ring.z1 - 1; z += 7.4) lamps.push([ox0 + 0.12, z, 0.02, 0.02, false, 1, 1]);
     for (let x = ring.x0 + 2.6; x < ring.x1; x += 7.6) lamps.push([x, oz1 - 0.12, 0.02]);
     for (let z = ring.z0 + 2.6; z < ring.z1; z += 7.6) if (!this.onRoad(ox1, z, 1.2)) lamps.push([ox1 - 0.12, z, 0.02, 0.02, false, 1, 1]);
@@ -922,7 +942,16 @@ export class City {
     for (const g of lg) { const c = g.attributes.position.count; pos.set(g.attributes.position.array, o * 3); nor.set(g.attributes.normal.array, o * 3); for (let i = 0; i < c; i++) { uv[(o + i) * 2] = pos[(o + i) * 3] / 2.6; uv[(o + i) * 2 + 1] = pos[(o + i) * 3 + 2] / 2.6; } o += c; g.dispose(); }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    this.lawnMat = lam({ map: lawnTexture(), color: P('grass') });
+    this.lawnMat = lam({ map: lawnTexture(), color: P('grass') }, { park: true });
+    // polish round 5 (WS3): where the park's lamps, fountain and bandstand light the lawn at night (uParkP)
+    const pools = [];
+    this.parks.forEach((p, pi) => {
+      const w = p.x1 - p.x0, d = p.z1 - p.z0, cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2;
+      pools.push([cx, cz, 2.6, 0.75]); // the lit fountain
+      for (const [u, v] of PARK_LAMPS) pools.push([p.x0 + w * u, p.z0 + d * v, 2.0, 0.6]);
+      pools.push([cx + (pi ? -1 : 1) * w * 0.3, cz + (pi ? 1 : -1) * (d / 4 + 0.2), 2.2, pi ? 0.4 : 0.7]); // bandstand / playground
+    });
+    pools.slice(0, PARK_N).forEach(([x, z, r, k], i) => U.uParkP.value[i].set(x, z, r, k));
     this.lawn = new THREE.Mesh(geo, this.lawnMat);
     this.lawn.receiveShadow = true;
     this.group.add(this.lawn);
@@ -933,7 +962,9 @@ export class City {
     const m = new THREE.InstancedMesh(geo, mat, Math.max(1, rows.length));
     m.count = rows.length;
     const o = new THREE.Object3D();
-    rows.forEach(([x, y, z, sx, sy, sz, ry], i) => { o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(0, ry || 0, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); if (tints) m.setColorAt(i, tints[i]); });
+    // polish round 5 (WS3): a row with a non-finite value (a far block whose plot came out empty) keeps its slot (colours
+    // go by index) but draws nothing; a NaN matrix also poisoned the set's bounding sphere
+    rows.forEach(([x, y, z, sx, sy, sz, ry], i) => { if (!Number.isFinite(x + y + z + sx + sy + sz + (ry || 0))) { x = y = z = 0; sx = sy = sz = 1e-6; ry = 0; } o.position.set(x, y, z); o.scale.set(sx, sy, sz); o.rotation.set(0, ry || 0, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); if (tints) m.setColorAt(i, tints[i]); });
     m.computeBoundingSphere();
     this.group.add(m);
     return m;
@@ -2181,6 +2212,7 @@ void main() {
     }
     this.groundMat.color.set(T.ground);
     this.lawnMat?.color.set(T.grass);
+    U.uParkI.value = night ? 1 : 0;
     this.bldMat.color.set(T.bldMul);
     U.uWinI.value = T.winI; U.uWinFrac.value = T.winFrac; U.uGlassMix.value = T.glassMix; U.uGlass.value.set(T.glass);
     T.win.forEach((c, i) => U[`uWin${i}`].value.set(c));

@@ -310,6 +310,7 @@ function mat(color, o = {}) {
   let m = matCache.get(key);
   if (!m) {
     m = roomLit(new THREE.MeshStandardMaterial({ color, roughness: o.rough ?? 0.78, metalness: o.metal ?? 0, emissive: o.emissive || '#000000', emissiveIntensity: o.ei ?? 1, transparent: !!o.opacity, opacity: o.opacity ?? 1, flatShading: !!o.flat }));
+    m.userData.cached = true; // a plain colour material: bakeColours() may fold it into a shared vertex-colour draw
     matCache.set(key, m);
   }
   return m;
@@ -719,6 +720,7 @@ export class Scene3D {
     // every lit material on the open floor takes its room's lamp
     world.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
     world.updateMatrixWorld(true);
+    this.bakeColours(world);
     this.mergeStatic(world);
     this.mergeStatic(this.lampGroup);
   }
@@ -780,6 +782,45 @@ export class Scene3D {
     cullable(m);
     this.world.add(m);
     this.contact = m;
+  }
+
+  // Polish round 5 (WS3, draw diet): plain one-colour props (mat(): no map, no glow, opaque) that nothing keeps a
+  // handle to are moved onto one shared vertex-colour material per finish (roughness, metalness, shading), their
+  // colour written into the vertices, so mergeStatic() bakes dozens of single-colour props into a few draws. Anything
+  // the scene keeps a reference to (this.anim, lists of screens, lamps...) may be animated and is left alone.
+  bakeColours(parent) {
+    const refs = new Set(), seen = new Set();
+    const scan = (v, d) => {
+      if (!v || typeof v !== 'object' || seen.has(v) || d > 3) return;
+      seen.add(v);
+      if (v.isObject3D) { refs.add(v); return; }
+      if (v.isMaterial || v.isBufferGeometry || v.isTexture || ArrayBuffer.isView(v)) return;
+      if (Array.isArray(v)) { for (const x of v) scan(x, d + 1); return; }
+      if (v instanceof Map || v instanceof Set) { for (const x of v.values()) scan(x, d + 1); return; }
+      const pr = Object.getPrototypeOf(v);
+      if (pr === Object.prototype || pr === null || d === 0) for (const k of Object.keys(v)) { if (k === 'world' || k === 'floor' || k === 'scene') continue; scan(v[k], d + 1); }
+    };
+    scan(this, 0);
+    const shared = this.bakeMats || (this.bakeMats = new Map());
+    const col = new THREE.Color();
+    for (const m of parent.children) {
+      const M = m.material;
+      if (!m.isMesh || m.isInstancedMesh || m.isSkinnedMesh || m.children.length || m.userData.dyn || (refs.has(m) && !m.userData.bake) || !M || Array.isArray(M)) continue;
+      if (!M.userData.cached || !M.isMeshStandardMaterial || M.transparent || M.map || M.vertexColors || M.emissive.getHex() !== 0) continue;
+      const a = m.geometry.attributes;
+      if (!a.position || !a.normal || !a.uv) continue;
+      // finishes in three steps (satin, eggshell, matte): a few hundredths of roughness do not read at this scale
+      const rough = M.roughness < 0.5 ? 0.42 : M.roughness < 0.7 ? 0.6 : 0.78, metal = M.metalness < 0.25 ? 0 : 0.5;
+      const key = rough + '|' + metal + '|' + (M.flatShading ? 'f' : 's');
+      let S = shared.get(key);
+      if (!S) { S = roomLit(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: rough, metalness: metal, flatShading: M.flatShading })); S.name = 'baked-colour'; shared.set(key, S); }
+      const g = m.geometry.clone(), n = g.attributes.position.count, c = new Float32Array(n * 3);
+      col.copy(M.color);
+      for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      m.geometry = g;
+      m.material = S;
+    }
   }
 
   // Bake static meshes that share a material into one mesh each: the same picture in far fewer draw calls.
@@ -1145,6 +1186,7 @@ export class Scene3D {
   // phone (the handset in the mitten is setCarry 'phone'), so it is not merged into the static meshes.
   buildPhone(xpx, ypx, elev, rotY = 0) {
     const base = this.B(0.1, 0.035, 0.08, mat('#3a3550', { rough: 0.55 }), xpx, ypx, elev, { rotY, r: 0.02 });
+    base.userData.bake = true; // never moves: it joins the shared colour draw (bakeColours, polish round 5)
     this.B(0.06, 0.004, 0.04, mat('#cfd6ee', { emissive: '#8fb3ff', ei: 0.25 }), xpx, ypx + 1.5, elev + 0.035, { rotY, sharp: true, cast: false });
     const handset = this.B(0.12, 0.024, 0.03, mat('#f1e7d6', { rough: 0.6 }), xpx, ypx - 2.2, elev + 0.036, { rotY });
     handset.userData.dyn = true;
@@ -1746,41 +1788,35 @@ export class Scene3D {
     });
   }
 
+  // Polish round 5 (WS3): the pneumatic runs are a low opaque rail set into the floor, never glass in the air. The
+  // overhead glass tubes (1.25 m up, 22 % opacity) crossed the corridor between the Lobby and the Archive and read as a
+  // ghost tube and rod in every Lobby close-up. Each run keeps its sim route (PIPE_* in sim.js, the capsule's timing)
+  // drawn at floor level; the capsule rides on top of the rail as a lit bead (renderCapsules). The rail and its studs
+  // use the collar and metal theme materials, so they merge into existing draws (mergeStatic): one draw fewer.
+  // The order intake keeps its short drop: the capsule falls onto the hopper with no tube round it.
   buildPipes() {
-    const glass = new THREE.MeshStandardMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0.1, depthWrite: false });
-    // the joints are soft ceramic collars (pewter-lilac at night, cream by day), slightly flattened: gold is for
-    // the interactive things only, and a shiny sphere read as a UI dot (round 8)
-    const collar = this.tm('collar');
-    collar.color.set(this.themeName === 'day' ? COLLAR.day : COLLAR.night); collar.roughness = 0.5; collar.metalness = 0.3;
-    const joint = (x, y, z) => { const j = add(this.world, G.ball, collar, x, y, z, 0.075); j.scale.y = 0.05; j.castShadow = false; return j; };
-    const mk = (pts2, startH, endH) => {
-      const pts = [];
-      pts.push(new THREE.Vector3(X(pts2[0][0]), startH, Z(pts2[0][1])));
-      for (const [x, y] of pts2) pts.push(new THREE.Vector3(X(x), PIPE_Y, Z(y)));
-      const last = pts2[pts2.length - 1];
-      pts.push(new THREE.Vector3(X(last[0]), endH, Z(last[1])));
+    const rail = this.tm('collar'), stud = this.tm('metal');
+    const RY = FLOOR_Y - 0.012; // the rail's centre line: about half of it shows on the room floors, a bit more in the aisles
+    const mk = (pts2) => {
+      const pts = pts2.map(([x, y]) => new THREE.Vector3(X(x), RY, Z(y)));
       const path = new THREE.CurvePath();
       for (let i = 1; i < pts.length; i++) if (pts[i].distanceTo(pts[i - 1]) > 0.001) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
-      const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 120, 0.055, 8, false), glass);
-      tube.renderOrder = 3;
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 8 * (pts.length - 1), 0.03, 6, false), rail);
+      tube.scale.y = 0.7;
+      tube.position.y = RY * 0.3; // scale.y squashes about y = 0: keep the centre line at RY
+      tube.receiveShadow = true;
       this.world.add(tube);
-      for (let i = 1; i < pts.length - 1; i++) joint(pts[i].x, pts[i].y, pts[i].z);
-      // support posts
-      for (const [x, y] of pts2.slice(1, -1)) if (Math.abs(y - UA) > 60 && Math.abs(y - LA) > 60) this.C(0.02, PIPE_Y, this.tm('metal'), x, y, 0, { cast: false }); // none in the aisles, where the crew walk
-      return { path, pts };
+      // a flat brass-toned stud at every bend and at both ends, where the run enters a machine
+      for (const p of pts) { const j = add(this.world, G.ball, stud, p.x, RY + 0.004, p.z, 0.052); j.scale.y = 0.016; j.castShadow = false; j.receiveShadow = true; }
+      return { path, rail: true };
     };
     this.pipes = new Map([
-      [PIPE_TICKETS, mk(PIPE_TICKETS.map((p, i) => (i === PIPE_TICKETS.length - 1 ? [p[0], this.dispenserY] : p)), 0.55, 0.72)],
-      [PIPE_SHIP, mk(PIPE_SHIP, 0.55, 0.55)],
+      [PIPE_TICKETS, mk(PIPE_TICKETS.map((p, i) => (i === PIPE_TICKETS.length - 1 ? [p[0], this.dispenserY] : p)))],
+      [PIPE_SHIP, mk(PIPE_SHIP)],
       [PIPE_INTAKE, (() => {
-        // a short drop from the overhead run (a tube up to 4.5 m read as a pale streak climbing the park path)
         const a = new THREE.Vector3(X(900), PIPE_Y + 0.32, Z(62)), b = new THREE.Vector3(X(900), 0.97, Z(62));
         const path = new THREE.CurvePath();
         path.add(new THREE.LineCurve3(a, b));
-        const tube = new THREE.Mesh(new THREE.TubeGeometry(path, 20, 0.055, 10, false), glass);
-        tube.renderOrder = 3; // polish round 4 (WS2): the same order as the overhead runs, so it merges into their draw
-        this.world.add(tube);
-        joint(a.x, a.y, a.z); // a collar where it leaves the run
         return { path };
       })()],
     ]);
@@ -1922,9 +1958,9 @@ export class Scene3D {
       const el = document.createElement('div');
       el.className = 'f3-label';
       el.style.setProperty('--c', st.tint);
-      el.innerHTML = `<i></i><b>${st.label}</b><span>${st.sub}</span><em class="f3-badge hidden"></em>`;
+      el.innerHTML = `<i></i><b>${st.label}</b><span>${st.sub}</span><em class="f3-badge hidden"></em>` + (key === 'lobby' ? '<u class="f3-with"><i></i><b></b></u>' : '');
       ov.appendChild(el);
-      this.labelEls[key] = { el, badge: el.querySelector('em'), last: -1, open: false };
+      this.labelEls[key] = { el, badge: el.querySelector('em'), last: -1, open: false, with: el.querySelector('.f3-with') };
     }
     this.foremanTag = this.mkTag(STAFF.foreman.name, '#e2bd6a', true);
     this.foremanBubble = this.mkBubble();
@@ -2418,7 +2454,9 @@ export class Scene3D {
       const narrow = this.cw <= NARROW_PANEL;
       const topPx = T.top ?? Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP * 0.8);
       const mg = T.margin ?? FIT_MARGIN;
-      const box = { l: mg, r: this.cw - mg, t: topPx, b: this.ch - mg };
+      // polish round 5 (WS3): the bottom FIT_FOOT px belong to the floor HUD (the live feed card, the quiet-floor chip),
+      // so the slab centres in the panel's usable area, not low and over the street
+      const box = { l: mg, r: this.cw - mg, t: topPx, b: this.ch - mg - (T.foot ?? (narrow ? FIT_FOOT * 0.5 : FIT_FOOT)) };
       pose = this.frameDiorama(this.fitPoints(l, T.crop ?? fitCrop(aspect)), box, new THREE.Vector3(l.x + X(W / 2), 0, l.z), phi, theta);
       this.fitR = pose.r;
       this.fitPhi = pose.phi;
@@ -3220,6 +3258,7 @@ export class Scene3D {
       const p = this.pipes.get(cap.pts);
       if (p) {
         p.path.getPointAt(Math.min(1, ease(Math.min(1, cap.t))), m.position);
+        if (p.rail) m.position.y += 0.07; // rides on top of the floor rail (polish round 5)
         m.rotation.y += 0.1;
       }
     }
@@ -3274,6 +3313,7 @@ export class Scene3D {
     // the Foreman's contact shadow rides in the same instanced draw (it shares the crew blob's geometry and material)
     if (this.foremanParts && this.foremanParts.blob && this.foremanParts.root.parent === this.floor) nb = this.blobInstance(this.foremanParts, nb);
     for (const I of CI.values()) { I.count = I.n; I.visible = I.n > 0; if (I.n) { I.instanceMatrix.needsUpdate = true; I.computeBoundingSphere(); } }
+    this.faceInstances(floorInv);
     if (this.blobs) { this.blobs.count = nb; this.blobs.visible = nb > 0; if (nb) this.blobs.instanceMatrix.needsUpdate = true; }
     // the whole crew has clocked out: the shift is done, a gentle confetti shower over the Foreman's office
     if (this.aliveSim === this.sim && this.lastAlive > 0 && alive === 0 && this.sim.order.length && this.sim.shift.state !== 'failed') {
@@ -3283,6 +3323,39 @@ export class Scene3D {
       if (this.sparks && FX.cheerBurst) FX.cheerBurst(this.bits, this.sparks, X(FOREMAN_POS.x), 1.35, Z(FOREMAN_POS.y + FOREMAN_DY));
     }
     this.aliveSim = this.sim; this.lastAlive = alive;
+  }
+  // Polish round 5 (WS3, draw diet): every worker's eyes and face ink share one material each (axo3d.js) and one of a
+  // few cached geometries (the face swaps geometry for blinks and moods), so they draw as one instanced mesh per
+  // (geometry, material) instead of two draws a worker: about 16 draws fewer in rush hour. The worker's own mesh is
+  // moved to layer FACE_LAYER (the camera never renders it), so its visible flag still means what axo3d/axoanim set.
+  faceInstances(floorInv) {
+    const FI = this.faceI || (this.faceI = new Map());
+    for (const I of FI.values()) I.n = 0;
+    const vis = (m) => { for (let o = m; o && o !== this.floor; o = o.parent) if (!o.visible) return false; return true; };
+    for (const w of this.workers.values()) {
+      if (w.gone || w.state === 'hidden') continue;
+      const v = this.vis.get(w.id);
+      if (!v || !v.parts.root.visible || v.parts.root.parent !== this.floor) continue;
+      const P = v.parts;
+      let upd = false;
+      for (const m of [P.face, P.ink]) {
+        if (!m || !m.isMesh || m.isSkinnedMesh || Array.isArray(m.material)) continue;
+        if (!m.userData.faceInst) { m.userData.faceInst = true; m.layers.set(FACE_LAYER); }
+        if (!vis(m)) continue;
+        const key = m.geometry.id + ':' + m.material.id;
+        let I = FI.get(key);
+        if (!I) {
+          I = new THREE.InstancedMesh(m.geometry, m.material, FACE_MAX);
+          I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0;
+          this.floor.add(I);
+          FI.set(key, I);
+        }
+        if (I.n >= FACE_MAX) { m.layers.enableAll(); continue; }
+        if (!upd) { P.root.updateMatrixWorld(true); upd = true; }
+        I.setMatrixAt(I.n++, (this.faceM || (this.faceM = new THREE.Matrix4())).multiplyMatrices(floorInv, m.matrixWorld));
+      }
+    }
+    for (const I of FI.values()) { I.count = I.n; I.visible = I.n > 0; if (I.n) I.instanceMatrix.needsUpdate = true; }
   }
   // A worker's carried thing into its kind's instanced mesh (the carry meshes share one geometry per kind and one
   // material, axo3d.js setCarry); the worker's own carry mesh is hidden. Up to CARRY_MAX of a kind, then it draws itself.
@@ -3495,7 +3568,11 @@ export class Scene3D {
         const fits = (i) => {
           if (i < 0 || i >= offs.length) return false;
           const x0 = it.x + offs[i][0], y0 = it.y + offs[i][1];
-          return x0 >= 2 && y0 >= 2 && x0 + it.w <= cw - 2 && y0 + it.h <= ch - 2 && !hit(x0, y0, x0 + it.w, y0 + it.h, pad);
+          if (!(x0 >= 2 && y0 >= 2 && x0 + it.w <= cw - 2 && y0 + it.h <= ch - 2 && !hit(x0, y0, x0 + it.w, y0 + it.h, pad))) return false;
+          // polish round 5 (WS3): a bubble lifted off its head draws a hairline down to it; if another chip sits on that
+          // line the bubble reads as pointing at nothing (a 'Loading tools' over the Radio Room label): not this nudge
+          if (it.B && it.lead && offs[i][1] < 0) { const lx = Math.max(x0 + 6, Math.min(x0 + it.w - 6, it.lead[0])); if (it.lead[1] - (y0 + it.h) > 2 && hit(lx - 1, y0 + it.h, lx + 1, it.lead[1], 0)) return false; }
+          return true;
         };
         if (el.loffs === offs && prev > 0 && fits(prev) && !fits(0)) oi = prev;
         else for (let i = 0; i < offs.length; i++) if (fits(i)) { oi = i; break; }
@@ -3733,6 +3810,7 @@ export class Scene3D {
     const bs = tagScale; // bubbles (11 px) read a size under the room labels (12 px) at every zoom
     // station labels: a pill centred on top of the back wall; the sub-line shows when the room is busy or hovered.
     // Polish round 2: they outrank worker bubbles (5e6 + age), so a bubble moves or waits and a room never loses its name
+    this.lobbyIt = null;
     for (const [key, L] of this.labelList || (this.labelList = Object.entries(this.labelEls))) {
       const r = ROOMS[key];
       const p = this.proj(X(labelX(key, r)), WALL_H + 0.16, Z(r.y + 4));
@@ -3751,7 +3829,8 @@ export class Scene3D {
       // the tighter fit crops the outer rooms' far walls: a label whose anchor is on the panel slides in from the edge
       // (its chip grows with the count badge) instead of being dropped for running off it
       const lx = p[0] >= 0 && p[0] <= this.cw ? Math.max(6, Math.min(this.cw - w * tagScale - 6, p[0] - (w * tagScale) / 2)) : p[0] - (w * tagScale) / 2;
-      this.ovItem(L.el, Math.round(lx), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 1.06e7 : 1e7) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
+      const lit = this.ovItem(L.el, Math.round(lx), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 1.06e7 : 1e7) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
+      if (key === 'lobby') { this.lobbyIt = lit; this.lobbyP = p; }
     }
     // the Foreman: his bubble always shows; his name plate fades while someone stands at the inbox in front of the
     // desk, so it never covers their head
@@ -3781,10 +3860,28 @@ export class Scene3D {
       if (this.deskTag.style.display) this.deskTag.style.display = '';
       const [w, h] = this.elSize(this.deskTag);
       if (dp === dTopP) {
-        this.ovItem(this.deskTag, Math.round(dp[0] - (w * tagScale) / 2), Math.round(dp[1] - h * tagScale + TAG_SINK), w, h, tagScale, TAG_PRI + 50, OFF_TAG, { quick: true }); // over a standing pill: she is always there
+        const tx = Math.round(dp[0] - (w * tagScale) / 2), ty = Math.round(dp[1] - h * tagScale + TAG_SINK);
+        // polish round 5 (WS3): near the fit her tag and the Lobby label sit within a pill's height of each other; they
+        // become one pill, "Lobby · Secretary", on the label's place (deskMerge); zoomed in they split again
+        const LI = this.lobbyIt, LL = this.labelEls.lobby;
+        const closeIn = !!this.fitR && this.cam.t.r < this.fitR * DESK_SPLIT_R;
+        const merge = !!(LI && LL && LL.with) && deskMerge([LI.x, LI.y, LI.x + LI.w, LI.y + LI.h], [tx, ty, tx + w * tagScale, ty + h * tagScale], closeIn, !!this.deskMerged);
+        if (merge !== !!this.deskMerged || (merge && LL.with.dataset.name !== FRONT_DESK_LOOK.name)) {
+          this.deskMerged = merge;
+          if (merge) { LL.with.dataset.name = FRONT_DESK_LOOK.name; LL.with.querySelector('b').textContent = FRONT_DESK_LOOK.name; LL.with.style.setProperty('--c', dCol); }
+          LL.el.classList.toggle('with', merge); LL.el.mk = (LL.el.mk | 0) + 1;
+        }
+        if (merge) {
+          const [lw, lh] = this.elSize(LL.el), lp = this.lobbyP;
+          LI.w = lw * LI.s; LI.h = lh * LI.s;
+          LI.x = Math.round(lp[0] >= 0 && lp[0] <= this.cw ? Math.max(6, Math.min(this.cw - LI.w - 6, lp[0] - LI.w / 2)) : lp[0] - LI.w / 2);
+          LI.pri = TAG_PRI + 60; // she is always there: the shared pill goes down before the crew's pills
+          setOp(this.deskTag, 0); this.deskTag.lmode = 'none'; this.deskTag.lshown = false;
+        } else this.ovItem(this.deskTag, tx, ty, w, h, tagScale, TAG_PRI + 50, OFF_TAG, { quick: true }); // over a standing pill: she is always there
         dh = [dp[0], dp[1] - h * tagScale + TAG_SINK];
       } else this.ovItem(this.deskTag, Math.round(dp[0] - (w * tagScale) / 2), Math.round(dp[1]), w, h, tagScale, 3.5e6, OFF_DOWN, { lead: [dp[0], dp[1]] });
     } else setOp(this.deskTag, 0);
+    if (this.deskMerged && !(dp && dp === dTopP)) { this.deskMerged = false; const LL = this.labelEls.lobby; if (LL) { LL.el.classList.remove('with'); LL.el.mk = (LL.el.mk | 0) + 1; } }
     const dBub = dh && desk.bubble;
     if (dBub) { if (!desk.bubble.since) desk.bubble.since = t; this.bubbleItem(this.deskBubble, desk.bubble, dh, dCol, false, 7.5e6, bs, false); }
     else this.paintBubble(this.deskBubble, null);
@@ -4084,7 +4181,19 @@ export class Scene3D {
     }
     const crowds = [...(this.crowdEls || new Map()).entries()].filter(([, el]) => el.lmode === 'full' && el.lop !== '0').map(([r, el]) => ({ room: r, text: el.textContent.replace(/\s+/g, ' ').trim() }));
     const folds = [...(this.foldEls || new Map()).entries()].filter(([el]) => el.lmode === 'full' && el.lop !== '0').map(([el, ids]) => ({ text: el.textContent.replace(/\s+/g, ' ').trim(), ids: [...ids] }));
-    return { n: out.length, maxTop: out.reduce((a, o) => Math.max(a, o.dTop || 0), 0), orphans: out.filter((o) => !o.body).length, pills: out, crowds, folds };
+    // polish round 5 (WS3): every chip shown in full this frame (labels, pills, bubbles, crowd and fold chips) and the
+    // pairs of them that overlap by more than 1 px each way
+    const chips = [];
+    for (const el of this.overlay.children) {
+      if (el.lmode !== 'full' || el.lop === '0' || el.style.display === 'none' || !el.lrect || el.dataset.meas) continue;
+      chips.push({ t: el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40), r: el.lrect.map(Math.round) });
+    }
+    const overlaps = [];
+    for (let i = 0; i < chips.length; i++) for (let j = i + 1; j < chips.length; j++) {
+      const a = chips[i].r, b = chips[j].r;
+      if (Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 1 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 1) overlaps.push([chips[i].t, chips[j].t]);
+    }
+    return { n: out.length, maxTop: out.reduce((a, o) => Math.max(a, o.dTop || 0), 0), orphans: out.filter((o) => !o.body).length, pills: out, crowds, folds, chips: chips.length, overlaps, deskMerged: !!this.deskMerged };
   }
   // Numbers for acceptance checks (polish round 3): every drawn worker on the open floor with its standing height in
   // screen px (feet to the top of the skinned model, hat excluded), how squarely it faces the camera on the ground
@@ -4252,12 +4361,24 @@ export class Scene3D {
   }
 }
 
+// Polish round 5 (WS3): does the Secretary's name tag fold into the Lobby label? a and b are the two pills' wanted
+// screen rects [x0, y0, x1, y1]; they merge when the gap between them is at most DESK_MERGE_PX (28) and the camera is
+// not zoomed in; once merged they stay merged up to DESK_MERGE_PX + 14 (no flicker at the edge).
+function deskMerge(a, b, closeIn, was) {
+  if (closeIn || !a || !b) return false;
+  const gx = Math.max(0, a[0] - b[2], b[0] - a[2]), gy = Math.max(0, a[1] - b[3], b[1] - a[3]);
+  return Math.max(gx, gy) <= DESK_MERGE_PX + (was ? 14 : 0);
+}
+const FIT_FOOT = 56; // px kept free at the bottom of the floor fit for the HUD (fit())
+const DESK_MERGE_PX = 28, DESK_SPLIT_R = 0.75; // merge distance (px) and the zoom (x the fitted distance) that splits them
+
 // layout nudges [dx, dy] in px, tried in order (the first one is home)
 const OFF_UP = [[0, 0], [-14, 0], [14, 0], [0, -8], [-28, 0], [28, 0], [-14, -8], [14, -8], [0, -16], [-24, -16], [24, -16], [0, -26], [-30, -26], [30, -26]];
 const OFF_DOWN = [[0, 0], [0, 6], [-12, 4], [12, 4], [0, 12], [0, 18]];
 // polish round 4 (WS2): a name pill on its worker's head-top. TAG_SINK px of the pill overlap the hat's crown (it reads
 // as sitting on the head), and its nudges stay within TAG_NUDGE px (6) of that spot
 const TAG_SINK = 3, TAG_NUDGE = 6, TAG_PRI = 1.1e7;
+const FACE_LAYER = 30, FACE_MAX = 40; // faceInstances(): the layer the per-worker eye and ink meshes move to, instances per draw
 const HEAD_TOP = 0.24; // head-group units from the head's centre to the top of a hat (the crown is 0.15, a hard hat adds the rest)
 const OFF_TAG = [[0, 0], [0, -TAG_NUDGE], [-TAG_NUDGE, 0], [TAG_NUDGE, 0], [-TAG_NUDGE, -4], [TAG_NUDGE, -4]];
 const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 0], [66, 0], [0, -16], [-30, -16], [30, -16], [-90, 0], [90, 0], [0, 8],

@@ -1085,3 +1085,14 @@ canvas.av.yc { width: 30px; height: 30px; flex: none; }
 .crew-intro { gap: 10px; }
 .yc-item { height: 34px; }
 canvas.av.yc { width: 28px; height: 28px; }
+
+/* ---------- polish round 5 (WS2) ---------- */
+/* The Staff tab fits its two cards: the sheet takes their height (no empty band under them) and the message row has
+   no rule and takes no room until there is a message. */
+.sheet .hall-card:has(.staff) { height: auto; max-height: 88vh; }
+.staff .hall-actions { border-top: 0; padding-top: 0; min-height: 0; margin-top: 0; }
+.staff .hall-actions:has(.hall-msg:empty) { display: none; }
+/* The banner portrait sits on the banner's floor with room above it: the tiara, crown or gill tips keep 8 px or more
+   of headroom under the banner's top edge. */
+.staff-dh { min-height: 160px; }
+.staff-dh .dh-art { align-self: flex-end; }

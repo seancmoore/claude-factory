@@ -316,7 +316,12 @@ const LOD_K = 0.5; // polish round 1: was 0.62 (the floor's triangle budget; the
 // polish round 4 (WS1): 0.62 (was 0.78) and 0.24 back (was 0.14), so the face, not the hat, is the biggest shape; floor
 // hat cloth is also toned down (`tone`: saturation and value x 0.9) so the pale head stays the brightest shape. Hats
 // listed in `keep` (the Foreman's crown, the tiara) keep their colours.
-export const FLOOR_HAT = { scale: 0.62, tilt: 0.24, tone: 0.9, keep: ['crown', 'tiara'] };
+// Polish round 5 (WS1): a floor hat is seated on the scalp (`seat`: buildAxoAt lifts it until no part of it is inside
+// the head, then lets it sink `seat` m), so the head never cuts through it (from behind it read as an open bowl, the
+// top of the head sliced off); the extra tilt drops to 0.06 (a hat that leans back 0.43 rad would float at the front),
+// 0.66 of the size (still narrower than the head), and open crowns get a closing disc (`shut` in HATS). The tiara is
+// built on the head and is never scaled or tilted here; its points are `tiara` x taller on the floor.
+export const FLOOR_HAT = { scale: 0.66, tilt: 0.06, tone: 0.9, keep: ['crown', 'tiara'], seat: 0.006, tiara: 1.4, dome: 1.35 };
 const lq = (n, lo = 3) => (LOD === 'high' ? n : Math.max(lo, Math.round(n * LOD_K)));
 function withLod(d, fn) { const prev = LOD; LOD = d; try { return fn(); } finally { LOD = prev; } }
 
@@ -466,6 +471,27 @@ function addOutline(mat) {
   return mat;
 }
 
+// Polish round 5 (WS1): a soft fresnel rim on the floor skin only, added before the outline band darkens the very
+// edge, so a back seen from above separates from the floor: AXO_LOOK.rim = [night, day] strength, picked from the
+// outline colour scene3d sets per theme (dusk ink at night, warm umber by day).
+AXO_LOOK.rim = { value: new THREE.Vector2(0.25, 0.1) };
+function addBackRim(mat) {
+  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = function (sh, r) {
+    prev.call(this, sh, r);
+    sh.uniforms.axoRim = AXO_LOOK.rim;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'uniform vec2 axoRim;\nvoid main() {')
+      .replace('outgoingLight = mix( outgoingLight, axoOutline.rgb,', `{
+          float dayK = smoothstep( 0.03, 0.08, dot( axoOutline.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) );
+          outgoingLight += rimColor * mix( axoRim.x, axoRim.y, dayK ) * smoothstep( 0.3, 0.72, ol );
+        }
+        outgoingLight = mix( outgoingLight, axoOutline.rgb,`);
+  };
+  mat.customProgramCacheKey = function () { return (prevKey ? prevKey.call(this) : '') + ':axoRim5'; };
+  return mat;
+}
+
 // Skin colours per morph. Copper and wild are lifted toward clean pastels (they read as muddy brown otherwise);
 // melanoid is lifted a touch so the face still reads.
 function morphColors(key) {
@@ -488,7 +514,7 @@ function morphMats(key) {
     }), mix(belly, '#ffffff', 0.35), key === 'melanoid' ? 0.34 : 0.24, 0.05);
     const skin = mkSkin();
     // the floor's skin: same look plus the outline; head and gills ride in its one skinned draw (see floorMerge)
-    const floorSkin = addOutline(mkSkin());
+    const floorSkin = addBackRim(addOutline(mkSkin()));
     // gills: the base-to-tip gradient lives in vertex colours; a faint emissive glow in the tip colour
     const tip = key === 'melanoid' ? mix(gill, '#8d96b8', 0.35) : mix(gill, '#ff8fa3', 0.12);
     const gillMat = addRim(phys({ color: '#ffffff', vertexColors: true, roughness: 0.5, emissive: tip, emissiveIntensity: 0.32, sheen: 0.7, sheenColor: new THREE.Color(mix(tip, '#ffffff', 0.5)), sheenRoughness: 0.4 }), mix(tip, '#ffffff', 0.5), 0.22, 0.05);
@@ -548,21 +574,51 @@ function add(parent, geometry, material, x, y, z, s, r) {
 // the floor camera; every hat stays within 0.23 m of the head's centre line sideways and 0.26 m forward.
 const S3 = (x, y, z, sx, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0) => M4(x, y, z, rx, ry, rz, sx, sy, sz);
 const torus = (r, t, a, b, arc) => geoOnce(`torus:${r}:${t}:${a}:${b}:${arc || 0}`, () => new THREE.TorusGeometry(r, t, lq(a, 4), b, arc || TAU)); // rings keep their full round on the floor (a coarser ring dips into the head)
+// The tiara's plate (polish round 5): a thin curved sheet that stands on the head surface from yaw -1.08 to 1.08 at the
+// band's pitch, hAt(yaw) tall (soft scallops), thickness 0.006, front, back and top edge in one indexed geometry.
+function tiaraPlate(at, up, hAt, fl) {
+  return geoOnce('tiaraPlate:' + hAt(0).toFixed(4), () => {
+    const N = fl ? 36 : 64, T = 0.003, pos = [], idx = [];
+    const ring = [];
+    for (let i = 0; i <= N; i++) {
+      const a = -1.08 + (2.16 * i) / N, s = at(a, 0.004), u = up(s), h = hAt(a);
+      const top = s.p.clone().addScaledVector(u, h), bot = s.p.clone().addScaledVector(u, -0.004);
+      for (const k of [1, -1]) { const o = s.n.clone().multiplyScalar(T * k); ring.push(bot.clone().add(o), top.clone().add(o)); }
+    }
+    for (const p of ring) pos.push(p.x, p.y, p.z);
+    // per column i: 4 vertices [front bot, front top, back bot, back top]
+    for (let i = 0; i < N; i++) {
+      const a = i * 4, b = a + 4;
+      idx.push(a, b, a + 1, b, b + 1, a + 1); // front
+      idx.push(a + 2, a + 3, b + 2, b + 2, a + 3, b + 3); // back
+      idx.push(a + 1, b + 1, a + 3, b + 1, b + 3, a + 3); // top edge
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+// polish round 5: floor domes stand taller (a flat dome seen from behind, lit from the front, read as the inside of a bowl)
+const domeK = () => (LOD === 'floor' ? FLOOR_HAT.dome : 1);
+// a disc that closes an open crown from below (floor detail only; 'high' is unchanged): r, y in hat space, colour
+const shut = (G, y, rx, rz, c) => (LOD === 'floor' ? [{ geo: G.disc, m: S3(0, y, 0, rx, 1, rz, Math.PI), c }] : []);
 const HATS = {
   hardhat: (G) => [[VC.matte, [
-    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125, 0.158), c: '#f4c65a' },
+    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.125 * domeK(), 0.158), c: '#f4c65a' },
     { geo: roundedCyl(0.19, 0.012, 0.006, 20), m: S3(0, 0.004, 0.018, 1, 1, 1.05), c: '#f4c65a' },
     { geo: torus(1, 0.06, 6, 24), m: S3(0, 0.005, 0.018, 0.192, 0.2, 0.2, Math.PI / 2), c: '#fff2cf' }, // cream brim edge
-    { geo: torus(1, 0.07, 6, 16, Math.PI), m: S3(0, 0, 0, 0.158, 0.126, 0.158, 0, Math.PI / 2, 0), c: '#f0b54a' },
-    { geo: roundedCyl(0.024, 0.008, 0.003, 14), m: S3(0, 0.07, 0.132, 1, 1, 1, Math.PI / 2 - 0.62), c: '#ff9152' },
+    { geo: torus(1, 0.07, 6, 16, Math.PI), m: S3(0, 0, 0, 0.158, 0.126 * domeK(), 0.158, 0, Math.PI / 2, 0), c: '#f0b54a' },
+    { geo: roundedCyl(0.024, 0.008, 0.003, 14), m: S3(0, 0.07 * domeK(), 0.132, 1, 1, 1, Math.PI / 2 - 0.62), c: '#ff9152' },
   ]]],
   explorer: (G) => [[VC.fabric('fabric', { bump: 0.5, rough: 0.85 }), [
-    { geo: G.dome, m: S3(0, 0, 0, 0.142, 0.12, 0.142), c: '#b2cc92' },
+    { geo: G.dome, m: S3(0, 0, 0, 0.142, 0.12 * domeK(), 0.142), c: '#b2cc92' },
     { geo: roundedCyl(0.225, 0.012, 0.006, 20), m: S3(0, 0.008, 0, 1), c: '#b2cc92' },
     { geo: torus(1, 0.04, 5, 24), m: S3(0, 0.008, 0, 0.222, 0.222, 0.3, Math.PI / 2), c: '#eef3dd' },
     { geo: roundedCyl(0.146, 0.03, 0.01), m: S3(0, 0.03, 0, 1), c: '#5f7a48' },
-    { geo: G.cyl, m: S3(0, 0.062, 0.128, 0.03, 0.028, 0.03, Math.PI / 2 - 0.3), c: '#8f96ab' },
-    { geo: G.cyl, m: S3(0, 0.066, 0.143, 0.022, 0.004, 0.022, Math.PI / 2 - 0.3), c: [3, 2.8, 2, 1] },
+    { geo: G.cyl, m: S3(0, 0.062 * domeK(), 0.128, 0.03, 0.028, 0.03, Math.PI / 2 - 0.3), c: '#8f96ab' },
+    { geo: G.cyl, m: S3(0, 0.066 * domeK(), 0.143, 0.022, 0.004, 0.022, Math.PI / 2 - 0.3), c: [3, 2.8, 2, 1] },
   ]]],
   beret: (G) => [[VC.fabric('fabric', { bump: 0.35, sheen: 0.8 }), [
     { geo: G.sphere, m: S3(-0.02, 0.032, -0.01, 0.172, 0.05, 0.162, 0, 0, 0.18), c: '#de6f76' },
@@ -579,12 +635,14 @@ const HATS = {
     { geo: G.dome, m: S3(0, -0.03, 0, 0.178, 0.155, 0.168), c: '#e87373' },
     { geo: torus(1, 0.2, 8, 24), m: S3(0, -0.025, 0, 0.168, 0.16, 0.12, Math.PI / 2), c: '#f6f1e6' },
     { geo: G.mid, m: S3(0, 0.135, 0, 0.042), c: '#f6f1e6' },
+    ...shut(G, -0.03, 0.178, 0.168, '#b85a5a'),
   ]]],
   cap: (G) => [[VC.fabric('fabric'), [
-    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.115, 0.158), c: '#5a8eea' },
+    { geo: G.dome, m: S3(0, 0, 0, 0.158, 0.115 * domeK(), 0.158), c: '#5a8eea' },
     { geo: G.mid, m: S3(0, 0.008, 0.15, 0.105, 0.012, 0.085, 0.08), c: '#2f4f9a' },
     { geo: torus(1, 0.05, 5, 22), m: S3(0, 0.006, 0, 0.158, 0.158, 0.2, Math.PI / 2), c: '#f4f1ea' },
-    { geo: G.ball, m: S3(0, 0.115, 0, 0.017), c: '#f4f1ea' },
+    { geo: G.ball, m: S3(0, 0.115 * domeK(), 0, 0.017), c: '#f4f1ea' },
+    ...shut(G, 0, 0.158, 0.158, '#3d64b4'),
   ]]],
   tophat: (G) => [[VC.silk, [
     { geo: roundedCyl(0.1, 0.18, 0.02), m: S3(0, 0.095, 0, 1), c: '#2a2c36' },
@@ -623,38 +681,30 @@ const HATS = {
     });
     return [[VC.fabric('fabric', { bump: 0.3, rough: 0.7 }), items]];
   },
-  // The Secretary's tiara: a slim silver band over the top front of the head only (never a full ring, unlike the
-  // Foreman's gold crown), seven slender points that rise toward the middle with pearl tips, lace arches between
-  // them, a rose teardrop in the middle and two sky stones. Built in head space, on the head's own surface.
+  // The Secretary's tiara (polish round 5): one scalloped silver plate set back on the crown, above the brow line (never
+  // across the forehead), over the top front of the head only (never a full ring, unlike the Foreman's gold crown): a
+  // raised front peak of three soft rounded points (the middle one tallest) and two small ones further round, pearl
+  // tips, a deeper silver rim along its foot and one white centre gem. One solid shape, so it reads as a tiara at
+  // floor scale and in portraits (separate blades read as stitches). Built in head space, on the head's own surface,
+  // never scaled with the floor hats; on the floor it is FLOOR_HAT.tiara x taller with bigger pearls.
   tiara: (G) => {
-    const silver = '#eef1f8', deep = '#d6dbe8', pitch = 0.72, Y = V(0, 1, 0);
+    const silver = '#f3f5fb', deep = '#aab2ca', pitch = 0.98, fl = LOD === 'floor', hk = fl ? FLOOR_HAT.tiara : 1;
     const at = (a, off = 0.004) => surfAt(headF, HC, dirYP(a, pitch), off);
+    const up = (s) => s.n.clone().multiplyScalar(0.2).add(V(0, 0.9, 0)).normalize();
+    const PEAKS = [[0, 0.074, 0.12], [-0.44, 0.046, 0.1], [0.44, 0.046, 0.1], [-0.82, 0.018, 0.08], [0.82, 0.018, 0.08]];
+    const hAt = (a) => (0.014 + PEAKS.reduce((m, [c, h, w]) => m + h * Math.exp(-(((a - c) / w) ** 2)), 0)) * hk;
+    const metal = [{ geo: tiaraPlate(at, up, hAt, fl), c: silver }];
     const band = [];
-    for (let k = 0; k <= 10; k++) band.push(at(-1.35 + k * 0.27).p);
-    const metal = [{ geo: taperTube(band, 0.0055, 0.0055, { segs: 16, radial: 6 }), c: deep }];
+    for (let k = 0; k <= 12; k++) band.push(at(-1.08 + k * 0.18, 0.006).p);
+    metal.push({ geo: taperTube(band, fl ? 0.0075 : 0.006, fl ? 0.0075 : 0.006, { segs: 18, radial: 6 }), c: deep });
     const gems = [];
-    for (const q of [band[0], band[10]]) gems.push({ geo: G.hi, m: S3(q.x, q.y, q.z, 0.0085), c: '#f7f2fb' });
-    const point = geoOnce('tiaraPoint', () => lathe([[0, 1], [0.16, 0.84], [0.28, 0.52], [0.3, 0.22], [0.42, 0]], 8));
-    const H = [0.05, 0.036, 0.027, 0.02], q = new THREE.Quaternion(), up = (s) => s.n.clone().multiplyScalar(0.3).addScaledVector(Y, 0.8).normalize();
-    for (let k = -3; k <= 3; k++) {
-      const s = at(k * 0.36, 0.006), u = up(s), h = H[Math.abs(k)], w = Math.abs(k) ? 0.026 : 0.032;
-      q.setFromUnitVectors(Y, u);
-      // flat blades: thin front to back, turned to face out from the head
-      metal.push({ geo: point, m: new THREE.Matrix4().compose(s.p, q, V(1, 1, 1)).multiply(M4(0, 0, 0, 0, Math.atan2(s.n.x, s.n.z), 0, w, h, w * 0.55)), c: silver });
-      const tip = s.p.clone().addScaledVector(u, h + 0.004);
-      gems.push({ geo: G.hi, m: S3(tip.x, tip.y, tip.z, k ? 0.0075 : 0.0095), c: '#f7f2fb' });
-      // the stones sit on the front of a point, low down
-      if (k === 0 || Math.abs(k) === 2) {
-        const g = s.p.clone().addScaledVector(u, h * 0.3).addScaledVector(s.n, 0.006);
-        gems.push({ geo: G.hi, m: onSurface(g, s.n, k ? 0.007 : 0.009, k ? 0.008 : 0.012, 0.005), c: k ? '#8fcbf2' : '#ff8fb0' });
-      }
-      // a lace arch to the next point
-      if (k < 3) {
-        const m = at((k + 0.5) * 0.36, 0.006), mu = up(m), t = at((k + 1) * 0.36).p.sub(s.p).normalize();
-        const n = V().crossVectors(t, mu).normalize(), y = V().crossVectors(n, t);
-        metal.push({ geo: torus(1, 0.16, 4, 8, Math.PI), m: new THREE.Matrix4().makeBasis(t, y, n).scale(V(0.021, 0.012, 0.017)).setPosition(m.p), c: silver });
-      }
+    for (const [c, , , ] of PEAKS) {
+      const s = at(c, 0.006), tip = s.p.clone().addScaledVector(up(s), hAt(c) + 0.004);
+      gems.push({ geo: G.hi, m: S3(tip.x, tip.y, tip.z, (c ? (Math.abs(c) > 0.6 ? 0.0075 : 0.0095) : 0.012) * (fl ? 1.25 : 1)), c: '#fbf8ff' });
     }
+    // the centre gem: one white teardrop on the front of the middle point, low down
+    const s0 = at(0, 0.006), g0 = s0.p.clone().addScaledVector(up(s0), hAt(0) * 0.38).addScaledVector(s0.n, 0.006);
+    gems.push({ geo: G.hi, m: onSurface(g0, s0.n, 0.013 * (fl ? 1.2 : 1), 0.018 * (fl ? 1.2 : 1), 0.007), c: '#ffffff' });
     return [[VC.silver, metal], [VC.face, gems]];
   },
   // a paper party cone with a pompom, worn at a jaunty tilt
@@ -1050,6 +1100,29 @@ function gillGeo(L, headset, base, tip) {
 }
 
 // ---------- the axolotl ----------
+// Polish round 5 (WS1): how far a floor hat must rise (head space, m) so that none of it is inside the head, less
+// FLOOR_HAT.seat so it still sits on the scalp. Read off the hat's own merged pieces under hatG's local transform;
+// cached per hat and pose.
+const SEAT = new Map();
+function seatHat(name, hatG) {
+  hatG.updateMatrix();
+  const key = name + ':' + hatG.position.toArray().join(',') + ':' + hatG.rotation.x + ':' + hatG.scale.x;
+  if (SEAT.has(key)) return SEAT.get(key);
+  const list = HATC.get(name + ':' + LOD) || [];
+  const p = new THREE.Vector3();
+  let lift = 0;
+  for (const h of list) {
+    const P = h.geo.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      p.fromBufferAttribute(P, i).applyMatrix4(hatG.matrix);
+      if (headF(p.x, p.y, p.z) >= 1) continue;
+      lift = Math.max(lift, solve(headF, p.x, 0, p.z, 0, 1, 0) - p.y);
+    }
+  }
+  const out = Math.max(0, lift - FLOOR_HAT.seat);
+  SEAT.set(key, out);
+  return out;
+}
 export function buildAxo(morphKey, hat, opts = {}) {
   return withLod(opts.detail === 'high' ? 'high' : 'floor', () => buildAxoAt(morphKey, hat, opts));
 }
@@ -1152,7 +1225,11 @@ function buildAxoAt(morphKey, hat, opts) {
   // floor detail: brimmed hats sit a little further back, so the eyes clear the brim from the floor camera
   // polish round 3: and they are smaller (0.78, was 0.9) and tilted back a further 8 degrees, so from the fitted
   // floor camera's height the face shows under the brim (FLOOR_HAT); 'high' detail (portraits, lab) is unchanged
-  if (floor && hatName !== 'crown' && hatName !== 'visor' && hatName !== 'flower' && hatName !== 'bucket') { hatG.rotation.x -= 0.16 + FLOOR_HAT.tilt; hatG.position.z -= 0.012; hatG.scale.setScalar(FLOOR_HAT.scale); }
+  // polish round 5: never the tiara (built on the head), and the hat is then seated on the scalp (seatHat)
+  if (floor && hatName !== 'crown' && hatName !== 'visor' && hatName !== 'flower' && hatName !== 'bucket' && hatName !== 'tiara') {
+    hatG.rotation.x -= 0.16 + FLOOR_HAT.tilt; hatG.position.z -= 0.012; hatG.scale.setScalar(FLOOR_HAT.scale);
+    hatG.position.y += seatHat(hatName, hatG);
+  }
   parts.hat = hatG;
   if (opts.headset) { if (floor) matteBits.push({ geo: headsetGeo(), grp: head, b: 'head' }); else buildHeadset(head); }
   // carried item slot (right hand); the Foreman holds a clipboard in his left
@@ -1271,22 +1348,45 @@ function gillSkin(gg, L) {
 // vertex colour is the wanted colour divided by it (vertex colours are not clamped). A touch brighter than the
 // colour alone stands in for the separate gill material's faint glow.
 const GILL_UV = [0.75, 0.45];
+// polish round 5 (WS1): floor gills, scale about each gill pivot and warmth (red up, blue down by this share);
+// tail: how much of the gill tip colour the last part of the tail takes (by its tip-bone weight)
+export const FLOOR_GILL = { scale: 1.15, warm: 0.05, tail: 0.55 };
+// The tail tip in the gill tip colour (floor detail): vertex colours of the tail and its fin are pulled toward
+// tip / body (the tail samples a body-coloured texel) by the weight of the tail-tip bone (8).
+function tailTipTint(src, mm) {
+  const g = src.clone(), C = g.attributes.color, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+  const body = new THREE.Color(mm.body), tip = new THREE.Color(mm.gillTip);
+  const k = [tip.r / Math.max(0.02, body.r), tip.g / Math.max(0.02, body.g), tip.b / Math.max(0.02, body.b)];
+  for (let i = 0; i < C.count; i++) {
+    let w = 0;
+    for (let j = 0; j < 4; j++) if (SI.getComponent(i, j) === 8) w += SW.getComponent(i, j);
+    const a = FLOOR_GILL.tail * sstep(0.35, 1, w);
+    if (a <= 0) continue;
+    C.setXYZ(i, C.getX(i) * lerp(1, k[0], a), C.getY(i) * lerp(1, k[1], a), C.getZ(i) * lerp(1, k[2], a));
+  }
+  return g;
+}
 function floorSkinGeo(L, mm, morphKey, headset, gg, headRest, headB) {
   return geoOnce(`skinF:${L.boss ? 1 : 0}:${headset ? 1 : 0}:${morphKey}`, () => {
     const tex = new THREE.Color(mm.body);
     const tint = (g) => {
       const c = g.clone(), C = c.attributes.color;
       for (let i = 0; i < C.count; i++) {
-        C.setXYZ(i, (C.getX(i) * 1.12) / Math.max(0.02, tex.r), (C.getY(i) * 1.12) / Math.max(0.02, tex.g), (C.getZ(i) * 1.12) / Math.max(0.02, tex.b));
+        const w = FLOOR_GILL.warm;
+        C.setXYZ(i, (C.getX(i) * 1.12 * (1 + w)) / Math.max(0.02, tex.r), (C.getY(i) * 1.12) / Math.max(0.02, tex.g), (C.getZ(i) * 1.12 * (1 - w)) / Math.max(0.02, tex.b));
       }
       return c;
     };
     const at = M4(0, L.headY, 0.004);
+    // polish round 5: on the floor the gills are FLOOR_GILL.scale larger about their pivots and a touch warmer, and the
+    // tail tip takes the gill tip colour, so a worker seen from behind still reads as an axolotl
+    const pv = gillPivotPos(headset), gs = FLOOR_GILL.scale;
+    const gsc = (side) => at.clone().multiply(M4(side * pv.x, pv.y, pv.z)).multiply(M4(0, 0, 0, 0, 0, 0, gs)).multiply(M4(-side * pv.x, -pv.y, -pv.z));
     const g = merge([
-      { geo: skinGeo(L, mm.fin) },
+      { geo: tailTipTint(skinGeo(L, mm.fin), mm) },
       { geo: headGeoAO(), m: headRest, b: headB },
-      { geo: tint(gg.left), m: at, b: 9, uv: GILL_UV },
-      { geo: tint(gg.right), m: at, b: 10, uv: GILL_UV },
+      { geo: tint(gg.left), m: gsc(-1), b: 9, uv: GILL_UV },
+      { geo: tint(gg.right), m: gsc(1), b: 10, uv: GILL_UV },
     ]);
     g.boundingSphere = new THREE.Sphere(V(0, 0.3, -0.02), 0.66);
     return g;
