@@ -77,7 +77,23 @@ const readJSON = (f, d) => {
     return d;
   }
 };
-const writeJSONSync = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 1)); fs.renameSync(f + '.tmp', f); };
+// Windows refuses to rename over a file that another process (a reader, antivirus, the search indexer) has open at
+// that instant (EPERM / EBUSY / EACCES). Those clear within milliseconds, so retry a few times before giving up.
+const RENAME_RETRY = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const RENAME_TRIES = 8;
+const renameSyncRetry = (a, b) => {
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(a, b); } catch (e) {
+      if (!RENAME_RETRY.has(e.code) || i >= RENAME_TRIES) throw e;
+      const until = Date.now() + 15 * (i + 1); while (Date.now() < until) { /* brief wait, sync path only */ }
+    }
+  }
+};
+const renameRetry = (a, b, cb, i = 0) => fs.rename(a, b, (e) => {
+  if (e && RENAME_RETRY.has(e.code) && i < RENAME_TRIES) return setTimeout(() => renameRetry(a, b, cb, i + 1), 15 * (i + 1));
+  cb(e);
+});
+const writeJSONSync = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 1)); renameSyncRetry(f + '.tmp', f); };
 // Async atomic write (tmp + rename), one write in flight per file; a save asked for meanwhile writes the newest value after.
 const writers = new Map();
 function writeJSONAtomic(f, get) {
@@ -89,7 +105,7 @@ function writeJSONAtomic(f, get) {
   fs.writeFile(tmp, JSON.stringify(get(), null, 1), (err) => {
     const done = () => { w.busy = false; if (w.again) { w.again = false; writeJSONAtomic(f, get); } };
     if (err) { console.error(`Could not save ${f}: ${err.message}`); return done(); }
-    fs.rename(tmp, f, (e2) => { if (e2) console.error(`Could not save ${f}: ${e2.message}`); done(); });
+    renameRetry(tmp, f, (e2) => { if (e2) console.error(`Could not save ${f}: ${e2.message}`); done(); });
   });
 }
 const flushSync = (f, v) => { try { writeJSONSync(f, v); } catch (e) { console.error(`Could not save ${f}: ${e.message}`); } };
