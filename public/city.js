@@ -26,10 +26,11 @@ const LOD_R = 25, LOD_BACK = 13; // the floor view keeps the town's instances wi
 export const PAL = {
   night: {
     // p8: pavements a touch darker (night panel 35 to 45)
-    ground: '#22202c', road: '#1d1b27', sidewalk: '#34313f', curb: '#433e4c', lane: '#b4ac99', lamp: '#ffc98a', lampHead: '#ffd9a8', pole: '#2c2a38',
-    grass: '#36513f', grassEdge: '#3a5546', path: '#625b6b', pathEdge: '#7a7166', foliage: '#4a7a68', foliage2: '#55856c', foliage3: '#42706a', trunk: '#5a463f',
+    // polish round 6: streets a clear dusk slate (they read as black gaps between the lots)
+    ground: '#2d2a3a', road: '#2a2736', sidewalk: '#403c4d', curb: '#504a5a', lane: '#b4ac99', lamp: '#ffc98a', lampHead: '#ffd9a8', pole: '#2c2a38',
+    grass: '#3f5f4a', grassEdge: '#3a5546', path: '#625b6b', pathEdge: '#7a7166', foliage: '#4a7a68', foliage2: '#55856c', foliage3: '#42706a', trunk: '#5a463f',
     bench: '#7a5b45', iron: '#2a2836', stone: '#5f5b6c', stoneLt: '#7d788a', pond: '#1d2b4b', water: '#1a2744', bank: '#545062', coping: '#8d8698',
-    fountain: '#7d9cbc', soil: '#3b3236', flowerA: '#c48a98', flowerB: '#d8c9a4', flowerC: '#9a8cc0', planter: '#5d5869', shelter: '#3d3b4d', shelterGlass: '#6d7a9a', hydrant: '#9a5a5e', manhole: '#2b2935',
+    fountain: '#41618a', soil: '#3b3236', flowerA: '#c48a98', flowerB: '#d8c9a4', flowerC: '#9a8cc0', planter: '#5d5869', shelter: '#3d3b4d', shelterGlass: '#6d7a9a', hydrant: '#9a5a5e', manhole: '#2b2935',
     // city blocks: wall tints (instance colours), roofs stay dusky and matte
     bldMul: '#ffffff', bldTints: ['#837f9c', '#8e8394', '#7a8199', '#928b84', '#7f8a94', '#8a819e'], bldCap: '#a39cb0', bldDetail: '#55526a',
     houseRoof: '#5c4a52', glass: '#262a40', houseMul: '#a8a5b8',
@@ -50,7 +51,7 @@ export const PAL = {
     yard: '#33453d', awnA: '#7a4f55', awnB: '#4f6466', awnC: '#5c5470', farLeaf: '#41685c',
     chim: '#6a4c4c', festA: '#ffe2bc', festB: '#ffc6b4', festC: '#d4e2ff', farPool: [255, 196, 132], farCore: [255, 232, 196],
     // polish round 2 (WS3): the near-bank residential streets (hedges, front lawns, painted pavements)
-    hedge: '#3c6150', hedgeTop: '#4b7560', lawnF: '#34503f', nearRoad: '#1f1d29', nearWalk: '#46424f', nearCurb: '#5a5463',
+    hedge: '#3c6150', hedgeTop: '#4b7560', lawnF: '#34503f', nearRoad: '#2b2837', nearWalk: '#4c4757', nearCurb: '#5f5969',
     homeTints: ['#a49cbb', '#b09ea6', '#98a1bb', '#b3a89b', '#9daab0', '#aa9db9'],
   },
   day: {
@@ -1099,13 +1100,21 @@ export class City {
       // (both rows of that band: the one backing onto it from the lane was cut by the frame's bottom edge too)
       if (face < 0 && Math.abs(zFront - (laneZ + HALF)) < 0.05) return;
       if (face > 0 && Math.abs(zFront - (laneZ + NP - HALF)) < 0.05) {
-        N.park = { z0: laneZ + HALF, z1: zFront };
-        // a loose double tree line along the walk, clumped, with open lawn between clumps (never a hedge of trees)
-        for (let x = N.x0 + 1 + rnd(); x < N.x1 - 1; x += 0.9 + rnd() * 0.8) {
-          if (N.cross.some((c) => Math.abs(c - x) < HALF + 0.5) || hz(x, zFront) > 0.97) continue;
-          if (rnd() < 0.16) { x += 1.0 + rnd() * 1.4; continue; }
-          const z = laneZ + HALF + 1.1 + (rnd() < 0.55 ? 0 : 1.7) + (rnd() - 0.5) * 0.5;
-          (Math.abs(x - cx) < 30 && rnd() < 0.45 ? this.treeAt : this.farTreeAtNear).push([x, 0.004, z, 0.85 + rnd() * 0.35, rnd(), rnd()]);
+        // polish round 6: a real garden, not a striped lawn cut by streets: one winding walk (P.walk), ponds in its
+        // bends, flower beds and dense tree clumps on both sides, lamps along the walk. It is the postcard's foreground
+        const P = (N.park = { z0: laneZ + HALF, z1: zFront + 2.4, ponds: [], beds: [] });
+        P.walk = (x) => P.z0 + 1.95 + 0.62 * Math.sin((x - cx) * 0.42) + 0.22 * Math.sin((x - cx) * 0.97 + 1.3);
+        for (let x = cx - 33.4, k = 0; x < cx + 34; x += 8.4 + rnd() * 2.6, k++) P.ponds.push([x, P.walk(x) + (k % 2 ? 1.45 : -1.05), 1.15 + rnd() * 0.45, 0.42 + rnd() * 0.12]);
+        const inPond = (x, z, m) => P.ponds.some(([px, pz, a, b]) => ((x - px) / (a + m)) ** 2 + ((z - pz) / (b + m)) ** 2 < 1);
+        for (let x = cx - 34; x < cx + 34; x += 1.5 + rnd() * 1.6) { const z = P.walk(x) + (rnd() < 0.5 ? -0.42 : 0.42); if (!inPond(x, z, 0.35)) P.beds.push([x, z, 0.26 + rnd() * 0.2, (rnd() * 3) | 0]); }
+        for (let x = cx - 33, k = 0; x < cx + 33; x += 3.7, k++) N.pools.push([x, P.walk(x) + (k % 2 ? 0.3 : -0.3), 1.7]);
+        for (let x = cx - 31; x < cx + 31; x += 1.3 + rnd() * 1.2) {
+          const back = rnd() < 0.62, n = 2 + ((rnd() * 3) | 0), zc = back ? P.z0 + 0.45 + rnd() * 0.75 : P.walk(x) + 0.8 + rnd() * 1.3;
+          for (let i = 0; i < n; i++) {
+            const tx = x + (rnd() - 0.5) * 1.5, tz = zc + (rnd() - 0.5) * (back ? 0.3 : 1.0);
+            if (tz < P.z0 + 0.3 || Math.abs(tz - P.walk(tx)) < 0.55 || inPond(tx, tz, 0.35)) continue;
+            (Math.abs(x - cx) < 24 && rnd() < 0.4 ? this.treeAt : this.farTreeAtNear).push([tx, 0.004, tz, 0.75 + rnd() * 0.5, rnd(), rnd()]);
+          }
         }
         return;
       }
@@ -1155,7 +1164,7 @@ export class City {
     }
     for (const side of [-1, 1]) {
       for (let x = C.x0 - 5 + rnd() * 2; x < C.x1 + 5; x += 0.78 + rnd() * 0.6) {
-        if (N.cross.some((c) => Math.abs(c - x) < 1.6) || rnd() < 0.55) continue;
+        if (N.cross.some((c) => Math.abs(c - x) < 1.6) || rnd() < 0.76) continue; // polish round 6: was 0.55, a car park
         N.cars.push([x, laneZ + side * 0.48, side > 0 ? Math.PI : 0, (rnd() * 5) | 0]);
         x += 0.62;
       }
@@ -1210,13 +1219,6 @@ export class City {
     g.fillStyle = T.lawnF;
     for (const r of N.rows) { const za = r.face > 0 ? r.zFront - 0.62 : r.zFront; g.fillRect(N.x0, za, N.x1 - N.x0, 0.62); }
     // polish round 4: the linear park south of the lane, a mown lawn with a gravel walk down its middle
-    if (N.park) {
-      const P2 = N.park;
-      g.fillStyle = T.grass; g.fillRect(N.x0, P2.z0, N.x1 - N.x0, P2.z1 - P2.z0);
-      g.globalAlpha = 0.07; g.fillStyle = '#fff';
-      for (let x = N.x0; x < N.x1; x += 1.2) g.fillRect(x, P2.z0, 0.6, P2.z1 - P2.z0);
-      g.globalAlpha = 1; g.fillStyle = T.path || T.nearWalk; g.fillRect(N.x0, (P2.z0 + P2.z1) / 2 - 0.12, N.x1 - N.x0, 0.24);
-    }
     // garden fences between the back gardens: soft darker lines every few metres
     g.globalAlpha = 0.25; g.fillStyle = '#000';
     for (const r of N.rows) for (let x = N.x0 + rnd() * 2; x < N.x1; x += 1.4 + rnd() * 1.6) { const zb = r.zFront - r.face * 2.9; g.fillRect(x, Math.min(zb, zb + r.face * 1.0), 0.04, 1.0); }
@@ -1237,6 +1239,7 @@ export class City {
     // junction squares: asphalt straight through
     g.fillStyle = T.nearRoad;
     for (const s of N.streets) for (const x of N.cross) g.fillRect(x - 0.7, s.z - 0.7, 1.4, 1.4);
+    if (N.park) this.paintNearPark(g, T);
     // soft centre dashes on the lane only, and a little tone variation over everything
     g.fillStyle = T.lane; g.globalAlpha = 0.3;
     for (let x = N.x0; x < N.x1; x += 0.9) g.fillRect(x, N.laneZ - 0.02, 0.32, 0.04);
@@ -1263,6 +1266,26 @@ export class City {
     this.nearGroundMat.map.needsUpdate = true;
     this.nearGroundMat.emissiveMap.needsUpdate = true;
     this.nearGroundMat.emissiveIntensity = night ? 0.8 : 0;
+  }
+
+  // The garden south of the lane (polish round 6), painted over the cross streets, which end at the lane.
+  paintNearPark(g, T) {
+    const N = this.nearTown, P = N.park, rnd = mulberry(7070), wide = N.x1 - N.x0;
+    g.fillStyle = T.grass; g.fillRect(N.x0, P.z0, wide, P.z1 - P.z0);
+    // soft light and dark lawn, never stripes
+    for (let i = 0; i < 260; i++) {
+      g.globalAlpha = 0.05 + rnd() * 0.05; g.fillStyle = rnd() < 0.5 ? T.hedge : T.grassEdge;
+      g.beginPath(); g.ellipse(N.x0 + rnd() * wide, P.z0 + rnd() * (P.z1 - P.z0), 0.8 + rnd() * 1.6, 0.3 + rnd() * 0.5, 0, 0, TAU); g.fill();
+    }
+    g.globalAlpha = 1;
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const line = (w, c) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let x = N.x0; x <= N.x1; x += 0.4) g.lineTo(x, P.walk(x)); g.stroke(); for (const x of N.cross) { g.beginPath(); g.moveTo(x, P.z0 - 0.1); g.quadraticCurveTo(x, P.z0 + 0.9, x + 0.5, P.walk(x + 0.5)); g.stroke(); } };
+    line(0.56, T.pathEdge); line(0.44, T.path);
+    for (const [x, z, a, b] of P.ponds) for (const [m, c] of [[0.13, T.stoneLt], [0, T.pond], [-0.12, T.fountain]]) { g.fillStyle = c; g.beginPath(); g.ellipse(x, z + (m < 0 ? 0.04 : 0), a + m, b + m, 0, 0, TAU); g.fill(); }
+    for (const [x, z, r, k] of P.beds) {
+      g.fillStyle = T.soil; g.beginPath(); g.ellipse(x, z, r + 0.05, r * 0.42 + 0.05, 0, 0, TAU); g.fill();
+      for (let i = 0; i < 14; i++) { const t = rnd() * TAU, q = Math.sqrt(rnd()); g.fillStyle = i % 4 ? [T.flowerA, T.flowerB, T.flowerC][k] : T.hedgeTop; g.beginPath(); g.arc(x + Math.cos(t) * r * q, z + Math.sin(t) * r * 0.42 * q, 0.05, 0, TAU); g.fill(); }
+    }
   }
 
   // The near town's houses (polish round 2): terrace segments, chimneys and hedges in one instanced set of the soft

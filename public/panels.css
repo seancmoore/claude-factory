@@ -798,3 +798,6 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .fm-idle .fm-row:hover { background: var(--well); }
 .fm-idle .fm-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fm-idle .fm-row em { flex: none; font-style: normal; font-size: 11.5px; color: var(--faint); }
+
+/* polish round 6: a flex pill cut its text without an ellipsis; a text-only pill is a plain box */
+.pl:not(:has(*)) { display: block; }

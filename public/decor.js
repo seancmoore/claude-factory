@@ -1410,15 +1410,7 @@ export function buildDecor(scene) {
   cords.flag = 1; // lips and cords: the unlit look of the lamp material
   const kC = new Kit(clutter), kF = new Kit(frames, false), kP = new Kit(prints, false);
   buildClutter(kC, prints);
-  // cable covers: low rounded ramps over the floor (radio: dish to consoles, engine: racks to the engine)
-  const cover = (x0, y0, x1, y1) => {
-    const len = Math.hypot(x1 - x0, y1 - y0) * S, a = Math.atan2(y1 - y0, x1 - x0);
-    const px = -Math.sin(a) * 0.011, pz = Math.cos(a) * 0.011;
-    kC.cyl(X((x0 + x1) / 2), FLOOR_TOP, Z((y0 + y1) / 2), 0.014, len, '#5f5c74', { seg: 10, rz: Math.PI / 2, ry: -a, rz2: 0.032 });
-    for (const s of [-1, 1]) decals.add(GEO.flat, M(X((x0 + x1) / 2) + s * px, FLOOR_TOP + 0.0138, Z((y0 + y1) / 2) + s * pz, len * 0.96, 1, 0.005, 0, -a, 0), '#ece3d2', 0.85);
-  };
-  cover(1430, 196, 1500, 196); cover(1560, 196, 1630, 196); cover(1496, 800, 1602, 800);
-
+  // (polish round 6: the cable covers on the Radio and Engine floors are gone: from the floor camera they read as stray rods)
   const art = (room, side, along, fn) => { const b = wallFrame(room, side, along); kF.at(b); kP.at(b); kC.at(b); fn(); kF.at(null); kP.at(null); kC.at(null); };
   const A = (cell, y, w, h, o) => hangArt(kF, kP, cell, 0, y, w, h, o);
   // Archive

@@ -311,7 +311,7 @@ export class Scene2D {
     const tby = Math.max(SHEET.planBot + 22, this.paper.y + this.paper.h - TITLE_BLOCK.h - 40); // on the bottom edge of the paper
     drawTitleBlock(g, T, px, tbx, tby, {
       title: `Building ${this.focus + 1} of ${this.sims.length}, Floor plan`,
-      subtitle: 'Ten rooms, one Foreman, the crew on the floor',
+      subtitle: 'Ten rooms, one Foreman',
       note: 'North up. Dimensions in metres.',
       sheet: `A-0${this.focus + 1}`, date: dateText(), scale: '1:100', unit: 100, unitM: 1,
     });

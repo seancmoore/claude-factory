@@ -143,6 +143,9 @@ function crowdCountable(w, room, occ, occHide) {
   if (CROWD_TOOL.has(room)) return w.state === 'work' && !!w.cur && w.cur.kind === 'tool';
   return true;
 }
+// The number on a room's label (polish round 6): who you can count standing in it, whatever they are doing (it used to
+// be the open tool calls, so three workers stood under a "2" and Crew Desks never had a number).
+function headCountable(w) { return !tagGone(w) && !(w.path && w.path.length) && !(w.cur && w.cur.kind === 'exit'); }
 const CREW_OUTLINE = { night: ['#1b1730', 0.6], day: ['#6b5a48', 0.45] };
 const DYN = { slowMs: 20, downAfter: 2, deepMs: 1000 / 24, deepAfter: 4, fastMs: 12, upAfter: 5, settle: 1.5 };
 // A laptop GPU (Intel UHD / Iris) or a small CPU: Auto starts on Balanced there.
@@ -177,7 +180,7 @@ const THEMES = {
     post: { bloom: [0.4, 0.45, 1.0], lift: 0.1, warm: 0.55, ao: 1.0, sat: 1.12, contrast: 1.38, pivot: 0.45, vignette: 0.15 },
     // polish round 2 integration: the block view eases toward a softer blue-hour grade (the crisp floor grade left
     // the postcard under its 35 to 45 night level); blended by the block tilt-shift amount in updateTilt()
-    blockPost: { lift: 0.32, contrast: 1.16 },
+    blockPost: { lift: 0.4, contrast: 1.08 }, // polish round 6: a lighter blue hour (was 0.32 / 1.16: streets went black)
   },
   day: {
     fog: '#aebfd2', ground: '#c8bfae', base: '#d6ccba', aisle: '#e4dccc', floorGlow: '#000000', edgeLine: '#fffaf0', edgeA: 0.1, line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
@@ -590,7 +593,7 @@ export class Scene3D {
     const sc = this.sun.shadow.camera;
     sc.left = -12; sc.right = 12; sc.top = 9; sc.bottom = -9; sc.near = 1; sc.far = 40;
     this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.radius = 2.5;
+    this.sun.shadow.radius = 1.1; // polish round 6: 2.5 spread the filter's noise into a wide stippled band
     // only static things cast (the crew have blob shadows), so the map is redrawn on demand, not every frame
     this.sun.shadow.autoUpdate = false;
     this.shadowDirty = 3;
@@ -1035,6 +1038,9 @@ export class Scene3D {
       this.shadeMat = new THREE.MeshStandardMaterial({ color: '#cdb796', roughness: 0.75, emissive: '#ffcf85', emissiveIntensity: 1, side: THREE.DoubleSide });
       this.shadeMat.userData.roomLit = true; // tells roomLit() to leave it alone
     }
+    // polish round 6: a sconce on a south wall is only ever seen from above and behind, a loose pale ball on the wall
+    // top's shadow: the light stays (roomLight and the pool), the lamp body is not drawn
+    if (iny < 0) return;
     // the bulb sits up inside a deep cup (its rim below the bulb), so from above only the shade's matte back shows and
     // the light reads as a glow on the wall and floor, never as a hot dot
     const y = 0.04 + WALL_H + 0.1, ox = inx * 0.07, oz = iny * 0.07;
@@ -2196,7 +2202,7 @@ export class Scene3D {
     this.poolRest = new THREE.Color(T.poolRest);
     if (this.post) this.post.setLook(T.post);
     this.shadowDirty = 3;
-    if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = T.windowI; }
+    if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = night ? T.windowI : 0; this.windowMat.color.set(night ? '#1b2238' : '#a9c6de'); } // polish round 6: daylight, not a night town, behind the glass by day
     if (this.city) this.city.setTheme(this.themeName);
     if (this.shells) for (const sh of this.shells) sh.setTheme(night);
     if (this.imats) this.imats.sync(T);
@@ -2723,6 +2729,19 @@ export class Scene3D {
     if (this.prewarmed || !this.renderer.compileAsync) return;
     this.prewarmed = true;
     this.compileFor(this.scene).catch(() => {}); // a failure: the first switch compiles instead
+    this.settlePrograms();
+  }
+  // Polish round 6: three reads a program's uniforms at its first draw, and that read waits for the link. Read them
+  // ahead of time, one linked program every 60 ms, so a hire's first frame finds them done (one read cost 430 ms there).
+  settlePrograms() {
+    const seen = new Set(), until = performance.now() + 60000;
+    const tick = () => {
+      if (performance.now() > until || this.disposed) return;
+      const p = document.hidden ? null : (this.renderer.info.programs || []).find((q) => !seen.has(q.id) && (!q.isReady || q.isReady()));
+      if (p) { seen.add(p.id); try { p.getUniforms(); p.getAttributes(); } catch { /* its first draw reports it */ } }
+      setTimeout(tick, p ? 60 : 400);
+    };
+    tick();
   }
   // Compile root's materials for the target the floor really draws into: the post stack's scene target when there is
   // one. A program made for the canvas is a different variant (tone mapping, colour space), so compiling for that one
@@ -3841,15 +3860,19 @@ export class Scene3D {
     // station labels: a pill centred on top of the back wall; the sub-line shows when the room is busy or hovered.
     // Polish round 2: they outrank worker bubbles (5e6 + age), so a bubble moves or waits and a room never loses its name
     this.lobbyIt = null;
+    const heads = this.roomHeads || (this.roomHeads = {});
+    for (const k in heads) heads[k] = 0;
+    for (const w of this.workers.values()) if (headCountable(w)) { const k = roomOf(w.x, w.y); if (k) heads[k] = (heads[k] || 0) + 1; }
     for (const [key, L] of this.labelList || (this.labelList = Object.entries(this.labelEls))) {
       const r = ROOMS[key];
       const p = this.proj(X(labelX(key, r)), WALL_H + 0.16, Z(r.y + 4));
       if (!p) { L.el.style.display = 'none'; continue; }
       if (L.el.style.display) L.el.style.display = '';
-      const n = key === 'office' ? 0 : this.occupancy[key] || 0;
+      const folded = this.crowdMap && this.crowdMap.get(key); // a crowd chip under it ("6 reading") says the same number
+      const n = key === 'office' ? 0 : folded ? folded.ws.length : heads[key] || 0;
       if (n !== L.last) {
         if (n && L.last > 0) pulseBadge(L.badge); // the count changed while the room was busy: one soft pulse
-        L.last = n; L.badge.textContent = String(n); L.badge.title = `${n} working`; L.badge.classList.toggle('hidden', !n); L.el.classList.toggle('busy', !!n); L.el.mk = (L.el.mk | 0) + 1;
+        L.last = n; L.badge.textContent = String(n); L.badge.title = `${n} here`; L.badge.classList.toggle('hidden', !n); L.el.classList.toggle('busy', !!n); L.el.mk = (L.el.mk | 0) + 1;
       }
       const open = this.hoverRoom === key;
       if (open !== L.open) { L.open = open; L.el.classList.toggle('open', open); L.el.mk = (L.el.mk | 0) + 1; }

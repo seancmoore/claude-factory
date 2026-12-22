@@ -378,9 +378,12 @@ function decorate(g, px, spec, art, th, fx) {
 // The shared drawing buffer only grows (polish round 3): a resize reallocates it and stalls on the GPU (a 250 ms frame
 // in profiles when the Foreman's L banner followed a run of S stickers). Each render draws into the top-left w x h
 // corner through the viewport (GL counts y from the bottom) and the 2D copy reads that corner only.
+// polish round 6: big enough from the first look for every disc and banner, so it never grows in the middle of a shift
+// (one resize there flushed the GPU for 300 ms)
+const BUF_MIN = 640;
 function fitBuffer(st, w, h) {
   const c = st.renderer.domElement;
-  if (c.width < w || c.height < h) st.renderer.setSize(Math.max(c.width, w, 256), Math.max(c.height, h, 256), false);
+  if (c.width < w || c.height < h) st.renderer.setSize(Math.max(c.width, w, BUF_MIN), Math.max(c.height, h, BUF_MIN), false);
   st.renderer.setViewport(0, c.height - h, w, h);
 }
 const copyOut = (st, g, w, h) => g.drawImage(st.renderer.domElement, 0, 0, w, h, 0, 0, w, h);

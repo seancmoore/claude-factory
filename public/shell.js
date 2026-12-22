@@ -317,14 +317,13 @@ function drawSign(c, n) {
   const font = '"Inter Variable", Inter, "Segoe UI", system-ui, sans-serif';
   // board: rounded dark plum panel, cream inset rule, letter-spaced cream capitals
   const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-  g.fillStyle = '#2f2c3a'; rr(4, 4, SIGN_W - 8, BOARD_H - 8, 34); g.fill();
-  g.strokeStyle = 'rgba(236,226,207,0.55)'; g.lineWidth = 5; rr(20, 20, SIGN_W - 40, BOARD_H - 40, 22); g.stroke();
+  g.fillStyle = '#443f55'; rr(4, 4, SIGN_W - 8, BOARD_H - 8, 34); g.fill();
   g.fillStyle = '#ece2cf';
-  g.font = `800 98px ${font}`;
+  g.font = `800 132px ${font}`; // polish round 6: fills the board (98 px with a rule round it was a smudge in the block view)
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  if ('letterSpacing' in g) g.letterSpacing = '14px';
+  if ('letterSpacing' in g) g.letterSpacing = '6px';
   g.shadowColor = 'rgba(236,226,207,0.35)'; g.shadowBlur = 6;
-  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 7, BOARD_H / 2 + 4);
+  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 3, BOARD_H / 2 + 6);
   g.shadowBlur = 0;
   if ('letterSpacing' in g) g.letterSpacing = '0px';
   // roof numeral: big painted stencil digit with soft edges and two stencil bridges, in the left half below the board
@@ -511,7 +510,7 @@ function shellGeometry(d, variant) {
   };
   const numeral = (x, z) => signQ.push({ kind: 'num', x, z });
   const board = (x) => { // FACTORY n board on two posts behind the south parapet, tipped back a little
-    const z = hd - 0.3, y = top + ph + 0.62, tilt = -0.25, w = 5.0, h = 0.82;
+    const z = hd - 0.3, y = top + ph + 0.76, tilt = -0.25, w = 6.7, h = 1.1;
     for (const k of [-1, 1]) B(x + k * (w / 2 - 0.6), top + ph + 0.25, z - 0.08, 0.06, 0.6, 0.06, 'frame', 0);
     add(rbox(w + 0.08, h + 0.08, 0.06, 0.03, 1), TM(x, y, z - 0.035, 1, 1, 1, 0, tilt), 'frame');
     signQ.push({ kind: 'board', x, y, z, w, h, tilt });
@@ -1146,7 +1145,7 @@ export class Shell {
     this.beacon.position.set(g.mast[0], g.mast[1], g.mast[2]);
     this.beacon.scale.set(0.14, 0.17, 0.14);
     this.signTex = signTexture(this.variant + 1);
-    this.signMat = new THREE.MeshLambertMaterial({ map: this.signTex, emissiveMap: this.signTex, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, alphaTest: 0.01, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.signMat = new THREE.MeshLambertMaterial({ map: this.signTex, emissiveMap: this.signTex, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.sign = new THREE.Mesh(g.sign, this.signMat);
     this.roof.add(this.beacon, this.sign);
     this.poolMat = new THREE.MeshBasicMaterial({ map: poolTexture(), color: '#ffc98a', transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -1228,7 +1227,7 @@ export class Shell {
     paintRoles(this.g.body);
     paintRoles(this.g.metal);
     paintRoles(this.g.truck);
-    this.signMat.emissiveIntensity = night ? 0.3 : 0;
+    this.signMat.emissiveIntensity = night ? 0.62 : 0;
     this.poolBase = night ? 0.2 : 0;
     this.shadeBase = night ? 0.36 : 0.42;
     this.WU.uNight.value = night ? 1 : 0;

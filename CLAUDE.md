@@ -1361,3 +1361,25 @@ First load and the first seconds of a shift (`scene3d.js`, `portrait.js`, `app.j
 - Measured on a machine busy with three shifts (headless, no shader cache): floor open after 17 s (was 30 to 39 s), first
   6 s after Demo 75 frames, worst 615 ms (was 17 frames, worst 2.2 s).
 - Tests: `test/{sim,app,render}-r5.test.js`.
+
+## Polish round 6 (2026-12-21)
+Goal: both round 5 judges gave 8/10 (5e8345b); fix what they listed, for 8.5.
+- Rush hour (`server/demo.js`): `RUSH_DESK`, `RUSH_HOLDS` and `RUSH_SUB_HOLDS` stage every worker's steps so work rooms
+  stay occupied (about 1.2 of 7 empty on average from 10 to 38 s, was 2.9) with about two people at Crew Desks. Tested in
+  `test/sim-r5.test.js` ("every room is alive in rush hour").
+- Panels: `setHTML()` calls `keepPortraits()`: a rebuilt panel reuses its painted portrait canvases (same look) or shows
+  the old picture until the repaint. Before, a busy shift rebuilt the Foreman panel faster than the queue painted it.
+- Counts and words: a room label counts people standing in the room (`headCountable`), not open tool calls; a crowd chip
+  and its label use one number. Crew words say "failed" or "stopped" like the worker's card; "Directing N" never exceeds
+  the number still working; the Foreman panel explains hires made by the crew.
+- Secretary: on a call, typing or greeting a hire she keeps `DESK_BUSY_TURN` of her turn, so her face reads from the
+  floor camera; taller, lighter tiara. Floor gills use `STALKS_FLOOR` (the top stalk no longer points at the camera)
+  growing out of a pad (`GILL_PAD`); 'high' detail and the baked portraits are unchanged.
+- Block view (`city.js`, `shell.js`, `skyline.js`): the strip south of the lane is a garden (`N.park`: `walk(x)`, ponds,
+  beds, tree clumps, lamp pools; `paintNearPark()`), cross streets end at the lane; night streets are a clear slate and
+  `blockPost` is lighter; larger FACTORY boards; the shell cap sits 7.5 cm under the deck (3 cm z-fought); the sky flat is
+  widened by the camera's sideways offset (a pan used to show its end).
+- Floor: no cable covers and no south wall sconce bodies (stray rods and balls from above; the light stays), daylight in
+  the office windows by day, sun shadow radius 1.1 (wider only spreads the filter's noise), a fainter search beam.
+- First seconds of a shift: `settlePrograms()` reads each linked program's uniforms ahead of its first draw; the
+  portrait buffer starts at `BUF_MIN` 640 px so it never resizes mid-shift.

@@ -65,28 +65,31 @@ test('desk turn: idle, she is turned toward the open side for 65 % or more of th
   }
 });
 
-test('desk turn: faces the door during a call, while typing and while a hire walks in', async () => {
+test('desk turn: shoulders to the counter, face to the floor during a call, while typing and while a hire walks in', async () => {
   const { sim, M } = await load();
   const EASE = M.DESK_TURN_EASE + 0.1;
   const P = deskParts(sim), A = M.createAnim('frontdesk', P), d = desk();
   run(M, P, A, d, 0, 5); // settle idle
+  // polish round 6: the chest keeps DESK_BUSY_TURN[0] of its turn and the head most of its own, so her face reads
+  const [tc, th] = M.deskTurn(P.root.rotation.y);
+  const busy = (s) => s.yaw < tc * 0.85 && s.yaw > tc * 0.35 && s.head > th * 0.5;
   // a call from t 10 for CALL_TIME
   const call = run(M, P, A, d, 5, 10 + sim.CALL_TIME, (t, dd) => { if (t >= 10 && !dd.call) dd.call = { at: 10, dur: sim.CALL_TIME }; });
-  for (const s of call) if (s.t >= 10 + EASE) assert.ok(Math.abs(s.yaw) < 0.08 && A.greet < 0.1, `on the call at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
+  for (const s of call) if (s.t >= 10 + EASE) assert.ok(s.yaw < tc * 0.85 && s.yaw > tc * 0.35, `on the call at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
   d.call = null;
   run(M, P, A, d, 10 + sim.CALL_TIME, 20);
   // typing (her own front-desk subagent)
   d.work = 'sec-1';
   const typing = run(M, P, A, d, 20, 26);
-  for (const s of typing) if (s.t >= 20 + EASE) assert.ok(Math.abs(s.yaw) < 0.08, `typing at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
+  for (const s of typing) if (s.t >= 20 + EASE) assert.ok(busy(s), `typing at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
   d.work = null; d.typingUntil = 29;
   const typing2 = run(M, P, A, d, 26, 29);
-  for (const s of typing2) assert.ok(Math.abs(s.yaw) < 0.08, `typingUntil at ${s.t.toFixed(2)}`);
+  for (const s of typing2) assert.ok(busy(s), `typingUntil at ${s.t.toFixed(2)}`);
   run(M, P, A, d, 29, 34);
   // a hire walking in from the street: their card is handed over at t 40
   d.cards.push({ id: 'w1', at: 40, x: 120, y: 536, color: '#fff', flown: false });
   const hire = run(M, P, A, d, 34, 40.6);
-  for (const s of hire) if (s.t >= 34 + EASE) assert.ok(Math.abs(s.yaw) < 0.08, `hire walking in at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
+  for (const s of hire) if (s.t >= 34 + EASE) assert.ok(busy(s), `hire walking in at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
   // after it all, she turns back to the floor
   d.cards.length = 0;
   const after = run(M, P, A, d, 40.6, 52);

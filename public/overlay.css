@@ -240,7 +240,7 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   max-height: 19px;
   animation: ov-tick-in .35s var(--ease-out, ease-out) both;
-  transition: opacity .3s ease, max-height .35s ease, padding .35s ease;
+  transition: opacity .3s ease; /* polish round 6: the row's height goes at once, a folding row read as an empty line */
 }
 .floor .ticker .tick i { position: absolute; left: 2px; top: 7px; width: 6px; height: 6px; border-radius: 50%; }
 .floor .ticker .tick b { font-weight: 600; color: var(--ov-text); }

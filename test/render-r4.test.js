@@ -78,3 +78,14 @@ test('the floor fit keeps the whole slab (no crop)', () => {
   const fm = +SRC.match(/const FIT_MARGIN = (\d+)/)[1];
   assert.ok(fm >= 12, 'at least 12 px margin');
 });
+
+test('a room label counts who stands in the room, whatever they are doing', () => {
+  const one = SRC.match(/function headCountable\(w\) \{.*\}/)[0];
+  const f = new Function('tagGone', `${one}; return headCountable;`)(tagGone);
+  assert.equal(f(at({ state: 'think', cur: { kind: 'think' } })), true, 'thinking counts');
+  assert.equal(f(at({ doneQueued: true })), true, 'done but still standing there');
+  assert.equal(f(at({ path: [{ x: 1, y: 2 }] })), false, 'walking through');
+  assert.equal(f(at({ cur: { kind: 'exit' }, state: 'idle' })), false, 'leaving');
+  assert.equal(f(at({ state: 'hidden' })), false);
+  assert.match(SRC, /folded \? folded\.ws\.length : heads\[key\]/, 'a crowd chip and its label agree');
+});

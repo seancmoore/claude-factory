@@ -321,7 +321,7 @@ const LOD_K = 0.5; // polish round 1: was 0.62 (the floor's triangle budget; the
 // top of the head sliced off); the extra tilt drops to 0.06 (a hat that leans back 0.43 rad would float at the front),
 // 0.66 of the size (still narrower than the head), and open crowns get a closing disc (`shut` in HATS). The tiara is
 // built on the head and is never scaled or tilted here; its points are `tiara` x taller on the floor.
-export const FLOOR_HAT = { scale: 0.66, tilt: 0.06, tone: 0.9, keep: ['crown', 'tiara'], seat: 0.006, tiara: 1.4, dome: 1.35 };
+export const FLOOR_HAT = { scale: 0.66, tilt: 0.06, tone: 0.9, keep: ['crown', 'tiara'], seat: 0.006, tiara: 1.85, dome: 1.35 };
 const lq = (n, lo = 3) => (LOD === 'high' ? n : Math.max(lo, Math.round(n * LOD_K)));
 function withLod(d, fn) { const prev = LOD; LOD = d; try { return fn(); } finally { LOD = prev; } }
 
@@ -536,7 +536,7 @@ const VC = {
   // the Foreman's gold: warm, satin, never mirror-dark (gold belongs to him alone, ART_BIBLE rule 5)
   get gold() { return cached('vc:gold', () => phys({ vertexColors: true, metalness: 0.45, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.45, side: THREE.DoubleSide })); },
   // The Secretary's tiara: satin silver (a touch rougher than the Foreman's gold, never mirror-bright)
-  get silver() { return cached('vc:silver', () => phys({ vertexColors: true, metalness: 0.35, roughness: 0.44, clearcoat: 0.3, clearcoatRoughness: 0.45 })); },
+  get silver() { return cached('vc:silver', () => phys({ vertexColors: true, metalness: 0.2, roughness: 0.44, clearcoat: 0.3, clearcoatRoughness: 0.45, emissive: '#dfe4ff', emissiveIntensity: 0.16 })); },
   get velvet() { return cached('vc:velvet', () => phys({ vertexColors: true, roughness: 0.92, sheen: 1, sheenColor: new THREE.Color('#ff9fb0'), sheenRoughness: 0.35 })); },
   get silk() { return cached('vc:silk', () => phys({ vertexColors: true, roughness: 0.6, sheen: 0.9, sheenColor: new THREE.Color('#7a7f98'), sheenRoughness: 0.4 })); },
   fabric(kind = 'fabric', o = {}) { return fabricMat('#ffffff', kind, { ...o, extra: { vertexColors: true, ...(o.extra || {}) } }); },
@@ -1065,10 +1065,20 @@ const STALKS = [
   { y: 0.004, z: -0.012, el: 0.36, sw: 0.66, len: 0.128 },
   { y: -0.038, z: -0.024, el: -0.2, sw: 0.8, len: 0.106 },
 ];
+// polish round 6: the floor camera looks down at about 50 degrees, and seen from the side the top stalk (53 degrees up)
+// pointed straight at it: a loose stud on the skull. On the floor the top one stands up, the fan is wider, and all three
+// grow out of one soft pad on the head (GILL_PAD). 'high' (portraits, the baked stills) is unchanged.
+const STALKS_FLOOR = [
+  { y: 0.052, z: -0.004, el: 1.22, sw: 0.45, len: 0.135 },
+  { y: 0.004, z: -0.012, el: 0.3, sw: 0.6, len: 0.128 },
+  { y: -0.038, z: -0.024, el: -0.3, sw: 0.72, len: 0.106 },
+];
+const GILL_PAD = [0.012, 0.006, -0.012, 0.03, 0.066, 0.036];
 function frondSet() {
   return geoOnce('frondSet', () => {
     const G = geo(), parts = [], p = new THREE.Vector3(), tg = new THREE.Vector3(), q = new THREE.Quaternion(), Y = V(0, 1, 0);
-    for (const s of STALKS) {
+    if (LOD === 'floor') { const [x, y, z, a, b, c] = GILL_PAD; parts.push({ geo: G.ball, m: M4(x, y, z, 0, 0, 0, a, b, c) }); }
+    for (const s of LOD === 'floor' ? STALKS_FLOOR : STALKS) {
       const dir = V(Math.cos(s.el) * Math.cos(s.sw), Math.sin(s.el), -Math.cos(s.el) * Math.sin(s.sw));
       const base = V(-0.012, s.y, s.z);
       const pts = [base, base.clone().addScaledVector(dir, s.len * 0.5).add(V(0, 0.006, 0)), base.clone().addScaledVector(dir, s.len).add(V(0, 0.016, -0.006))];
@@ -1093,7 +1103,7 @@ function frondSet() {
     return merge(parts);
   });
 }
-function gillPivotPos(headset) { return headset ? V(0.162, 0.03, -0.11) : V(0.176, 0.03, -0.062); }
+function gillPivotPos(headset) { return headset ? V(0.162, 0.03, -0.11) : LOD === 'floor' ? V(0.19, 0.03, -0.058) : V(0.176, 0.03, -0.062); }
 function gillGeo(L, headset, base, tip) {
   return geoOnce(`gills:${L.boss ? 1 : 0}:${headset ? 1 : 0}:${base}:${tip}`, () => {
     const F = frondSet(), P = F.attributes.position, a = new THREE.Color(base), b = new THREE.Color(tip), k = new THREE.Color();
@@ -1308,7 +1318,7 @@ function buildAxoAt(morphKey, hat, opts) {
   root.add(sel);
   parts.ring = sel;
   if (hat === 'explorer') {
-    const beam = new THREE.Mesh(geoOnce('beam', () => new THREE.ConeGeometry(1, 1, 16, 1, true)), cached('beam', () => new THREE.MeshBasicMaterial({ color: '#fff1b0', transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+    const beam = new THREE.Mesh(geoOnce('beam', () => new THREE.ConeGeometry(1, 1, 16, 1, true)), cached('beam', () => new THREE.MeshBasicMaterial({ color: '#fff1b0', transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
     beam.scale.set(0.12, 0.6, 0.12);
     beam.rotation.x = -Math.PI / 2 - 0.25;
     beam.position.set(0, 0.06, 0.42);
