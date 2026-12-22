@@ -852,12 +852,13 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .composer .actions { flex-wrap: wrap; row-gap: 7px; }
 .composer .actions #btnSend.soft { flex: 1 0 auto; }
 /* free buildings keep their word when a long shift name wants the room */
-.bc.free { flex: none; } .bc:not(.on):not(.free):not(.blk) { flex-shrink: 8; }
+.bc.free { flex: none; } .bc:not(.on):not(.free):not(.blk) { flex-shrink: 8; } .bc.on:not(.fin) { flex-shrink: 0; }
+/* on a pill of its own: over the day floor the bare words could not be read */
+.floor .live-tabs.live-tabs .lt-h { padding: 3px 9px; border-radius: 99px; background: var(--ov-glass); backdrop-filter: var(--blur, blur(12px)); color: var(--ov-text); }
 .bc.fin > span { max-width: 130px; }
 /* narrow desktops (1280): the open shift keeps its whole short name in the bar and the header; a finished one beside it
    is its number, tick and word (the live tab under it has the name) */
 @media (max-width: 1366px) {
-  .bc.on:not(.fin) { flex-shrink: 0; }
   .bc.fin:not(.on) > span { display: none; }
   .top-actions .ghost > svg.ic { display: none; }
   .top-actions .ghost { padding: 8px 13px; }
