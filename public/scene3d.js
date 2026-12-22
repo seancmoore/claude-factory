@@ -3741,7 +3741,7 @@ export class Scene3D {
           // how often people walked it off each place lately (halves every SPOT_COOL s): it learns the busy ones, so it
           // settles in a quiet place instead of hopping between two busy ones
           const hot = el.hot || (el.hot = []), heat = (i) => (hot[i] ? hot[i][0] * 0.5 ** ((now - hot[i][1]) / SPOT_COOL) : 0);
-          if (el.lmode === 'full' && prev >= 0 && !fits(prev)) hot[prev] = [heat(prev) + 1, now];
+          if (el.lmode === 'full' && prev >= 0 && !this.camMoving && !fits(prev)) hot[prev] = [heat(prev) + 1, now];
           const soft = (i) => { const x0 = it.x + offs[i][0], y0 = it.y + offs[i][1]; let n = 0; for (const p of this.ovSoft) if (x0 < p[2] && x0 + it.w > p[0] && y0 < p[3] && y0 + it.h > p[1]) n++; return n + heat(i); };
           if (!fits(0) || soft(0) > 0.5) el.homeT = now;
           oi = pickSpot(offs.length, fits, soft, el.lmode === 'full' ? prev : -1, now - (el.homeT ?? -1e9));
