@@ -177,7 +177,8 @@ const THEMES = {
     tone: THREE.AgXToneMapping,
     // polish round 2: crisp night (Townscaper at night): a small indigo lift, an S-curve about a low pivot, less and
     // tighter glow, a touch more colour, so the shadows go deep indigo-black and the lamp pools stay warm
-    post: { bloom: [0.4, 0.45, 1.0], lift: 0.1, warm: 0.55, ao: 1.0, sat: 1.12, contrast: 1.38, pivot: 0.45, vignette: 0.15 },
+    // polish round 7: lift 0.1 -> 0.28 with post.js's soft toe, so streets and pavements read as dark slate, not black
+    post: { bloom: [0.4, 0.45, 1.0], lift: 0.28, warm: 0.55, ao: 1.0, sat: 1.12, contrast: 1.38, pivot: 0.45, vignette: 0.15 },
     // polish round 2 integration: the block view eases toward a softer blue-hour grade (the crisp floor grade left
     // the postcard under its 35 to 45 night level); blended by the block tilt-shift amount in updateTilt()
     blockPost: { lift: 0.4, contrast: 1.08 }, // polish round 6: a lighter blue hour (was 0.32 / 1.16: streets went black)
@@ -517,6 +518,7 @@ export class Scene3D {
     this.sun.shadow.mapSize.setScalar(TIERS[this.quality].shadow || 1024);
     this.buildForeman();
     this.buildFrontDeskClerk();
+    this.warmCrew();
     this.buildArcs();
     this.buildOverlay();
     this.setupPost();
@@ -628,7 +630,7 @@ export class Scene3D {
       const t = TM_TEX[key];
       if (t) { const s = surfaceRepeat(t[0], t[1]); Object.assign(m, { map: s.map, roughnessMap: s.roughnessMap }); if (t[2]) Object.assign(m, { bumpMap: s.bumpMap, bumpScale: t[2] }); m.userData.boost = 1.22; }
       // cream plaster: a whisper of real trowel relief (ambientCG normal map, very low strength)
-      if (key === 'wall') { m.normalMap = assetMaps('plaster', 0.5).normalMap; m.normalScale = new THREE.Vector2(0.25, 0.25); }
+      if (key === 'wall') { m.normalMap = assetMaps('plaster', 0.5).normalMap; m.normalScale = new THREE.Vector2(0.25, 0.25); m.shadowSide = THREE.DoubleSide; }
       roomLit(m);
       this.themed[key] = m;
     }
@@ -1059,7 +1061,7 @@ export class Scene3D {
     const r = ROOMS.archive;
     [['a', 137.5], ['b', 270], ['c', 402.5]].forEach(([k, x]) => this.model('archive_bookcase_' + k, x, 84.5));
     this.model('archive_rail', 270, 106.5, { elev: FLOOR_Y + 1.2 }); // polish round 4 (WS2): casts like the other props, so it merges into their draw
-    this.anim.ladder = this.model('archive_ladder', 458, 117.5); // hooked on the rail (its meshes; nothing moves it yet)
+    this.anim.ladder = this.model('archive_ladder', 458, 117.5, { cast: false }); // hooked on the rail (its meshes; nothing moves it yet). No shadow: its thin rungs tore the shelf's straight shadow edge into a ragged lace (polish round 7)
     this.model('archive_lowcase', 435, 290, { rotY: Math.PI });
     this.model('archive_armchair', 96, 292, { rotY: 2.55, s: 0.9 });
     this.model('archive_floorlamp', 142, 304);
@@ -1252,7 +1254,7 @@ export class Scene3D {
     this.deskAnim = createAnim('frontdesk', parts);
     // the task cards in the air (two clock-in places, so two at most); drawn only during a hop
     this.cardFlyers = [buildCard(), buildCard()];
-    for (const m of this.cardFlyers) this.floor.add(m);
+    for (const m of this.cardFlyers) { roomLit(m.material); this.floor.add(m); }
   }
 
   // Crew Desks: six matching desks, each with a monitor (its code screen sits in the model's bezel), keyboard, mug,
@@ -2657,7 +2659,7 @@ export class Scene3D {
   // softer texels; nothing that moves casts, so the map is only redrawn when something changes).
   setShadowFrame(block) {
     // the city's trees and buildings load a moment after the block is built: re-apply once they are in
-    const casters = this.city ? (this.city.trees || []).length + (this.city.bldSets || []).length + (this.city.blocks ? 1 : 0) : 0;
+    const casters = this.city ? (this.city.trees || []).length + (this.city.bldSets || []).length + (this.city.blocks ? 1 : 0) + (this.city.nearRoofs ? 1 : 0) : 0;
     if (this.shadowFrame === (block ? 'block' : this.shown) && casters === this.shadowCasters) return;
     this.shadowCasters = casters;
     this.shadowFrame = block ? 'block' : this.shown;
@@ -2673,7 +2675,10 @@ export class Scene3D {
     // solid parts only: decals, light pools and glass (transparent) never cast
     const cast = (o) => { if (o && o.isMesh && !o.userData.noCast) o.castShadow = block && !(o.material && o.material.transparent); };
     for (const sh of this.shells || []) { if (sh.group) sh.group.traverse(cast); if (sh.truck) sh.truck.castShadow = false; if (sh.pool) sh.pool.castShadow = false; if (sh.beacon) sh.beacon.castShadow = false; }
-    if (this.city) { for (const m of this.city.trees || []) cast(m); for (const m of this.city.bldSets || []) cast(m); cast(this.city.blocks); }
+    if (this.city) { for (const m of this.city.trees || []) cast(m); for (const m of this.city.bldSets || []) cast(m); cast(this.city.blocks);
+      // the near town's houses, roofs and parked cars too: in the floor frame they stood across the edge of the shadow box,
+      // which cut their shadows into hard dark shards on the street (seen in a close-up of a west room by day)
+      cast(this.city.nearBlocks); cast(this.city.nearRoofs); cast(this.city.parked); }
     this.shadowDirty = 3;
   }
 
@@ -3325,6 +3330,9 @@ export class Scene3D {
     this.renderWorkers();
     this.renderForeman();
     this.renderFrontDesk();
+    this.warmDraw();
+    // measured here while nobody is on the floor, not in the first hire's first frame (42 ms; polish round 7)
+    if (!this.propBoxes && this.prewarmed && this.ovFrame > 30 && !this.workers.size) this.occBoxes();
   }
 
   renderCapsules() {
@@ -3430,14 +3438,7 @@ export class Scene3D {
         if (!m || !m.isMesh || m.isSkinnedMesh || Array.isArray(m.material)) continue;
         if (!m.userData.faceInst) { m.userData.faceInst = true; m.layers.set(FACE_LAYER); }
         if (!vis(m)) continue;
-        const key = m.geometry.id + ':' + m.material.id;
-        let I = FI.get(key);
-        if (!I) {
-          I = new THREE.InstancedMesh(m.geometry, m.material, FACE_MAX);
-          I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0;
-          this.floor.add(I);
-          FI.set(key, I);
-        }
+        const I = this.faceInst(m);
         if (I.n >= FACE_MAX) { m.layers.enableAll(); continue; }
         if (!upd) { P.root.updateMatrixWorld(true); upd = true; }
         I.setMatrixAt(I.n++, (this.faceM || (this.faceM = new THREE.Matrix4())).multiplyMatrices(floorInv, m.matrixWorld));
@@ -3445,22 +3446,71 @@ export class Scene3D {
     }
     for (const I of FI.values()) { I.count = I.n; I.visible = I.n > 0; if (I.n) I.instanceMatrix.needsUpdate = true; }
   }
+  faceInst(m) {
+    const FI = this.faceI || (this.faceI = new Map()), key = m.geometry.id + ':' + m.material.id;
+    let I = FI.get(key);
+    if (!I) {
+      I = new THREE.InstancedMesh(m.geometry, m.material, FACE_MAX);
+      I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0; I.visible = false;
+      this.floor.add(I);
+      FI.set(key, I);
+    }
+    return I;
+  }
   // A worker's carried thing into its kind's instanced mesh (the carry meshes share one geometry per kind and one
   // material, axo3d.js setCarry); the worker's own carry mesh is hidden. Up to CARRY_MAX of a kind, then it draws itself.
   carryInstance(P, floorInv) {
     const m = P.carry.children[0];
-    let I = this.carryI.get(m.geometry);
-    if (!I) {
-      I = new THREE.InstancedMesh(m.geometry, roomLit(m.material), CARRY_MAX);
-      I.castShadow = false; I.receiveShadow = false; I.count = 0; I.n = 0;
-      this.floor.add(I);
-      this.carryI.set(m.geometry, I);
-      this.carryM = this.carryM || new THREE.Matrix4();
-    }
+    const I = this.carryInst(m);
     if (I.n >= CARRY_MAX) { m.visible = true; return; }
     m.visible = false;
     P.root.updateMatrixWorld(true);
     I.setMatrixAt(I.n++, this.carryM.multiplyMatrices(floorInv, m.matrixWorld));
+  }
+  carryInst(m) {
+    const CI = this.carryI || (this.carryI = new Map());
+    let I = CI.get(m.geometry);
+    if (!I) {
+      I = new THREE.InstancedMesh(m.geometry, roomLit(m.material), CARRY_MAX);
+      I.castShadow = false; I.receiveShadow = false; I.count = 0; I.n = 0; I.visible = false;
+      this.floor.add(I);
+      CI.set(m.geometry, I);
+      this.carryM = this.carryM || new THREE.Matrix4();
+    }
+    return I;
+  }
+  // Polish round 7: what the first hires draw through (instanced eyes, face ink and carried things, an explorer's lamp
+  // beam) is made at build time, so the arrival's background compile (prewarm) links it with everything else. Made at
+  // the first worker instead, it linked inside that worker's first frames: two stalls of 800 to 900 ms, 3 and 5 s
+  // into the first shift. Then each is drawn once at size zero when its program is ready (warmDraw): Direct3D builds
+  // the real shader only at a first draw.
+  warmCrew() {
+    const P = buildAxo('sky', 'explorer', {});
+    P.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
+    this.warmList = [];
+    for (const m of [P.face, P.ink]) if (m && m.isMesh) this.warmList.push(this.faceInst(m));
+    setCarry(P, 'card');
+    if (P.carry.children[0]) this.warmList.push(this.carryInst(P.carry.children[0]));
+    this.warmList.push(this.cardFlyers[0]);
+    if (P.beam) { const b = new THREE.Mesh(P.beam.geometry, P.beam.material); b.visible = false; this.floor.add(b); this.warmList.push(b); }
+  }
+  // One waiting mesh a frame, size zero; nothing shows. Undone at the next call. Skipped for what the crew already draws.
+  warmDraw() {
+    const u = this.warmNow;
+    if (u) {
+      this.warmNow = null;
+      if (u.isInstancedMesh) { if (!u.n) { u.count = 0; u.visible = false; } } else { u.visible = false; u.scale.setScalar(1); }
+    }
+    const L = this.warmList;
+    if (!L || !L.length || !this.prewarmed) return;
+    const m = L[0], ps = this.renderer.properties.get(m.material).programs;
+    if (m.visible) { L.shift(); return; }
+    if (!ps || !ps.size) return;
+    for (const p of ps.values()) if (p.isReady && !p.isReady()) return;
+    L.shift();
+    if (m.isInstancedMesh) { m.setMatrixAt(0, (this.warmM || (this.warmM = new THREE.Matrix4())).makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true; m.count = 1; } else m.scale.setScalar(0);
+    m.visible = true;
+    this.warmNow = m;
   }
   // One worker's contact shadow into the shared instanced mesh (built from the first worker's blob, which shares its
   // geometry and material with every crew blob in axo3d.js). The worker's own blob mesh is hidden; its pose (the
@@ -3634,7 +3684,7 @@ export class Scene3D {
     const it = this.ovItems[this.ovN] || (this.ovItems[this.ovN] = {});
     this.ovN++;
     it.el = el; it.x = x; it.y = y; it.w = w * s; it.h = h * s; it.s = s; it.pri = pri; it.offs = offs;
-    it.force = false; it.instant = false; it.quick = false; it.nub = false; it.dot = null; it.lead = null; it.B = null; it.b = null; it.color = ''; it.emph = false; it.alpha = 1;
+    it.force = false; it.instant = false; it.quick = false; it.nub = false; it.dot = null; it.lead = null; it.B = null; it.b = null; it.color = ''; it.emph = false; it.alpha = 1; it.own = null; it.spots = false;
     if (extra) Object.assign(it, extra);
     return it;
   }
@@ -3645,30 +3695,33 @@ export class Scene3D {
     // the HUD drawn over the canvas (building chips, view tools, live feed, perf readout) is placed first: chips
     // give way to it (or hide) instead of sliding under it
     for (const r of this.hudRects()) placed.push(r);
+    // polish round 7: every drawn head comes next, before any chip, so no pill, label or bubble of any priority ever
+    // sits on one. Each head carries its owner's id (r.own): that worker's own name pill may touch its own hat
+    if (this.overlayOn) for (const r of this.ovBodies || []) placed.push(r);
+    const solid = placed.length;
     const cw = this.cw, ch = this.ch, gone = this.ovGone || (this.ovGone = []);
     gone.length = 0;
-    const hit = (x0, y0, x1, y1, pad) => {
-      for (let i = 0; i < placed.length; i++) { const p = placed[i]; if (x0 < p[2] + pad && x1 > p[0] - pad && y0 < p[3] + pad && y1 > p[1] - pad) return true; }
+    let own = null;
+    const hit = (x0, y0, x1, y1, pad, n = placed.length) => {
+      for (let i = 0; i < n; i++) { const p = placed[i], q = p.own ? 0 : pad; if (x0 < p[2] + q && x1 > p[0] - q && y0 < p[3] + q && y1 > p[1] - q && !(own && p.own === own)) return true; }
       return false;
     };
     let nl = 0;
     const now = performance.now() / 1000;
-    // polish round 4 (WS2): once the standing crew's name pills are down, every drawn head on screen is taken too, so
-    // room labels, bubbles and walkers' pills step aside instead of covering a face (a pill over a label that hides
-    // its body read as a pill with no body)
-    let bodies = !this.ovBodies || !this.ovBodies.length;
     for (const it of items) {
-      if (!bodies && it.pri < TAG_PRI - 1000) { bodies = true; for (const r of this.ovBodies) placed.push(r); }
       const el = it.el;
+      own = it.own;
       // a chip already on screen keeps its place on a hair less room: no flicker at the edges
       const pad = el.lshown ? 1 : 4;
       const offs = it.offs;
       let oi = -1;
       if (it.force) {
         // polish round 3: a forced chip (the selected worker's bubble) still steps aside for anything placed before it
-        // (room labels) when one of its nudges is free; only with none free does it take its home spot
-        oi = 0;
-        for (let i = 0; i < offs.length; i++) { const x0 = it.x + offs[i][0], y0 = it.y + offs[i][1]; if (!hit(x0, y0, x0 + it.w, y0 + it.h, 2)) { oi = i; break; } }
+        // (room labels) when one of its nudges is free; with none free it takes one that is at least clear of every head
+        // and the HUD (polish round 7), and waits like any chip when there is none
+        for (const n of [placed.length, solid]) {
+          for (let i = 0; i < offs.length && oi < 0; i++) { const x0 = it.x + offs[i][0], y0 = it.y + offs[i][1]; if (!hit(x0, y0, x0 + it.w, y0 + it.h, 2, n)) oi = i; }
+        }
       } else {
         // keep last frame's nudge while it still fits and the home spot is still taken: chips do not hop about
         const prev = el.loff;
@@ -3682,7 +3735,18 @@ export class Scene3D {
           if (it.B && it.lead && offs[i][1] < 0) { const lx = Math.max(x0 + 6, Math.min(x0 + it.w - 6, it.lead[0])); if (it.lead[1] - (y0 + it.h) > 2 && hit(lx - 1, y0 + it.h, lx + 1, it.lead[1], 0)) return false; }
           return true;
         };
-        if (el.loffs === offs && prev > 0 && fits(prev) && !fits(0)) oi = prev;
+        if (it.spots) {
+          // a room label (polish round 7): any of its room's own places (labelSpots), away from where people are about to
+          // walk (ovSoft); it stays put while it can and goes home once that has been clear for HOME_BACK s
+          // how often people walked it off each place lately (halves every SPOT_COOL s): it learns the busy ones, so it
+          // settles in a quiet place instead of hopping between two busy ones
+          const hot = el.hot || (el.hot = []), heat = (i) => (hot[i] ? hot[i][0] * 0.5 ** ((now - hot[i][1]) / SPOT_COOL) : 0);
+          if (el.lmode === 'full' && prev >= 0 && !fits(prev)) hot[prev] = [heat(prev) + 1, now];
+          const soft = (i) => { const x0 = it.x + offs[i][0], y0 = it.y + offs[i][1]; let n = 0; for (const p of this.ovSoft) if (x0 < p[2] && x0 + it.w > p[0] && y0 < p[3] && y0 + it.h > p[1]) n++; return n + heat(i); };
+          if (!fits(0) || soft(0) > 0.5) el.homeT = now;
+          oi = pickSpot(offs.length, fits, soft, el.lmode === 'full' ? prev : -1, now - (el.homeT ?? -1e9));
+          if (oi >= 0 && el.lmode === 'full' && oi !== prev && !REDUCED_MOTION) el.enterT = now - ENTER_S * 0.4; // a hop: a short pop, never an empty frame
+        } else if (el.loffs === offs && prev > 0 && fits(prev) && !fits(0)) oi = prev;
         else for (let i = 0; i < offs.length; i++) if (fits(i)) { oi = i; break; }
       }
       // hysteresis: a chip that has to give way goes at once (no overlap, ever), but one that was not shown in full
@@ -3744,16 +3808,21 @@ export class Scene3D {
         setTf(el, it.dot[0], it.dot[1] + dOff, 1);
         setOp(el, it.alpha);
       } else {
+        // polish round 7: a chip on its way out keeps to its place over the head while it fades; frozen where it last
+        // stood, it hung in the air a body's width away after a camera jump at a low frame rate
+        if (was === 'full' || (el.lop === '0' && el.style.visibility !== 'hidden')) { setTf(el, it.x, it.y, it.s); const r = el.lrect; if (r) { r[0] = it.x; r[1] = it.y; r[2] = it.x + it.w; r[3] = it.y + it.h; } }
         setOp(el, 0);
       }
     }
+    own = null;
     for (let i = nl; i < this.leads.length; i++) if (this.leads[i].style.opacity !== '0') this.leads[i].style.opacity = '0';
     // a chip that gave way to one now on its place goes at once: a fading ghost under a new label reads as a smudge
     for (const el of gone) FADING.add(el);
     for (const el of FADING) {
       const r = el.lrect;
       if (el.lop !== '0' || el.style.visibility === 'hidden' || !el.isConnected) { FADING.delete(el); continue; }
-      if (!r || !hit(r[0], r[1], r[2], r[3], 0)) continue;
+      // while the camera moves nothing fades in place: the floor slides away under it (polish round 7)
+      if (!this.camMoving && (!r || !hit(r[0], r[1], r[2], r[3], 0))) continue;
       el.snapped = true; el.style.transition = 'none'; el.style.visibility = 'hidden';
       FADING.delete(el);
     }
@@ -3908,11 +3977,12 @@ export class Scene3D {
     // the floor's own labels wait until its lid is most of the way off (and go first when it closes)
     // polish round 3: and all of them (crew chips too) go the moment the camera heads out to the block
     if (!this.floor.visible || this.lift[this.shown] < 0.6 || this.blockView) {
+      this.overlayOn = false;
       if (!this.overlayOff) { this.overlayOff = true; this.hideFloorOverlay(); }
       this.layoutOverlay();
       return;
     }
-    this.overlayOff = false;
+    this.overlayOff = false; this.overlayOn = true;
     const t = this.time;
     const tagScale = Math.max(0.86, Math.min(1.1, 11 / dist)) * up;
     const bs = tagScale; // bubbles (11 px) read a size under the room labels (12 px) at every zoom
@@ -3941,7 +4011,8 @@ export class Scene3D {
       // the tighter fit crops the outer rooms' far walls: a label whose anchor is on the panel slides in from the edge
       // (its chip grows with the count badge) instead of being dropped for running off it
       const lx = p[0] >= 0 && p[0] <= this.cw ? Math.max(6, Math.min(this.cw - w * tagScale - 6, p[0] - (w * tagScale) / 2)) : p[0] - (w * tagScale) / 2;
-      const lit = this.ovItem(L.el, Math.round(lx), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 1.06e7 : 1e7) + n, OFF_LABEL, { lead: [p[0], p[1]], quick: true });
+      const lit = this.ovItem(L.el, Math.round(lx), Math.round(p[1] - h * tagScale), w, h, tagScale, (open ? 1.06e7 : 1e7) + n, OFF_LABEL, { instant: true, spots: true });
+      lit.offs = this.labelSpots(key, r, L, lit);
       if (key === 'lobby') { this.lobbyIt = lit; this.lobbyP = p; }
     }
     // the Foreman: his bubble always shows; his name plate fades while someone stands at the inbox in front of the
@@ -3988,8 +4059,9 @@ export class Scene3D {
           LI.w = lw * LI.s; LI.h = lh * LI.s;
           LI.x = Math.round(lp[0] >= 0 && lp[0] <= this.cw ? Math.max(6, Math.min(this.cw - LI.w - 6, lp[0] - LI.w / 2)) : lp[0] - LI.w / 2);
           LI.pri = TAG_PRI + 60; // she is always there: the shared pill goes down before the crew's pills
+          LI.offs = this.labelSpots('lobby', ROOMS.lobby, LL, LI);
           setOp(this.deskTag, 0); this.deskTag.lmode = 'none'; this.deskTag.lshown = false;
-        } else this.ovItem(this.deskTag, tx, ty, w, h, tagScale, TAG_PRI + 50, OFF_TAG, { quick: true }); // over a standing pill: she is always there
+        } else this.ovItem(this.deskTag, tx, ty, w, h, tagScale, TAG_PRI + 50, OFF_TAG, { quick: true, own: 'secretary' }); // over a standing pill: she is always there
         dh = [dp[0], dp[1] - h * tagScale + TAG_SINK];
       } else this.ovItem(this.deskTag, Math.round(dp[0] - (w * tagScale) / 2), Math.round(dp[1]), w, h, tagScale, 3.5e6, OFF_DOWN, { lead: [dp[0], dp[1]] });
     } else setOp(this.deskTag, 0);
@@ -4007,15 +4079,12 @@ export class Scene3D {
     const crowds = this.crowdRooms();
     const tagQ = this.tagQ || (this.tagQ = []);
     tagQ.length = 0;
-    const bodies = this.ovBodies || (this.ovBodies = []);
-    bodies.length = 0;
-    // the Secretary's face is a taken place too (merge with polish round 4): the room label on the wall south of the
-    // Lobby steps aside instead of covering her
-    const dP = this.deskParts;
-    if (dP && dP.root.visible) {
-      const dTop = this.headTop(dP), dc = this.headCentre(dP);
-      if (dTop && dc && dTop[1] >= 0) { const hr = Math.max(5, (dc[1] - dTop[1]) * 0.75); bodies.push([dc[0] - hr, dc[1] - hr * 0.35, dc[0] + hr, dc[1] + hr * 0.7]); }
-    }
+    (this.ovBodies || (this.ovBodies = [])).length = 0;
+    const soft = this.ovSoft || (this.ovSoft = []);
+    soft.length = 0;
+    // the Secretary's and the Foreman's heads are taken places like the crew's (polish round 7: the Foreman's too)
+    this.takeHead(this.deskParts, 'secretary');
+    this.takeHead(this.foremanParts, 'foreman');
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
@@ -4031,15 +4100,15 @@ export class Scene3D {
       // polish round 4 (WS2): nor does a worker fading out at the time clock (a pill over a ghost)
       const show = live && !tagGone(w) && !(v.occ > OCC_HIDE);
       const feet = show && this.proj(X(w.x), 0, Z(w.y));
+      // its head is a taken place as long as it is drawn, also while it fades out at the time clock without a pill
+      const box = live && !(v.occ > OCC_HIDE) && !(w.cur && w.cur.kind === 'exit' && w.alpha < 0.3) ? this.takeHead(v.parts, w.id) : null;
       // polish round 4 (WS2): the name pill rides on the drawn head (the animated model's head-top, this frame), not
       // on the sim point under the feet, so it never drifts off its body
       const top = show && this.headTop(v.parts);
       // a worker whose head is above the panel's top edge (a close zoom) gets no chip: it would float under a body cut off
       if (!feet || !top || top[1] < 0) { v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; continue; }
       let head = top;
-      const hc = this.headCentre(v.parts);
-      // the face (eyes to chin) is a taken place for the chips placed after the standing crew's pills
-      if (hc) { const hr = Math.max(5, (hc[1] - top[1]) * 0.75); bodies.push([hc[0] - hr, hc[1] - hr * 0.35, hc[0] + hr, hc[1] + hr * 0.7]); }
+      if (box && w.walk) this.softWalk(w, box, feet);
       const sel = w.id === this.selected || w.id === this.hover;
       if (v.tag.style.display) v.tag.style.display = '';
       if (v.tag.classList.contains('sel') !== sel) v.tag.classList.toggle('sel', sel);
@@ -4279,6 +4348,59 @@ export class Scene3D {
     const e = P.head.matrixWorld.elements;
     return this.projWorld(e[12], e[13], e[14]);
   }
+  // A drawn head as a taken place for the overlay (polish round 7): hat brim to chin and cheek to cheek, in overlay px,
+  // tagged with whose it is. Pooled, so a frame makes no garbage.
+  takeHead(P, own) {
+    if (!P || !P.root.visible) return null;
+    const top = this.headTop(P), c = top && this.headCentre(P);
+    if (!c || top[1] < 0) return null;
+    const pool = this.headPool || (this.headPool = []), n = this.ovBodies.length, r = pool[n] || (pool[n] = [0, 0, 0, 0]);
+    const h = Math.max(6, c[1] - top[1]);
+    r[0] = c[0] - h * HEAD_BOX[0]; r[1] = c[1] - h * HEAD_BOX[1]; r[2] = c[0] + h * HEAD_BOX[0]; r[3] = c[1] + h * HEAD_BOX[2]; r.own = own;
+    this.ovBodies.push(r);
+    return r;
+  }
+  // Where a walker's head will be over the next moments (its planned walk is exact, sim.js advanceWalk): places a room
+  // label avoids when it picks a spot, so it does not settle in someone's way and hop again.
+  softWalk(w, box, feet) {
+    const wk = w.walk;
+    if (!wk.xs || !(wk.n > 0)) return;
+    const j = Math.max(0, (this.time - wk.t0) / WALK_TICK);
+    for (const a of SOFT_AHEAD) {
+      const i = Math.round(j + a / WALK_TICK);
+      if (i > wk.n) break;
+      const p = this.proj(X(wk.xs[i]), 0, Z(wk.ys[i]));
+      if (p) { const dx = p[0] - feet[0], dy = p[1] - feet[1]; this.ovSoft.push([box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy]); }
+    }
+  }
+  // The places a room's label may take (polish round 7), as offsets from its home in the middle of the back wall: along
+  // the back wall, like a plate on the front wall, and for the outer rooms off the building's edge, where nobody walks.
+  // The order never changes, so a label keeps its index from frame to frame.
+  labelSpots(key, r, L, it) {
+    const o = L.spots || (L.spots = []);
+    let n = 0;
+    const put = (x, y, z, ax, ay) => {
+      const p = this.proj(X(x), y, Z(z)), e = o[n] || (o[n] = [0, 0]);
+      n++;
+      // ax, ay: the share of the chip left of and above the point
+      e[0] = p ? Math.round(p[0] - it.w * ax) - it.x : 1e5; e[1] = p ? Math.round(p[1] - it.h * ay) - it.y : 1e5;
+    };
+    const e0 = o[n] || (o[n] = [0, 0]);
+    n++; e0[0] = e0[1] = 0;
+    const top = WALL_H + 0.16, face = key === 'pods' ? POD_CURB : WALL_H * 0.55, back = r.y + 4, front = r.y + r.h - 4;
+    const north = r.y < 100, south = r.y + r.h > H - 100, west = r.x < 100, east = r.x + r.w > W - 100;
+    const home = labelX(key, r);
+    for (const k of [0.36, 0.64]) put(r.x + r.w * k, top, back, 0.5, 1);
+    if (north) for (const k of [0.5, 0.3, 0.7]) put(r.x + r.w * k, top, back, 0.5, 2);
+    if (south) for (const k of [0.5, 0.3, 0.7]) put(r.x + r.w * k, 0, front + 34, 0.5, 0);
+    for (const k of [0.22, 0.78]) put(r.x + r.w * k, top, back, 0.5, 1);
+    for (const k of [0.5, 0.3, 0.7]) put(r.x + r.w * k, face, front, 0.5, 0.5);
+    if (west) put(r.x - 24, top, r.y + r.h * 0.4, 1, 0.5);
+    if (east) put(r.x + r.w + 24, top, r.y + r.h * 0.6, 0, 0.5);
+    put(home, top, back, 0.5, 2);
+    for (const k of [0.25, 0.5, 0.75]) put(r.x + r.w * k, 0, r.y + r.h * 0.72, 0.5, 0.5);
+    return o;
+  }
   // Acceptance numbers for the name pills (polish round 4, WS2): every pill on screen with its centre's offset from its
   // worker's head-top and head centre (px), the head's hidden share, and whether a drawn body stands under it.
   pillProbe() {
@@ -4437,7 +4559,7 @@ export class Scene3D {
       // A pill on a worker standing still outranks the room labels (TAG_PRI): a label sits on the back wall top, right
       // where the heads of the crew along that wall come up, and it has room to step aside (OFF_LABEL); the pill has
       // nowhere else to go. Walkers' pills give way to the labels and the faces, and beat the speech bubbles.
-      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? TAG_PRI + 1e5 : (t.w.state === 'walk' || (t.w.path && t.w.path.length) ? 6e6 : TAG_PRI) + (t.v.bShown ? 1 : 0), OFF_TAG, { alpha: t.alpha, quick: true });
+      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? TAG_PRI + 1e5 : (t.w.state === 'walk' || (t.w.path && t.w.path.length) ? 6e6 : TAG_PRI) + (t.v.bShown ? 1 : 0), OFF_TAG, { alpha: t.alpha, quick: true, own: t.w.id });
     }
   }
 
@@ -4481,6 +4603,23 @@ function deskMerge(a, b, closeIn, was) {
   const gx = Math.max(0, a[0] - b[2], b[0] - a[2]), gy = Math.max(0, a[1] - b[3], b[1] - a[3]);
   return Math.max(gx, gy) <= DESK_MERGE_PX + (was ? 14 : 0);
 }
+// Polish round 7: which of its n places a room label takes. cur: the one it is on (-1: none). It stays there while
+// that fits, except that it goes home (0) once home has been clear for HOME_BACK s. Otherwise the first place that fits
+// wins, where each walker about to pass (soft) counts as SPOT_BUSY places further down the list; -1: nowhere.
+function pickSpot(n, fits, soft, cur, homeFor) {
+  if (cur > 0 && homeFor >= HOME_BACK) return 0;
+  if (cur >= 0 && cur < n && fits(cur)) return cur;
+  let best = -1, cost = Infinity;
+  for (let i = 0; i < n && i < cost; i++) {
+    if (!fits(i)) continue;
+    const c = i + soft(i) * SPOT_BUSY;
+    if (c < cost) { cost = c; best = i; }
+  }
+  return best;
+}
+const HOME_BACK = 6, SPOT_BUSY = 6, SPOT_COOL = 15;
+const HEAD_BOX = [0.85, 0.72, 0.62]; // takeHead(): half width, above and below the head's centre, x the height from there to the hat's top
+const WALK_TICK = 0.01, SOFT_AHEAD = [0.25, 0.5, 0.75, 1, 1.3, 1.6, 2, 2.5, 3, 3.5, 4]; // sim.js TICK; the moments (s) softWalk() looks ahead
 const FIT_FOOT = 56; // px kept free at the bottom of the floor fit for the HUD (fit())
 const DESK_MERGE_PX = 28, DESK_SPLIT_R = 0.75; // merge distance (px) and the zoom (x the fitted distance) that splits them
 
@@ -4493,10 +4632,7 @@ const TAG_SINK = 3, TAG_NUDGE = 6, TAG_PRI = 1.1e7;
 const FACE_LAYER = 30, FACE_MAX = 40; // faceInstances(): the layer the per-worker eye and ink meshes move to, instances per draw
 const HEAD_TOP = 0.24; // head-group units from the head's centre to the top of a hat (the crown is 0.15, a hard hat adds the rest)
 const OFF_TAG = [[0, 0], [0, -TAG_NUDGE], [-TAG_NUDGE, 0], [TAG_NUDGE, 0], [-TAG_NUDGE, -4], [TAG_NUDGE, -4]];
-const OFF_LABEL = [[0, 0], [-22, 0], [22, 0], [-44, 0], [44, 0], [0, -8], [-66, 0], [66, 0], [0, -16], [-30, -16], [30, -16], [-90, 0], [90, 0], [0, 8],
-  // polish round 4 (WS2): the standing crew's pills outrank the labels now, so a label also may rise over the corridor
-  // behind its back wall rather than drop out
-  [0, -26], [-40, -26], [40, -26], [0, -36], [-70, -26], [70, -26], [0, -46]];
+const OFF_LABEL = [[0, 0]]; // a room label's other places come from labelSpots()
 // a merged bubble sits over a crowd, often right on the room's label: it may climb a little higher
 const OFF_MERGED = [...OFF_UP, [0, -24], [-30, -24], [30, -24], [0, -32], [0, -40], [-40, -40], [40, -40], [0, -48]];
 const OFF_SHELL = [[0, 0], [0, -8], [0, -16], [-30, 0], [30, 0]];

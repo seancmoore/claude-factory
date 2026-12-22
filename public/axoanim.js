@@ -722,6 +722,9 @@ export function deskTurn(h) {
   DESK_OUT[1] = s * Math.min(DESK_TURN_HEAD, Math.max(0, a - chest - 0.2));
   return DESK_OUT;
 }
+// How far (rad) the Secretary's chin comes up while she is turned to the floor: the camera looks down on her desk, and at
+// 0.08 her eyes sat at the very bottom of her head (polish round 7).
+const DESK_CHIN = 0.22;
 export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0) {
   dt = clamp(dt, 0, 0.05);
   A._dt = dt;
@@ -761,7 +764,7 @@ export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0
     Q.headY *= 1 - 0.7 * gh;
     Q.yaw += tc * gc;
     Q.headY += th * gh;
-    Q.headX -= 0.08 * gc;
+    Q.headX -= DESK_CHIN * gc;
   }
   // the task card: she turns toward the worker and holds it out in her right hand, then settles back (the phone wins)
   const r = phone > 0.3 ? 0 : cardReach(card, t);

@@ -693,7 +693,9 @@ const HATS = {
   // floor scale and in portraits (separate blades read as stitches). Built in head space, on the head's own surface,
   // never scaled with the floor hats; on the floor it is FLOOR_HAT.tiara x taller with bigger pearls.
   tiara: (G) => {
-    const silver = '#f3f5fb', deep = '#aab2ca', pitch = 0.98, fl = LOD === 'floor', hk = fl ? FLOOR_HAT.tiara : 1;
+    // on the floor it is part of the matte cloth draw, where plain silver lit by the night lamps turned grey on her pale
+    // blue head: its vertex colours go past white there (linear rgb; polish round 7)
+    const fl = LOD === 'floor', silver = fl ? [2.1, 2.15, 2.4] : '#f3f5fb', deep = fl ? [1.1, 1.16, 1.5] : '#aab2ca', pitch = fl ? 0.88 : 0.98, hk = fl ? FLOOR_HAT.tiara : 1;
     const at = (a, off = 0.004) => surfAt(headF, HC, dirYP(a, pitch), off);
     const up = (s) => s.n.clone().multiplyScalar(0.2).add(V(0, 0.9, 0)).normalize();
     const PEAKS = [[0, 0.074, 0.12], [-0.44, 0.046, 0.1], [0.44, 0.046, 0.1], [-0.82, 0.018, 0.08], [0.82, 0.018, 0.08]];

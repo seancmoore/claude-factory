@@ -186,7 +186,11 @@ const GradeShader = {
       c = sRGBTransferOETF(c);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       c.rgb = mix(vec3(l), c.rgb, uSat);
-      c.rgb = clamp((c.rgb - uPivot) * uContrast + uPivot, 0.0, 1.0);
+      // contrast about the pivot; under it a power curve with the same slope there, which eases into black instead of
+      // cutting to it (polish round 7: the straight line sent everything under 0.12 to zero one channel at a time, so the
+      // night streets and pavements all ended as the same near-black navy)
+      vec3 hi = (c.rgb - uPivot) * uContrast + uPivot, lo = uPivot * pow(max(c.rgb, vec3(0.0)) / uPivot, vec3(uContrast));
+      c.rgb = clamp(mix(lo, hi, step(vec3(uPivot), c.rgb)), 0.0, 1.0);
       l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       // lift the darks toward dusk indigo (never toward grey), warm the lit parts
       float sh = 1.0 - smoothstep(0.0, 0.42, l);
