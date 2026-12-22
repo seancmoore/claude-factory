@@ -181,7 +181,7 @@ const THEMES = {
     post: { bloom: [0.4, 0.45, 1.0], lift: 0.28, warm: 0.55, ao: 1.0, sat: 1.12, contrast: 1.38, pivot: 0.45, vignette: 0.15 },
     // polish round 2 integration: the block view eases toward a softer blue-hour grade (the crisp floor grade left
     // the postcard under its 35 to 45 night level); blended by the block tilt-shift amount in updateTilt()
-    blockPost: { lift: 0.28, contrast: 1.32 }, // polish round 7: 44 mean (target 35 to 45); the soft toe and the brighter town carry the streets now (round 6: 0.4 / 1.08)
+    blockPost: { lift: 0.28, contrast: 1.32, exposure: 0.75 }, // polish round 7: 45 mean on the 3D panel in rush hour (target 35 to 45), for the brighter town (round 6: 0.4 / 1.08 / 1)
   },
   day: {
     fog: '#aebfd2', ground: '#c8bfae', base: '#d6ccba', aisle: '#e4dccc', floorGlow: '#000000', edgeLine: '#fffaf0', edgeA: 0.1, line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
@@ -3113,6 +3113,9 @@ export class Scene3D {
     this.zoomNear = this.blockView ? 1 : near;
     const fwant = !this.blockView && this.post && TIERS[this.quality].floorTilt && !this.floorTiltOff && this.shown === this.focus && this.lift[this.shown] > 0.6 ? FLOOR_TILT * near : 0;
     this.floorTilt = fwant > fcur ? Math.min(fwant, fcur + (rawDt / 0.8) * FLOOR_TILT) : Math.max(fwant, fcur - rawDt / 0.35);
+    // the block view's own exposure (a share of the theme's); without post tiltAmt eases to 0, so it lets go by itself
+    const TH = THEMES[this.themeName];
+    if (TH) this.renderer.toneMappingExposure = TH.exposure * (1 + (((TH.blockPost && TH.blockPost.exposure) || 1) - 1) * this.tiltAmt);
     if (!this.post) return;
     const block = this.tiltAmt >= this.floorTilt;
     const amt = block ? this.tiltAmt : this.floorTilt;

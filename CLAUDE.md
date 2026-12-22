@@ -1412,7 +1412,8 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
   size zero when its program is ready (Direct3D builds the shader at the first draw).
 - Floor shadow frame: the near town never casts into it (its shadows were cut into dark shards by the edge of the shadow box).
 - Night: post.js eases into black under the pivot (a power curve, not a cut). Street light comes from ONE place per view: `STREET_LIFT` and
-  `KERB_LIFT` (city.js) in the floor view, `blockPost` in the block view. Do not also raise `THEMES.night.post.lift`.
+  `KERB_LIFT` (city.js) in the floor view, `blockPost` (lift, contrast, exposure) in the block view. Do not also raise `THEMES.night.post.lift`. Measure the night level on the 3D
+  panel only: the whole page averages about 10 lower.
 - Outside: painted day sky, the town on every heading, ground that dissolves into the painted horizon colour, `cullBlock()`.
 - One count rule: `census()`, `tallyCrew()` and `crewPhase()` (sim.js) feed every number about people. Never count workers anywhere else.
 - A waiting shift says "Finished" and when it closes itself. Idle close (`armIdle()`) waits while a background worker is open and the shift still
