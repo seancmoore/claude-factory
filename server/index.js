@@ -114,6 +114,10 @@ for (const j of jobs) if (j.status === 'running' || j.status === 'waiting') j.st
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 30, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
 config.staff = staffLib.normalizeStaff(config.staff); // the Foreman's and the Secretary's names and looks (Staff tab)
+// One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
+const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !/^-/.test(String(m)) ? String(m) : '');
+config.crewModel = cleanModel(config.crewModel);
+const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard, crewModel: config.crewModel });
 let crew = crewLib.loadCrew(CREW);
 if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
@@ -468,6 +472,7 @@ function defaultModel() {
 // `extra` is for the server's own callers (auto-resume): { title, resumedFromJob }.
 function runReal(body, extra = {}) {
   const meta = newMeta(body, false);
+  if (config.crewModel) meta.model = config.crewModel;
   if (extra.title) meta.title = String(extra.title).slice(0, 90);
   if (extra.resumedFromJob) meta.resumedFromJob = extra.resumedFromJob;
   if (extra.resumeAttempt) meta.resumeAttempt = extra.resumeAttempt;
@@ -501,6 +506,9 @@ function runReal(body, extra = {}) {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
+  // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
+  // and a model the Foreman asks for on a hire.
+  if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
 
   const proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN });
   run.proc = proc;
@@ -846,7 +854,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/state' && req.method === 'GET') {
       return send(res, 200, {
         ...publicState(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
-        settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard },
+        settings: publicSettings(),
         staff: config.staff, staffDefaults: staffLib.STAFF_DEFAULTS,
         options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, staffHats: staffLib.STAFF_HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
         platform: process.platform,
@@ -954,10 +962,11 @@ const server = http.createServer(async (req, res) => {
         if (body.idleMinutes != null) config.idleMinutes = Math.max(0, Math.min(1440, Number(body.idleMinutes) || 0));
         if (body.autoResume != null) config.autoResume = !!body.autoResume;
         if (body.guard != null) config.guard = guardLib.normalizeGuard(body.guard);
+        if (body.crewModel != null) config.crewModel = cleanModel(body.crewModel);
         saveConfig();
         // Re-arm the idle close of shifts that are already waiting, so the new setting applies to them too.
         if (body.idleMinutes != null) for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing && !r.ended) armIdle(r);
-        return send(res, 200, { settings: { idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard } });
+        return send(res, 200, { settings: publicSettings() });
       }
       // Rename or restyle the built-in staff: { foreman?: { name?, morph?, hat? } | null, secretary?: ... }
       // (null = back to the default). Their instructions cannot be changed; any other field is refused (400).

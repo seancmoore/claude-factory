@@ -429,7 +429,13 @@ export function animateWorker(P, A, w, t, dt, k = 1, simNow = null) {
   // breathing, about 0.3 Hz, whenever the feet are still
   if (!walking) { const br = 0.5 + 0.5 * Math.sin(u * TAU * 0.3); Q.sy *= 1 + br * 0.015; Q.sxz *= 1 - br * 0.004; }
 
-  // The Secretary's task card just landed in their hand (scene sets A.cardAt): a quick nod and a smile
+  // The Secretary's task card just landed in their hand (scene sets A.cardAt): they hold it up at chest height, over the
+  // counter's ledge where the floor camera sees it, for most of a second, then lower it as they walk off; a quick nod
+  // and a smile
+  if (carry === 'card') {
+    const c = t - A.cardAt, e = smooth(0, 0.2, c) * (1 - smooth(0.75, CARD_HOLD, c)), R = A.arm[1];
+    R[0] = lerp(R[0], -1.5, e); R[1] = lerp(R[1], 0.2, e); R[2] = lerp(R[2], 0.9, e);
+  }
   if (A.cardAt != null) {
     const c = t - A.cardAt;
     if (c >= 0 && c < 0.9) { const e = Math.sin((c / 0.9) * Math.PI); Q.headX += 0.16 * e; Q.headZ += 0.05 * e; face = 'happy'; }
@@ -672,7 +678,7 @@ function phonePose(A, k, u, face) {
 }
 
 // ---------- The Secretary, the front desk ----------
-// d: sim.frontDesk ({ work, typingUntil, bubble, call }); t is sim time. She types while she works as a danielle
+// d: sim.frontDesk ({ work, typingUntil, bubble, call }); t is sim time. She types while she works as a secretary
 // subagent (or just had a tool), otherwise idles behind the counter: breathing, weight shifts, look-arounds and blinks
 // from her own clock (never Math.random), and a friendly smile now and then.
 // Polish round 5 (WS1): greet the floor. Idle (no call, no typing, no hire walking in from the street), her chest
@@ -765,8 +771,10 @@ export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0
     while (y < -Math.PI) y += TAU;
     y = clamp(y, -1.2, 1.2);
     const R = A.arm[1];
-    R[0] = lerp(R[0], -1.5, r); R[1] = lerp(R[1], 0.15, r); R[2] = lerp(R[2], 0.6, r);
-    Q.yaw += y * 0.35 * r; Q.headY = lerp(Q.headY, Q.headY * 0.7 + y * 0.2, r); // polish round 6: a look, not a full turn away Q.headX = lerp(Q.headX, 0.04, r);
+    // the arm comes up and out over the counter's ledge, so the card is held above it toward the worker
+    R[0] = lerp(R[0], -1.8, r); R[1] = lerp(R[1], 0.15, r); R[2] = lerp(R[2], 0.5, r);
+    Q.yaw += y * 0.35 * r; Q.headY = lerp(Q.headY, Q.headY * 0.7 + y * 0.2, r); // polish round 6: a look, not a full turn away
+    Q.headX = lerp(Q.headX, 0.04, r);
     Q.pitch += 0.05 * r; Q.roll -= 0.03 * r;
     face = 'happy';
   }
@@ -789,10 +797,33 @@ export function cardReach(card, now) {
   if (c < -CARD_LEAD || c > 0.6) return 0;
   return smooth(-CARD_LEAD, -CARD_LEAD * 0.4, c) * (1 - smooth(0.1, 0.6, c));
 }
-// What a worker holds: the card for CARD_HOLD seconds after it is handed over (cardAt, sim seconds), unless they
-// already carry something real (a report, a tool prop); the hiring ticket gives way to it.
+// The card's hop over the counter: it leaves her hand CARD_FLY seconds before the hand-off and lands in the worker's at
+// it. Any hand held out is hidden under these wide heads from the floor camera, so the card itself rises above them and
+// grows on the way. Returns null, or { k: 0..1 along the way, h: height in m, s: scale, tilt }. Pure.
+export const CARD_FLY = 0.55;
+export function cardFlight(card, now) {
+  if (!card) return null;
+  const u = (now - card.at) / CARD_FLY + 1;
+  if (!(u >= 0 && u < 1)) return null;
+  const up = Math.sin(u * Math.PI);
+  return { k: smooth(0, 1, u), h: 0.42 + 0.62 * up, s: 1 + 1.1 * up, tilt: 0.22 * Math.sin(u * TAU) };
+}
+// The card the Secretary is busy with at time t (cards: sim.frontDesk.cards): the earliest one still in her hand (t before
+// its hand-off, within CARD_LEAD of it), else the one she handed over most recently (up to 0.6 s ago, her arm coming
+// back). So a second worker arriving right behind the first gets their own hand-off. Pure.
+export function deskCard(cards, t) {
+  let ahead = null, past = null;
+  for (const c of cards) {
+    if (t < c.at) { if (t >= c.at - CARD_LEAD && (!ahead || c.at < ahead.at)) ahead = c; }
+    else if (t <= c.at + 0.6 && (!past || c.at > past.at)) past = c;
+  }
+  return ahead || past;
+}
+// What a worker holds: the card for CARD_HOLD seconds after it is handed over (cardAt, sim seconds). It shows over the
+// hiring ticket and over a tool prop (a worker whose tool is already waiting heads straight off with it), and gives
+// way only to the report parcel ('package').
 export function cardCarry(carry, cardAt, now) {
-  if (cardAt == null || (carry && carry !== 'ticket')) return carry;
+  if (cardAt == null || carry === 'package') return carry;
   const c = now - cardAt;
   return c >= 0 && c < CARD_HOLD ? 'card' : carry;
 }
@@ -876,6 +907,8 @@ export const CLIPS = {
   'dn-typing': { label: 'Secretary typing', desk: 'typing' },
   'dn-phone': { label: 'Secretary on the phone', desk: 'idle', phone: true, len: 3.4 },
   'dn-card': { label: 'Secretary hands a card', desk: 'idle', card: true, len: 3 },
+  // the other side of dn-card: the worker takes it at the same moment (1.2 s), holds it up, lowers it and walks off
+  'dn-take': { label: 'Worker takes the card', len: 3.4 },
 };
 const CARRY_FOR = { archive: 'book', workbench: 'wrench', engine: 'laptop', antenna: 'radio', planning: 'clipboard', switchboard: 'plug' };
 
@@ -892,10 +925,12 @@ export function clipWorker(name, t, w) {
   if (name === 'walk' || name === 'carry') speed = 235;
   if (name === 'hurry') speed = 235 * 2.8;
   if (name === 'startstop') speed = tt > 0.6 && tt < 1.8 ? 235 : 0;
+  if (name === 'dn-take') speed = tt > 2.3 ? 235 : 0;
   if (speed) { w.path.length = 1; w.path[0] = 1; }
   if (name === 'carry') { w.carry = 'package'; w.cur = { kind: 'deliver', t: 0 }; }
   if (C.station) { w.state = 'work'; w.cur = { kind: 'tool', station: C.station, result: null }; w.carry = CARRY_FOR[C.station] || null; }
   if (name === 'desk') w.spot = { room: 'pods', desk: 0 };
+  if (name === 'dn-take') w.carry = 'ticket';
   if (name === 'think') { w.state = 'think'; w.cur = { kind: 'think' }; }
   if (name === 'rest') { w.state = 'break'; w.cur = { kind: 'break' }; w.carry = 'cup'; }
   if (name === 'error') { w.state = 'work'; w.cur = w._errAct || (w._errAct = { kind: 'tool', station: 'engine', result: null }); w.carry = 'laptop'; w.cur.result = tt > 0.6 ? 'error' : null; if (tt < 0.05) w._errAct = null; }
@@ -947,8 +982,11 @@ export function clipPlayer(P, name, id = 'lab') {
         return;
       }
       clipWorker(name, s, w);
+      // dn-take: the card lands at the same 1.2 s as dn-card's hand-off (A.cardAt in clip seconds, like the scene's sim time)
+      if (name === 'dn-take') { const tt = s % C.len; A.cardAt = tt >= card.at ? s - tt + card.at : null; }
       w.x += w._speed * dt; // walk in place: distance is fed in, the root stays put
       animateWorker(P, A, w, s, dt, 1);
+      if (name === 'dn-take') w.carry = cardCarry(w.carry, A.cardAt, s); // what the lab shows in the hand
     },
   };
 }

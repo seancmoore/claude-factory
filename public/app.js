@@ -2812,6 +2812,11 @@ function paintQuality() {
   const hint = $('setQualityNow');
   if (hint) hint.textContent = q === 'auto' && scene3d ? `Drawing on ${QUALITY_NAMES[scene3d.quality] || scene3d.quality} right now.` : '';
 }
+const CREW_MODELS = [['', 'Off'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
+function crewModelOptions(cur) {
+  const list = CREW_MODELS.some(([v]) => v === cur) ? CREW_MODELS : [...CREW_MODELS, [cur, cur]]; // one set by hand in config.json
+  return list.map(([v, n]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
 function renderSettings(body) {
   const s = S.settings;
   body.innerHTML = `
@@ -2819,6 +2824,7 @@ function renderSettings(body) {
       <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
         <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the Foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 closes it right after each answer).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"><em>min</em></span></div>
         <div class="set-row"><div><b>Auto-resume after usage limits</b><span>If a shift hits your Claude usage limit, the factory pauses and picks it back up on its own when the limit resets.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
+        <div class="set-row"><div><b>One model for the whole crew</b><span>Runs the Foreman and every worker of new shifts on this model, whatever a worker is set to. Off lets each worker keep its own.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
         <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>
         <div class="set-row"><div><b>Claude Code</b><span>The command every real shift runs.</span></div><span class="ctl"><button type="button" class="code-chip" id="setClaude" title="Copy the path">${icon('terminal')}<code>${esc(SHOW_FOLDER ? 'claude' : shortPath(S.claude || 'not found'))}</code>${icon('copy')}</button></span></div>
       </div></section>
@@ -2835,13 +2841,14 @@ function renderSettings(body) {
   $('setClaude').title = S.claude ? `Copy ${S.claude}` : 'Claude Code was not found';
   const saveSettings = async () => {
     try {
-      const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ idleMinutes: +$('setIdle').value, autoResume: $('setResume').checked }) });
+      const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ idleMinutes: +$('setIdle').value, autoResume: $('setResume').checked, crewModel: $('setCrewModel').value }) });
       S.settings = settings;
       flashMsg('Saved');
     } catch (e) { $('setMsg').textContent = e.message; }
   };
   $('setIdle').onchange = saveSettings;
   $('setResume').onchange = saveSettings;
+  $('setCrewModel').onchange = saveSettings;
   $('setQuality').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-q]');
     if (!b || b.dataset.q === savedQuality()) return;

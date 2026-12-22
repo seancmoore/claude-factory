@@ -640,6 +640,13 @@ imports from app.js (they read `window.factory` and click existing controls):
     readout's second line adds the tier and render scale ("3D · Balanced · 85 % · ..."); `window.factory.perf` also
     carries `quality`, `tier` and `scale`.
 
+## One model for the whole crew (2026-12-22)
+`config.crewModel` ('' = off; Settings > Shifts, `PUT /api/settings { crewModel }`): new shifts, auto-resumes included, start with
+`--model <it>` and `CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (Claude Code 2.1.257+), which
+beats a saved worker's model, built-in workers' defaults and a model asked for on a hire. Not covered: Claude Code's own
+page summariser behind WebFetch, which runs on Haiku and shows up in `modelUsage`. Test: `test/crew-model.test.js`.
+`foremanPrompt()` also says a sheet order is finished as a local file, never as import steps for the owner.
+
 ## Raw shapes (claude 2.1.296)
 `parent_tool_use_id` on subagent lines; system `task_started|task_progress|task_updated|task_notification`;
 `result` has `modelUsage{model:{costUSD,...}}`, `total_cost_usd` (cumulative per session), `subagent_stats`.
@@ -1383,3 +1390,14 @@ Goal: both round 5 judges gave 8/10 (5e8345b); fix what they listed, for 8.5.
   the office windows by day, sun shadow radius 1.1 (wider only spreads the filter's noise), a fainter search beam.
 - First seconds of a shift: `settlePrograms()` reads each linked program's uniforms ahead of its first draw; the
   portrait buffer starts at `BUF_MIN` 640 px so it never resizes mid-shift.
+
+## Front desk by the east wall (merged 2026-12-22, after polish round 6)
+This replaces the mid-room Lobby layout described in the sections above.
+- `FRONT_DESK` { x 320, y 566, face [55, 566] }: her back to the Lobby's east wall, south-east corner; PROPS row 'front desk' 272..293 x 543..589.
+- Everyone clocks in at her counter: `POOLS.pickup` is (240, 576) and (242, 516), both facing her, for sub-hires and later-turn hires too.
+  The kiosk is only where the Foreman's hiring ticket lands. Round 5's street-door line in `claimPool` is kept.
+- Break spots: Lobby (304, 502) first, Archive (240, 296, facing its open side) second. Bench at 155 on the south wall; coat rack, umbrella
+  stand and snake plant in the north-west corner.
+- The task card flies over the counter for its last `CARD_FLY` (0.55 s): `cardFlight()` (axoanim.js) drives two loose `buildCard()` meshes in
+  scene3d.js `flyCards()`. Her body turn toward a worker stays round 6's small look, so her face stays visible.
+- Her counter is laid out from `FRONT_DESK.face` with `at(u, v)` in both views, so moving the desk moves every part.

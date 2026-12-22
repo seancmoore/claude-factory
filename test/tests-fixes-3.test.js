@@ -71,7 +71,7 @@ async function startServer(t, envFor) {
     }
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
-  for (let i = 0; i < 300 && !log.includes('is open at') && proc.exitCode == null; i++) await wait(50);
+  for (let i = 0; i < 300 && !log.includes('Using Claude Code at') && proc.exitCode == null; i++) await wait(50);
   assert.ok(log.includes('is open at'), 'server started: ' + log);
   return { port, ws, fake, proc, get log() { return log; } };
 }
