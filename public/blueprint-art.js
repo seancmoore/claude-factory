@@ -646,9 +646,9 @@ function furniture(g, T, px, key, night) {
       g.save(); g.beginPath(); g.rect(1694, 440, 52, 166); g.clip(); L(0.18, 1); hatch(g, 1694, 440, 1746, 606, 9); g.stroke(); g.restore();
       // chute, roller conveyor to the door, crates
       box(1590, 450, 1634, 490, 6); seg([[1596, 456], [1628, 484]], 0.5); seg([[1628, 456], [1596, 484]], 0.5);
-      box(1640, 526, 1748, 552, 4);
-      for (let x = 1648; x < 1744; x += 9) seg([[x, 529], [x, 549]], 0.55);
-      crate(1498, 552, 1534, 588); crate(1538, 564, 1564, 588); crate(1503, 524, 1529, 548);
+      box(1616, 526, 1748, 552, 4);
+      for (let x = 1624; x < 1744; x += 9) seg([[x, 529], [x, 549]], 0.55);
+      crate(1498, 564, 1532, 598); crate(1568, 579, 1592, 603); crate(1491, 442, 1515, 466); crate(1491, 474, 1515, 498); crate(1491, 506, 1515, 530);
       label('Roller door', 1700, 616, 12);
       break;
     }

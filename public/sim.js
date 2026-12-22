@@ -18,7 +18,7 @@ export const STATIONS = {
   switchboard: { label: 'Switchboard', sub: 'MCP · skills · other', tint: '#7ad3e8', icon: '🔌' },
   pods: { label: 'Crew Desks', sub: 'Thinking · writing', tint: '#c9c3b5', icon: '' },
   lobby: { label: 'Lobby', sub: 'Hiring · clock out', tint: '#c9c3b5', icon: '' },
-  dock: { label: 'Shipping Dock', sub: 'Final answer', tint: '#e6c27a', icon: '' },
+  dock: { label: 'Shipping Dock', sub: 'Push · publish · send', tint: '#e6c27a', icon: '' },
 };
 
 export const ROOMS = {
@@ -58,6 +58,9 @@ export const SLOTS = {
   engine: [[1482, 866], [1578, 866], [1420, 974], [1640, 974]],
   switchboard: [[1184, 516], [1336, 516], [1198, 578], [1322, 578]],
   office: [[722, 200, 900, 200]],
+  // one place, at the head of the roller conveyor, half turned to the open side: the chute, the crates and the door leave
+  // room for one person with CLEAR (whoever comes second waits at their desk, like for any full room)
+  dock: [[1570, 534, 1640, 617]],
 };
 
 // More places for a full room, handed out one worker each after the slots. When these are taken too, the next
@@ -70,12 +73,13 @@ export const OVERFLOW = {
   engine: [[1530, 968]],
   switchboard: [[1260, 578]],
   office: [],
+  dock: [],
 };
 
 // What a worker faces while working at a station (the machine), unless the spot names its own facing.
 export const FACE = {
   archive: (x, y) => [x, y + 100], antenna: (x, y) => [x, y + 100], planning: (x) => [x, 760],
-  workbench: (x) => [x, 800], engine: (x, y) => [x, y + 100], switchboard: (x) => [x, 445], office: () => [900, 150],
+  workbench: (x) => [x, 800], engine: (x, y) => [x, y + 100], switchboard: (x) => [x, 445], office: () => [900, 150], dock: (x, y) => [x + 70, y + 83],
 };
 const faceOf = (station, s) => (s.length > 2 ? [s[2], s[3]] : FACE[station](s[0], s[1]));
 
@@ -183,7 +187,7 @@ export const BREAK_LENGTH = 16; // seconds spent at the spot before heading back
 //   planning     buildPlanning()      case 'planning'
 //   workbench    buildAssembly()      case 'workbench'
 //   engine       buildEngine()        case 'engine'
-//   dock         buildDock()          (nobody stands in the dock, so the 2D rows are not listed)
+//   dock         buildDock()          case 'dock'
 const PROP_ROWS = [
   ['archive', 'both', 'shelf', 75, 64, 200, 105], ['archive', 'both', 'shelf', 209, 64, 331, 105], ['archive', 'both', 'shelf', 340, 64, 465, 105],
   ['archive', '3d', 'armchair', 60, 264, 132, 322], ['archive', '3d', 'floor lamp', 132, 294, 152, 314], ['archive', '3d', 'low bookcase', 390, 275, 480, 305], ['archive', '3d', 'ladder', 443, 95, 473, 127],
@@ -225,6 +229,8 @@ const PROP_ROWS = [
   ['engine', '2d', 'terminal', 1389, 916, 1451, 942], ['engine', '2d', 'terminal', 1609, 916, 1671, 942],
   ['dock', '3d', 'chute', 1597, 452, 1631, 488], ['dock', '3d', 'roller conveyor', 1615, 522, 1750, 558],
   ['dock', '3d', 'crates', 1507, 567, 1539, 593], ['dock', '3d', 'crates', 1567, 577, 1599, 603],
+  ['dock', '2d', 'chute', 1590, 450, 1634, 490], ['dock', '2d', 'roller conveyor', 1616, 526, 1748, 552],
+  ['dock', '2d', 'crates', 1490, 440, 1516, 534], ['dock', '2d', 'crates', 1498, 564, 1532, 598], ['dock', '2d', 'crates', 1568, 579, 1592, 603],
   // Visual round 8 (decor.js): corner and wall-hugging set dressing, drawn inside these footprints.
   ['archive', '3d', 'file boxes', 162, 292, 204, 319], ['archive', '3d', 'file boxes', 340, 294, 382, 319], ['archive', '3d', 'potted plant', 458, 134, 480, 160],
   ['antenna', '3d', 'potted plant', 1320, 60, 1348, 92],
@@ -310,12 +316,103 @@ export function morphOf(c) {
 }
 
 export const HAT_OF_TYPE = { 'general-purpose': 'hardhat', Explore: 'explorer', Plan: 'beret', 'web-fetch': 'antenna', claude: 'hardhat' };
-export const CARRY = { archive: 'book', workbench: 'wrench', engine: 'laptop', antenna: 'radio', planning: 'clipboard', switchboard: 'plug' };
+export const CARRY = { archive: 'book', workbench: 'wrench', engine: 'laptop', antenna: 'radio', planning: 'clipboard', switchboard: 'plug', dock: 'package' };
 
 const NAMES = ['Pip', 'Juno', 'Moss', 'Rook', 'Echo', 'Fern', 'Bolt', 'Nova', 'Kit', 'Sage', 'Wren', 'Taz', 'Ivy', 'Ozzy', 'Lux', 'Mika', 'Dot', 'Remy', 'Clay', 'Blu', 'Zed', 'Poppy', 'Hugo', 'Tilly', 'Gus', 'Nell', 'Otto', 'Bean', 'Coco', 'Finn', 'Lulu', 'Milo'];
 export function crewIdentity(index) {
   const morph = MORPH_ORDER[index % MORPH_ORDER.length];
   return { name: NAMES[index % NAMES.length] + (index >= NAMES.length ? ' ' + (Math.floor(index / NAMES.length) + 1) : ''), morph, color: MORPHS[morph].ui };
+}
+
+// ---------- what goes out through the Shipping Dock ----------
+// The dock is where work leaves the building: a push, a pull request, a release, a deploy, a message to somebody, a
+// finished file handed over. The server names a station by tool (server/normalize.js); this looks at the command or the
+// connector's action as well, on the page, so shifts recorded earlier replay with it too. shipsOut() is the whole rule.
+const SHIP_TOOLS = new Set(['SendUserFile', 'SendMessage', 'PushNotification', 'Artifact']);
+const SHIP_CMD = [
+  /^git(\s+-\S+(\s+(?!push\b)\S+)?)*\s+push\b/,
+  /^gh\s+(pr\s+(create|merge|comment|review)|issue\s+(create|comment)|release\s+(create|upload)|workflow\s+run)\b/,
+  /^(npm|pnpm|yarn|bun|cargo|poetry)\s+publish\b/,
+  /^(npm|pnpm|yarn|bun)\s+(run\s+)?(deploy|release|publish)\b/,
+  /^(firebase|netlify|wrangler(\s+pages)?|fly|flyctl|serverless|sls|cdk|railway|vercel)\s+(deploy|publish|up)\b/,
+  /^vercel\b.*--prod\b/, /^gcloud\b.*\sdeploy\b/,
+  /^(docker(\s+(compose|image))?|gem)\s+push\b/, /^twine\s+upload\b/,
+  /^aws\s+s3\s+(cp|sync|mv)\b/, /^(kubectl|terraform)\s+apply\b/, /^scp\s/, /^rsync\b.*\s\S+:\S*/,
+];
+export function shipsOut(name, input) {
+  name = String(name || '');
+  if (SHIP_TOOLS.has(name)) return true;
+  if (name === 'Bash' || name === 'PowerShell') {
+    // quoted text never counts (grep "git push" reads, it does not push); each command of a chain is judged alone
+    const cmd = String((input && input.command) || '').replace(/\\\r?\n/g, ' ').replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""');
+    return cmd.split(/&&|\|\||[;|\n&]/).some((c) => {
+      c = c.trim().replace(/^(?:\w+=\S*\s+|(?:sudo|npx|bunx|time|command)\s+(?:-y\s+)?)*/, '');
+      return !/\s--dry-run\b/.test(c) && SHIP_CMD.some((re) => re.test(c));
+    });
+  }
+  if (!name.startsWith('mcp__')) return false;
+  const act = name.split('__').slice(2).join('__').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/-/g, '_');
+  if (/^(\w+_)?(get|list|search|read|find|fetch|query|check|validate)(_|$)/.test(act)) return false;
+  return /(^|_)(send|publish|deploy|forward|reply|share|upload|submit)(_|$)/.test(act) || /^post(_|$)/.test(act)
+    || /(create|merge)_(pull_request|release)/.test(act) || /(add|create)_(\w+_)?comment/.test(act) || /^push_files/.test(act);
+}
+// The station a tool call is worked at. ev: { name, input, station } (station: the server's, by tool name).
+export function stationOf(ev) {
+  if (shipsOut(ev.name, ev.input)) return 'dock';
+  return ev.station in SLOTS ? ev.station : 'switchboard';
+}
+
+// ---------- one truth for every number about people ----------
+// The count rule (every counter on the page and in both views; test/counts.test.js holds them to it):
+//   on the floor   a hired worker who has walked in by the street door and has not left yet (onTheFloor). The header, the
+//                  building chips, the block labels and the site plan show this number.
+//   arriving       hired, but still outside: their ticket is in the pipe or they wait their turn at the door
+//   working        on the floor with their job still open. "Directing N workers" is this number.
+//   leaving        their report is in, but they are still on the floor (handing it over, walking out)
+//   done, failed, stopped    gone home, by how it ended
+// So on the floor = working + leaving, and hired = everybody added up. Every person on the floor is either standing in a
+// room (the number on that room's plate) or on the move between two places: on the floor = all rooms + on the move.
+// The Foreman and the Secretary are staff: they have seats of their own and are never in any of these numbers.
+export const onTheFloor = (w) => !!w && !w.gone && w.state !== 'hidden' && w.state !== 'gone';
+// standing somewhere (the same people scene3d.js counts for a room label): not walking, not on their way out
+export const standing = (w) => onTheFloor(w) && !(w.path && w.path.length) && !(w.cur && w.cur.kind === 'exit');
+export function roomAt(x, y) {
+  for (const key in ROOMS) { const r = ROOMS[key]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return key; }
+  return null;
+}
+// Where everybody on one floor is: { onFloor, rooms: { key: n }, moving }.
+export function census(workers) {
+  const out = { onFloor: 0, rooms: {}, moving: 0 };
+  for (const w of workers) {
+    if (!onTheFloor(w)) continue;
+    out.onFloor++;
+    const k = standing(w) ? roomAt(w.x, w.y) : null;
+    if (k) out.rooms[k] = (out.rooms[k] || 0) + 1; else out.moving++;
+  }
+  return out;
+}
+// One worker's word. status: what the shift says (working, completed, failed...); body: their figure on the floor, or
+// nothing when the shift has no building (then the status is all there is to go by).
+export function crewPhase(status, body) {
+  if (status === 'working') return body && !onTheFloor(body) ? 'arriving' : 'working';
+  if (onTheFloor(body)) return 'leaving';
+  return status === 'failed' || status === 'error' ? 'failed' : status === 'killed' || status === 'interrupted' || status === 'stopped' ? 'stopped' : 'done';
+}
+// The whole crew in those words. crew: [{ status, body }], staff left out.
+export function tallyCrew(crew) {
+  const t = { hired: 0, onFloor: 0, arriving: 0, working: 0, leaving: 0, done: 0, failed: 0, stopped: 0 };
+  for (const c of crew) { t.hired++; t[crewPhase(c.status, c.body)]++; if (onTheFloor(c.body)) t.onFloor++; }
+  return t;
+}
+// What a worker who has not used a tool yet is doing, read off their figure, so the Crew panel never says "Clocking in"
+// about somebody who sits at a desk.
+export function firstSteps(body) {
+  if (!body) return 'Clocking in';
+  if (!onTheFloor(body)) return 'On the way in';
+  const room = roomAt(body.x, body.y);
+  if (body.walk || (body.path && body.path.length)) return body.walk && body.walk.target && body.walk.target.room !== 'lobby' && room !== 'lobby' ? 'Walking to a desk' : 'Clocking in';
+  if (room === 'pods') return 'Reading the brief';
+  return room === 'lobby' && !(body.cur && body.cur.kind === 'break') && !body.breakSpot && body.state !== 'break' ? 'Clocking in' : 'Taking a breather';
 }
 
 // ---------- helpers ----------
@@ -785,7 +882,7 @@ export class FloorSim {
     const w = this.workers.get(id);
     if (!w) return;
     w.toolCount++;
-    w.queue.push({ at: this.time, kind: 'tool', toolId: t.toolId, station: t.station in SLOTS ? t.station : 'switchboard', summary: t.summary, name: t.name, result: null });
+    w.queue.push({ at: this.time, kind: 'tool', toolId: t.toolId, station: stationOf(t), summary: t.summary, name: t.name, result: null });
   }
   toolResult(id, toolId, isError) {
     const w = this.workers.get(id);
@@ -1477,6 +1574,7 @@ export class FloorSim {
     else {
       this.floatText(w.x + 12, w.y, '✓', '#8ee6a8', 66);
       if (w.bubble) w.bubble.until = this.time + 0.9;
+      if (a.station === 'dock' && a.arrived) this.truck.crates++; // loaded: it leaves with the truck once the turn is over
     }
     const next = w.queue[0];
     if (!(a.arrived && next && next.kind === 'tool' && next.station === a.station)) w.carry = null;
@@ -1635,6 +1733,7 @@ export class FloorSim {
     w.x = wk.xs[j0] + dx * f; w.y = wk.ys[j0] + dy * f;
   }
   arrive(w, a) {
+    if (a.kind === 'tool' && a.station === 'dock') w.carry = null; // the parcel they came with goes on the conveyor
     if (a.kind === 'tool') { w.state = 'work'; w.bubble = { text: a.summary, kind: 'say', until: this.time + 999 }; }
     if (a.kind === 'break' && !a.back && !a.cut) {
       w.state = 'break';
