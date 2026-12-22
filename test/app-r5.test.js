@@ -26,8 +26,8 @@ test('plural: "(1 item)", never "(1 items)", on every event summary the app show
   assert.equal(tidyEvent(ev).summary, 'Updating plan (1 item)');
   assert.equal(tidyEvent({ kind: 'x' }).summary, undefined);
   // live events and every loaded history (rebuilds, replays) go through it before anything reads them
-  assert.match(fnSource(APP, 'deliver'), /^function deliver\(tr, ev\) \{\n  tidyEvent\(ev\);/);
-  assert.match(fnSource(APP, 'loadTrack'), /tr\.events = events\.map\(tidyEvent\);/);
+  assert.match(fnSource(APP, 'deliver'), /^function deliver\(tr, ev\) \{\n  takeEvent\(ev\);/);
+  assert.match(fnSource(APP, 'loadTrack'), /tr\.events = events\.map\(takeEvent\);/);
   // and no copy in the app itself says "(1 items)" or "1 tools"
   for (const f of ['public/app.js', 'public/scene3d.js', 'public/scene2d.js', 'public/sim.js', 'public/index.html', 'server/demo.js']) {
     assert.doesNotMatch(read(f), /\(1 items\)/, f);
@@ -42,26 +42,20 @@ test('plural: "(1 item)", never "(1 items)", on every event summary the app show
   assert.ok(sums.every((s) => !/\(1 items\)/.test(s)));
 });
 
-test('status words: the Crew rail and the Main terminal card say the same thing ("10 working · 1 done · 1 failed")', () => {
-  const BAD = "const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);";
-  assert.ok(APP.includes(BAD));
-  const mk = new Function('S', `${BAD}${fnSource(APP, 'crewTally')}${fnSource(APP, 'crewWords')}; return crewWords;`);
-  const workers = new Map([['a', { status: 'working' }], ['b', { status: 'completed' }], ['c', { status: 'failed' }], ['d', { status: 'working' }]]);
-  const crewWords = mk({ order: ['a', 'b', 'c', 'd'], workers });
-  assert.deepEqual(crewWords(2), ['2 working', '1 done', '1 failed'], 'the word on the worker\'s own card');
-  workers.set('e', { status: 'killed' });
-  assert.deepEqual(mk({ order: ['a', 'c', 'e'], workers })(1), ['1 working', '1 failed', '1 stopped']);
-  assert.deepEqual(mk({ order: ['b'], workers })(0), ['1 done']);
-  assert.match(fnSource(APP, 'renderPanels'), /\$\('crewCount'\)\.textContent = !S\.order\.length \? 'Nobody hired yet' : crewWords\(working\)\.join\(' · '\);/);
-  assert.match(fnSource(APP, 'renderLiveCard'), /const bits = crewWords\(working\);/);
-});
-
-test('"Directing N" follows the header: on the floor of the building on screen, repainted the frame it changes', () => {
+test('status words: the Crew rail and the Main terminal card say the same thing ("10 working, 1 arriving, 1 done, 1 failed")', () => {
+  const crewWords = new Function(`${fnSource(APP, 'crewWords')}; return crewWords;`)();
+  assert.deepEqual(crewWords({ working: 2, arriving: 0, done: 1, failed: 1, stopped: 0 }), ['2 working', '1 done', '1 failed'], 'the word on the worker\'s own card');
+  assert.deepEqual(crewWords({ working: 1, arriving: 2, done: 0, failed: 0, stopped: 1 }), ['1 working', '2 arriving', '1 stopped']);
+  assert.match(fnSource(APP, 'renderPanels'), /paintCrewCount\(\);/);
+  assert.match(fnSource(APP, 'paintCrewCount'), /const c = crewNow\(\)[\s\S]*crewWords\(c\)/);
   const card = fnSource(APP, 'renderLiveCard');
-  assert.match(card, /const floorN = onFloor\(viewedBuilding\(\)\);/);
-  assert.match(card, /const k = Math\.min\(floorN, working\); title = `Directing \$\{k\} \$\{k === 1 \? 'worker' : 'workers'\}`/, 'never more than are still working');
-  assert.doesNotMatch(card, /Directing \$\{working\}/);
-  assert.match(fnSource(APP, 'watchFloorCounts'), /renderLiveCard\(workingCount\(\), S\.stats \|\| freshStats\(\)\)/);
+  assert.match(card, /const c = crewNow\(\)/);
+  assert.match(card, /const bits = crewWords\(c\);/);
+  // "Directing N" is the very number the words under it start with, never a mix of two rules
+  assert.match(card, /else if \(c\.working\) title = `Directing \$\{plural\(c\.working, 'worker'\)\}`;/);
+  assert.doesNotMatch(card, /Math\.min/);
+  // every one of them is repainted the frame a figure walks in, sits down or leaves
+  assert.match(fnSource(APP, 'watchFloorCounts'), /paintCrewCount\(\); renderRoster\(null, st\(\)\); renderLiveCard\(st\(\)\);/);
   assert.match(fnSource(APP, 'paintFloorCount'), /onFloor\(viewedBuilding\(\)\)/, 'the header\'s own rule');
 });
 
@@ -72,9 +66,9 @@ test('Foreman panel: Hires is every worker this shift, Tool calls is the header\
   assert.match(fm, /statTile\('Tool calls', fmtNum\(f\.shiftTools\), `The whole shift, crew included \(the same number as the header/);
   assert.match(fm, /His own: \$\{plural\(f\.hired\.length, 'hire'\)\} and \$\{plural\(f\.tools\.length, 'tool'\)\}/);
   const sum = fnSource(APP, 'foremanSummary');
-  assert.match(sum, /hires: S\.order\.length, shiftTools: stt\.tools/);
+  assert.match(sum, /hires: crewList\(\)\.length, shiftTools: stt\.tools/);
   // the summary line counts workers the same way
-  assert.match(APP, /<span>\$\{S\.order\.length\} \$\{S\.order\.length === 1 \? 'worker' : 'workers'\}<\/span><span>\$\{st\.tools\} tool calls<\/span>/);
+  assert.match(APP, /<span>\$\{crewList\(\)\.length\} \$\{crewList\(\)\.length === 1 \? 'worker' : 'workers'\}<\/span><span>\$\{st\.tools\} tool calls<\/span>/);
   // the header's tool calls are plain text (no count-up), so they never trail the card or the panel
   assert.doesNotMatch(APP, /tickText\(\$\('stTools'\)/);
   assert.match(fnSource(APP, 'renderPanels'), /const toolsText = fmtNum\(st\.tools\), stTools = \$\('stTools'\);/);

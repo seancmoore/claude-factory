@@ -1,8 +1,8 @@
 // 2D "blueprint" renderer for the factory floor: a flat canvas view of the same simulation the 3D view runs, drawn as
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix } from './sim.js';
-import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
+import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix, census } from './sim.js';
+import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
 const THEMES = {
@@ -410,17 +410,16 @@ export class Scene2D {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const c of L.cells) {
       const sim = this.sims[c.i], info = this.info[c.i];
-      // occupancy: one glyph per busy room, where that room is under the roof
-      const occ = sim.occupancy || {};
-      let n = 0;
-      for (const w of sim.workers.values()) if (!w.gone && w.state !== 'hidden') n++;
+      // one glyph per room with somebody in it, where that room is under the roof: the count rule (census, sim.js), so
+      // the glyphs plus "n walking" on the label always add up to "n on the floor"
+      const { onFloor: n, rooms: occ, moving } = census(sim.workers.values());
       for (const key2 of Object.keys(ROOMS)) {
         const r = ROOMS[key2], cnt = occ[key2] || 0;
         const fm = key2 === 'office' && sim.foreman.state !== 'idle';
         if (!cnt && !fm) continue;
         const [mx, mz] = siteXY(c.i, r.x + r.w / 2, r.y + r.h / 2);
         const x = L.ox + mx * L.z, y = L.oy + mz * L.z, rad = Math.max(7, Math.min(11, L.z * 0.75));
-        ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, sim.stationLight[key2] || 1);
+        ctx.globalAlpha = cnt ? 1 : 0.35 + 0.65 * Math.min(1, sim.stationLight[key2] || 1);
         ctx.fillStyle = key2 === 'office' ? T.gold : STATIONS[key2].tint;
         ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.fill();
         ctx.strokeStyle = ink(T, 0.85); ctx.lineWidth = 1.2; ctx.stroke();
@@ -434,34 +433,33 @@ export class Scene2D {
         ctx.strokeStyle = on ? alpha(acc, 0.28) : ink(T, 0.18); ctx.lineWidth = 9; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
         ctx.strokeStyle = on ? acc : ink(T, 0.6); ctx.lineWidth = 2; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
       }
-      // label plate: number in a circle, name and status, crew count; above the building (below for building 3)
+      // label plate: number in a circle, two lines (the building and its shift, then who is on the floor); above the
+      // building (below for building 3). Two lines give the shift's name the plate's full width.
       const below = c.i === 2;
-      const ph = 34, py = below ? c.y + c.h + 12 : c.y - 12 - ph;
+      const ph = 50, py = below ? c.y + c.h + 12 : c.y - 12 - ph;
+      const name = `Building ${c.i + 1}`, gap = 9, left = 40;
       ctx.font = '600 14px ' + FONT;
-      const name = `Building ${c.i + 1}`;
       const nw = ctx.measureText(name).width;
-      const count = n ? `${n} on the floor` : 'nobody on the floor';
       ctx.font = '500 13px ' + FONT;
-      const cwd = ctx.measureText(count).width;
+      const count = n ? `${n} on the floor${moving ? `, ${moving} walking` : ''}` : 'nobody on the floor';
       let title = info.status === 'free' ? 'Free' : info.title || '';
-      const roomFor = Math.max(0, c.w - 34 - nw - 14 - cwd - 22);
+      const roomFor = c.w + 20 - left - nw - gap - 16;
       while (title.length > 1 && ctx.measureText(title).width > roomFor) title = title.slice(0, -2).trimEnd() + '…';
-      const pw = Math.min(c.w + 40, 34 + nw + 12 + (roomFor > 24 ? ctx.measureText(title).width + 12 : 0) + cwd + 16);
+      const pw = left + Math.max(nw + gap + ctx.measureText(title).width, ctx.measureText(count).width) + 16;
       const px0 = c.x + (c.w - pw) / 2;
-      ctx.fillStyle = T.plate; rr(ctx, px0, py, pw, ph, 12); ctx.fill();
+      ctx.fillStyle = T.plate; rr(ctx, px0, py, pw, ph, 13); ctx.fill();
       ctx.strokeStyle = on ? alpha(acc, 0.85) : ink(T, 0.35); ctx.lineWidth = 1; ctx.stroke();
-      const cy = py + ph / 2;
-      ctx.beginPath(); ctx.arc(px0 + 17, cy, 10, 0, 7); ctx.fillStyle = T.plate; ctx.fill(); ctx.strokeStyle = ink(T, 0.85); ctx.lineWidth = 1.3; ctx.stroke();
+      const cy = py + ph / 2, y1 = py + 17, y2 = py + 35;
+      ctx.beginPath(); ctx.arc(px0 + 20, cy, 11, 0, 7); ctx.fillStyle = T.plate; ctx.fill(); ctx.strokeStyle = ink(T, 0.85); ctx.lineWidth = 1.3; ctx.stroke();
       ctx.font = '700 12px ' + FONT; ctx.fillStyle = ink(T, 0.95); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(c.i + 1), px0 + 17, cy + 0.5);
+      ctx.fillText(String(c.i + 1), px0 + 20, cy + 0.5);
       const tint = STATUS_TINT[info.status];
-      ctx.beginPath(); ctx.arc(px0 + 24, cy - 7, 3.4, 0, 7);
+      ctx.beginPath(); ctx.arc(px0 + 28, cy - 8, 3.4, 0, 7);
       if (tint) { ctx.fillStyle = tint; ctx.fill(); }
       ctx.textAlign = 'left';
-      ctx.font = '600 14px ' + FONT; ctx.fillStyle = ink(T, 0.95); ctx.fillText(name, px0 + 34, cy + 0.5);
-      ctx.font = '500 13px ' + FONT;
-      if (roomFor > 24) { ctx.fillStyle = info.status === 'free' ? ink(T, 0.5) : ink(T, 0.8); ctx.fillText(title, px0 + 34 + nw + 12, cy + 0.5); }
-      ctx.textAlign = 'right'; ctx.fillStyle = ink(T, 0.6); ctx.fillText(count, px0 + pw - 14, cy + 0.5);
+      ctx.font = '600 14px ' + FONT; ctx.fillStyle = ink(T, 0.95); ctx.fillText(name, px0 + left, y1);
+      ctx.font = '500 13px ' + FONT; ctx.fillStyle = info.status === 'free' ? ink(T, 0.5) : ink(T, 0.8); ctx.fillText(title, px0 + left + nw + gap, y1);
+      ctx.fillStyle = ink(T, 0.6); ctx.fillText(count, px0 + left, y2);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }
   }
@@ -490,8 +488,9 @@ export class Scene2D {
     this.drawFrontDesk(ctx);
     this.drawParticles(ctx);
     this.drawPipes(ctx);
-    const tags = this.drawNameTags(ctx, ents);
+    this.drawPlates(ctx, ents);
     this.drawStationBadges(ctx);
+    const tags = this.drawNameTags(ctx, ents);
     this.drawBubbles(ctx, ents, tags);
     this.drawHandoffs(ctx); // over tokens, tags and bubbles: a hand-off is short-lived and must be seen
     this.drawFloaters(ctx);
@@ -893,25 +892,28 @@ export class Scene2D {
     ctx.textAlign = 'left';
   }
 
-  // "n working" next to a room's plate (inside the same band, so it never covers the room).
+  // Room plates are hanging signs: one that a worker walks or stands under is drawn again over them, so a name is never
+  // covered (the plan underneath has every plate already).
+  drawPlates(ctx, ents) {
+    const T = this.T, r = 22 * this.sk;
+    for (const key in this.titleRects) {
+      const [x0, y0, x1, y1] = this.titleRects[key];
+      if (!ents.some((w) => w.dx > x0 - r && w.dx < x1 + r && w.dy - TOKEN.lift * this.sk > y0 - r && w.dy - TOKEN.lift * this.sk < y1 + r)) continue;
+      this.stamp(ctx, `plate|${key}|${this.themeName}`, x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4, 1, (g) => { g.translate(2 - x0, 2 - y0); roomPlate(g, T, 0.8, key); });
+    }
+  }
+  // How many people stand in a room, in a round badge at the end of its plate: the count rule (census, sim.js), the same
+  // number the 3D floor's room labels and the site plan show.
   drawStationBadges(ctx) {
-    const occ = this.occupancy || {}, T = this.T;
-    const font = '600 15px ' + FONT;
-    for (const key of Object.keys(occ)) {
-      if (!ROOMS[key] || key === 'office') continue;
-      const r = ROOMS[key], n = occ[key];
-      const txt = `${n} working`;
-      const w = this.textW(ctx, txt, font) + 32;
-      const tr = this.titleRects && this.titleRects[key];
+    const { rooms } = census(this.workers.values()), T = this.T, font = '700 17px ' + FONT, k = Math.min(1.35, this.k);
+    for (const key of Object.keys(rooms)) {
+      const n = rooms[key], tr = this.titleRects && this.titleRects[key];
       if (!tr) continue;
-      let x = tr[2] + 8;
-      if (x + w > r.x + r.w + 24) x = tr[0] - 8 - w;
-      const y = tr[1] + (tr[3] - tr[1]) / 2 - 14;
-      this.stamp(ctx, `badge|${key}|${n}|${this.themeName}`, x - 1, y - 1, w + 2, 30, 1, (g) => {
-        g.fillStyle = T.plate; rr(g, 1, 1, w, 28, 14); g.fill();
-        g.strokeStyle = alpha(STATIONS[key].tint, 0.95); g.lineWidth = 1.6; g.stroke();
-        g.fillStyle = STATIONS[key].tint; g.beginPath(); g.arc(15, 15, 4.5, 0, 7); g.fill();
-        g.font = font; g.fillStyle = ink(T, 0.9); g.textBaseline = 'middle'; g.fillText(txt, 25, 15.5);
+      const tint = key === 'office' ? T.gold : ROOM_WASH[key];
+      this.stamp(ctx, `badge|${key}|${n}|${this.themeName}`, tr[2] - 10, (tr[1] + tr[3]) / 2 - 16 * k, 32, 32, k, (g) => {
+        g.fillStyle = tint; g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fill();
+        g.strokeStyle = ink(T, 0.85); g.lineWidth = 1.5; g.stroke();
+        g.font = font; g.fillStyle = '#1b2148'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 16, 17);
       });
     }
   }
@@ -1082,6 +1084,8 @@ export class Scene2D {
     const placed = [];
     const tokens = ents.map((w) => ({ id: w.id, x: w.dx, y: w.dy - TOKEN.lift * sk, r: 24 * sk }));
     const over = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    // a room plate with its badge is taken space too
+    const plates = Object.values(this.titleRects || {}).map((p) => [p[0], p[1], p[2] + 34, p[3]]);
     const overTok = (rc, id) => { let s = 0; for (const t of tokens) { if (t.id === id) continue; s += over(rc, [t.x - t.r, t.y - t.r, t.x + t.r, t.y + t.r]); } return s; };
     for (const w of order) {
       const sel = w.id === this.selected || w.id === this.hover;
@@ -1095,17 +1099,18 @@ export class Scene2D {
         const rc = [w.dx + ox - bw / 2, y, w.dx + ox + bw / 2, y + bh];
         let s = 0;
         for (const p of placed) s += over(rc, p.r) * 10;
+        for (const p of plates) s += over(rc, p) * 6;
         s += overTok(rc, w.id);
         if (s === 0) { best = rc; bestS = 0; break; }
         if (s < bestS - 1) { best = rc; bestS = s; }
       }
-      // a leaver's tag that would overlap another tag or token is left off (the corridor to the street door crowds)
-      if (bestS > 0 && !sel && w.bubble && /^Clocking out/.test(w.bubble.text || '')) continue;
-      placed.push({ id: w.id, r: best });
-      // a tag that drifts across a room plate goes faint so the plate stays readable
-      let onTitle = false;
-      if (!sel && this.titleRects) for (const key in this.titleRects) { const tr = this.titleRects[key]; if (best[0] < tr[2] && best[2] > tr[0] && best[1] < tr[3] && best[3] > tr[1]) { onTitle = true; break; } }
-      w.tagFade = lerp(w.tagFade ?? 1, onTitle ? 0.25 : 1, 0.2);
+      // Somebody on the move keeps their name only while there is a clear place for it: in the crowded corridor it came
+      // to lie on room plates and on other names. It fades out and back in; hovering or following shows it always.
+      const walking = !!(w.path && w.path.length);
+      const drop = !sel && bestS > (walking ? 0 : bh * bh * 6);
+      w.tagFade = sel ? 1 : lerp(w.tagFade ?? 1, drop ? 0 : 1, 0.25);
+      if (w.tagFade < 0.04) continue;
+      if (!drop) placed.push({ id: w.id, r: best });
       ctx.globalAlpha = w.alpha * w.tagFade;
       const moved = Math.abs((best[0] + best[2]) / 2 - w.dx) > 2 || best[1] > below + 2 || best[1] < below - 2;
       if (moved) {

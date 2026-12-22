@@ -368,9 +368,9 @@ export function stationOf(ev) {
 //                  building chips, the block labels and the site plan show this number.
 //   arriving       hired, but still outside: their ticket is in the pipe or they wait their turn at the door
 //   working        on the floor with their job still open. "Directing N workers" is this number.
-//   leaving        their report is in, but they are still on the floor (handing it over, walking out)
-//   done, failed, stopped    gone home, by how it ended
-// So on the floor = working + leaving, and hired = everybody added up. Every person on the floor is either standing in a
+//   done, failed, stopped    their report is in, by how it ended
+//   leaving        how many of those are still on the floor (handing the report over, walking out)
+// So on the floor = working + leaving, and hired = arriving + working + done + failed + stopped. Every person on the floor is either standing in a
 // room (the number on that room's plate) or on the move between two places: on the floor = all rooms + on the move.
 // The Foreman and the Secretary are staff: they have seats of their own and are never in any of these numbers.
 export const onTheFloor = (w) => !!w && !w.gone && w.state !== 'hidden' && w.state !== 'gone';
@@ -391,17 +391,22 @@ export function census(workers) {
   }
   return out;
 }
-// One worker's word. status: what the shift says (working, completed, failed...); body: their figure on the floor, or
+// One worker's word (the same one their own card shows). status: what the shift says (working, completed, failed...); body: their figure on the floor, or
 // nothing when the shift has no building (then the status is all there is to go by).
 export function crewPhase(status, body) {
   if (status === 'working') return body && !onTheFloor(body) ? 'arriving' : 'working';
-  if (onTheFloor(body)) return 'leaving';
-  return status === 'failed' || status === 'error' ? 'failed' : status === 'killed' || status === 'interrupted' || status === 'stopped' ? 'stopped' : 'done';
+  return status === 'failed' || status === 'error' ? 'failed' : ['killed', 'interrupted', 'stopped', 'paused'].includes(status) ? 'stopped' : 'done';
 }
 // The whole crew in those words. crew: [{ status, body }], staff left out.
 export function tallyCrew(crew) {
   const t = { hired: 0, onFloor: 0, arriving: 0, working: 0, leaving: 0, done: 0, failed: 0, stopped: 0 };
-  for (const c of crew) { t.hired++; t[crewPhase(c.status, c.body)]++; if (onTheFloor(c.body)) t.onFloor++; }
+  for (const c of crew) {
+    t.hired++;
+    t[crewPhase(c.status, c.body)]++;
+    if (!onTheFloor(c.body)) continue;
+    t.onFloor++;
+    if (c.status !== 'working') t.leaving++;
+  }
   return t;
 }
 // What a worker who has not used a tool yet is doing, read off their figure, so the Crew panel never says "Clocking in"
@@ -410,7 +415,7 @@ export function firstSteps(body) {
   if (!body) return 'Clocking in';
   if (!onTheFloor(body)) return 'On the way in';
   const room = roomAt(body.x, body.y);
-  if (body.walk || (body.path && body.path.length)) return body.walk && body.walk.target && body.walk.target.room !== 'lobby' && room !== 'lobby' ? 'Walking to a desk' : 'Clocking in';
+  if (body.path && body.path.length) return body.walk && body.walk.target && body.walk.target.room !== 'lobby' && room !== 'lobby' ? 'Walking to a desk' : 'Clocking in';
   if (room === 'pods') return 'Reading the brief';
   return room === 'lobby' && !(body.cur && body.cur.kind === 'break') && !body.breakSpot && body.state !== 'break' ? 'Clocking in' : 'Taking a breather';
 }
