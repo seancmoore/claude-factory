@@ -42,21 +42,21 @@ const PAL = {
     tire: '#22222c', hub: '#cfc6b6', glassDk: '#151827', headlight: '#ffe2b0', tail: '#ff5a4a',
     // round 10 roof dioramas: painted safety walkways (cream, never gold), parapet lights, terracotta pots, two leaf
     // greens and a few blooms, decking
-    fanWell: '#1e1d27', fanRing: '#d3c7b2', walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
+    signBack: '#7d675a', signBatten: '#a08a76', fanWell: '#1e1d27', fanRing: '#d3c7b2', walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
   },
   day: {
     plinth: '#c9c0b0', plinthDk: '#ada392', cap: '#f4ede0', capDk: '#dad0bd', frame: '#4f4d5c', mull: '#5d5b69',
     wall0: '#c27a62', wallDk0: '#a15e4b', wall1: '#ead6b0', wallDk1: '#cdb48b', wall2: '#9db8ae', wallDk2: '#7f998f',
-    roof0: '#928579', roofDk0: '#786b61', saw0: '#aca2ad',
+    roof0: '#a89a8b', roofDk0: '#8b7d70', saw0: '#c0b7b4',
     roof1: '#cfc3b1', roofDk1: '#ad9f8b', saw1: '#c4877a',
-    roof2: '#a3b8a6', roofDk2: '#869b89', saw2: '#b7c9b8',
+    roof2: '#a3b8a6', roofDk2: '#869b89', saw2: '#aabfad',
     metal: '#b9bccb', ac: '#dfe0e7', acDk: '#a6a8b6', fan: '#6a6a78', vent: '#cdcfd9',
     wood: '#b3875f', woodDk: '#87654a', solar: '#3f5684', leaf: '#76a77a',
     door: '#6a7390', slat: '#59617d', trim: '#e9dfcd', bumper: '#3a3946',
     awning: '#c47d7a', awningLt: '#f5ede0', lampHead: '#f4ead8', bollard: '#f4ede0',
     truck: '#f6f0e4', truckBox: '#93b6c4', truckDk: '#759aa8', logo: '#fbf6ea', axo: '#f2a8ae', axoDk: '#d98d96', ink: '#4a3c46',
     tire: '#2c2c36', hub: '#e6e0d4', glassDk: '#33384a', headlight: '#fff6e0', tail: '#e0574a',
-    fanWell: '#4b4a58', fanRing: '#f4ede0', walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
+    signBack: '#cbab85', signBatten: '#efe3cd', fanWell: '#4b4a58', fanRing: '#f4ede0', walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
   },
 };
 let THEME = 'night';
@@ -512,7 +512,11 @@ function shellGeometry(d, variant) {
   const board = (x) => { // FACTORY n board on two posts behind the south parapet, tipped back a little
     const z = hd - 0.3, y = top + ph + 0.76, tilt = -0.25, w = 6.7, h = 1.1;
     for (const k of [-1, 1]) B(x + k * (w / 2 - 0.6), top + ph + 0.25, z - 0.08, 0.06, 0.6, 0.06, 'frame', 0);
-    add(rbox(w + 0.08, h + 0.08, 0.06, 0.03, 1), TM(x, y, z - 0.035, 1, 1, 1, 0, tilt), 'frame');
+    // polish round 7: a timber board (its bare back was a black slab from the north), with two battens and a cream cap rail
+    add(rbox(w + 0.08, h + 0.08, 0.06, 0.03, 1), TM(x, y, z - 0.035, 1, 1, 1, 0, tilt), 'signBack');
+    const back = (u, v, bw, bh, role) => add(new THREE.BoxGeometry(bw, bh, 0.04), TM(x + u, y + v * Math.cos(tilt) + 0.08 * Math.sin(tilt), z - 0.035 - 0.05 * Math.cos(tilt) + v * Math.sin(tilt), 1, 1, 1, 0, tilt), role);
+    for (const v of [-0.3, 0.3]) back(0, v, w - 0.3, 0.09, 'signBatten');
+    for (const u of [-w * 0.36, 0, w * 0.36]) back(u, 0, 0.1, h - 0.1, 'signBatten');
     signQ.push({ kind: 'board', x, y, z, w, h, tilt });
   };
   // status lamp: a toy lighthouse head on a slim mast (cream gallery, glass lantern = the beacon mesh, red-plum cap)
@@ -1228,6 +1232,9 @@ export class Shell {
     paintRoles(this.g.metal);
     paintRoles(this.g.truck);
     this.signMat.emissiveIntensity = night ? 0.62 : 0;
+    // polish round 7: matter sheet metal in the sun (from the east the barrel vaults glared to pure white)
+    this.metalMat.roughness = night ? 0.42 : 0.7; this.metalMat.metalness = night ? 0.25 : 0.08;
+    this.signMat.color.setScalar(night ? 1 : 1.7); // polish round 7: by day a mid plum board, not a black one
     this.poolBase = night ? 0.2 : 0;
     this.shadeBase = night ? 0.36 : 0.42;
     this.WU.uNight.value = night ? 1 : 0;
