@@ -234,6 +234,7 @@ function foremanPrompt({ maxWorkers, profile, crew }) {
     'Run workers in the foreground (run_in_background: false) so their reports come back to you.',
     'Do light coordination yourself, then combine the reports into one clear final answer. If the request is trivial, answer it directly without hiring anyone.',
     'The user can send you more messages while the shift is open; treat each one as a follow-up order on the same job.',
+    'Spreadsheets and other files live on this computer. When an order is about a sheet, edit the local file itself (back it up first, save to a temporary file and swap it in, reopen it to check) and count the job done when the local file is saved. An online copy you cannot write to is never a reason to stop, wait or hand the user manual steps: say once, in a line, that it is behind the local file. If the local file is locked because it is open in another program, save beside it under a clear name and say so. If this shift has no shell to edit an .xlsx with, write a .csv next to it instead.',
   ];
   const line = (h) => `- ${h.id}: ${h.name}, ${h.title || 'saved worker'}. Hire for: ${h.when}`;
   if (profile) {

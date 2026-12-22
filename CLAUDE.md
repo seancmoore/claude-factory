@@ -636,6 +636,13 @@ imports from app.js (they read `window.factory` and click existing controls):
     readout's second line adds the tier and render scale ("3D · Balanced · 85 % · ..."); `window.factory.perf` also
     carries `quality`, `tier` and `scale`.
 
+## One model for the whole crew (2026-12-22)
+`config.crewModel` ('' = off; Settings > Shifts, `PUT /api/settings { crewModel }`): new shifts, auto-resumes included, start with
+`--model <it>` and `CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (Claude Code 2.1.257+), which
+beats a saved worker's model, built-in workers' defaults and a model asked for on a hire. Not covered: Claude Code's own
+page summariser behind WebFetch, which runs on Haiku and shows up in `modelUsage`. Test: `test/crew-model.test.js`.
+`foremanPrompt()` also says a sheet order is finished as a local file, never as import steps for the owner.
+
 ## Raw shapes (claude 2.1.296)
 `parent_tool_use_id` on subagent lines; system `task_started|task_progress|task_updated|task_notification`;
 `result` has `modelUsage{model:{costUSD,...}}`, `total_cost_usd` (cumulative per session), `subagent_stats`.
