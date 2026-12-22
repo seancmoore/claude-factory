@@ -106,13 +106,24 @@ test('a theme switch repaints the whole town, culled or not, and the ground ends
 });
 
 test('the floor view keeps its own, smaller cull', async () => {
-  const { c } = await city();
+  const { c, scene } = await city();
   c.setView('floor', 0);
   assert.equal(c.blocks.visible, false);
   assert.equal(c.farTrees.visible, false);
   const count = c.nearBlocks.count;
   c.update(0.016);
   assert.equal(c.nearBlocks.count, count, 'the block cull does not run over it');
+  // what the town may cost there, in triangles, per building (before round 7: 46.2k, 41.2k, 46.7k)
+  for (const [lot, max] of [[0, 46300], [1, 41200], [2, 46800]]) {
+    c.setView('floor', lot);
+    let tris = 0;
+    scene.traverseVisible((m) => {
+      if (!m.isMesh) return;
+      const g = m.geometry, n = Math.min(g.index ? g.index.count : g.attributes.position.count, g.drawRange.count);
+      tris += (n / 3) * (m.isInstancedMesh ? m.count : 1);
+    });
+    assert.ok(tris <= max, `the town of floor view ${lot + 1}: ${Math.round(tris)} triangles`);
+  }
   c.setView('block');
   assert.equal(c.blocks.visible, true);
 });

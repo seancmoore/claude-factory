@@ -23,8 +23,10 @@ const BACKDROP = 40, TOWN_R = 36;
 // centre, so every heading of an orbit looks at a town, and past EDGE the ground itself melts into the foot colour
 const AIR = { night: '#2f2a52', day: '#a9bfd6' }, FOOT = { night: '#332b58', day: '#d7e4ee' };
 const TOWN_FULL = 67, EDGE = [60, 70];
+const STREET_LIFT = [0.55, 0.47, 0.2], KERB_LIFT = [0.32, 0.28, 0.12]; // floor view at night: how much brighter the asphalt, and the pavements and truck roads, are (r g b, liftStreets)
 const CULL_PAD = 6; // block view: metres round the frame that stay drawn (cullBlock)
 const LOD_R = 25, LOD_BACK = 13; // the floor view keeps the town's instances within LOD_R of the lot, LOD_BACK behind it (setView)
+const LOD_X = 30; // and the street mesh's parts within LOD_X of the block's middle (buildStreetMesh)
 
 // ---------- palette: the one table to tune ----------
 // role -> colour. Vertex-coloured meshes are painted from it; see paintRoles().
@@ -915,7 +917,8 @@ export class City {
     const old = this.streetMesh;
     if (old) { this.painted.splice(this.painted.indexOf(old.geometry), 1); this.group.remove(old); old.geometry.dispose(); }
     const cut = this.river.far + 0.6, near = [], far = [];
-    for (const p of this.street) (p[1].elements[14] < cut ? far : near).push(p);
+    // (polish round 7: and the quay's rails, bulbs and benches further along than any floor view reaches)
+    for (const p of this.street) (p[1].elements[14] < cut || Math.abs(p[1].elements[12]) > LOD_X ? far : near).push(p);
     this.streetMesh = this.vc(near.concat(far));
     this.streetMesh.receiveShadow = true;
     this.streetMesh.userData.nearVerts = near.reduce((n, [g]) => n + (g.index ? g.index.count : g.attributes.position.count), 0);
@@ -2328,6 +2331,7 @@ void main() {
       if (m.userData.tinted) { for (let j = 0; j < m.count; j++) m.setColorAt(j, tmpC.set(T.carTints[j % 4])); m.instanceColor.needsUpdate = true; }
     }
     this.groundMat.color.set(T.ground);
+    this.liftK = -1; this.liftStreets();
     this.lawnMat?.color.set(T.grass);
     U.uParkI.value = night ? 1 : 0;
     this.bldMat.color.set(T.bldMul);
@@ -2385,7 +2389,7 @@ void main() {
     for (const m of [this.blocks, this.roofs, this.landmarkMesh, this.boats, this.ferry, this.farGround, this.farTrees, this.marks]) if (m) m.visible = !floor;
     // (p8: the lane marks too: from the floor camera the ring road's centre dashes were lone white slashes at the panel's edge)
     this.streetMesh.geometry.setDrawRange(0, floor ? this.streetMesh.userData.nearVerts : Infinity);
-    let keep = null;
+    let keep = null, keepTree = null;
     if (floor) {
       // within LOD_R of the lot, and not behind the camera: the floor camera looks steeply down from LOD_BACK metres
       // behind the lot's centre, so the town further back than that never reaches the frame. The heading is the
@@ -2393,10 +2397,13 @@ void main() {
       const l = this.lots[lot], lx = (l.x0 + l.x1) / 2, lz = (l.z0 + l.z1) / 2, r2 = LOD_R * LOD_R, f = U.uHazeF.value;
       this.cullF.copy(f);
       keep = (x, z) => { const dx = x - lx, dz = z - lz; return dx * dx + dz * dz < r2 && dx * f.x + dz * f.y > -LOD_BACK; };
+      // polish round 7: the garden trees between the houses east of the factories are for the block view only
+      const { ex0, ex1 } = this.infill(), near = keep;
+      keepTree = (x, z) => (x < ex0 || x > ex1) && near(x, z);
     }
     const farZ = this.river.far;
     this.cullPose = null; // the block view's own cull starts afresh (cullBlock)
-    for (const m of [...(this.trees || []), ...(this.bldSets || []), this.fallbackHouses, this.poles, this.glows, this.nearBlocks, this.nearRoofs, this.parked]) if (m) cullSet(m, keep && m === this.nearRoofs ? (x, z) => z > farZ && keep(x, z) : keep);
+    for (const m of [...(this.trees || []), ...(this.bldSets || []), this.fallbackHouses, this.poles, this.glows, this.nearBlocks, this.nearRoofs, this.parked]) if (m) cullSet(m, keep && m === this.nearRoofs ? (x, z) => z > farZ && keep(x, z) : (this.trees || []).includes(m) ? keepTree : keep);
     if (!floor) for (const m of [this.blocks, this.farTrees]) if (m) cullSet(m, null);
   }
 
@@ -2420,12 +2427,24 @@ void main() {
     for (const m of [...(this.trees || []), this.farTrees, this.blocks, this.poles, this.glows, this.nearBlocks, this.nearRoofs, this.parked]) if (m) cullSet(m, keep);
   }
 
+  // Polish round 7: the floor view's crisp night grade crushes the streets round the building to near-black navy (the
+  // block view's softer one does not), so there the paving itself is a warmer, lighter slate; eased with the view.
+  liftStreets() {
+    const k = this.night ? U.uFogK.value : 0;
+    if (k === this.liftK) return;
+    this.liftK = k;
+    const lift = (m, base, L) => m && m.color.set(base).multiply(tmpC.setRGB(1 + L[0] * k, 1 + L[1] * k, 1 + L[2] * k));
+    lift(this.groundMat, PAL[THEME].ground, STREET_LIFT);
+    lift(this.vcMat, '#ffffff', KERB_LIFT);
+  }
+
   update(dt) {
     this.time += dt;
     const t = this.time;
     // polish round 3: by day the floor view's distance fog takes only half (the far corner of the panel was washed
     // toward white); at night it stays whole, the dusk eats the town
     U.uFogK.value += ((this.view === 'floor' ? (this.night ? 1 : 0.5) : 0) - U.uFogK.value) * Math.min(1, dt * 2);
+    this.liftStreets();
     const C = this.cabs, o = this.cabO, touched = this.touched || (this.touched = new Set());
     touched.clear();
     const dec = this.decals, DM = this.decalM;
