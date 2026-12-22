@@ -4577,8 +4577,8 @@ export class Scene3D {
       // a hairline away from its body
       // A pill on a worker standing still outranks the room labels (TAG_PRI): a label sits on the back wall top, right
       // where the heads of the crew along that wall come up, and it has room to step aside (OFF_LABEL); the pill has
-      // nowhere else to go. Walkers' pills give way to the labels and the faces, and beat the speech bubbles.
-      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? TAG_PRI + 1e5 : (t.w.state === 'walk' || (t.w.path && t.w.path.length) ? 6e6 : TAG_PRI) + (t.v.bShown ? 1 : 0), this.tagSpots(t.v.tag, t.tw * sc), { alpha: t.alpha, quick: true, own: t.w.id, lead: [t.top[0], t.top[1]], force: t.sel, must: t.sel });
+      // nowhere else to go. Walkers' pills come next, over the labels too (round 7: a label has a dozen places, a walker one).
+      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? TAG_PRI + 1e5 : (t.w.state === 'walk' || (t.w.path && t.w.path.length) ? WALK_PRI : TAG_PRI) + (t.v.bShown ? 1 : 0), this.tagSpots(t.v.tag, t.tw * sc), { alpha: t.alpha, quick: true, own: t.w.id, lead: [t.top[0], t.top[1]], force: t.sel, must: t.sel });
     }
   }
 
@@ -4648,7 +4648,7 @@ const OFF_UP = [[0, 0], [-14, 0], [14, 0], [0, -8], [-28, 0], [28, 0], [-14, -8]
 const OFF_DOWN = [[0, 0], [0, 6], [-12, 4], [12, 4], [0, 12], [0, 18]];
 // polish round 4 (WS2): a name pill on its worker's head-top. TAG_SINK px of the pill overlap the hat's crown (it reads
 // as sitting on the head), and its nudges stay within TAG_NUDGE px (6) of that spot
-const TAG_SINK = 3, TAG_NUDGE = 6, TAG_PRI = 1.1e7;
+const TAG_SINK = 3, TAG_NUDGE = 6, TAG_PRI = 1.1e7, WALK_PRI = 1.05e7;
 const FACE_LAYER = 30, FACE_MAX = 40; // faceInstances(): the layer the per-worker eye and ink meshes move to, instances per draw
 const HEAD_TOP = 0.24; // head-group units from the head's centre to the top of a hat (the crown is 0.15, a hard hat adds the rest)
 const OFF_TAG = [[0, 0], [0, -TAG_NUDGE], [-TAG_NUDGE, 0], [TAG_NUDGE, 0], [-TAG_NUDGE, -4], [TAG_NUDGE, -4]];
