@@ -92,3 +92,16 @@ test('an opened building leaves no dither dots: the wall cut ends a full band un
   assert.ok((cut + 0.1) / 0.45 + 0.5 <= 0, 'nothing drawn down to 10 cm under the slab');
   assert.ok(m[2] < 1);
 });
+
+test('blueprint: tags and bubbles keep off the staff, their nameplates and other people', () => {
+  const S2 = read('scene2d.js');
+  const cut = (name) => S2.match(new RegExp(`\\n  ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}\\n`))[0];
+  assert.match(cut('drawNameTags'), /concat\(this\.staffRects\(\)\)/);
+  assert.match(cut('drawBubbles'), /!staff\.some\(\(r\) => hit\(rect, r, -2\)\) && !bodies\.some\(\(p\) => p\.id !== w\.id/);
+});
+
+test('finished cards stay readable and the log keeps one mask', () => {
+  const css = read('panels.css');
+  assert.match(css, /\.wcard\.done \{ opacity: 1; \}/);
+  assert.equal((css.match(/#log[^{]*\{[^}]*mask-image/g) || []).length, 1);
+});

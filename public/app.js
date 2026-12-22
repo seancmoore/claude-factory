@@ -940,8 +940,9 @@ function panelApply(tr, ev) {
         prev.el.insertAdjacentHTML('beforeend', metaRow);
         const log = $('log');
         if (!S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
+        landOnAnswer(prev.el);
       } else {
-        logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${foremanMini()}<span class="who-t"><b>${esc(title)}</b>${sub}</span></div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`);
+        landOnAnswer(logEntry('result' + (ev.isError ? ' bad' : ''), `<div class="who">${foremanMini()}<span class="who-t"><b>${esc(title)}</b>${sub}</span></div><div class="mdx">${md(resText || '(no text)')}</div>${metaRow}`));
       }
       $('btnCopyResult').disabled = !S.finalText;
       // a finished turn: the whoosh, then shiftDone() below plays the 'done' chime (the old 'chord' when there is no toast)
@@ -1022,12 +1023,23 @@ function logEntry(cls, html, onClick) {
   const log = $('log');
   // While attachPanels replays a history (S.instant) nothing is measured or scrolled per entry: that forced a layout
   // for every line. It scrolls once at the end.
-  const stick = !S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  // after a long answer the log rests on its first line (landOnAnswer); the next real entry follows the news again
+  const back = S.logLanded && cls !== 'sys' && !S.instant;
+  if (back) { S.logLanded = false; logPinned = true; }
+  const stick = back || (!S.instant && log.scrollHeight - log.scrollTop - log.clientHeight < 80);
   log.appendChild(el);
   $('welcome').classList.add('hidden'); // the welcome gives way to the first line at once (renderPanels may be a frame away)
   if (el.querySelector('canvas.av')) paintAvatars(el);
   if (stick) log.scrollTop = log.scrollHeight;
   return el;
+}
+// An answer taller than the terminal is read from its first line, so the log rests there instead of on its tail (round 7
+// judges: the finished shift opened mid-table). Only when the log was following the news.
+function landOnAnswer(el) {
+  const log = $('log');
+  if (S.instant || !logPinned || !el || el.offsetHeight <= log.clientHeight - 40) return;
+  logPinned = false; S.logLanded = true;
+  log.scrollTop += el.getBoundingClientRect().top - log.getBoundingClientRect().top - 30;
 }
 function logSys(text) { return logEntry('sys', esc(text)); }
 // Hires in a row by the same hirer share one card: "Foreman hired 9 workers" over an overlapping row of portraits,
@@ -1618,7 +1630,9 @@ function renderStatus() {
   // An ended shift's Time runs from its start to its end, less the time it sat finished: a result's duration_ms covers one
   // turn only.
   const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : wait && wait.kind !== 'busy' ? st().startAt + (viewedTrack().waitT || 0) : Date.now()) - st().startAt - (viewedTrack()?.idleMs || 0) : 0; // a finished shift's clock stands still
-  $('stTime').textContent = fmtDur(ms);
+  // a one-turn shift closes a moment after its answer: show the answer's own time, the number the card and the banner say
+  const dMs = m && S.ended && S.mode !== 'replay' ? st().durationMs : null;
+  $('stTime').textContent = fmtDur(dMs && Math.abs(ms - dMs) < 3000 ? dMs : ms);
 }
 const st = () => S.stats || freshStats();
 // The band under the Main terminal's title: the one place that says in full that a shift is finished and not stuck.

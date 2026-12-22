@@ -4020,11 +4020,11 @@ export class Scene3D {
       if (key === 'lobby') { this.lobbyIt = lit; this.lobbyP = p; }
     }
     // the Foreman: his bubble always shows; his name plate fades while someone stands at the inbox in front of the
-    // desk, so it never covers their head
+    // desk or just past it, so it never covers their head or reads as their name (round 7 judges: "Foreman" over Rook)
     const fk = 1.55;
     const fp = this.proj(X(FOREMAN_POS.x), 0.3, Z(FOREMAN_POS.y + 76));
     let crowd = false;
-    for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && (Math.hypot(w.x - INBOX.x, w.y - INBOX.y) < 60 || (Math.abs(w.x - FOREMAN_POS.x) < 80 && w.y > FOREMAN_POS.y + 50 && w.y < FOREMAN_POS.y + 150))) { crowd = true; break; }
+    for (const w of this.workers.values()) if (!w.gone && w.state !== 'hidden' && (Math.hypot(w.x - INBOX.x, w.y - INBOX.y) < 60 || (Math.abs(w.x - FOREMAN_POS.x) < 110 && w.y > FOREMAN_POS.y + 50 && w.y < FOREMAN_POS.y + 210))) { crowd = true; break; }
     const fSel = this.selected === 'foreman' || this.hover === 'foreman';
     if (this.foremanTag.classList.contains('sel') !== fSel) this.foremanTag.classList.toggle('sel', fSel);
     if (fp && !(crowd && !fSel)) {

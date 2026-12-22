@@ -1419,3 +1419,11 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
 - A waiting shift says "Finished" and when it closes itself. Idle close (`armIdle()`) waits while a background worker is open and the shift still
   produces output; a worker that goes quiet does not hold it open.
 - Shipping Dock: `shipsOut()` in `stationOf()` sends pushes, deploys, messages and handed-over files there.
+- After round 7's judges (8 and 7.5): name pills use `tagSpots()` (head first, then beside or above on a hairline), a fold chip owns every head in
+  its group, walkers' pills beat room labels (`WALK_PRI`), the selected worker's pill always shows (`must`), pills sit on the hat's drawn top
+  (`HAT_RISE`). Rush hour: 89 % of visible workers have a name on screen (was 65 %).
+- Room numbers count everybody inside the room, walkers too: `census()` and `headCountable()` are the same rule.
+- Blueprint: `staffRects()` and other people's tokens are taken space for tags and bubbles; a bubble with no room waits as a dot.
+- The terminal lands on the first line of a long answer (`landOnAnswer()`); the next real entry follows the news again. The log's edge fade is one
+  mask that is always on (`--ft`, `--fb`): never toggle `mask-image` on it.
+- Done cards are quieter by colour, never by `opacity` on text. At 1366 px and below an open worker's sheet starts under the view buttons.

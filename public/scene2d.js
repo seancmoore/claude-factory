@@ -559,6 +559,8 @@ export class Scene2D {
     const placed = [];
     const hit = (a, b, pad = 0) => a[0] < b[2] + pad && a[2] > b[0] - pad && a[1] < b[3] + pad && a[3] > b[1] - pad;
     const titles = Object.values(this.titleRects || {});
+    // other people under a bubble: it waits as a dot instead of covering them (round 7 judges)
+    const R = 20 * this.sk, staff = this.staffRects(), bodies = ents.filter((w) => w.alpha >= 0.3).map((w) => ({ id: w.id, r: [w.dx - R, w.dy - TOKEN.lift * this.sk - R, w.dx + R, w.dy - TOKEN.lift * this.sk + R] }));
     const fb = this.foreman.bubble;
     if (fb) {
       const fr = this.bubbleRect(ctx, fb, FOREMAN_SEAT.x, FOREMAN_SEAT.y, 60, kf, true);
@@ -608,14 +610,15 @@ export class Scene2D {
       let ok = sel;
       if (!ok) {
         const pad = w.bShown ? -4 : 6;
-        ok = lift < 70 * k && (perRoom[room] || 0) < (room === 'aisle' ? 4 : 2) && !placed.some((p) => hit(rect, p, pad)) && !tags.some((p) => p.id !== w.id && hit(rect, p.r, -2)) && !(lift && titles.some((tr) => hit(rect, tr, 0)));
+        ok = lift < 70 * k && (perRoom[room] || 0) < (room === 'aisle' ? 4 : 2) && !placed.some((p) => hit(rect, p, pad)) && !tags.some((p) => p.id !== w.id && hit(rect, p.r, -2)) && !staff.some((r) => hit(rect, r, -2)) && !bodies.some((p) => p.id !== w.id && hit(rect, p.r, -2)) && !(lift && titles.some((tr) => hit(rect, tr, 0)));
         if (ok) perRoom[room] = (perRoom[room] || 0) + 1;
       }
       w.bShown = ok;
       if (ok) { placed.push(rect); shown.push([c, lift]); }
       else {
         // collapsed: a small ink-ringed dot above the head
-        const dy = w.dy - 40 * this.sk - 7 * k;
+        const dy = w.dy - 40 * this.sk - 7 * k, dr = 8 * k;
+        if (tags.some((p) => hit([w.dx - dr, dy - dr, w.dx + dr, dy + dr], p.r))) continue; // never on a name
         ctx.globalAlpha = w.alpha;
         ctx.fillStyle = this.T.bubble; ctx.beginPath(); ctx.arc(w.dx, dy, 7.6 * k, 0, 7); ctx.fill();
         ctx.strokeStyle = this.T.bubbleInk; ctx.lineWidth = 1.2 * k; ctx.stroke();
@@ -951,6 +954,7 @@ export class Scene2D {
     // nameplate on the desk front (gold: his)
     const kp = Math.max(1, this.k * 0.75);
     const fname = STAFF.foreman.name;
+    this.fmPlate = [x - 44 * kp, 214, x + 44 * kp, 214 + 26 * kp]; // taken space for tags and bubbles (staffRects)
     this.stamp(ctx, `fmplate|${this.themeName}|${fname}`, x - 50 * kp, 214, 100, 26, kp, (g) => {
       g.fillStyle = alpha(T.gold, 0.96); rr(g, 6, 1, 88, 24, 12); g.fill();
       const txt = fitText(g, fname, 700, 14, 78); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1a1d2b'; g.fillText(txt, 50, 13.5);
@@ -977,6 +981,7 @@ export class Scene2D {
     // of it on her west side) and the clock-in places west of the counter
     const dname = FRONT_DESK_LOOK.name;
     const ew = ROOMS.lobby.x + ROOMS.lobby.w - 4;
+    this.dnPlate = [ew - 84 * kp, y - 36 - 24 * kp, ew - 4 * kp, y - 36];
     this.stamp(ctx, `dnplate|${this.themeName}|${dname}|${col}`, ew - 88 * kp, y - 36 - 24 * kp, 88, 24, kp, (g) => {
       g.fillStyle = T.plate; rr(g, 4, 1, 80, 22, 11); g.fill();
       g.strokeStyle = alpha(col, 0.95); g.lineWidth = 1.6; g.stroke();
@@ -1077,6 +1082,14 @@ export class Scene2D {
   // Name pills under the tokens. Placed greedily (selected and hovered first, then top to bottom): each takes the
   // first slot that touches no other pill and no other token, trying below, one row lower, above, then to the sides;
   // a pill that had to move gets a hairline leader to its token. Returns [{ id, r }] for the bubble pass.
+  // The Foreman and the Secretary as taken space (round 7 judges: tags and bubbles lay on their nameplates and on her).
+  staffRects() {
+    const R = 24 * this.sk, out = [];
+    if (this.fmPlate) out.push(this.fmPlate);
+    if (this.dnPlate) out.push(this.dnPlate);
+    if (this.frontDesk) out.push([FRONT_DESK.x - R, FRONT_DESK.y - TOKEN.lift * this.sk - R, FRONT_DESK.x + R, FRONT_DESK.y - TOKEN.lift * this.sk + R]);
+    return out;
+  }
   drawNameTags(ctx, ents) {
     const k = this.k || 1, sk = this.sk, T = this.T;
     const font = '600 12px Inter, "Segoe UI", sans-serif';
@@ -1085,14 +1098,14 @@ export class Scene2D {
     const tokens = ents.map((w) => ({ id: w.id, x: w.dx, y: w.dy - TOKEN.lift * sk, r: 24 * sk }));
     const over = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
     // a room plate with its badge is taken space too
-    const plates = Object.values(this.titleRects || {}).map((p) => [p[0], p[1], p[2] + 34, p[3]]);
+    const plates = Object.values(this.titleRects || {}).map((p) => [p[0], p[1], p[2] + 34, p[3]]).concat(this.staffRects());
     const overTok = (rc, id) => { let s = 0; for (const t of tokens) { if (t.id === id) continue; s += over(rc, [t.x - t.r, t.y - t.r, t.x + t.r, t.y + t.r]); } return s; };
     for (const w of order) {
       const sel = w.id === this.selected || w.id === this.hover;
       const tw = this.textW(ctx, w.name, font) + 26, bw = tw * k, bh = 19 * k;
       const cy = w.dy - TOKEN.lift * sk;
       const below = cy + 29 * sk, row = bh + 2 * k, above = cy - 31 * sk - bh;
-      const cands = [[0, below], [0, below + row], [0, above], [bw * 0.62, below], [-bw * 0.62, below], [bw * 0.62, below + row], [-bw * 0.62, below + row], [0, below + 2 * row], [0, above - row]];
+      const cands = [[0, below], [0, below + row], [0, above], [bw * 0.62, below], [-bw * 0.62, below], [bw * 0.62, below + row], [-bw * 0.62, below + row], [0, below + 2 * row], [0, above - row], [bw * 0.62, above], [-bw * 0.62, above], [bw * 0.62, above - row], [-bw * 0.62, above - row], [0, below + 3 * row]];
       let best = null, bestS = Infinity;
       for (let i = 0; i < cands.length; i++) {
         const [ox, y] = cands[i];
