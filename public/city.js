@@ -2360,7 +2360,7 @@ void main() {
     if (this.nearGroundMat) this.paintNear();
     U.uHazeR.value.copy(U.uHazeB.value);
     this.waterMat.color.set(T.water);
-    this.waterMat.roughness = night ? 0.3 : 0.7; this.waterMat.metalness = night ? 0.3 : 0; this.waterMat.normalScale.setScalar(night ? 0.35 : 0.2); this.waterMat.envMapIntensity = night ? 1 : 0.35;
+    this.waterMat.roughness = night ? 0.72 : 0.7; this.waterMat.metalness = 0; this.waterMat.normalScale.setScalar(night ? 0.14 : 0.2); this.waterMat.envMapIntensity = night ? 0.8 : 0.35; // polish round 7: flatter at night (seen from the south-west the moonlight glared on it like foil)
     this.streaks.material.color.set(night ? '#ffcf96' : '#fff6e2');
     this.reflU.uCol.value.set(night ? '#ffffff' : '#fff0d0'); this.reflBase = night ? [0.5, 0.34] : [0.12, 0.08];
     this.reflU.uSpark.value = night ? 0 : 1;
