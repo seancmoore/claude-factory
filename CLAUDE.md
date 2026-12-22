@@ -1401,3 +1401,20 @@ This replaces the mid-room Lobby layout described in the sections above.
 - The task card flies over the counter for its last `CARD_FLY` (0.55 s): `cardFlight()` (axoanim.js) drives two loose `buildCard()` meshes in
   scene3d.js `flyCards()`. Her body turn toward a worker stays round 6's small look, so her face stays visible.
 - Her counter is laid out from `FRONT_DESK.face` with `at(u, v)` in both views, so moving the desk moves every part.
+
+## Polish round 7 (2026-12-22)
+Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor, panels, outside. Tests: `render-r7`, `city-r7`, `counts`,
+`dock`, `waiting`, `idle-background`.
+- Overlay: heads are taken places before any chip is placed (`takeHead()`, `HEAD_BOX`), the Foreman's and the Secretary's too; only a
+  worker's own pill may touch its own head (`own`). A room label picks from `labelSpots()` through `pickSpot()`: it avoids planned walks
+  (`softWalk()`), learns busy places (`el.hot`, halves every `SPOT_COOL` s) and goes home after `HOME_BACK` s clear.
+- First hires: `warmCrew()` builds what they draw through with the floor, so the background compile links it; `warmDraw()` draws each once at
+  size zero when its program is ready (Direct3D builds the shader at the first draw).
+- Floor shadow frame: the near town never casts into it (its shadows were cut into dark shards by the edge of the shadow box).
+- Night: post.js eases into black under the pivot (a power curve, not a cut). Street light comes from ONE place per view: `STREET_LIFT` and
+  `KERB_LIFT` (city.js) in the floor view, `blockPost` in the block view. Do not also raise `THEMES.night.post.lift`.
+- Outside: painted day sky, the town on every heading, ground that dissolves into the painted horizon colour, `cullBlock()`.
+- One count rule: `census()`, `tallyCrew()` and `crewPhase()` (sim.js) feed every number about people. Never count workers anywhere else.
+- A waiting shift says "Finished" and when it closes itself. Idle close (`armIdle()`) waits while a background worker is open and the shift still
+  produces output; a worker that goes quiet does not hold it open.
+- Shipping Dock: `shipsOut()` in `stationOf()` sends pushes, deploys, messages and handed-over files there.

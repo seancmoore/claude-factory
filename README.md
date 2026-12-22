@@ -86,7 +86,7 @@ While the shift runs you can keep typing. Each message goes to the foreman as a 
 | Assembly Line | Edit and Write. |
 | Planning Room | Todos and plans. |
 | Switchboard | MCP tools, skills and everything else. |
-| Shipping Dock | The final answer leaves on the truck. |
+| Shipping Dock | Pushes, deploys, sent messages and handed-over files; the final answer leaves on the truck. |
 
 The speech bubble over a worker is the tool call it is making right now, and the live feed at the bottom of the floor lists the latest ones. Drag to pan, right-drag (or Shift-drag) to orbit and scroll to zoom. Press **?** on the floor for the station legend.
 

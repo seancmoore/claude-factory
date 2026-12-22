@@ -33,7 +33,7 @@ and must read correctly *after* tone mapping; check pixels, not hex.
 
 | role | night | day | notes |
 |---|---|---|---|
-| sky | `#100d20` top to `#191630`, `#2a2448` near the horizon, peach glow `rgba(255,176,128,0.24)` on it | the Poly Haven sky photo (blue `#8fa9c8` high up) fading to `#e9eef3` at the horizon | painted backdrop (`skyline.js`), never flat black void at the edges |
+| sky | `#100d20` top to `#191630`, `#2a2448` near the horizon, peach glow `rgba(255,176,128,0.24)` on it | painted (polish round 7): clear blue `#74a9da` high up paling to `#d7e4ee` at the horizon, small fair-weather clouds, misty hills with villages | painted backdrop (`skyline.js`), never flat black void at the edges |
 | haze (fog) | `#262046` | `#aebfd2` blue-grey | the colour the town and the backdrop dissolve into; by day it must never match the ground cream |
 | ground (streets, lot) | `#22202c` (polish round 1; was `#24222f`) | `#c8bfae` | slightly warmer than the sky |
 | factory slab / aisle | `#2f2b3c` / `#3b3548` | `#d8cfbf` / `#cbc1ae` | |
@@ -96,7 +96,8 @@ The block view is **a tilt-shift photo of a model town at blue hour**.
   m tall at 60 m, two stepped towers and a spire as landmarks), each dissolving into the haze toward its foot, a few
   lit windows in three warm tints and one cool. Night sky: indigo gradient, a warm peach glow on the horizon, a band
   of clouds (shapes from the CC0 sky photo) lit warm from below, sparse soft stars, one moon low in the north-west.
-  Day sky: the CC0 sky photo itself, fading into the blue-grey haze at the horizon.
+  Day sky (polish round 7): painted like a model-railway backdrop; its lowest colour is exactly the one the town's ground
+  dissolves into (city.js `FOOT.day`), so no line shows between them. The photo read as a storm front over grey slabs.
 - **Shell identities (WS1, `shell.js`):** building 1 red-brown brick with cream stone trim, arched windows, a
   sawtooth roof with glowing clerestory glass and a round brick chimney; building 2 pale cream-ochre stucco with
   steel multi-pane windows, a raised monitor roof and a timber water tower; building 3 sage siding with porthole

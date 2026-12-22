@@ -181,7 +181,7 @@ const THEMES = {
     post: { bloom: [0.4, 0.45, 1.0], lift: 0.28, warm: 0.55, ao: 1.0, sat: 1.12, contrast: 1.38, pivot: 0.45, vignette: 0.15 },
     // polish round 2 integration: the block view eases toward a softer blue-hour grade (the crisp floor grade left
     // the postcard under its 35 to 45 night level); blended by the block tilt-shift amount in updateTilt()
-    blockPost: { lift: 0.4, contrast: 1.08 }, // polish round 6: a lighter blue hour (was 0.32 / 1.16: streets went black)
+    blockPost: { lift: 0.28, contrast: 1.32 }, // polish round 7: 44 mean (target 35 to 45); the soft toe and the brighter town carry the streets now (round 6: 0.4 / 1.08)
   },
   day: {
     fog: '#aebfd2', ground: '#c8bfae', base: '#d6ccba', aisle: '#e4dccc', floorGlow: '#000000', edgeLine: '#fffaf0', edgeA: 0.1, line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
