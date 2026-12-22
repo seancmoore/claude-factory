@@ -429,7 +429,14 @@ function armIdle(run) {
   if (mins <= 0) return;
   // A limit-paused shift closes sooner; the scheduled resume reopens it with --resume.
   const ms = (run.meta.pausedUntil ? Math.min(mins, 5) : mins) * 60000;
-  run.idleTimer = setTimeout(() => { if (!run.turnActive) endShift(run.meta.id, 'idle'); }, ms);
+  run.idleTimer = setTimeout(() => {
+    if (run.turnActive) return;
+    // Background workers outlive the answer: closing now would cut them off. While one is open and the shift still
+    // produces output, wait another round (a worker whose end was lost goes quiet, and then the shift closes).
+    const open = !run.meta.pausedUntil && [...run.norm.workers.values()].some((w) => !w.done);
+    if (open && Date.now() - (run.lastRawAt || 0) < ms) return armIdle(run);
+    endShift(run.meta.id, 'idle');
+  }, ms);
 }
 
 function endRun(run, status, extra = {}) {
