@@ -520,8 +520,11 @@ function silhouette(tier, th, bare) {
   return c;
 }
 // Polish round 3: the stand-in is the look's own 2D figure (scene2d.js drawAxoPreview, the no-WebGL portrait) in its
-// real colours, hat and face, so a crew card early in a busy shift shows that worker at once, never a pale disc. Drawn
-// once per look and tier (a few ms of 2D paths); the soft silhouette stays as the fallback if the sketch throws.
+// real colours and hat, so a crew card early in a busy shift shows that worker at once, never a pale disc. Drawn once
+// per look and tier (a few ms of 2D paths); the soft silhouette stays as the fallback if the sketch throws. It is out
+// of focus on purpose: sharp, it read as a second, flat drawing style that was then swapped for the painted portrait;
+// blurred, the same colours simply come into focus (comeIntoFocus). Most looks are ready before anyone is hired
+// (app.js prefetchCrewLooks) and never show it.
 const SKETCH = new Map();
 function sketch(s, tier) {
   const k = [s.morph, s.hat || '', s.face || 'neutral', s.foreman ? 1 : 0, s.wave ? 'w' : '', tier].join('|');
@@ -535,7 +538,9 @@ function sketch(s, tier) {
     drawAxoPreview(inner, s.morph, s.hat || 'hardhat', { size: n, dpr: 1, mode: 'head', face: s.face === 'sleep' ? 'neutral' : s.face, foreman: s.foreman, sleep: s.face === 'sleep' });
     c.width = c.height = n;
     const z = tier === 'S' ? 1.22 : tier === 'M' ? 1.08 : 1.0, dy = tier === 'S' ? 0.06 : tier === 'M' ? 0.1 : 0.04;
-    c.getContext('2d').drawImage(inner, n * (1 - z) / 2, n * (1 - z) / 2 + n * dy, n * z, n * z);
+    const cg = c.getContext('2d');
+    cg.filter = `blur(${(n * 0.055).toFixed(1)}px)`;
+    cg.drawImage(inner, n * (1 - z) / 2, n * (1 - z) / 2 + n * dy, n * z, n * z);
   } catch { c = null; }
   SKETCH.set(k, c);
   return c;
@@ -560,6 +565,12 @@ function hooks(canvas, spec) {
   try { cs = getComputedStyle(canvas); } catch { /* detached */ }
   const get = (n) => (cs ? cs.getPropertyValue(n).trim() : '');
   return { pip: !!spec.status && get('--av-pip') === '1', ring: get('--av-ring'), inner: get('--ring') };
+}
+
+const EXPRESSIONS = ['focus', 'neutral', 'happy', 'sad'];
+function otherFace(s, tier) {
+  for (const face of EXPRESSIONS) { const a = arts.get(artKey({ ...s, face }, tier)); if (a) return a; }
+  return null;
 }
 
 // Paint a portrait into a canvas. spec: { morph, hat, face?, status?, foreman?, size?, bare?, theme? } (size in CSS px;
@@ -587,6 +598,9 @@ export function paintPortrait(canvas, spec) {
     let pre = cache.get(key + '|pre');
     if (!pre) { pre = finish(s, px, th, P.img, fx); cache.set(key + '|pre', pre); }
     blit(canvas, pre, 'preset');
+  } else if (otherFace(s, tier)) {
+    // the same worker, painted, with another expression (working, then done): stands in until the new face is drawn
+    blit(canvas, finish(s, px, th, otherFace(s, tier), fx), 'preset');
   } else {
     let ph = cache.get(key + '|ph');
     if (!ph) { ph = placeholder(s, px, th, fx); cache.set(key + '|ph', ph); }
@@ -742,9 +756,10 @@ function liveOf(ak, job) {
   }
   return live;
 }
-function nextJob() {
+function nextJob(can = null) {
   let best = null;
   for (const [ak, job] of waiting) {
+    if (can && !can(job.spec)) continue;
     const live = liveOf(ak, job);
     const pri = live.some((c) => c._onScreen) ? 2 : live.length ? 1 : job.prefetch ? 0 : -1;
     if (pri < 0) { waiting.delete(ak); continue; }
@@ -753,10 +768,22 @@ function nextJob() {
   }
   return best;
 }
+// The stand-in sharpens into the portrait instead of being swapped for it.
+const calm = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+function comeIntoFocus(c) {
+  if (!c._onScreen || !c.animate || (calm && calm.matches)) return;
+  c.animate([{ filter: 'blur(1.6px)', opacity: 0.75 }, { filter: 'blur(0)', opacity: 1 }], { duration: 280, easing: 'ease-out' });
+}
 function renderJob(J) {
   waiting.delete(J.ak);
   arts.set(J.ak, makeArt(J.job.spec, J.job.tier));
-  for (const c of J.live) { c._porKey = null; if (io) io.unobserve(c); paintPortrait(c, { ...c._por.spec, size: c._por.size }); }
+  for (const c of J.live) {
+    const was = c.dataset.por;
+    c._porKey = null;
+    if (io) io.unobserve(c);
+    paintPortrait(c, { ...c._por.spec, size: c._por.size });
+    if (was === 'ph') comeIntoFocus(c);
+  }
 }
 function loop(now) {
   if (held) { looping = false; return; } // releasePortraits() wakes it
@@ -764,7 +791,11 @@ function loop(now) {
   if (waiting.size && !stats.first) stats.first = t0;
   if (!warm) { // shaders still compiling in parallel: wait for them rather than block the page on a sync compile
     warmPortraits();
-    looping = false; // warm-up wakes the loop when it is done
+    // looks whose hat is through already need not wait for the other hats (a busy page took 10 s and more for all)
+    const J = ready.size && waiting.size ? nextJob((s) => ready.has(warmKey(s))) : null;
+    if (J) renderJob(J);
+    looping = false; // warm-up wakes the loop after each hat and when it is done
+    if (J) wake();
     return;
   }
   // polish round 3: never more than one 3D render a frame (the stand-in sketch already shows every look)
@@ -782,6 +813,9 @@ function loop(now) {
 // Windows (ANGLE) the first compile costs seconds; compileAsync lets the driver do it in parallel, so the first
 // roster paint finds every program ready and costs only a few ms a look.
 let warmed = null, warm = false, held = true;
+const ready = new Set(); // hats already compiled and drawn once: their looks can be rendered while the rest warm up
+const warmKey = (s) => (s.foreman ? 'foreman' : s.hat || 'hardhat') + (s.dress ? '|d' : '');
+// the crew's usual hats first
 const WARM_HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party', 'tiara'];
 export function warmPortraits() {
   if (warmed) return warmed;
@@ -803,18 +837,23 @@ export function warmPortraits() {
     }
     // polish round 5: one look at a time, each linked and drawn before the next is asked for. All fifteen at once held
     // the page for 1 to 2 s, and on a busy machine that landed in the first seconds of a shift.
-    fitBuffer(st, 32, 32);
-    aimOrtho(st.ortho, { cx: models.length * 0.35, cy: 0.45, k: 0.2, el: 0.1 });
     for (const p of models) p.root.visible = false;
-    for (const p of models) {
+    for (let i = 0; i < models.length; i++) {
+      const p = models[i];
       await step();
       p.root.visible = true;
       if (st.renderer.compileAsync) await st.renderer.compileAsync(p.root, st.ortho, st.scene);
       else st.renderer.compile(p.root, st.ortho, st.scene);
       // then one tiny real draw: ANGLE (D3D11) builds its per-draw shader variants on first use
       await step();
+      // a portrait may have been rendered in between: aim again
+      fitBuffer(st, 32, 32);
+      aimOrtho(st.ortho, { cx: models.length * 0.35, cy: 0.45, k: 0.2, el: 0.1 });
+      p.root.visible = true;
       st.renderer.render(st.scene, st.ortho);
       p.root.visible = false;
+      ready.add(warmKey(looks[i]));
+      if (waiting.size) wake();
     }
     const probe = document.createElement('canvas'); probe.width = probe.height = 32;
     copyOut(st, probe.getContext('2d'), 32, 32); // and the first WebGL to 2D copy

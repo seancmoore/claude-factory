@@ -31,7 +31,7 @@
       <span id="shiftTitle" class="shift-title"></span>
     </div>
     <div class="stats" id="stats">
-      <div class="stat"><span>On the floor</span><b id="stWorkers">0</b></div>
+      <div class="stat" title="Workers on the floor, of everyone hired"><span>On the floor</span><b id="stWorkers">0</b></div>
       <div class="stat"><span>Tool calls</span><b id="stTools">0</b></div>
       <div class="stat"><span>Tokens</span><b id="stTokens">0</b></div>
       <div class="stat" title="Equivalent API cost reported by Claude Code (subscription plans are not billed this). While a turn is running this is an estimate."><span>Cost</span><b id="stCost">$0.00</b></div>
@@ -51,6 +51,7 @@
       <div class="panel-head">
         <div><h2>Main terminal</h2><span class="muted" id="sessionLabel">Foreman · no session yet</span></div>
         <button class="ghost small copy-ans" id="btnCopyResult" title="Copy the latest answer" aria-label="Copy answer" data-palette="Copy answer" disabled><svg class="ic"><use href="assets/icons/icons.svg#i-copy"/></svg><span>Copy</span></button>
+        <div class="wait-note hidden" id="waitNote" role="status"></div>
       </div>
       <!-- empty Main terminal (polish round 2): the idle invitation lives here, top-aligned under the head. The
            Foreman waves from his stage (portrait.js, L tier, bare, wave pose), the greeting follows the shift chip,
@@ -103,7 +104,8 @@
               <input id="optCwd" list="cwdList" spellcheck="false">
               <datalist id="cwdList"></datalist>
             </label>
-            <label class="field model"><span>Model</span>
+            <label class="field model"><span id="optModelLabel">Model</span>
+              <button type="button" class="forced-model hidden" id="optModelForced"></button>
               <select id="optModel">
                 <option value="">Default</option>
                 <option value="opus">Opus</option>

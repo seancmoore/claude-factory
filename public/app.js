@@ -1,4 +1,4 @@
-import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff } from './sim.js';
+import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff, onTheFloor, crewPhase, tallyCrew, firstSteps, shipsOut } from './sim.js';
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
@@ -43,10 +43,11 @@ function facIconName(v) {
 const facIcon = (v) => icon(facIconName(v));
 // Shown large (factory tiles, the Icon field and its menu, polish round 1): Phosphor's fill weight, never a hairline.
 const facIconBig = (v) => icon(facIconName(v) + '-fill');
-const STATION_ICON = { archive: 'file', antenna: 'globe', engine: 'terminal', workbench: 'pencil', planning: 'list', switchboard: 'lightning', office: 'sparkle', dock: 'arrow-right', pods: 'pencil', lobby: 'arrow-right' };
+const STATION_ICON = { archive: 'file', antenna: 'globe', engine: 'terminal', workbench: 'pencil', planning: 'list', switchboard: 'lightning', office: 'sparkle', dock: 'package', pods: 'pencil', lobby: 'arrow-right' };
 // The small picture for a tool call: by tool name first, then by the station it walks to.
 function toolIcon(name, station) {
   const n = String(name || '').replace(/^mcp__/, '');
+  if (station === 'dock') return 'package'; // whatever the tool, it ships something
   if (n === 'WebSearch' || n === 'WebFetch') return 'globe';
   if (n === 'Grep' || n === 'Glob' || n === 'ToolSearch') return 'search';
   if (n === 'Read') return 'file';
@@ -59,7 +60,8 @@ function toolIcon(name, station) {
 // Status as one small dot (or icon) plus a word: working, waiting, done, failed.
 function statusWord(s) {
   if (s === 'working' || s === 'running') return { cls: 'working', word: s === 'running' ? 'running' : 'working' };
-  if (s === 'waiting' || s === 'open') return { cls: 'waiting', word: s === 'open' ? 'open' : 'waiting' };
+  if (s === 'waiting' || s === 'open') return { cls: 'waiting', word: s === 'open' ? 'waiting for you' : 'waiting' };
+  if (s === 'arriving') return { cls: 'arriving', word: 'arriving' };
   if (s === 'completed' || s === 'done') return { cls: 'done', word: 'done' };
   if (s === 'stopped') return { cls: 'stopped', word: 'stopped' };
   return { cls: 'failed', word: s === 'failed' || s === 'error' ? 'failed' : String(s || 'failed') };
@@ -162,16 +164,23 @@ const views = {
   call(method, ...args) { for (const s of scenes) if (typeof s[method] === 'function') s[method](...args); },
   set(key, value) { for (const s of scenes) s[key] = value; },
 };
-// Who is on building b's floor right now (walked in, not yet left). Polish round 4: ONE rule for every "on the floor"
-// number on screen: the header stat, the building chips, the P perf readout, the toast wait, scene3d's block labels
-// and the Blueprint's site plan all count `!gone && state !== 'hidden'` (crewOnFloor), read from the scene on screen
-// (each scene runs its own sims), so the numbers agree at the same moment. Status words ("11 working") are the Crew
-// panel's only.
-function crewOnFloor(workers) { let n = 0; for (const w of workers) if (!w.gone && w.state !== 'hidden') n++; return n; }
-function onFloor(b) {
+// Who is on building b's floor right now (walked in, not yet left). ONE rule for every number about people, written
+// down in sim.js ("one truth for every number about people"): the header stat, the building chips, the P perf readout,
+// the toast wait, the crew words and "Directing N" all read the figures of the scene on screen (each scene runs its own
+// sims), as scene3d's labels and the Blueprint's plates do, so the numbers agree at the same moment.
+function crewOnFloor(workers) { let n = 0; for (const w of workers) if (onTheFloor(w)) n++; return n; }
+function bodiesIn(b) {
   const sc = view === '3d' && scene3d ? scene3d : scene2d;
-  return b >= 0 && sc.sims && sc.sims[b] ? crewOnFloor(sc.sims[b].workers.values()) : 0;
+  return b >= 0 && sc.sims && sc.sims[b] ? sc.sims[b].workers : null;
 }
+function onFloor(b) { const ws = bodiesIn(b); return ws ? crewOnFloor(ws.values()) : 0; }
+// A worker's figure on the viewed floor. undefined without a building; { gone: true } for one the floor has forgotten.
+function bodyOf(w) { const ws = bodiesIn(viewedBuilding()); return ws ? ws.get(w.id) || { gone: true } : undefined; }
+// The viewed shift's crew in numbers. The Secretary sits at her own desk and is no crew (sim.js), so she is not in them.
+const crewList = () => S.order.map((id) => S.workers.get(id)).filter((w) => !isDesk(w));
+const crewNow = () => tallyCrew(crewList().map((w) => ({ status: w.status, body: bodyOf(w) })));
+// What a worker is doing, in words: their last step, or before the first one whatever their figure shows.
+const activityOf = (w) => (w.status === 'working' && w.activity === 'Clocking in' && !isDesk(w) ? firstSteps(bodyOf(w)) : isDesk(w) && w.activity === 'Clocking in' ? 'Writing the brief' : w.activity || '');
 let view = store.get('view', '3d');
 // View switch: body.view-2d turns the floor panel into a drafting table (style.css). A switch after boot also
 // cross-fades: .vx-to2d / .vx-to3d on #floor keep the outgoing canvas on screen for 260 ms while it fades out and
@@ -350,7 +359,7 @@ function resetPanels() {
   $('ticker').innerHTML = '';
   $('detail').classList.add('hidden');
   $('btnCopyResult').disabled = true;
-  $('sessionLabel').textContent = `${STAFF.foreman.name} · no session yet`;
+  $('sessionLabel').textContent = `${STAFF.foreman.name} · no session yet`; $('sessionLabel').title = '';
   showTooltip(null);
   views.set('selected', null);
   views.set('followMode', false);
@@ -369,7 +378,7 @@ function newTrack(job, o = {}) {
   return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
 }
 function freshTrackState() {
-  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), toolIds: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0 };
+  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), toolIds: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0, waitT: null, idleMs: 0, turnBad: false, paused: null };
 }
 const viewed = (tr) => !!tr && S.mode !== 'idle' && S.viewing === tr.job && tracks.get(tr.job) === tr;
 const viewedTrack = () => (S.mode !== 'idle' && S.viewing ? tracks.get(S.viewing) || null : null);
@@ -396,6 +405,11 @@ function identify(tr, ev) {
   return id;
 }
 
+// The time a shift sat finished, waiting for an order, is no shift time: the header's clock leaves it out (tr.idleMs).
+function backToWork(tr, ev) {
+  if (tr.waitT != null) tr.idleMs += Math.max(0, (ev.t ?? tr.lastT) - tr.waitT);
+  tr.waitT = null;
+}
 // Track bookkeeping. Runs once per event, with or without a building.
 function note(tr, ev) {
   if (ev.t != null) tr.lastT = ev.t;
@@ -407,14 +421,20 @@ function note(tr, ev) {
       tr.status = 'running';
       if (tr.startAt == null) tr.startAt = Date.now() - (ev.t || 0);
       break;
-    case 'job.message': if (!ev.auto) tr.status = 'running'; break;
-    case 'job.status': tr.status = ev.status; break;
+    case 'job.message': tr.paused = null; if (!ev.auto) { tr.status = 'running'; backToWork(tr, ev); } break;
+    case 'job.status':
+      tr.status = ev.status;
+      if (ev.status !== 'waiting') backToWork(tr, ev); else tr.waitT = ev.t ?? tr.lastT; // the idle close counts from here
+      break;
+    case 'job.result': tr.turnBad = !!ev.isError; break;
+    case 'job.paused': tr.paused = ev.resumeAt; break;
+    case 'job.resumeCancelled': tr.paused = null; break;
     case 'worker.spawn': identify(tr, ev); tr.working.add(ev.workerId); break;
     case 'worker.done': tr.working.delete(ev.workerId); break;
     // the Shift log row counts tool calls live (the server's job summary only refreshes on a reload); by id, so a
     // rebuilt history never counts one twice
     case 'worker.tool': case 'foreman.tool': tr.toolIds.add(ev.toolId || `${ev.workerId || 'fm'}:${ev.t}:${ev.name}`); break;
-    case 'job.end': tr.status = ev.status; tr.ended = true; tr.endAt = Date.now(); break;
+    case 'job.end': backToWork(tr, ev); tr.status = ev.status; tr.ended = true; tr.endAt = Date.now(); break;
     default: break;
   }
 }
@@ -452,11 +472,23 @@ function feed(tr, ev) {
 // a count of one reads "(1 item)" everywhere it shows (terminal, panels, floor bubbles, live feed).
 function plural(n, one, many = one + 's') { return `${n} ${n === 1 ? one : many}`; }
 function tidySummary(s) { return typeof s === 'string' ? s.replace(/\((\d+) items\)/g, (m, n) => `(${plural(Number(n), 'item')})`) : s; }
-function tidyEvent(ev) { if (ev && typeof ev.summary === 'string') ev.summary = tidySummary(ev.summary); return ev; }
+function tidyEvent(ev) {
+  if (ev && typeof ev.summary === 'string') ev.summary = ev.kind === 'worker.tool' && ev.summary === 'SendUserFile' ? handOver(ev.input) : tidySummary(ev.summary);
+  return ev;
+}
+// The normalizer has no words of its own for this tool, so it came through as its bare name
+function handOver(input) {
+  const f = input && (input.file_path || (Array.isArray(input.files) ? input.files[0] : ''));
+  const name = typeof f === 'string' ? f.split(/[\\/]/).pop() : '';
+  return name ? `Handing over ${name}` : 'Handing over the files';
+}
+// Whatever ships something is worked at the Shipping Dock (shipsOut, sim.js), in the panels as on the floor.
+function placeEvent(ev) { if (ev && ev.station && shipsOut(ev.name, ev.input)) ev.station = 'dock'; return ev; }
+function takeEvent(ev) { return placeEvent(tidyEvent(ev)); }
 
 // One event of a tracked shift, live: bookkeeping, floor, and the panels if it is the viewed shift.
 function deliver(tr, ev) {
-  tidyEvent(ev);
+  takeEvent(ev);
   if (ev.kind === 'job.created' || ev.kind === 'worker.spawn') lastHiring = performance.now(); // see afterHiring()
   if (ev.seq) tr.lastSeq = ev.seq;
   tr.events.push(ev);
@@ -485,7 +517,7 @@ function clearFloor(b) { floor(b, 'reset'); floor(b, 'setSpeed', 1); }
 // Replace what a track knows with this history (from the server, or a replay scrub) and show it.
 function loadTrack(tr, events) {
   Object.assign(tr, freshTrackState());
-  tr.events = events.map(tidyEvent);
+  tr.events = events.map(takeEvent);
   for (const ev of events) note(tr, ev);
   const last = events[events.length - 1];
   tr.lastSeq = (last && last.seq) || 0;
@@ -592,6 +624,27 @@ async function attachTrack(tr) {
 
 // ---------- which shift the panels show, which building the floor shows ----------
 function titleOf(tr) { const j = S.jobs.find((x) => x.id === tr.job); return (j && j.title) || tr.title || 'shift'; }
+// ---------- finished, and waiting for you ----------
+// After the answer a real shift stays open for a follow-up (status 'waiting') and closes itself after the idle minutes of
+// Settings. That is a finished shift, and it has to look like one everywhere: a tick instead of a breathing dot, the
+// word Finished, a shift clock that stands still and how long it stays open. Pure (test/waiting.test.js): tr is a track,
+// armedAt when the idle minutes were last saved (that starts the wait again on the server).
+function waitState(tr, idleMinutes, armedAt, now) {
+  if (!tr || tr.ended || tr.replay || tr.status !== 'waiting') return null;
+  const busy = tr.working.size; // background workers outlive the answer: the shift is not finished yet
+  const mins = Number(idleMinutes ?? 30) || 0;
+  const since = Math.max((tr.startAt || 0) + (tr.waitT || 0), armedAt || 0);
+  const left = mins > 0 ? Math.max(0, since + (tr.paused ? Math.min(mins, 5) : mins) * 60000 - now) : null;
+  const min = left == null ? null : Math.ceil(left / 60000);
+  const kind = tr.paused ? 'paused' : busy ? 'busy' : tr.turnBad ? 'error' : 'finished';
+  return {
+    kind, busy, min,
+    word: { paused: 'Paused', busy: `${busy} still working`, error: 'Stopped on an error', finished: 'Finished' }[kind],
+    title: { paused: 'Paused for the usage limit', busy: `Answered, ${busy} still working in the background`, error: 'Stopped on an error, waiting for your next order', finished: 'Finished, waiting for your next order' }[kind],
+    closes: min == null ? 'Stays open until you clock out' : min <= 0 ? 'Closes itself any moment now' : `Closes itself in ${min < 120 ? `${min} min` : `${Math.round(min / 60)} hours`}`,
+  };
+}
+const waitOf = (tr) => waitState(tr, S.settings?.idleMinutes, S.idleArmedAt, Date.now());
 // Status of a building for its chip and for the scenes' status lights.
 function buildingInfo(b) {
   const tr = trackIn(b);
@@ -599,7 +652,8 @@ function buildingInfo(b) {
   const s = tr.status; // a replay shows the status it has reached at the playhead
   // a shift the owner stopped is finished, not failed
   const status = s === 'running' || s === 'waiting' || s === 'done' ? s : s === 'stopped' ? 'done' : 'failed';
-  return { status, title: clip(titleOf(tr).replace(/\s+/g, ' '), 28), replay: tr.replay };
+  const wait = waitOf(tr);
+  return { status: wait && wait.kind === 'busy' ? 'running' : status, title: clip(titleOf(tr).replace(/\s+/g, ' '), 28), replay: tr.replay, wait };
 }
 const lastInfo = [];
 function syncBuildings() {
@@ -709,8 +763,10 @@ function panelApply(tr, ev) {
     case 'job.init':
       if (S.meta) S.meta.sessionId = ev.sessionId;
       if (ev.model) S.foreman.model = ev.model;
-      $('sessionLabel').textContent = `${STAFF.foreman.name} · ${ev.model}${ev.permissionMode && ev.permissionMode !== 'demo' ? ' · ' + ev.permissionMode : ''}`;
-      if (!S.initLogged) logSys(`Shift started · ${ev.model} · ${ev.toolCount} tools available`);
+      // the model Claude Code says it runs on, by its short name (its id is in the tooltip)
+      $('sessionLabel').textContent = `${STAFF.foreman.name} · ${modelName(ev.model)}${ev.permissionMode && ev.permissionMode !== 'demo' ? ' · ' + ev.permissionMode : ''}`;
+      $('sessionLabel').title = ev.model ? `This shift runs on ${ev.model}` : '';
+      if (!S.initLogged) logSys(`Shift started · ${modelName(ev.model)} · ${ev.toolCount} tools available`);
       S.initLogged = true;
       break;
     case 'foreman.thinking':
@@ -870,7 +926,7 @@ function panelApply(tr, ev) {
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'The answer';
       const resText = stripSaves(ev.result);
       const showCost = ev.costUsd != null && !S.meta?.demo;
-      const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'step' : 'steps'}</span><span>${S.order.length} ${S.order.length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a class="export-link" href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)">${icon('download')}Export shift</a></div>` : ''}`;
+      const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'step' : 'steps'}</span><span>${crewList().length} ${crewList().length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a class="export-link" href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)">${icon('download')}Export shift</a></div>` : ''}`;
       const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : `From ${esc(STAFF.foreman.name === STAFF_DEFAULTS.foreman.name ? 'the Foreman' : STAFF.foreman.name)}`}</span>`;
       const prev = S.lastForeman;
       S.lastForeman = null;
@@ -978,7 +1034,8 @@ function logSys(text) { return logEntry('sys', esc(text)); }
 // which opens into the list (each row opens that worker). A single hire reads like a normal line.
 const STACK_MAX = 6;
 function logHire(w, parent, hire) {
-  const by = parent ? parent.id : 'foreman';
+  const desk = isDesk(w); // the Secretary is staff, not a hire: she gets a line of her own and is never counted
+  const by = desk ? 'desk' : parent ? parent.id : 'foreman';
   const log = $('log');
   let g = S.hireGroup;
   if (!g || g.by !== by || !g.el.isConnected || log.lastElementChild !== g.el) {
@@ -1012,7 +1069,7 @@ function logHire(w, parent, hire) {
   const title = g.el.querySelector('.hg-title'), sub = g.el.querySelector('.hg-sub');
   g.el.classList.toggle('many', n > 1);
   if (n === 1) {
-    title.textContent = `${g.parent ? who + ' hired' : hire ? 'Rehired' : 'Hired'} ${w.name}`;
+    title.textContent = desk ? `${w.name} writes the brief` : `${g.parent ? who + ' hired' : hire ? 'Rehired' : 'Hired'} ${w.name}`;
     sub.textContent = `${role} · ${w.description}`;
   } else {
     title.textContent = `${who} hired ${n} workers`;
@@ -1067,7 +1124,7 @@ function showTooltip(id, x, y) {
   } else {
     const w = S.workers.get(id);
     if (!w) { tt.classList.add('hidden'); return; }
-    tt.innerHTML = `<b class="tt-name" style="--c:${w.color}">${esc(w.name)}</b> <span class="muted" style="display:inline">· ${esc(w.hire ? w.title || w.type : w.type)}</span><span class="muted">${esc(w.description)}</span><div style="margin-top:4px;font-family:var(--mono);font-size:11.5px">${esc(w.activity || '')}</div>`;
+    tt.innerHTML = `<b class="tt-name" style="--c:${w.color}">${esc(w.name)}</b> <span class="muted" style="display:inline">· ${esc(w.hire ? w.title || w.type : w.type)}</span><span class="muted">${esc(w.description)}</span><div style="margin-top:4px;font-family:var(--mono);font-size:11.5px">${esc(activityOf(w))}</div>`;
   }
   tt.classList.remove('hidden');
   // x, y are canvas px; in Blueprint the canvas is the sheet, inset on the drafting table
@@ -1137,14 +1194,14 @@ function renderPanels() {
     <div class="sb-legend"><div class="sb-h">Where the tool calls went</div>${byStation.map(([k, v]) => { const s = STATIONS[k] || STATIONS.switchboard; return `<div class="sb-r"><i style="background:${s.tint}"></i><span>${esc(s.label)}</span><b>${v}</b><em>${Math.round((v / total) * 100)}%</em></div>`; }).join('')}</div>` : '');
   $('stationBar').classList.toggle('empty', !total);
   sound.setBusy(working, S.mode === 'replay' ? !!S.replay?.playing : !!S.meta && !S.ended);
-  $('crewCount').textContent = !S.order.length ? 'Nobody hired yet' : crewWords(working).join(' · ');
+  paintCrewCount();
   renderRoster(working, st);
   if (S.selected) renderDetail();
-  const n = [...S.live].length;
-  document.title = (n ? `● ${n} live · ` : '') + 'Claude Factory';
+  const open = [...S.live].map((id) => waitOf(tracks.get(id))), n = open.filter((x) => !x || x.kind === 'busy').length;
+  document.title = (n ? `● ${n} live · ` : open.some((x) => x.kind === 'finished') ? '✓ Finished · ' : '') + 'Claude Factory';
   $('empty').classList.toggle('hidden', !!S.meta);
   $('welcome').classList.toggle('hidden', !!S.meta || !!$('log').firstElementChild);
-  renderLiveCard(working, st);
+  renderLiveCard(st);
   renderLiveTabs();
   renderBuildings();
 }
@@ -1153,24 +1210,15 @@ function renderPanels() {
 // height the log does not use, so the column never shows a dead band. The Foreman (M), what he is doing, the crew on
 // the floor (faces, done ones dimmed) when there is room, and a thin strip with one segment per worker.
 const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);
-// Polish round 5: one rule for the status words, shared by the Crew rail and the Main terminal card:
-// "10 working · 1 done · 1 failed" (the word on the worker's own card: failed, or stopped for killed, interrupted
-// and stopped; done = the rest).
-function crewTally(working) {
-  const n = S.order.length;
-  const bad = S.order.map((id) => S.workers.get(id).status).filter((s) => BAD_ST.has(s));
-  const failed = bad.filter((s) => s === 'failed' || s === 'error').length;
-  return { n, working, done: Math.max(0, n - working - bad.length), failed, stopped: bad.length - failed };
+// One rule for the status words, shared by the Crew rail and the Main terminal card: "10 working · 1 arriving · 1 done ·
+// 1 failed", the word on each worker's own card (crewPhase, sim.js).
+function crewWords(c) {
+  return ['working', 'arriving', 'done', 'failed', 'stopped'].filter((k) => c[k]).map((k) => `${c[k]} ${k}`);
 }
-function crewWords(working) {
-  const c = crewTally(working), out = [];
-  if (c.working) out.push(`${c.working} working`);
-  if (c.done) out.push(`${c.done} done`);
-  if (c.failed) out.push(`${c.failed} failed`);
-  if (c.stopped) out.push(`${c.stopped} stopped`);
-  return out;
+function paintCrewCount() {
+  const c = crewNow(), text = !S.order.length ? 'Nobody hired yet' : crewWords(c).map((x) => x.replace(' ', '\u00a0')).join(', ') || 'Only the front desk so far';
+  if ($('crewCount').textContent !== text) $('crewCount').textContent = text;
 }
-function workingCount() { return S.order.filter((id) => S.workers.get(id).status === 'working').length; }
 // The 5h limit chip. A demo shift spends nothing, so it reads "demo" from its first frame to its last (the demo's
 // scripted rate event is not the account's real window); otherwise the latest real reading, or n/a.
 function paintLimitChip() {
@@ -1183,25 +1231,27 @@ function paintLimitChip() {
   if (chip && chip.title !== title) chip.title = title;
 }
 const prewarmed = new Set();
-function renderLiveCard(working, st) {
+function renderLiveCard(st) {
   const card = $('liveCard');
   const show = !!S.meta && $('welcome').classList.contains('hidden');
   if (card.classList.contains('hidden') === show) { card.classList.toggle('hidden', !show); if (show) paintAvatars(card.querySelector('.lc-head')); }
   if (!show) return;
   const n = S.order.length;
   const m = S.meta;
-  // "Directing N" uses the header's rule (on the floor of the building on screen), so the two never disagree.
-  const floorN = onFloor(viewedBuilding());
+  // "Directing N" is the "N working" right under it: on the floor with their job still open. Never those still outside,
+  // never those on their way out.
+  const c = crewNow(), wait = waitOf(viewedTrack());
   let title;
   if (S.mode === 'replay') title = n ? `Replaying ${n} ${n === 1 ? 'worker' : 'workers'}` : 'Replaying the shift';
   else if (S.ended) title = m.status === 'done' ? 'Shift complete' : m.status === 'stopped' ? 'Shift stopped' : 'Shift ended';
   else if (S.paused) title = 'Paused for the usage limit';
-  else if (m.status === 'waiting') title = 'Waiting for your next order';
-  else if (!n) title = 'Planning the order';
-  else if (working && floorN) { const k = Math.min(floorN, working); title = `Directing ${k} ${k === 1 ? 'worker' : 'workers'}`; } // not those on their way out
-  else if (working) title = 'Hiring the crew';
+  else if (wait) title = wait.kind === 'busy' ? wait.title : wait.kind === 'error' ? 'Stopped on an error' : 'All done';
+  else if (!n && !wait) title = 'Planning the order';
+  else if (c.working) title = `Directing ${plural(c.working, 'worker')}`;
+  else if (c.arriving) title = 'Hiring the crew';
+  else if (S.order.some((id) => S.workers.get(id).status === 'working')) title = 'The front desk writes the brief';
   else title = 'Writing the answer';
-  const bits = crewWords(working);
+  const bits = crewWords(c);
   // three counts fill the 324 px column; the tool calls only join a shorter line (they are in the stats capsule too)
   if (bits.length < 3) bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
   if ($('lcTitle').textContent !== title) $('lcTitle').textContent = title;
@@ -1211,7 +1261,7 @@ function renderLiveCard(working, st) {
   const ws = S.order.map((id) => S.workers.get(id));
   const seg = (w) => (BAD_ST.has(w.status) ? 'bad' : w.status === 'working' ? 'run' : 'ok');
   const order = [...ws].sort((a, b) => ['ok', 'bad', 'run'].indexOf(seg(a)) - ['ok', 'bad', 'run'].indexOf(seg(b)));
-  setHTML($('lcStrip'), n ? order.map((w) => `<i class="${seg(w)}"></i>`).join('') : '<i class="idle"></i>');
+  setHTML($('lcStrip'), n ? order.map((w) => `<i class="${seg(w)}"></i>`).join('') : wait ? '<i class="ok"></i>' : '<i class="idle"></i>');
   syncLiveCrew(ws.slice(0, 24), seg);
   // the worker panel's banner (L, bare) of everyone on the crew, rendered in idle time before anyone opens it
   const want = [];
@@ -1274,9 +1324,13 @@ let logPinned = true, logUser = -1e9;
 // same count as the building chip, the block label, the site plan and the perf readout). Plain text, no count-up, so
 // it never shows a number the chip does not.
 function paintFloorCount() {
-  const n = S.order.length, el = $('stWorkers');
+  const n = crewList().length, el = $('stWorkers');
   const text = n ? `${onFloor(viewedBuilding())}/${n}` : '0';
-  if (el.textContent !== text) el.textContent = text;
+  if (el.textContent !== text) {
+    el.textContent = text;
+    const c = crewNow();
+    if (el.parentElement) el.parentElement.title = n ? `${c.onFloor} of ${n} hired are on the floor: ${c.working} working${c.leaving ? `, ${c.leaving} on the way out` : ''}${c.arriving ? `. ${c.arriving} still arriving` : ''}. The Foreman and the Secretary are not counted.` : 'Workers on the floor, of everyone hired';
+  }
   ticks.delete(el);
 }
 // Bodies walk in and out between events, so the counts are watched every frame (after the scenes have stepped their
@@ -1286,11 +1340,12 @@ function watchFloorCounts() {
   const step = () => {
     let sig = view + '|' + viewedBuilding() + '|' + S.order.length;
     for (let b = 0; b < BUILDINGS; b++) sig += '|' + onFloor(b);
+    for (const id of S.order) { const w = S.workers.get(id); sig += crewPhase(w.status, bodyOf(w))[0] + (w.activity === 'Clocking in' ? activityOf(w) : ''); }
     if (sig !== floorSig) {
       floorSig = sig;
       paintFloorCount();
       renderBuildings();
-      if (S.meta) renderLiveCard(workingCount(), S.stats || freshStats());
+      if (S.meta) { paintCrewCount(); renderRoster(null, st()); renderLiveCard(st()); }
       if (perf.on && perf.sample && perf.sample.workers !== onFloor(S.focus)) { perf.sample.workers = onFloor(S.focus); $('perf').textContent = perfLine(perf.sample); }
     }
     requestAnimationFrame(step);
@@ -1311,8 +1366,11 @@ function renderBuildings() {
     const seen = chipSeen[b] || (chipSeen[b] = { status: info.status, rip: 0 });
     if (seen.status !== info.status) { if (!S.instant && !reduceMotion()) seen.rip = now + 900; seen.status = info.status; }
     const rip = seen.rip > now ? ' rip' : '';
-    const tip = free ? `Building ${b + 1} is free. Click to start a new shift here.` : `Building ${b + 1}: ${info.title}${info.replay ? ' (replay)' : ''}`;
-    html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}${rip}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}"></i><b>${b + 1}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : `<em title="On the floor">${onFloor(b)}</em>`}</button>`;
+    const w = info.wait, done = !!w && w.kind !== 'busy';
+    const tip = free ? `Building ${b + 1} is free. Click to start a new shift here.` : `Building ${b + 1}: ${info.title}${info.replay ? ' (replay)' : ''}${w ? `. ${w.title}. ${w.closes}.` : ''}`;
+    // a finished shift says so where a busy one shows its crew; people still on their way out keep the number
+    const n = free ? 0 : onFloor(b), count = `<em title="On the floor">${n}</em>`;
+    html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}${done ? ' fin ' + w.kind : ''}${rip}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}">${done && w.kind === 'finished' ? CHECK_SVG : ''}</i><b>${b + 1}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : done ? `${n ? count : ''}<em class="fin-w">${esc(w.kind === 'error' ? 'Error' : w.word)}</em>` : count}</button>`;
   }
   html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="Zoom out to the whole block (B)">Block</button>`;
   // a rebuilt chip restarts its CSS animation: put each breathing dot back on the shared 2.4 s clock
@@ -1333,7 +1391,7 @@ $('bldgBar').addEventListener('click', (e) => {
   if (e.detail > 0) b.blur(); // the chips are rebuilt anyway; a mouse click leaves no focus ring
 });
 // Crews walk in and out between events, so the chip counts get their own slow tick.
-setInterval(() => { if (!document.hidden) renderBuildings(); }, 500);
+setInterval(() => { if (!document.hidden) { renderBuildings(); renderLiveTabs(); } }, 500);
 
 // Write innerHTML only when it changed. The panels re-render on every event and once a second, and most of
 // those passes change nothing; rebuilding the DOM anyway was the main cost on the frame rate.
@@ -1412,13 +1470,13 @@ function renderRoster(working, st) {
     const cls = `wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}`;
     if (c.cls !== cls) { c.el.className = cls; c.cls = cls; }
     const role = `${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}`;
-    const head = `<div class="row1"><canvas class="av rc" ${avAttrs(w)}></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? icon('sparkle', 'saved') : ''}</div><div class="ty">${role}</div></div>${statusHtml(w.status)}</div>`;
+    const head = `<div class="row1"><canvas class="av rc" ${avAttrs(w)}></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? icon('sparkle', 'saved') : ''}</div><div class="ty">${role}</div></div>${statusHtml(crewPhase(w.status, isDesk(w) ? undefined : bodyOf(w)) === 'arriving' ? 'arriving' : w.status)}</div>`;
     if (setHTML(c.headEl, head)) paintAvatars(c.headEl);
     const tools = w.tools.filter((t) => t.kind === 'tool');
     const mini = tools.slice(-24).map((t) => `<i class="${t.status === 'error' ? 'e' : ''}" style="background:${(STATIONS[t.station] || STATIONS.switchboard).tint}"></i>`).join('');
     const cost = showCost && w.usage.length ? workerCost(w) : null;
-    const act = w.activity || '';
-    const actIc = w.actIcon || (act === 'Clocking in' ? 'arrow-right' : 'sparkle');
+    const act = activityOf(w);
+    const actIc = w.actIcon || (act === 'Reading the brief' || act === 'Writing the brief' ? 'clipboard' : w.activity === 'Clocking in' ? 'arrow-right' : 'sparkle');
     const body = `<div class="task">${esc(w.description)}</div>
         <div class="now">${icon(actIc)}<span>${esc(act)}</span></div>
         ${mini ? `<div class="mini">${mini}</div>` : ''}
@@ -1513,11 +1571,11 @@ const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}>
 function renderStatus() {
   const pill = $('statusPill');
   let cls = 'idle', text = 'Floor is quiet';
-  const m = S.meta;
+  const m = S.meta, wait = waitOf(viewedTrack());
   if (S.mode === 'replay') { cls = 'replaying'; text = 'Replay'; }
   else if (m && !S.ended) {
     if (S.paused) { cls = 'paused'; text = `Paused until ${fmtClock(S.paused)}`; }
-    else if (m.status === 'waiting') { cls = 'waiting'; text = 'Waiting for orders'; }
+    else if (wait) { cls = wait.kind === 'busy' ? 'running' : 'waiting ' + wait.kind; text = wait.word; }
     else { cls = 'running'; text = m.demo ? 'Demo shift running' : 'Shift running'; }
   } else if (m && S.ended) {
     const s = m.status;
@@ -1526,10 +1584,11 @@ function renderStatus() {
   }
   pill.className = 'pill ' + cls;
   pill.querySelector('b').textContent = text;
+  renderWaitNote(S.mode === 'live' ? wait : null);
   $('shiftTitle').textContent = m ? m.prompt.replace(/\s+/g, ' ') : '';
   const open = S.mode === 'live' && m && !S.ended;
   const realOpen = open && !m.demo;
-  $('btnStop').classList.toggle('hidden', !open);
+  $('btnStop').classList.toggle('hidden', !open || (!!wait && wait.kind !== 'busy')); // nothing left to stop: Clock out closes it
   $('btnEnd').classList.toggle('hidden', !realOpen);
   $('btnNew').classList.toggle('hidden', !realOpen);
   $('btnDemo').classList.toggle('hidden', !!open);
@@ -1545,7 +1604,8 @@ function renderStatus() {
   const target = S.target != null && S.mode === 'idle' && !trackIn(S.target) ? S.target : null;
   if (target == null && S.mode === 'idle') S.target = null;
   $('liveHint').classList.toggle('hidden', !realOpen && target == null);
-  if (realOpen) $('liveHint').innerHTML = `Messages go straight to the running foreman${m.status === 'running' ? ' (it reads them when the current turn ends)' : ''}. For a separate shift alongside it, click a <b>free building</b> or press <b>New shift</b>.`;
+  if (realOpen && wait && wait.kind === 'finished') $('liveHint').innerHTML = 'Write a <b>follow-up</b> and the same crew carries on. Nothing else to do? It closes itself, or press <b>Clock out</b>.';
+  else if (realOpen) $('liveHint').innerHTML = `Messages go straight to the running foreman${m.status === 'running' ? ' (it reads them when the current turn ends)' : ''}. For a separate shift alongside it, click a <b>free building</b> or press <b>New shift</b>.`;
   else if (target != null) {
     const others = [...tracks.values()].filter((t) => !t.ended && !t.replay).length;
     $('liveHint').innerHTML = `<b>Building ${target + 1} is free.</b> Your order starts a new shift here${others ? `, alongside the ${others === 1 ? 'one' : others} already running` : ''}.`;
@@ -1555,11 +1615,22 @@ function renderStatus() {
   const canResume = S.mode !== 'replay' && m && S.ended && !m.demo && m.sessionId;
   $('resumeRow').classList.toggle('hidden', !canResume);
   if (canResume) $('resumeHint').textContent = `(${shortPath(m.cwd)})`;
-  // An ended shift's Time is its wall-clock length, like the shift log: a result's duration_ms covers one turn only.
-  const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : Date.now()) - st().startAt : 0;
+  // An ended shift's Time runs from its start to its end, less the time it sat finished: a result's duration_ms covers one
+  // turn only.
+  const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : wait && wait.kind !== 'busy' ? st().startAt + (viewedTrack().waitT || 0) : Date.now()) - st().startAt - (viewedTrack()?.idleMs || 0) : 0; // a finished shift's clock stands still
   $('stTime').textContent = fmtDur(ms);
 }
 const st = () => S.stats || freshStats();
+// The band under the Main terminal's title: the one place that says in full that a shift is finished and not stuck.
+function renderWaitNote(wait) {
+  const el = $('waitNote');
+  el.classList.toggle('hidden', !wait);
+  if (!wait) return;
+  const cls = 'wait-note ' + wait.kind;
+  if (el.className !== cls) el.className = cls;
+  const ic = wait.kind === 'finished' ? CHECK_SVG : icon({ busy: 'users', paused: 'pause', error: 'warning' }[wait.kind]);
+  setHTML(el, `<span class="wn-ic">${ic}</span><span class="wn-t"><b>${esc(wait.title)}</b><span>${esc(wait.kind === 'paused' && wait.min != null ? 'The crew picks this up again on its own' : wait.closes)}</span></span>`);
+}
 setInterval(() => { if (S.meta && !S.ended && S.mode === 'live') { renderStatus(); markDirty(); } }, 1000);
 
 function renderLiveTabs() {
@@ -1570,7 +1641,8 @@ function renderLiveTabs() {
     const j = S.jobs.find((x) => x.id === id) || { title: id };
     const on = id === S.viewing && S.mode === 'live';
     const tr = tracks.get(id), b = tr ? tr.b : -1; // no track yet: the page just loaded and has not seated it
-    return `<button class="lt ${on ? 'on' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · building ' + (b + 1) : tr ? ' · waiting for a building' : ''}"><i class="${esc(j.status || 'running')}"></i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${b >= 0 ? b + 1 : tr ? 'waiting' : ''}</em></button>`;
+    const wait = waitOf(tr), done = !!wait && wait.kind !== 'busy';
+    return `<button class="lt ${on ? 'on' : ''}${done ? ' fin' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · building ' + (b + 1) : tr ? ' · waiting for a building' : ''}${wait ? `. ${esc(wait.title)}. ${esc(wait.closes)}.` : ''}"><i class="${done ? 'waiting' : 'running'}">${done && wait.kind === 'finished' ? CHECK_SVG : ''}</i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${done ? esc(wait.word) : b >= 0 ? b + 1 : tr ? 'no building yet' : ''}</em></button>`;
   }).join(''));
 }
 $('liveTabs').addEventListener('click', (e) => {
@@ -1689,7 +1761,7 @@ function renderWorkerDetail(box, w, openIds) {
 function foremanSummary() {
   const f = S.foreman, stt = st();
   const tools = f.items.filter((t) => t.kind === 'tool');
-  const hired = S.order.map((id) => S.workers.get(id)).filter((w) => !w.parent);
+  const hired = crewList().filter((w) => !w.parent);
   const tokens = stt.foremanUsage.reduce((a, u) => a + (u.output || 0), 0);
   let cost = null, share = null;
   if (!S.meta?.demo && stt.foremanUsage.length) {
@@ -1698,9 +1770,9 @@ function foremanSummary() {
     share = total > 0 ? cost / total : null;
   }
   const m = S.meta;
-  const status = !m ? 'no shift yet' : S.ended ? 'clocked out' : S.paused ? 'paused for the usage limit' : m.status === 'waiting' ? 'waiting for orders' : 'running the shift';
+  const status = !m ? 'no shift yet' : S.ended ? 'clocked out' : S.paused ? 'paused for the usage limit' : m.status === 'waiting' ? 'finished, waiting for your next order' : 'running the shift';
   // shiftTokens: the header's Tokens stat, so the panel never contradicts it (polish round 4)
-  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, hires: S.order.length, shiftTools: stt.tools, tokens, shiftTokens: stt.tokensOut + sumWorkerTokens(), cost, share, status, answer: S.finalText };
+  return { model: f.model || m?.model || '', turns: f.numTurns ?? f.orders, tools, hired, hires: crewList().length, shiftTools: stt.tools, tokens, shiftTokens: stt.tokensOut + sumWorkerTokens(), cost, share, status, answer: S.finalText };
 }
 // Off the clock: his panel with no shift on this floor. The crown portrait, "Off the clock", the last shift on the
 // block (or an empty-state line) and the two ways to start one.
@@ -1742,7 +1814,7 @@ function renderForemanDetail(box, openIds) {
   const costText = S.meta?.demo ? 'demo' : f.cost == null ? '…' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
   const costTitle = S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : f.cost == null ? 'His own share of the shift cost, once the first usage arrives; the rest goes to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
   const fStatus = !S.meta ? 'waiting' : S.ended ? 'done' : S.paused ? 'waiting' : S.meta.status === 'waiting' ? 'waiting' : 'running';
-  const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(f.model)}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
+  const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(modelName(f.model))}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
   const html = `
     ${detailHead(STAFF.foreman.morph, foremanLook(), esc(STAFF.foreman.name), pills)}
     <div class="dbody">
@@ -1902,6 +1974,26 @@ opt.delegate.checked = store.get('delegate', true);
 $('crewVal').textContent = crewLabel(opt.workers.value);
 opt.workers.oninput = () => { $('crewVal').textContent = crewLabel(opt.workers.value); store.set('workers', +opt.workers.value); };
 opt.model.onchange = () => store.set('model', opt.model.value);
+// Settings, "One model for the whole crew": while it is on it decides for every new shift, so the pickers say so. The
+// composer's gives way to the model's name (a click opens Settings); a worker's and a factory's own choice stays
+// visible, locked, with a line that says what runs instead (forcedModelHint). The saved choices are kept.
+const MODEL_FAMILY = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', fable: 'Fable' };
+function modelName(id) {
+  const m = String(id || '').match(/^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?![\d])/);
+  return m ? `${MODEL_FAMILY[m[1]]} ${m[2]}${m[3] ? '.' + m[3] : ''}` : MODEL_FAMILY[id] || String(id || 'default model');
+}
+const forcedModel = () => S.settings?.crewModel || '';
+const forcedModelHint = () => (forcedModel() ? `<small class="forced-hint">Runs on ${esc(modelName(forcedModel()))} for now: Settings has one model for the whole crew.</small>` : '');
+function paintCrewModel() {
+  const id = forcedModel(), b = $('optModelForced');
+  opt.model.disabled = !!id;
+  opt.model.classList.toggle('hidden', !!id);
+  b.classList.toggle('hidden', !id);
+  b.textContent = modelName(id);
+  b.title = id ? `One model for the whole crew is on: the Foreman and every worker run on ${modelName(id)}. Click to change it in Settings.` : '';
+  $('optModelLabel').textContent = id ? 'Model, whole crew' : 'Model';
+}
+$('optModelForced').onclick = (e) => { e.preventDefault(); openHall('settings'); };
 opt.mode.onchange = () => store.set('mode', opt.mode.value);
 opt.delegate.onchange = () => store.set('delegate', opt.delegate.checked);
 opt.cwd.onchange = () => store.set('cwd', realCwd(opt.cwd.value));
@@ -1942,6 +2034,18 @@ function prefetchHall() {
     ...S.crew.hires.map((h) => ({ morph: h.color, hat: h.hat || 'hardhat', size: 38 })),
     ...TEMPLATES.map((t) => ({ morph: t.color, hat: t.hat, face: 'happy', size: 72 })),
   ]);
+}
+// The faces of the next shift's first hires are known before anyone is hired: colours go by hiring order (crewIdentity)
+// and hats by worker type, nearly always one of two. Rendered one a frame behind every look a canvas asks for, so a
+// new crew card shows its painted portrait from its first frame.
+function prefetchCrewLooks() {
+  const specs = [];
+  for (let i = 0; i < 10; i++) for (const size of [40, 32]) specs.push({ morph: crewIdentity(i).morph, hat: i < 2 ? HAT_OF_TYPE.Explore : HAT_OF_TYPE['general-purpose'], face: 'focus', size });
+  for (const size of [40, 32]) {
+    for (let i = 0; i < 2; i++) specs.push({ morph: crewIdentity(i).morph, hat: HAT_OF_TYPE['general-purpose'], face: 'focus', size });
+    specs.push({ morph: FRONT_DESK_LOOK.morph, hat: FRONT_DESK_LOOK.hat, dress: true, face: 'focus', size });
+  }
+  prefetchPortraits(specs);
 }
 function applyProfileDefaults() {
   const p = S.crew && S.crew.profiles.find((x) => x.id === opt.profile.value);
@@ -2526,7 +2630,7 @@ function renderFactories(body) {
         <label class="field"><span>What this factory is for <em class="muted">The Foreman reads this before every shift</em></span><textarea id="pfBrief" rows="3" placeholder="For example: this factory handles my personal shopping. Budget matters. Always include links and final prices.">${esc(d.brief)}</textarea></label>
         <div class="frow">
           <label class="field"><span>Default access</span><select id="pfMode">${['readonly', 'edits', 'full'].map((m) => `<option value="${m}" ${d.mode === m ? 'selected' : ''}>${{ readonly: 'Read only', edits: 'Read + edit files', full: 'Full (commands too)' }[m]}</option>`).join('')}</select></label>
-          <label class="field"><span>Default model</span><select id="pfModel">${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select></label>
+          <label class="field"><span>Default model</span><select id="pfModel" ${forcedModel() ? 'disabled' : ''}>${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select>${forcedModelHint()}</label>
           <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="32" value="${d.maxWorkers}" title="0 = no cap"></label>
         </div>
         <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(tildify(d.cwd))}" placeholder="${esc(tildify(SHOW_FOLDER || S.defaultCwd))}" spellcheck="false"></label>
@@ -2667,7 +2771,7 @@ function hireEditor(h, factories) {
     <label class="field"><span>Working style <em class="muted">Their personality and rules</em></span><textarea id="heStyle" rows="5" placeholder="e.g. You are extremely frugal. Always check coupon codes and refurbished options. Report the price with shipping and tax.">${esc(h.style)}</textarea></label>
     <div class="frow">
       <label class="field"><span>Tools</span><select id="heTools">${Object.entries(TOOLSET_LABEL).map(([k, v]) => `<option value="${k}" ${h.tools === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="field"><span>Model</span><select id="heModel">${Object.entries(MODEL_LABEL).map(([k, v]) => `<option value="${k}" ${h.model === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="field"><span>Model</span><select id="heModel" ${forcedModel() ? 'disabled' : ''}>${Object.entries(MODEL_LABEL).map(([k, v]) => `<option value="${k}" ${h.model === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${forcedModelHint()}</label>
       <label class="field" style="width:170px"><span>Worker id</span><input id="heId" value="${esc(h.id)}" ${isNew ? '' : 'disabled'} spellcheck="false" title="Used as the subagent type. Lowercase letters, numbers and dashes."></label>
     </div>
     <div class="muted tiny">${isNew ? 'Not on any factory yet. You can add them right after saving.' : factories.length ? 'On: ' + factories.map(esc).join(', ') : 'Not on any factory yet. Add them in the Factories tab.'}${h.stats && h.stats.hires ? ` · Hired ${h.stats.hires} time${h.stats.hires === 1 ? "" : "s"} across ${h.stats.shifts} shift${h.stats.shifts === 1 ? "" : "s"}` : ''}</div>
@@ -2822,7 +2926,7 @@ function renderSettings(body) {
   body.innerHTML = `
     <div class="settings">
       <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
-        <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the Foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 closes it right after each answer).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"><em>min</em></span></div>
+        <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the Foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 keeps it open until you clock out).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"><em>min</em></span></div>
         <div class="set-row"><div><b>Auto-resume after usage limits</b><span>If a shift hits your Claude usage limit, the factory pauses and picks it back up on its own when the limit resets.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
         <div class="set-row"><div><b>One model for the whole crew</b><span>Runs the Foreman and every worker of new shifts on this model, whatever a worker is set to. Off lets each worker keep its own.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
         <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>
@@ -2843,6 +2947,8 @@ function renderSettings(body) {
     try {
       const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ idleMinutes: +$('setIdle').value, autoResume: $('setResume').checked, crewModel: $('setCrewModel').value }) });
       S.settings = settings;
+      S.idleArmedAt = Date.now(); // the server starts every waiting shift's idle minutes again
+      paintCrewModel();
       flashMsg('Saved');
     } catch (e) { $('setMsg').textContent = e.message; }
   };
@@ -2992,6 +3098,7 @@ function liftVeil() {
   if (!v || v.dataset.state) return;
   v.dataset.state = 'out';
   releasePortraits();
+  prefetchCrewLooks();
   setTimeout(() => v.remove(), 900);
 }
 // Polish round 3: link every floor shader in the background once the arrival has landed, for the target the floor
@@ -3087,6 +3194,7 @@ function veilAfterFirstFrame() {
     S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
     applyStaff(s.staff);
+    paintCrewModel();
     renderProfiles();
     opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;
     markCwd();

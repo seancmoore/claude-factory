@@ -16,10 +16,10 @@ function fnSource(src, name) {
   assert.ok(m, `${name} not found`);
   return m[0];
 }
-const RULE = /!w\.gone && w\.state !== 'hidden'/;
 
-test('crewOnFloor: walked in and not yet left (hidden walk-ins and gone leavers do not count)', () => {
-  const crewOnFloor = new Function(`${fnSource(APP, 'crewOnFloor')}; return crewOnFloor;`)();
+test('crewOnFloor: walked in and not yet left (hidden walk-ins and gone leavers do not count)', async () => {
+  const { onTheFloor } = await loadSim();
+  const crewOnFloor = new Function('onTheFloor', `${fnSource(APP, 'crewOnFloor')}; return crewOnFloor;`)(onTheFloor);
   const ws = [
     { state: 'hidden' }, // hired, still outside (or waiting for a Crew Desks place)
     { state: 'walk' }, { state: 'work' }, { state: 'break' },
@@ -32,19 +32,20 @@ test('crewOnFloor: walked in and not yet left (hidden walk-ins and gone leavers 
 });
 
 test('every on-the-floor number uses the same rule from the scene on screen', () => {
-  assert.match(fnSource(APP, 'crewOnFloor'), RULE);
+  assert.match(fnSource(APP, 'crewOnFloor'), /onTheFloor\(w\)/, 'the rule itself lives in sim.js');
+  assert.match(read('sim.js'), /export const onTheFloor = \(w\) => !!w && !w\.gone && w\.state !== 'hidden'/);
   const onFloor = fnSource(APP, 'onFloor');
   assert.match(onFloor, /crewOnFloor\(/);
-  assert.match(onFloor, /view === '3d' && scene3d \? scene3d : scene2d/, 'counts the sims of the scene being shown');
+  assert.match(fnSource(APP, 'bodiesIn'), /view === '3d' && scene3d \? scene3d : scene2d/, 'counts the sims of the scene being shown');
   // header: on the floor of the viewed shift's building over everyone hired, plain text (no count-up)
   const head = fnSource(APP, 'paintFloorCount');
   assert.match(head, /onFloor\(viewedBuilding\(\)\)/);
-  assert.match(head, /S\.order\.length/);
+  assert.match(head, /const n = crewList\(\)\.length/);
   assert.doesNotMatch(head, /status === 'working'/, 'status words belong to the Crew panel only');
   assert.match(fnSource(APP, 'renderPanels'), /paintFloorCount\(\)/);
   assert.doesNotMatch(APP, /tickText\(\$\('stWorkers'\)/);
   // building chips and the perf readout
-  assert.match(fnSource(APP, 'renderBuildings'), /<em title="On the floor">\$\{onFloor\(b\)\}<\/em>/);
+  assert.match(fnSource(APP, 'renderBuildings'), /const n = free \? 0 : onFloor\(b\), count = `<em title="On the floor">\$\{n\}<\/em>`;/);
   assert.match(fnSource(APP, 'perfTick'), /workers: onFloor\(S\.focus\)/);
   // repainted the frame a body walks in or out, not only on events
   const watch = fnSource(APP, 'watchFloorCounts');
@@ -53,8 +54,8 @@ test('every on-the-floor number uses the same rule from the scene on screen', ()
   assert.match(APP, /await load3D\(\);\s*watchFloorCounts\(\);/, 'started after the 3D scene so it reads the sims after they step');
   // the Blueprint site plan and the 3D block labels count the same way
   const plan = S2D.slice(S2D.indexOf('for (const c of L.cells) {'));
-  assert.match(plan, /^[\s\S]{0,400}for \(const w of sim\.workers\.values\(\)\) if \(!w\.gone && w\.state !== 'hidden'\) n\+\+;/);
-  assert.match(plan, /const count = n \? `\$\{n\} on the floor` : 'nobody on the floor';/);
+  assert.match(plan, /^[\s\S]{0,500}const \{ onFloor: n, rooms: occ, moving \} = census\(sim\.workers\.values\(\)\);/);
+  assert.match(plan, /const count = n \? `\$\{n\} on the floor\$\{moving \? `, \$\{moving\} walking` : ''\}` : 'nobody on the floor';/);
   assert.match(S3D, /for \(const w of sim\.workers\.values\(\)\) if \(!w\.gone && w\.state !== 'hidden'\) crew\+\+;/);
 });
 

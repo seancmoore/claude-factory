@@ -454,17 +454,20 @@ function dimensions(g, T, px) {
 }
 
 // Room name plate: name (Inter 600), sentence-case subtitle and the area in tabular figures, on a soft plate centred
-// over the room's outer wall (above it, or below for the bottom row) so workers never cover it.
-function roomPlate(g, T, px, key) {
+// over the room's outer wall (above it, or below for the bottom row) so workers never cover it. The four rooms on the
+// corridor carry their name only: their plates hang in the aisle people walk through. scene2d.js draws a plate again
+// over a worker who passes under it.
+export function roomPlate(g, T, px, key) {
   const r = ROOMS[key], st = STATIONS[key];
   const name = st.label, sub = SUBTITLE(key), area = `${((r.w * r.h) / 10000).toFixed(1)} m²`;
   g.textBaseline = 'middle';
   g.font = '600 25px ' + FONT; const nw = g.measureText(name).width;
   g.font = '500 18px ' + FONT; const sw = g.measureText(sub).width; const aw = tabWidth(g, area);
   const pad = 14, dot = 16, gap = 12, h = 38;
-  const one = pad + dot + nw + gap + sw + gap + 10 + aw + pad;
+  const short = r.y > 400 && r.y < 700;
+  const one = short ? pad + dot + nw + pad : pad + dot + nw + gap + sw + gap + 10 + aw + pad;
   const below = r.y > 700;
-  const twoLine = one > r.w + 30;
+  const twoLine = !short && one > r.w + 30;
   const pw = twoLine ? pad + dot + Math.max(nw, sw + gap + 10 + aw) + pad : one;
   const ph = twoLine ? 60 : h;
   let cx = r.x + r.w / 2;
@@ -478,6 +481,7 @@ function roomPlate(g, T, px, key) {
   g.strokeStyle = ink(T, 0.5); g.stroke();
   g.textAlign = 'left';
   g.font = '600 25px ' + FONT; g.fillStyle = ink(T, 0.95); g.fillText(name, x + pad + dot, ly + 1);
+  if (short) { g.textBaseline = 'alphabetic'; return [x, y, x + pw, y + ph]; }
   g.font = '500 18px ' + FONT; g.fillStyle = ink(T, 0.62);
   const sx = twoLine ? x + pad + dot : x + pad + dot + nw + gap, sy = twoLine ? y + 43 : ly + 1;
   g.fillText(sub, sx, sy);
@@ -646,9 +650,9 @@ function furniture(g, T, px, key, night) {
       g.save(); g.beginPath(); g.rect(1694, 440, 52, 166); g.clip(); L(0.18, 1); hatch(g, 1694, 440, 1746, 606, 9); g.stroke(); g.restore();
       // chute, roller conveyor to the door, crates
       box(1590, 450, 1634, 490, 6); seg([[1596, 456], [1628, 484]], 0.5); seg([[1628, 456], [1596, 484]], 0.5);
-      box(1640, 526, 1748, 552, 4);
-      for (let x = 1648; x < 1744; x += 9) seg([[x, 529], [x, 549]], 0.55);
-      crate(1498, 552, 1534, 588); crate(1538, 564, 1564, 588); crate(1503, 524, 1529, 548);
+      box(1616, 526, 1748, 552, 4);
+      for (let x = 1624; x < 1744; x += 9) seg([[x, 529], [x, 549]], 0.55);
+      crate(1498, 564, 1532, 598); crate(1568, 579, 1592, 603); crate(1491, 442, 1515, 466); crate(1491, 474, 1515, 498); crate(1491, 506, 1515, 530);
       label('Roller door', 1700, 616, 12);
       break;
     }

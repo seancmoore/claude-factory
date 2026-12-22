@@ -194,7 +194,7 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .wst { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 550; color: var(--soft); white-space: nowrap; }
 .wst > i { width: 7px; height: 7px; border-radius: 50%; background: var(--wc, var(--soft)); flex: none; }
 .wst.working > i { animation: cf-breathe 2s ease-in-out infinite; }
-.wst.waiting > i { background: var(--ok); }
+.wst.waiting > i { background: var(--ok); } .wst.arriving > i { background: transparent; box-shadow: inset 0 0 0 1.5px var(--faint); }
 .wst.stopped > i { background: var(--faint); }
 .wst .ic { width: 13px; height: 13px; }
 .wst.done { color: var(--ok); }
@@ -624,9 +624,10 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 .roster .none.ghost-note { padding: 10px 22px 0; text-align: center; font-size: var(--fs-s); line-height: 1.55; text-wrap: balance; }
 .roster .none.ghost-note b { display: block; margin-bottom: 2px; font-size: var(--fs-m); font-weight: 650; color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .nap-z i { animation: none; opacity: .7; } .nap-z i + i { display: none; } }
-/* the Crew head's subtitle stays one line beside the problems pill at every width (polish round 1) */
-.crew .panel-head > div:first-child { min-width: 0; }
-#crewCount { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* the Crew head's numbers are never cut: beside the problems pill they take a second line, each "9 working" staying
+   in one piece (app.js joins number and word with a no-break space) */
+.crew .panel-head > div:first-child { min-width: 0; flex: 1 1 auto; }
+#crewCount { white-space: normal; line-height: 1.35; font-variant-numeric: tabular-nums; }
 
 /* Hiring hall factory tiles: 44 px, a soft gradient in the factory's tint, its first three crew or its icon large */
 .fac-tile {
@@ -801,3 +802,64 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
 
 /* polish round 6: a flex pill cut its text without an ellipsis; a text-only pill is a plain box */
 .pl:not(:has(*)) { display: block; }
+
+/* ================= finished, and waiting for you =================
+   A shift that has answered stays open for a follow-up. It is finished, so nothing about it moves: a green tick where a
+   running shift has a breathing dot, the word Finished, and a band under the Main terminal's title that says how long it
+   stays open. .busy (background workers still at it), .paused (usage limit) and .error keep their own colours. */
+.wait-note { --wn: var(--ok); order: 3; flex: 1 0 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 14px;
+  background: color-mix(in srgb, var(--wn) 13%, var(--term)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wn) 42%, transparent); }
+.wait-note.busy { --wn: var(--live); } .wait-note.paused, .wait-note.error { --wn: var(--warn); }
+.wn-ic { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--wn); color: #14301f; }
+[data-theme="day"] .wn-ic { color: #fff; }
+.wn-ic svg.ic { width: 15px; height: 15px; }
+.wn-ic svg.chk path { stroke-width: 2.2; }
+.wn-t { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.wn-t b { font-size: var(--fs-m); font-weight: 650; letter-spacing: -0.01em; color: var(--text); text-wrap: balance; }
+.wn-t span { font-size: var(--fs-s); color: var(--soft); font-variant-numeric: tabular-nums; }
+.pill.waiting { background: color-mix(in srgb, var(--ok) 16%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 44%, transparent); }
+.pill.waiting.error, .pill.waiting.paused { background: color-mix(in srgb, var(--warn) 15%, var(--panel)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 44%, transparent); }
+.pill.waiting.error i { --bc: var(--warn); }
+.pill.waiting i::after { animation: none; }
+.bc.fin > i.waiting:has(svg), .lt.fin > i.waiting:has(svg) { width: 15px; height: 15px; display: grid; place-items: center; background: var(--ok); color: #14301f; }
+[data-theme="day"] .bc.fin > i.waiting:has(svg), [data-theme="day"] .lt.fin > i.waiting:has(svg) { color: #fff; }
+.bc.fin > i svg.ic, .lt.fin > i svg.ic { width: 11px; height: 11px; }
+.bc.fin.error > i.waiting, .bc.fin.paused > i.waiting { background: var(--warn); }
+.bc > em.fin-w, .lt.fin > em { color: var(--ok); background: color-mix(in srgb, var(--ok) 16%, transparent); font-weight: 650; padding: 1px 8px; border-radius: 99px; }
+.bc.error > em.fin-w, .bc.paused > em.fin-w { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+
+/* the composer's Model while one model runs the whole crew: its name, a click away from Settings; and the hint under a
+   worker's or a factory's own, locked choice */
+.forced-model { height: 32px; width: 100%; padding: 0 11px; border-radius: var(--radius-sm); text-align: left; font: 600 12.5px var(--sans); color: var(--text);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.forced-model:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.field:has(> .forced-model:not(.hidden))::after { display: none; }
+.field select:disabled { opacity: .5; cursor: default; }
+.field:has(> .forced-hint)::after { top: 29px; bottom: auto; }
+.frow:has(.forced-hint) { align-items: flex-start; }
+.forced-hint { font-size: 11.5px; line-height: 1.4; color: var(--soft); padding: 2px 4px 0; max-width: 34ch; }
+
+/* a new row of the live feed is readable from its first frame: from nothing it stood as an empty line for as long as a
+   slow frame lasted (a theme change, an orbit). Doubled class: overlay.css loads later. */
+.floor .ticker.ticker .tick { animation: tick-in .3s var(--ease-out, ease-out) both; }
+@keyframes tick-in { from { opacity: .55; translate: 0 5px; } to { translate: 0 0; } }
+
+/* the shift head names the model that runs: the label has a row of its own under the title and the buttons, so neither
+   cuts it. The composer's buttons wrap instead of running out of the panel (four of them while a real shift is open). */
+.grid > .terminal > .panel-head > div:first-child { display: contents; }
+.grid > .terminal > .panel-head h2 { flex: 1 1 auto; min-width: 0; }
+.grid > .terminal > .panel-head #sessionLabel { order: 2; flex: 1 0 100%; width: auto; min-width: 0; margin-top: -8px; }
+.composer .actions { flex-wrap: wrap; row-gap: 7px; }
+.composer .actions #btnSend.soft { flex: 1 0 auto; }
+/* free buildings keep their word when a long shift name wants the room */
+.bc.free { flex: none; } .bc:not(.on):not(.free):not(.blk) { flex-shrink: 8; } .bc.on:not(.fin) { flex-shrink: 0; }
+/* on a pill of its own: over the day floor the bare words could not be read */
+.floor .live-tabs.live-tabs .lt-h { padding: 3px 9px; border-radius: 99px; background: var(--ov-glass); backdrop-filter: var(--blur, blur(12px)); color: var(--ov-text); }
+.bc.fin > span { max-width: 130px; }
+/* narrow desktops (1280): the open shift keeps its whole short name in the bar and the header; a finished one beside it
+   is its number, tick and word (the live tab under it has the name) */
+@media (max-width: 1366px) {
+  .bc.fin:not(.on) > span { display: none; }
+  .top-actions .ghost > svg.ic { display: none; }
+  .top-actions .ghost { padding: 8px 13px; }
+}

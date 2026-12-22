@@ -205,6 +205,7 @@ const SCENARIOS = [
           ['Bash', { command: 'ls -lS public/*.png public/*.jpg' }, 'hero.png 2.4 MB\nabout.jpg 880 KB'],
           ['Bash', { command: 'npx sharp-cli -i public/hero.png -o public/hero.webp -f webp -q 80' }, 'hero.webp 214 KB'],
           ['Edit', { file_path: 'index.html', old_string: 'hero.png', new_string: 'hero.webp' }, 'The file has been updated.'],
+          ['Bash', { command: 'git push -u origin faster-hero' }, 'To github.com:example/landing.git\n * [new branch]  faster-hero -> faster-hero', false],
         ],
         report: 'Converted hero.png (2.4 MB) to WebP (214 KB) and updated the reference. about.jpg is 880 KB and could also be converted.',
       },
@@ -262,6 +263,7 @@ const SCENARIOS = [
           ['Write', { file_path: 'keyboards.md', content: '# Budget keyboard guide ...' }, 'File created successfully'],
           ['Read', { file_path: 'keyboards.md' }, '# Budget keyboard guide ...'],
           ['Edit', { file_path: 'keyboards.md', old_string: 'TBD', new_string: 'Keychron V1 Max' }, 'The file has been updated.'],
+          ['SendUserFile', { file_path: 'keyboards.md', caption: 'The buying guide' }, 'File sent', false],
         ],
         report: 'Wrote keyboards.md: three picks, a comparison table, and a short "which one for you" section.',
       },
@@ -334,30 +336,31 @@ const RUSH_HOLDS = [
   [3000, 2600, 2600, 2600, 9000, 3000],
   [3000, 2600, 2600, 9000, 3000],
   [6500, 7000, 2600],
-  [7000, 7000, 5000, 2600, 5000, 5000],
+  [7000, 7000, 5000, 2600, 7000, 3200],
   [8000, 11000, 2600, 9000],
-  [8000, 2600, 5000, 13000, 5000],
-  [8000, 7000, 9000, 10000],
+  [8000, 2600, 5000, 13000, 5000, 3200],
+  [8000, 6000, 5000, 4500],
   [4000, 2600, 6000, 6000, 3000],
-  [11000, 2600, 2600, 10000, 5000, 5000],
+  [11000, 2600, 2600, 6500, 3200, 3200],
   [4000, 2600, 9000, 5000, 2600, 4000],
 ];
 const RUSH_SUB_HOLDS = [9000, 6500, 4000];
 const UNTIL_MAX = 9000;
 const RUSH_HOLD = 6500, RUSH_TAIL = 300, RUSH_BG_WAIT = 30000, RUSH_BG_HOLDS = [5000, 8000];
 // Follow-up steps, in hiring order (the background run, last, has none). Every outcome is fixed (no random Bash
-// failures), so the extra steps never change who fails.
+// failures), so the extra steps never change who fails. Five of them ship something (a message, a comment, a push, a
+// file handed over), one after the other: the Shipping Dock has one place.
 const RUSH_MORE = [
-  [['TodoWrite', { todos: [{ content: 'Count the slow queries', status: 'completed' }, { content: 'Compare with yesterday', status: 'in_progress' }] }, 'Todos updated', false], ['Read', { file_path: 'logs/checkout-0413.log' }, '00:02:11 INFO checkout ok 212 ms', false]],
+  [['TodoWrite', { todos: [{ content: 'Compare with yesterday', status: 'in_progress' }] }, 'Todos updated', false], ['Read', { file_path: 'logs/checkout-0413.log' }, '00:02:11 INFO checkout ok 212 ms', false]],
   [['Grep', { pattern: 'loadOrders' }, 'src/routes/checkout.js:18\nsrc/db/orders.js:7', false]],
   [],
-  [['mcp__github__get_issue', { number: 490 }, '#490 Pay button spins forever on mobile (6 reactions)', false], ['WebFetch', { url: 'https://github.com/example/storefront/pull/492' }, 'Revert order history on checkout (draft)', false]],
+  [['mcp__github__get_issue', { number: 490 }, '#490 Pay button spins forever on mobile (6 reactions)', false], ['mcp__github__add_issue_comment', { number: 486, body: 'Cause found: a missing index. The fix is live, please try again.' }, 'Comment added to #486', false]],
   [['mcp__sentry__list_events', { project: 'storefront', query: 'transaction:/checkout age:-10m' }, '38 events, p95 0.3s', false]],
-  [['Edit', { file_path: 'reports/checkout-latency.html', old_string: '</svg>', new_string: '<line class="fix"/></svg>' }, 'The file has been updated.', false]],
-  [['WebSearch', { query: 'example-pay api latency checkout 2026' }, '4 results', false]],
+  [['Edit', { file_path: 'reports/checkout-latency.html', old_string: '</svg>', new_string: '<line class="fix"/></svg>' }, 'The file has been updated.', false], ['SendUserFile', { file_path: 'reports/checkout-latency.html', caption: 'Checkout latency, before and after the index' }, 'File sent', false]],
+  [['mcp__slack__send_message', { channel: '#launch-day', text: 'The payment provider is healthy. The slowdown is on our side, fix on the way.' }, 'Message sent to #launch-day', false]],
   [['Read', { file_path: 'docs/payments-keys.md' }, 'Sandbox keys rotate every 90 days. Last rotated: January.', false]],
-  [['Bash', { command: 'npm test -- ops/alerts' }, '6 passed', false], ['TodoWrite', { todos: [{ content: 'Alert on slow queries', status: 'completed' }] }, 'Todos updated', false]],
-  [['Read', { file_path: 'reports/checkout-latency.html' }, '<svg> ... </svg>', false], ['Edit', { file_path: 'docs/incident-0412.md', old_string: 'TBD', new_string: 'Fixed at 12:40 PM' }, 'The file has been updated.', false]],
+  [['Bash', { command: 'npm test -- ops/alerts' }, '6 passed', false], ['Bash', { command: 'git push -u origin slow-query-alert' }, 'To github.com:example/storefront.git\n * [new branch]  slow-query-alert -> slow-query-alert', false]],
+  [['Read', { file_path: 'reports/checkout-latency.html' }, '<svg> ... </svg>', false], ['mcp__slack__send_message', { channel: '#status-updates', text: 'Checkout is fast again. Details in the incident note.' }, 'Message sent to #status-updates', false]],
 ];
 const RUSH_UNTIL = [24000, 28000, 34000, 30000, 27000, 37000, 23000, 21000, 29000, 40000];
 
