@@ -18,7 +18,12 @@ const TAU = Math.PI * 2;
 // Round 9: the painted backdrop stands this far from the origin (it was a 62 m cylinder); the town and the far city
 // stay inside TOWN_R, and the haze reaches the full sky colour before the backdrop's foot, so the two never meet in a line.
 const BACKDROP = 40, TOWN_R = 36;
-const DAY_AIR = new THREE.Color('#8798b4'); // polish round 4: the day aerial perspective tint (see update)
+// polish round 7: the aerial tint far streets lean to, and the colour the ground dissolves into at the backdrop's foot
+// (the sky's own colour at the horizon, skyline.js), per theme; the town is built to TOWN_FULL m round the block
+// centre, so every heading of an orbit looks at a town, and past EDGE the ground itself melts into the foot colour
+const AIR = { night: '#2f2a52', day: '#a9bfd6' }, FOOT = { night: '#332b58', day: '#d7e4ee' };
+const TOWN_FULL = 67, EDGE = [60, 70];
+const CULL_PAD = 6; // block view: metres round the frame that stay drawn (cullBlock)
 const LOD_R = 25, LOD_BACK = 13; // the floor view keeps the town's instances within LOD_R of the lot, LOD_BACK behind it (setView)
 
 // ---------- palette: the one table to tune ----------
@@ -27,15 +32,15 @@ export const PAL = {
   night: {
     // p8: pavements a touch darker (night panel 35 to 45)
     // polish round 6: streets a clear dusk slate (they read as black gaps between the lots)
-    ground: '#2d2a3a', road: '#2a2736', sidewalk: '#403c4d', curb: '#504a5a', lane: '#b4ac99', lamp: '#ffc98a', lampHead: '#ffd9a8', pole: '#2c2a38',
-    grass: '#3f5f4a', grassEdge: '#3a5546', path: '#625b6b', pathEdge: '#7a7166', foliage: '#4a7a68', foliage2: '#55856c', foliage3: '#42706a', trunk: '#5a463f',
-    bench: '#7a5b45', iron: '#2a2836', stone: '#5f5b6c', stoneLt: '#7d788a', pond: '#1d2b4b', water: '#1a2744', bank: '#545062', coping: '#8d8698',
-    fountain: '#41618a', soil: '#3b3236', flowerA: '#c48a98', flowerB: '#d8c9a4', flowerC: '#9a8cc0', planter: '#5d5869', shelter: '#3d3b4d', shelterGlass: '#6d7a9a', hydrant: '#9a5a5e', manhole: '#2b2935',
+    ground: '#695c5f', road: '#65585b', sidewalk: '#8d807e', curb: '#a0928c', lane: '#b4ac99', lamp: '#ffc98a', lampHead: '#ffd9a8', pole: '#2c2a38',
+    grass: '#54744f', grassEdge: '#4d6b4c', path: '#8d8180', pathEdge: '#a09386', foliage: '#4a7a68', foliage2: '#55856c', foliage3: '#42706a', trunk: '#5a463f',
+    bench: '#7a5b45', iron: '#2a2836', stone: '#5f5b6c', stoneLt: '#7d788a', pond: '#2c3d55', water: '#2a3a5a', bank: '#545062', coping: '#8d8698',
+    fountain: '#4c6880', soil: '#3b3236', flowerA: '#c48a98', flowerB: '#d8c9a4', flowerC: '#9a8cc0', planter: '#5d5869', shelter: '#3d3b4d', shelterGlass: '#6d7a9a', hydrant: '#9a5a5e', manhole: '#2b2935',
     // city blocks: wall tints (instance colours), roofs stay dusky and matte
-    bldMul: '#ffffff', bldTints: ['#837f9c', '#8e8394', '#7a8199', '#928b84', '#7f8a94', '#8a819e'], bldCap: '#a39cb0', bldDetail: '#55526a',
+    bldMul: '#ffffff', bldTints: ['#918a9c', '#9b8e92', '#888c9a', '#9f948a', '#8d9396', '#968a9a'], bldCap: '#a39cb0', bldDetail: '#55526a',
     houseRoof: '#5c4a52', glass: '#262a40', houseMul: '#a8a5b8',
     // far city roofs (visual round 8): terracotta, slate blue, sage, warm grey, plum grey (HSL saturation <= 35 %)
-    roofs: ['#6b4a48', '#414a66', '#4a5a4b', '#7a7262', '#574a5e'], garden: '#3d5a49',
+    roofs: ['#84584f', '#565b6b', '#5f6e58', '#8a7d6b', '#6d5c69'], garden: '#3d5a49',
     // landmarks across the river
     lmStone: '#8a8196', lmBrick: '#7a504b', lmRoofA: '#6b4a48', lmRoofB: '#4f6b66', lmSlate: '#454c66', lmIron: '#3a3848', lmDeco: '#867c96',
     lmClock: '#ffe2b0', lmRed: '#ff5a4a', lmLight: '#ffc98a', lmWin: '#ffcf96',
@@ -48,20 +53,20 @@ export const PAL = {
     // round 10: far-bank chimneys, festoon bulbs (warm white, peach, pale blue; never the UI gold), the far ground's
     // street lamp light (pool, core)
     bandRoof: '#7a4f4c', bandTrim: '#cfc4b2', bandPost: '#d8cfbf', sand: '#6d6458', playA: '#8a5f68', playB: '#5d7590', playC: '#6f8a72',
-    yard: '#33453d', awnA: '#7a4f55', awnB: '#4f6466', awnC: '#5c5470', farLeaf: '#41685c',
+    yard: '#4a5e48', awnA: '#7a4f55', awnB: '#4f6466', awnC: '#5c5470', farLeaf: '#41685c',
     chim: '#6a4c4c', festA: '#ffe2bc', festB: '#ffc6b4', festC: '#d4e2ff', farPool: [255, 196, 132], farCore: [255, 232, 196],
     // polish round 2 (WS3): the near-bank residential streets (hedges, front lawns, painted pavements)
-    hedge: '#3c6150', hedgeTop: '#4b7560', lawnF: '#34503f', nearRoad: '#2b2837', nearWalk: '#4c4757', nearCurb: '#5f5969',
-    homeTints: ['#a49cbb', '#b09ea6', '#98a1bb', '#b3a89b', '#9daab0', '#aa9db9'],
+    hedge: '#486e55', hedgeTop: '#5a8266', lawnF: '#4d6b4b', nearRoad: '#65585b', nearWalk: '#8d807e', nearCurb: '#a0928c',
+    homeTints: ['#afa4b4', '#bba6a6', '#a5a9b8', '#bdb09f', '#a8b1b2', '#b5a5b4'],
   },
   day: {
-    ground: '#b8b2a5', road: '#afa99d', sidewalk: '#e2d9c8', curb: '#efe8da', lane: '#f4eee0', lamp: '#fff1d6', lampHead: '#f4ead8', pole: '#5d5a68',
-    grass: '#8fb27a', grassEdge: '#9cb888', path: '#e8dcc4', pathEdge: '#f2ead8', foliage: '#6f9a6a', foliage2: '#83aa72', foliage3: '#5f8c68', trunk: '#8b6a55',
-    bench: '#b08560', iron: '#4a4858', stone: '#c9c0b0', stoneLt: '#ddd5c6', pond: '#86a3b8', water: '#7393b0', bank: '#bdb3a2', coping: '#ece4d4',
+    ground: '#cbccd0', road: '#c6c7cc', sidewalk: '#ece6db', curb: '#f6f1e8', lane: '#f4eee0', lamp: '#fff1d6', lampHead: '#f4ead8', pole: '#5d5a68',
+    grass: '#9cc283', grassEdge: '#a9c994', path: '#e8dcc4', pathEdge: '#f2ead8', foliage: '#86b179', foliage2: '#98bd84', foliage3: '#76a57a', trunk: '#8b6a55',
+    bench: '#b08560', iron: '#4a4858', stone: '#c9c0b0', stoneLt: '#ddd5c6', pond: '#86a3b8', water: '#8db2cc', bank: '#cfc5b4', coping: '#ece4d4',
     fountain: '#a9c6dc', soil: '#7d6a5c', flowerA: '#d49aa6', flowerB: '#efe2bd', flowerC: '#ad9fd0', planter: '#c9c0b0', shelter: '#6a6878', shelterGlass: '#b4c6d6', hydrant: '#b46a68', manhole: '#7e786f',
     bldMul: '#ffffff', bldTints: ['#d8cbbd', '#cfd3c4', '#c6ced8', '#dcd2bb', '#d5c8cf', '#c8d4cf'], bldCap: '#efe8dc', bldDetail: '#bdb8b8',
     houseRoof: '#b88a7c', glass: '#8ea6c0', houseMul: '#ffffff',
-    roofs: ['#c08c7c', '#8d9cb3', '#9cae95', '#e6dcc6', '#ab9db2'], garden: '#8fb07e',
+    roofs: ['#d59c88', '#a2b3cd', '#b2c6a3', '#efe4cd', '#c2b2ca'], garden: '#8fb07e',
     lmStone: '#e4d9c8', lmBrick: '#b07a6e', lmRoofA: '#c08c7c', lmRoofB: '#8fb0a6', lmSlate: '#8d9cb3', lmIron: '#6a6776', lmDeco: '#ddd0c2',
     lmClock: '#f6efe2', lmRed: '#e0574a', lmLight: '#f4ead8', lmWin: '#a9bccf',
     win: ['#ffe9c2', '#ffe0b0', '#ffd49a', '#dfe8ff'], winI: 0, winFrac: 0.15, glassMix: 0.38,
@@ -71,9 +76,9 @@ export const PAL = {
     tire: '#2c2c36',
     ferry: '#f6f1e6', ferryDeck: '#d9a07e',
     bandRoof: '#c48a78', bandTrim: '#f4ede0', bandPost: '#f8f2e6', sand: '#e6d6b8', playA: '#d59aa2', playB: '#93acc8', playC: '#a3bf98',
-    yard: '#b4bf9e', awnA: '#c98a8c', awnB: '#88a6a3', awnC: '#a59bb8', farLeaf: '#6f9a6a',
+    yard: '#b9cba0', awnA: '#c98a8c', awnB: '#88a6a3', awnC: '#a59bb8', farLeaf: '#84af79',
     chim: '#b47c6c', festA: '#fff4e2', festB: '#f6d6cc', festC: '#dfe8f6', farPool: [0, 0, 0], farCore: [0, 0, 0],
-    hedge: '#6f9a64', hedgeTop: '#86ad74', lawnF: '#9bba84', nearRoad: '#a8a397', nearWalk: '#e6decf', nearCurb: '#f1ebdf',
+    hedge: '#6f9a64', hedgeTop: '#86ad74', lawnF: '#a8c890', nearRoad: '#c2c3c9', nearWalk: '#ebe5da', nearCurb: '#f5f0e7',
     homeTints: ['#e6d3c2', '#d6dccb', '#cdd6e0', '#ead9bd', '#dccdd6', '#d0dcd6'],
   },
 };
@@ -191,6 +196,9 @@ function paintRoles(geo) {
 // the world never ends in a hard edge. It uses the scene fog colour (copied every frame), so it matches the sky.
 const U = {
   uHaze: { value: new THREE.Color('#191630') }, uHazeC: { value: new THREE.Vector2() }, uHazeR: { value: new THREE.Vector2(30, 60) }, uHazeB: { value: new THREE.Vector2(30, 60) }, uHazeL: { value: new THREE.Vector2(40, 72) }, uHazeF: { value: new THREE.Vector2(0, -1) }, uHazeMax: { value: 1 },
+  // polish round 7: the ground's melt into the horizon. uFootD: how far along the camera's heading the backdrop stands
+  // (kept by skyline.js), uFootC: its colour at the horizon, uFootW: over how many metres in front of it the town goes
+  uFootD: { value: BACKDROP }, uFootC: { value: new THREE.Color('#332b58') }, uFootW: { value: 13 },
   uWinI: { value: 1 }, uGlassMix: { value: 0.75 }, uWinFrac: { value: 0.15 }, uGlass: { value: new THREE.Color('#262a40') }, uGlowI: { value: 1 },
   uWin0: { value: new THREE.Color() }, uWin1: { value: new THREE.Color() }, uWin2: { value: new THREE.Color() }, uWin3: { value: new THREE.Color() },
   uTime: { value: 0 },
@@ -208,6 +216,30 @@ const PARK_N = 24;
 const PARK_LAMPS = [[0.28, 0.3], [0.72, 0.7], [0.12, 0.56], [0.88, 0.44], [0.56, 0.18], [0.44, 0.82]];
 // round 10: sideways the haze counts a little less than straight ahead, so the far bank's ends stay a town, not fog
 const HAZE_LAT = 0.68; // polish round 2: 0.68 (was 0.8), the town reaches the panel corners so no flat haze fills them
+// Polish round 7: how far a ground point has melted into the horizon, 0 to 1. Measured to the backdrop itself along the
+// camera's heading, so it is whole at the backdrop's foot at EVERY orbit and pan (measured from the block centre, as
+// before, it came up short on some headings and the ground met the sky in a hard line); and round the town's edge.
+const FOOT_GLSL = `uniform float uFootD; uniform float uFootW; uniform vec3 uFootC;
+float townFoot( vec2 p ) {
+  float a = 1.0 - smoothstep( 0.3, uFootW, uFootD - dot( p, uHazeF ) );
+  vec2 d = p - uHazeC;
+  float r = length( vec2( d.x * uHazeF.y - d.y * uHazeF.x, max( dot( d, uHazeF ), 0.0 ) ) );
+  return max( a, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, r ) );
+}`;
+// the same melt for the unlit additive or multiplying decals (lamp pools, light streaks on the water): they fade out
+function footFade(mat) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vFtW;').replace('#include <project_vertex>', `#include <project_vertex>
+  { vec4 fw = vec4( transformed, 1.0 );
+  #ifdef USE_INSTANCING
+  fw = instanceMatrix * fw;
+  #endif
+  vFtW = ( modelMatrix * fw ).xz; }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vFtW; uniform vec2 uHazeC; uniform vec2 uHazeF;\n${FOOT_GLSL}`).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.rgb *= 1.0 - townFoot( vFtW );');
+  };
+  return mat;
+}
 // opts: haze (fade with distance), glow (aGlow self-lit vertex colour), windows: 'blocks' (the procedural city blocks:
 // instanced unit prisms, windows laid out per facade in the block's own frame) or 'panes' (models whose small glass
 // panes carry an aGlow random: a few of them light up at night)
@@ -221,7 +253,7 @@ function patch(mat, opts = {}) {
     Object.assign(sh.uniforms, U);
     let v = sh.vertexShader, f = sh.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
-varying vec3 vHzW;
+varying vec3 vHzW; uniform float uFootD; uniform vec2 uHazeF;
 ${glow || panes ? 'attribute float aGlow; varying float vGlow;' : ''}
 ${panes ? 'attribute vec3 aTint; varying vec3 vTint; varying vec3 vHzN; varying float vSeed;' : ''}
 ${blocks ? 'varying vec3 vLoc; varying vec3 vDim; varying vec3 vLN; varying float vSeed; attribute vec3 aRoof; varying vec3 vRoof;' : ''}
@@ -237,6 +269,9 @@ ${hip ? 'attribute float aHip; varying float vRy; varying vec3 vRN;' : ''}`);
   #endif
   hzw = modelMatrix * hzw;
   vHzW = hzw.xyz;
+  // polish round 7: the last few metres before the backdrop sink into the mist, so no pale roof stands against the hills
+  float hzS = smoothstep( 0.0, 4.5, uFootD - dot( hzw.xz, uHazeF ) );
+  if ( hzS < 1.0 && hzw.y > 0.0 ) { hzw.y *= hzS; gl_Position = projectionMatrix * viewMatrix * hzw; }
   ${hip ? `vRy = position.y;
   #ifdef USE_INSTANCING
   vRN = normalize( mat3( modelMatrix ) * mat3( instanceMatrix ) * objectNormal );
@@ -264,6 +299,7 @@ ${hip ? 'attribute float aHip; varying float vRy; varying vec3 vRN;' : ''}`);
     f = f.replace('#include <common>', `#include <common>
 varying vec3 vHzW;
 uniform float uHazeMax; uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL; uniform vec2 uHazeF;
+${FOOT_GLSL}
 ${glow || panes ? 'varying float vGlow; uniform float uGlowI;' : ''}
 ${panes || blocks ? `uniform float uWinI; uniform float uGlassMix; uniform float uWinFrac; uniform vec3 uGlass; uniform vec3 uWin0; uniform vec3 uWin1; uniform vec3 uWin2; uniform vec3 uWin3;
 float hzHash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }` : ''}
@@ -351,6 +387,9 @@ ${hip ? 'varying float vRy; varying vec3 vRN;' : ''}`);
     float hzA = dot( hzD, uHazeF ), hzL = hzD.x * uHazeF.y - hzD.y * uHazeF.x;
     float hzK = smoothstep( uHaze${range}.x, uHaze${range}.y, length( vec2( hzL * ${HAZE_LAT.toFixed(2)}, hzA < 0.0 ? hzA * 0.4 : hzA ) ) );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, hzK * uHazeMax ); // finishing pass: by day the far back keeps a trace of the town (uHazeMax)
+    float hzT = townFoot( vHzW.xz );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, uFootC, hzT );
+    hzK = 1.0 - ( 1.0 - hzK ) * ( 1.0 - hzT );
     // polish round 2: lights carry through the haze (lit windows, painted lamp pools), softer toward the backdrop's
     // foot, so the far town's last rows are a glimmer of lights in the dusk, not a flat band
     gl_FragColor.rgb += totalEmissiveRadiance * hzK * 0.7 * ( 1.0 - smoothstep( 0.82, 1.0, hzK ) );
@@ -375,6 +414,16 @@ const lam = (o = {}, p = {}) => { const { roughness, metalness, ...rest } = o; r
 
 // soft round light cookie (white centre, smooth falloff) for lamp pools and window spill
 // (polish round 3: plateau = a flatter, wider middle with a soft rim, so a faint pool still reads as a pool)
+// a little tone variation over a painted ground (metres): wide feathered patches (polish round 7: hard-edged discs read as
+// oil stains on the streets)
+function softTone(g, B, rnd, n) {
+  for (let i = 0; i < n; i++) {
+    const x = B.x0 + rnd() * (B.x1 - B.x0), z = B.z0 + rnd() * (B.z1 - B.z0), r = 1.6 + rnd() * 3, c = rnd() < 0.5 ? '20,16,30' : '255,250,238';
+    const gr = g.createRadialGradient(x, z, 0, x, z, r);
+    gr.addColorStop(0, `rgba(${c},0.05)`); gr.addColorStop(1, `rgba(${c},0)`);
+    g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r);
+  }
+}
 function cookieTexture(plateau = false) {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -696,7 +745,7 @@ export class City {
     this.skyNight = this.gradient(['#141128', '#191630', '#221e42', '#2a2550']);
     this.skyDay = this.gradient(['#b9c6d8', '#c9d3e0', '#dde3ea', '#eef1f5']);
     // the far skyline is a painted backdrop all the way around (see skyline.js), wide enough for the whole block
-    this.skyline = new Skyline(this.scene, { radius: BACKDROP, height: 40, haze: U.uHaze, heading: U.uHazeF });
+    this.skyline = new Skyline(this.scene, { radius: BACKDROP, height: 40, haze: U.uFootC, heading: U.uHazeF, foot: U.uFootD });
   }
   gradient(stops) {
     const c = document.createElement('canvas');
@@ -737,11 +786,27 @@ export class City {
     parts.push([slab(w, d, 0.045, r, 0.02, 3, 2), TM(cx, -0.03, cz), 'curb'], [slab(w - 0.09, d - 0.09, 0.045, Math.max(0.05, r - 0.045), 0.012, 3, 1), TM(cx, -0.026, cz), 'sidewalk']);
   }
 
+  // The bands of houses inside the ring, east of the factories, between the truck roads: x from ex0 to ex1, z edges in
+  // pairs (each band is a raised pavement round a lawn, buildStreets, with its houses in buildSkyline).
+  infill() {
+    const R = this.ring;
+    return { ex0: this.b.x1 + 1.3, ex1: R.x1 - 0.75 - 0.4, edges: [R.z0 + 0.6 + 0.4, ...this.roads.map((r) => r.z).sort((a, b) => a - b).flatMap((z) => [z - 1.3, z + 1.3]), R.z1 - 0.6 - 0.4] };
+  }
+
   buildStreets() {
     const ring = this.ring, o = new THREE.Object3D(), parts = this.street, RW = this.RW, WK = this.WALK, rnd = mulberry(314);
     // raised sidewalks with soft rounded curbs right around each factory, and the truck roads laid over them
     for (const l of this.lots) this.walk(parts, (l.x0 + l.x1) / 2, (l.z0 + l.z1) / 2, l.x1 - l.x0 + 1.4, l.z1 - l.z0 + 1.4, 0.45);
     for (const r of this.roads) parts.push([slab(r.xb - r.xa, 1.5, 0.02, 0.3, 0.008, 3, 1), TM((r.xa + r.xb) / 2, -0.008, r.z), 'road']);
+    {
+      const { ex0, ex1, edges } = this.infill();
+      for (let k = 0; k < edges.length; k += 2) {
+        const za = edges[k], zb = edges[k + 1], cx = (ex0 + ex1) / 2, cz = (za + zb) / 2, w = ex1 - ex0 + 0.3, d = zb - za + 0.3;
+        if (d < 1) continue;
+        this.walk(parts, cx, cz, w, d, 0.35);
+        parts.push([slab(w - 0.7, d - 0.7, 0.05, 0.25, 0.012, 3, 1), TM(cx, -0.018, cz), 'grass']);
+      }
+    }
     // the outer sidewalks along the far side of the ring road (west, south and east; the north side is the promenade)
     const ox0 = ring.x0 - RW - WK / 2, ox1 = ring.x1 + RW + WK / 2, oz1 = ring.z1 + RW + WK / 2, nz = this.river.near;
     this.walk(parts, ox0, (nz + ring.z1 + RW + WK) / 2, WK, ring.z1 + RW + WK - nz, 0.2);
@@ -775,7 +840,7 @@ export class City {
     // Finishing pass: the pools MULTIPLY the ground (dst x (1 + src), premultiplied by the cookie's alpha) instead of
     // adding light, so a pool is at most about 1.4x the paving under it in linear light (about 1.15x on screen) on
     // dark asphalt and cream pavement alike; an additive pool read as a bright orange disc on the dark road.
-    this.cookieMat = new THREE.MeshBasicMaterial({ map: cookieTexture(true), color: new THREE.Color(0.42, 0.42, 0.42), transparent: true, premultipliedAlpha: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, fog: false, toneMapped: false });
+    this.cookieMat = footFade(new THREE.MeshBasicMaterial({ map: cookieTexture(true), color: new THREE.Color(0.8, 0.8, 0.8), transparent: true, premultipliedAlpha: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor, fog: false, toneMapped: false }));
     this.glows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), this.cookieMat, lit.length);
     this.glows.renderOrder = 1;
     const pool = new THREE.Color('#ffc98a');
@@ -985,10 +1050,13 @@ export class City {
   // in buildFarTown, never the same as a neighbour's. The straight diagonal avenue of polish round 1 is gone.
   layoutFar() {
     const zq = this.river.far - 1.0, zr = zq - 1.2, PX = 6.0, ST = 1.2, PZ = 4.6, STZ = 1.0, ROT = 0.11, RC = 300;
-    const F = (this.far = { x0: -46, x1: 56, z0: -45, z1: zq + 0.02, zq, zr, PX, ST, PZ, STZ, ROT, RC, lots: [], pools: [], poles: [], quay: [] });
+    const F = (this.far = { x0: this.centre.x - TOWN_FULL - 2, x1: this.centre.x + TOWN_FULL + 2, z0: this.centre.y - TOWN_FULL - 1, z1: zq + 0.02, zq, zr, PX, ST, PZ, STZ, ROT, RC, lots: [], pools: [], poles: [], quay: [] });
     const cx = this.centre.x, cz = this.centre.y, rnd = mulberry(909);
     const metric = (x, z) => Math.hypot((x - cx) * HAZE_LAT, cz - z);
     this.farMetric = metric;
+    // polish round 7: the town is a full disc round the block (inTown), not the wedge a north-looking camera sees: an
+    // orbit used to look at bare asphalt past the wedge's sides (the far-left bank, and the whole north-west)
+    const inTown = (this.inTown = (x, z, m = 0) => Math.hypot(x - cx, z - cz) < TOWN_FULL - m);
     const cr = Math.cos(ROT), sr = Math.sin(ROT), ox = cx - 3;
     let oz = 0;
     const raw = (u, v) => { const a = u / RC, xp = (RC - v) * Math.sin(a), zp = (RC - v) * Math.cos(a) - RC; return [ox + xp * cr - zp * sr, oz + xp * sr + zp * cr]; };
@@ -1012,24 +1080,26 @@ export class City {
     for (let c = 0; c <= 16; c++) E.set(c + 1, E.get(c) + colW(E.get(c) + 3));
     for (let c = -1; c >= -16; c--) E.set(c, E.get(c + 1) - colW(E.get(c + 1) - 3));
     const RV = [0];
-    for (let r = 0; r < 9; r++) RV.push(RV[r] + PZ * (0.82 + 0.36 * rd()));
+    for (let r = 0; r < 12; r++) RV.push(RV[r] + PZ * (0.82 + 0.36 * rd()));
     F.colEdge = (c) => E.get(Math.max(-16, Math.min(17, c)));
     // cells: (col, row); a lot's ground in grid coordinates is [u0, u1] x [v0, v1]
-    const ROWS = 7, cells = new Map();
+    const ROWS = 7, ROWS_ALL = 11, cells = new Map();
     const cellU = (c) => [E.get(c) + ST / 2, E.get(c + 1) - ST / 2], cellV = (r) => [STZ + RV[r], RV[r + 1]];
-    const inside = (c, r) => { const [u0, u1] = cellU(c), [v0, v1] = cellV(r), f = frame((u0 + u1) / 2, (v0 + v1) / 2); return metric(f.x, f.z) < BACKDROP + 2.2 && f.x > F.x0 + 3 && f.x < F.x1 - 3 && f.z > F.z0 + 2; };
-    for (let r = 0; r < ROWS; r++) for (let c = -14; c <= 14; c++) {
-      if (cells.has(`${c},${r}`) || !inside(c, r)) continue;
+    const inside = (c, r) => { const [u0, u1] = cellU(c), [v0, v1] = cellV(r), f = frame((u0 + u1) / 2, (v0 + v1) / 2); return metric(f.x, f.z) < BACKDROP + 2.2 && f.x > -43 && f.x < 53 && f.z > -43; };
+    // the ring outside the wedge (ext lots) is laid out in a second pass, so the postcard's own streets stay as they are
+    const insideAll = (c, r) => { const [u0, u1] = cellU(c), [v0, v1] = cellV(r), f = frame((u0 + u1) / 2, (v0 + v1) / 2); return inTown(f.x, f.z, -2); };
+    for (const [ext, rows, fits] of [[false, ROWS, inside], [true, ROWS_ALL, insideAll]]) for (let r = 0; r < rows; r++) for (let c = -15; c <= 15; c++) {
+      if (cells.has(`${c},${r}`) || !fits(c, r)) continue;
       if (r === 0 && frame(cellU(c)[0], cellV(0)[1] - 0.8).z > zr && frame(cellU(c)[1], cellV(0)[1] - 0.8).z > zr) continue; // all under the quay road
       const k = rnd(), dist = district(frame((cellU(c)[0] + cellU(c)[1]) / 2, 0).x);
       // the old town keeps small single lots, the garden suburb and the works merge more
       const kw = dist === 'old' ? 0.12 : dist === 'centre' ? 0.24 : 0.36, kd = kw + (dist === 'works' ? 0.24 : 0.16);
       let span = [[c, r]];
-      if (k < kw && !cells.has(`${c + 1},${r}`) && inside(c + 1, r)) span = [[c, r], [c + 1, r]];
-      else if (k < kd && r < ROWS - 1 && inside(c, r + 1)) span = [[c, r], [c, r + 1]];
+      if (k < kw && !cells.has(`${c + 1},${r}`) && fits(c + 1, r)) span = [[c, r], [c + 1, r]];
+      else if (k < kd && r < rows - 1 && !cells.has(`${c},${r + 1}`) && fits(c, r + 1)) span = [[c, r], [c, r + 1]];
       const L = { cells: span, row: r, col: c, u0: cellU(span[0][0])[0], u1: cellU(span[span.length - 1][0])[1], v0: cellV(r)[0], v1: cellV(span[span.length - 1][1])[1] };
       const uc = (L.u0 + L.u1) / 2, vc = (L.v0 + L.v1) / 2, f = frame(uc, vc);
-      Object.assign(L, { x: f.x, z: f.z, ang: f.ang, w: (L.u1 - L.u0) * (RC - vc) / RC, d: L.v1 - L.v0, m: metric(f.x, f.z), i: F.lots.length, district: district(f.x) });
+      Object.assign(L, { x: f.x, z: f.z, ang: f.ang, w: (L.u1 - L.u0) * (RC - vc) / RC, d: L.v1 - L.v0, m: metric(f.x, f.z), i: F.lots.length, district: district(f.x), ext });
       F.lots.push(L);
       for (const [a, b] of span) cells.set(`${a},${b}`, L);
     }
@@ -1049,16 +1119,15 @@ export class City {
     // street lamps. Quay road: posts on its north kerb (their pools painted); the grid: painted pools only, at the
     // crossings and mid-block, each an ellipse along its street
     for (let x = F.x0 + 2 + rnd() * 2; x < F.x1 - 2; x += 5.2 + rnd() * 1.2) {
-      const m = metric(x, zr);
-      if (m > BACKDROP - 1) continue;
+      if (!inTown(x, zr, 6)) continue;
       F.pools.push([x, zr + 0.12, 0.8 + rnd() * 0.3, true, 0]);
       F.poles.push([x, zr + 0.12]);
     }
-    for (let r = 0; r <= ROWS; r++) for (let c = -15; c <= 15; c++) {
+    for (let r = 0; r <= ROWS_ALL; r++) for (let c = -15; c <= 15; c++) {
       const vS = RV[r] + STZ / 2, f = frame(E.get(c), vS);
-      if (metric(f.x, f.z) < BACKDROP + 0.5 && f.z < zr - 0.4) F.pools.push([f.x, f.z, 0.75 + rnd() * 0.3, false, f.ang]);
+      if (inTown(f.x, f.z) && f.z < zr - 0.4) F.pools.push([f.x, f.z, 0.75 + rnd() * 0.3, false, f.ang]);
       const g = frame((E.get(c) + E.get(c + 1)) / 2 + (rnd() - 0.5) * 0.8, vS);
-      if (r > 0 && rnd() < 0.7 && metric(g.x, g.z) < BACKDROP + 0.5 && g.z < zr - 0.4) F.pools.push([g.x, g.z, 0.6 + rnd() * 0.3, false, g.ang]);
+      if (r > 0 && rnd() < 0.7 && inTown(g.x, g.z) && g.z < zr - 0.4) F.pools.push([g.x, g.z, 0.6 + rnd() * 0.3, false, g.ang]);
     }
   }
 
@@ -1074,17 +1143,16 @@ export class City {
   layoutNear() {
     const C = this.clear, cx = this.centre.x, cz = this.centre.y, rnd = mulberry(5150);
     const NP = 8.2, laneZ = (this.laneZ = C.z1 + 3.6), z0 = this.river.near + 1.02, HALF = 1.2; // road 1.4 + 0.5 pavements
-    const N = (this.nearTown = { x0: cx - 52, x1: cx + 54, z0, z1: cz + 82, NP, laneZ, streets: [], cross: [], slots: [], hedges: [], cars: [], pools: [], lamps: [], rows: [] });
-    for (let k = -8; k <= 8; k++) { const z = laneZ + k * NP; if (z - HALF > z0 + 1.4 && z < cz + 55) N.streets.push({ z, main: k === 0 }); }
-    for (let j = -5; j <= 4; j++) N.cross.push(cx + 6.3 + j * 12.6);
-    // how far the haze has taken a point (the block camera's heading, north; see patch): 1 = gone
-    const hz = (x, z) => Math.hypot((x - cx) * HAZE_LAT, cz - z < 0 ? (cz - z) * 0.4 : cz - z) / (BACKDROP - 0.4);
+    const N = (this.nearTown = { x0: cx - TOWN_FULL - 2, x1: cx + TOWN_FULL + 2, z0, z1: cz + TOWN_FULL + 1, NP, laneZ, streets: [], cross: [], slots: [], hedges: [], cars: [], pools: [], lamps: [], rows: [] });
+    for (let k = -8; k <= 8; k++) { const z = laneZ + k * NP; if (z - HALF > z0 + 1.4 && z < cz + 64) N.streets.push({ z, main: k === 0 }); }
+    for (let j = -6; j <= 5; j++) N.cross.push(cx + 6.3 + j * 12.6);
+    // the town's edge: 1 = past it (polish round 7: a disc, see layoutFar's inTown; it was the north camera's wedge)
+    const hz = (x, z) => Math.hypot(x - cx, z - cz) / TOWN_FULL;
     const inClear = (x0, x1, za, zb) => x1 > C.x0 && x0 < C.x1 && zb > C.z0 && za < C.z1;
     // the x intervals of a row band [za, zb]: the town's width, less the block (where the band reaches it) and the
-    // cross streets; the further south, the narrower (a wedge the camera never sees past)
+    // cross streets
     const spans = (za, zb) => {
-      const wedge = Math.max(0, za - (cz + 24)) * 0.45;
-      let iv = [[N.x0 + 1 + wedge, N.x1 - 1 - wedge]];
+      let iv = [[N.x0 + 1, N.x1 - 1]];
       const cut = (a, b) => { const out = []; for (const [p, q] of iv) { if (b <= p || a >= q) { out.push([p, q]); continue; } if (a > p) out.push([p, a]); if (b < q) out.push([b, q]); } iv = out; };
       if (inClear(-1e3, 1e3, za, zb)) cut(C.x0 - 0.25, C.x1 + 0.25);
       for (const x of N.cross) cut(x - HALF, x + HALF);
@@ -1107,6 +1175,16 @@ export class City {
         for (let x = cx - 33.4, k = 0; x < cx + 34; x += 8.4 + rnd() * 2.6, k++) P.ponds.push([x, P.walk(x) + (k % 2 ? 1.45 : -1.05), 1.15 + rnd() * 0.45, 0.42 + rnd() * 0.12]);
         const inPond = (x, z, m) => P.ponds.some(([px, pz, a, b]) => ((x - px) / (a + m)) ** 2 + ((z - pz) / (b + m)) ** 2 < 1);
         for (let x = cx - 34; x < cx + 34; x += 1.5 + rnd() * 1.6) { const z = P.walk(x) + (rnd() < 0.5 ? -0.42 : 0.42); if (!inPond(x, z, 0.35)) P.beds.push([x, z, 0.26 + rnd() * 0.2, (rnd() * 3) | 0]); }
+        // polish round 7: a second walk through the garden's southern half, with its own tree clumps, beds and lamps: an
+        // orbit or a pan looked down on 5 m of bare lawn there
+        P.walk2 = (x) => P.z0 + 5.5 + 0.8 * Math.sin((x - cx) * 0.31 + 2.1) + 0.25 * Math.sin((x - cx) * 0.83);
+        const r2 = mulberry(5151);
+        for (let x = cx - 60; x < cx + 60; x += 2.2 + r2() * 1.9) {
+          const side = r2() < 0.5 ? -1 : 1, n = 2 + ((r2() * 3) | 0), zc = P.walk2(x) + side * (0.95 + r2() * 0.55);
+          for (let i = 0; i < n; i++) { const tx = x + (r2() - 0.5) * 1.5, tz = zc + (r2() - 0.5) * 0.9; if (Math.abs(tz - P.walk2(tx)) > 0.5 && tz < P.z1 - 0.3 && Math.abs(tz - P.walk(tx)) > 0.6 && !inPond(tx, tz, 0.4) && hz(tx, tz) < 0.97) this.farTreeAtNear.push([tx, 0.004, tz, 0.75 + r2() * 0.55, r2(), r2()]); }
+          if (r2() < 0.6) P.beds.push([x + 1.1, P.walk2(x + 1.1) - side * 0.42, 0.26 + r2() * 0.22, (r2() * 3) | 0]);
+        }
+        for (let x = cx - 58, k = 0; x < cx + 58; x += 4.4, k++) N.pools.push([x, P.walk2(x) + (k % 2 ? 0.3 : -0.3), 1.6]);
         for (let x = cx - 33, k = 0; x < cx + 33; x += 3.7, k++) N.pools.push([x, P.walk(x) + (k % 2 ? 0.3 : -0.3), 1.7]);
         for (let x = cx - 31; x < cx + 31; x += 1.3 + rnd() * 1.2) {
           const back = rnd() < 0.62, n = 2 + ((rnd() * 3) | 0), zc = back ? P.z0 + 0.45 + rnd() * 0.75 : P.walk(x) + 0.8 + rnd() * 1.3;
@@ -1149,6 +1227,15 @@ export class City {
       }
     };
     this.farTreeAtNear = [];
+    // polish round 7: the slivers between the flank cross streets and the block's own pavement (too narrow for a house)
+    // are a planted verge: lawn under a line of street trees, where the painted streets used to run out in stripes
+    N.verge = [];
+    for (const [a, b] of [[Math.max(...N.cross.filter((x) => x < C.x0)) + HALF, C.x0], [C.x1, Math.min(...N.cross.filter((x) => x > C.x1)) - HALF]]) {
+      if (b - a < 0.3 || b - a > 2) continue;
+      N.verge.push([a, b, z0, laneZ - HALF]);
+      const rv = mulberry(808);
+      for (let z = z0 + 0.8; z < laneZ - HALF - 0.6; z += 1.5 + rv() * 1.1) this.farTreeAtNear.push([(a + b) / 2 + (rv() - 0.5) * 0.2, 0.004, z, 0.85 + rv() * 0.4, rv(), rv()]);
+    }
     // the row bands: between the promenade (or the block) and each street, and between two streets
     const edges = N.streets.map((s) => s.z);
     for (let i = 0; i <= edges.length; i++) {
@@ -1189,7 +1276,7 @@ export class City {
   buildNearGround() {
     const N = this.nearTown, C = this.clear, W = N.x1 - N.x0, D = N.z1 - N.z0;
     const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-    const Wt = 2048, Ht = Math.round((Wt * D) / W / 8) * 8;
+    const Wt = 2560, Ht = Math.round((Wt * D) / W / 8) * 8;
     this.nearCanvas = [mk(Wt, Ht), mk(Wt / 2, Ht / 2)];
     const tex = (c) => { const t = canvasTex(c, false); t.anisotropy = 8; return t; };
     this.nearGroundMat = lam({ map: tex(this.nearCanvas[0]), emissiveMap: tex(this.nearCanvas[1]), emissive: '#ffffff', emissiveIntensity: 1 });
@@ -1239,13 +1326,13 @@ export class City {
     // junction squares: asphalt straight through
     g.fillStyle = T.nearRoad;
     for (const s of N.streets) for (const x of N.cross) g.fillRect(x - 0.7, s.z - 0.7, 1.4, 1.4);
+    for (const [a, b, za, zb] of N.verge) { g.fillStyle = T.nearCurb; g.fillRect(a - 0.02, za, b - a + 0.04, zb - za); g.fillStyle = T.grass; g.fillRect(a + 0.05, za, b - a - 0.1, zb - za); }
     if (N.park) this.paintNearPark(g, T);
     // soft centre dashes on the lane only, and a little tone variation over everything
     g.fillStyle = T.lane; g.globalAlpha = 0.3;
     for (let x = N.x0; x < N.x1; x += 0.9) g.fillRect(x, N.laneZ - 0.02, 0.32, 0.04);
-    g.globalAlpha = 0.05;
-    for (let i = 0; i < 400; i++) { g.fillStyle = rnd() < 0.5 ? '#000' : '#fff'; g.beginPath(); g.ellipse(N.x0 + rnd() * (N.x1 - N.x0), N.z0 + rnd() * (N.z1 - N.z0), 0.6 + rnd() * 1.8, 0.4 + rnd() * 1.1, 0, 0, TAU); g.fill(); }
     g.globalAlpha = 1;
+    softTone(g, N, rnd, 260);
     // night: warm lamp pools with a small bright core
     e.save(); e.setTransform(1, 0, 0, 1, 0, 0); e.fillStyle = '#000'; e.fillRect(0, 0, ec.width, ec.height); e.restore();
     if (night) {
@@ -1281,6 +1368,11 @@ export class City {
     g.lineCap = 'round'; g.lineJoin = 'round';
     const line = (w, c) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let x = N.x0; x <= N.x1; x += 0.4) g.lineTo(x, P.walk(x)); g.stroke(); for (const x of N.cross) { g.beginPath(); g.moveTo(x, P.z0 - 0.1); g.quadraticCurveTo(x, P.z0 + 0.9, x + 0.5, P.walk(x + 0.5)); g.stroke(); } };
     line(0.56, T.pathEdge); line(0.44, T.path);
+    for (const [w, c] of [[0.5, T.pathEdge], [0.38, T.path]]) {
+      g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (let x = N.x0; x <= N.x1; x += 0.4) g.lineTo(x, P.walk2(x)); g.stroke();
+      // the two walks meet by easy diagonals, and gates open on the street to the south
+      for (const [k, x] of N.cross.entries()) { const q = x + 3.2; g.beginPath(); if (k % 2) { g.moveTo(q, P.walk(q)); g.quadraticCurveTo(q + 1.6, P.walk(q) + 1.4, q + 2.6, P.walk2(q + 2.6)); } else { g.moveTo(x, P.walk2(x)); g.quadraticCurveTo(x + 0.4, P.z1 - 1, x, P.z1); } g.stroke(); }
+    }
     for (const [x, z, a, b] of P.ponds) for (const [m, c] of [[0.13, T.stoneLt], [0, T.pond], [-0.12, T.fountain]]) { g.fillStyle = c; g.beginPath(); g.ellipse(x, z + (m < 0 ? 0.04 : 0), a + m, b + m, 0, 0, TAU); g.fill(); }
     for (const [x, z, r, k] of P.beds) {
       g.fillStyle = T.soil; g.beginPath(); g.ellipse(x, z, r + 0.05, r * 0.42 + 0.05, 0, 0, TAU); g.fill();
@@ -1331,9 +1423,9 @@ export class City {
   // dashes and zebras, pads of paving with a lighter curb, the plazas' paths and lawns; and at night an emissive layer
   // of warm lamp pools with a bright core at each lamp and shop light spilling onto the pavement along the quay.
   buildFarGround() {
-    const F = this.far, Wt = 2048, Ht = Math.round((Wt * (F.z1 - F.z0)) / (F.x1 - F.x0) / 8) * 8;
-    const mk = () => { const c = document.createElement('canvas'); c.width = Wt; c.height = Ht; return c; };
-    this.farCanvas = [mk(), mk()];
+    const F = this.far, Wt = 2560, Ht = Math.round((Wt * (F.z1 - F.z0)) / (F.x1 - F.x0) / 8) * 8;
+    const mk = (k) => { const c = document.createElement('canvas'); c.width = Wt / k; c.height = Ht / k; return c; };
+    this.farCanvas = [mk(1), mk(2)]; // the lamp light at half size
     const tex = (c) => { const t = canvasTex(c, false); t.anisotropy = 8; return t; };
     this.farMat = lam({ map: tex(this.farCanvas[0]), emissiveMap: tex(this.farCanvas[1]), emissive: '#ffffff', emissiveIntensity: 1, fog: false }, { range: 'B' });
     const g = new THREE.Mesh(new THREE.PlaneGeometry(F.x1 - F.x0, F.z1 - F.z0).rotateX(-Math.PI / 2), this.farMat);
@@ -1347,7 +1439,7 @@ export class City {
     const F = this.far, [cc, ec] = this.farCanvas, T = PAL[THEME], night = THEME === 'night', rnd = mulberry(4711);
     const sx = cc.width / (F.x1 - F.x0), sz = cc.height / (F.z1 - F.z0);
     const g = cc.getContext('2d'), e = ec.getContext('2d');
-    for (const c of [g, e]) c.setTransform(sx, 0, 0, sz, -F.x0 * sx, -F.z0 * sz); // draw in metres (x, z)
+    g.setTransform(sx, 0, 0, sz, -F.x0 * sx, -F.z0 * sz); // draw in metres (x, z)
     const rr = (c, x, z, w, d, r) => { c.beginPath(); c.roundRect(x, z, w, d, r); };
     g.fillStyle = T.road; g.fillRect(F.x0, F.z0, F.x1 - F.x0, F.z1 - F.z0);
     // the quay garden in the wedge between the straight quay road and the bowed grid: a lawn with a gravel walk
@@ -1387,14 +1479,11 @@ export class City {
       g.globalAlpha = 1;
     });
     g.restore();
-    // a little ground tone variation so it is not flat
-    g.globalAlpha = 0.05;
-    for (let i = 0; i < 220; i++) { g.fillStyle = rnd() < 0.5 ? '#000' : '#fff'; g.beginPath(); g.ellipse(F.x0 + rnd() * (F.x1 - F.x0), F.z0 + rnd() * (F.z1 - F.z0), 0.6 + rnd() * 1.6, 0.4 + rnd() * 1.0, 0, 0, TAU); g.fill(); }
-    g.globalAlpha = 1;
+    softTone(g, F, rnd, 160);
     // night light: small lamp pools, each an ellipse along its street (calm: no bright core), and shop light spilling
     // onto the pavement in front of the lit shop fronts
     e.setTransform(1, 0, 0, 1, 0, 0); e.fillStyle = '#000'; e.fillRect(0, 0, ec.width, ec.height);
-    e.setTransform(sx, 0, 0, sz, -F.x0 * sx, -F.z0 * sz);
+    e.setTransform(sx / 2, 0, 0, sz / 2, (-F.x0 * sx) / 2, (-F.z0 * sz) / 2);
     if (night) {
       e.globalCompositeOperation = 'lighter';
       const [pr, pg, pb] = T.farPool;
@@ -1452,17 +1541,20 @@ export class City {
     // (layoutNear, buildNearTown); its trees out of the lane's sight are the far bank's cheap kind
     this.farTreeAt.push(...this.farTreeAtNear);
     // infill inside the ring, east of the factories: low blocks and houses in the bands between the truck roads
-    const ex0 = this.b.x1 + 1.3, ex1 = R.x1 - 0.75 - 0.4, villas = [];
-    const edges = [R.z0 + 0.6 + 0.4, ...this.roads.map((r) => r.z).sort((a, b) => a - b).flatMap((z) => [z - 1.3, z + 1.3]), R.z1 - 0.6 - 0.4];
+    const { ex0, ex1, edges } = this.infill(), villas = [];
     const cols = Math.floor((ex1 - ex0) / 2.3);
     for (let k = 0; k < edges.length; k += 2) {
       const za = edges[k], zb = edges[k + 1], rows = Math.floor((zb - za) / 2.1);
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
         if (rnd() < 0.1) continue;
         const cell = (zb - za) / rows, cw = (ex1 - ex0) / cols;
-        const w = Math.min(cw - 0.35, 1.3 + rnd() * 0.8), d = Math.min(cell - 0.3, 1.3 + rnd() * 0.8), x = ex0 + (c + 0.5) * cw, z = za + (r + 0.5) * cell;
+        const w = Math.min(cw - 0.5, 1.4 + rnd() * 0.7), d = Math.min(cell - 0.5, 1.3 + rnd() * 0.6), x = ex0 + (c + 0.5) * cw + (rnd() - 0.5) * 0.2, z = za + (r + 0.5) * cell;
         const rr = rnd();
-        if (rr < 0.5) villas.push({ x, z, w: w * 0.85, d: d * 0.85, h: 0.66 + rnd() * 0.42, face: 1, tint: (rr * 97 | 0) % 6, roofC: (rnd() * 5) | 0, roof: rnd() < 0.6 ? 'hip' : 'gable', chimney: rnd() < 0.5 ? 1 : 0 });
+        // polish round 7: a street of houses with gardens (they were mostly flat-topped blocks standing on the asphalt):
+        // the lawns are laid in buildStreets (infillPads), a tree or a bush between the houses here
+        if (rnd() < 0.8) this.treeAt.push([x + cw / 2 - 0.08, 0.03, z + (rnd() - 0.5) * cell * 0.7, 0.7 + rnd() * 0.35, rnd(), rnd()]);
+        if (rnd() < 0.7) this.bushAt.push([x - w * 0.3, 0.03, z + d / 2 + 0.12, 0.6, rnd()]);
+        if (rr < 0.86) villas.push({ x, z, w, d: d * 0.92, h: 0.66 + rnd() * 0.42, face: 1, tint: (rr * 97 | 0) % 6, roofC: (rnd() * 5) | 0, roof: rnd() < 0.6 ? 'hip' : 'gable', chimney: rnd() < 0.5 ? 1 : 0 });
         else { const h = 0.95 + rnd() * 0.9; slots.push({ x, z, w, d, h, kind: 'block', tiers: tiersFor(w, d, h, 1), r: rr, rot: 0 }); }
       }
     }
@@ -1581,7 +1673,7 @@ export class City {
     const HEROES = ['heroA', 'heroSb', 'heroE', 'heroH', 'heroSd', 'heroC', 'heroSg', 'heroK'];
     this.farHeroSlots = [];
     // the town hall (round 10's clock tower) keeps a lot left of centre in the second row
-    const lots = [...F.lots].sort((a, b) => a.m - b.m);
+    const lots = F.lots.filter((L) => !L.ext).sort((a, b) => a.m - b.m);
     const hall = lots.find((L) => L.row === 1 && L.cells.length === 2 && L.cells[0][1] === L.cells[1][1] && L.x < cx - 4 && L.x > cx - 22) || lots.find((L) => L.row === 1 && L.x < cx - 4);
     if (hall) hall.kind = 'hall';
     // finishing pass: the Kenney heroes are placed first, up to 7 on lots in the first three rows within sight of the
@@ -1603,10 +1695,11 @@ export class City {
       L.kind = 'tower'; nTower++;
     }
     count.tower = nTower;
-    for (const L of lots) {
+    // (polish round 7: then the ring's lots, ext, which an orbit brings into view: the same streets, no landmarks)
+    for (const L of [...lots, ...F.lots.filter((o) => o.ext)]) {
       if (L.kind) continue;
       const row = Math.min(3, L.row), taken = new Set(L.nb.map((o) => o.kind).filter(Boolean)), W8 = W8D[L.district] || W8D.old, same = SAME_OK[L.district] || [];
-      const ok = (k) => W8[k][row] > 0 && (!taken.has(k) || same.includes(k)) && (count[k] || 0) < (CAP[k] ?? 1e9) &&
+      const ok = (k) => W8[k][row] > 0 && (!taken.has(k) || same.includes(k)) && (L.ext ? k !== 'tower' && k !== 'civic' : (count[k] || 0) < (CAP[k] ?? 1e9)) &&
         (k !== 'court' || (L.w > 3.6 && L.d > 3.3)) && (k !== 'market' || L.row === 0) && (k !== 'tower' || L.m < 36);
       const cand = Object.keys(W8).filter(ok);
       let kind = 'green';
@@ -1619,19 +1712,18 @@ export class City {
     const other = (n, not) => { let k = (rnd() * n) | 0; if (k === not) k = (k + 1 + ((rnd() * (n - 1)) | 0)) % n; return k; };
     for (const L of F.lots) {
       const ca = Math.cos(L.ang), sa = Math.sin(L.ang), W = L.w, D = L.d, ry = -L.ang;
-      const hk = (1 - 0.3 * smooth(27, 39, L.m)) * (HK[L.district] || 1) * (0.9 + 0.2 * rnd()), plain = L.m > 33, back = L.m > BACKDROP + 3.2; // finishing pass: built right up to the backdrop; polish round 4: per district and lot
+      const hk = (1 - 0.3 * smooth(27, 39, L.m)) * (HK[L.district] || 1) * (0.9 + 0.2 * rnd()), plain = L.m > 33 || L.ext; // polish round 7: every lot is built (an orbit looks at the back ones); finishing pass: built right up to the backdrop; polish round 4: per district and lot
       L.ground = []; L.shade = []; L.spill = [];
       const P = (lx, lz) => [L.x + lx * ca - lz * sa, L.z + lx * sa + lz * ca];
       // the quay road cuts the first row's lots where the turned grid runs into it: nothing stands south of its kerb
       const dry = (lx, lz, hw = 0, hd = 0) => { for (const a of [-1, 1]) for (const b of [-1, 1]) if (P(lx + a * hw, lz + b * hd)[1] > F.zr - 0.14) return false; return true; };
-      const tree = (lx, lz, s) => { if (!dry(lx, lz, 0.2, 0.2)) return; const [x, z] = P(lx, lz); if (this.farMetric(x, z) > BACKDROP - 2.6) return; farTrees.push([x, 0.004, z, s, rnd(), rnd()]); };
-      const bush = (lx, lz, s) => { if (!dry(lx, lz, 0.15, 0.15)) return; const [x, z] = P(lx, lz); if (this.farMetric(x, z) > BACKDROP - 4) return; this.bushAt.push([x, 0.004, z, s, rnd()]); };
+      const tree = (lx, lz, s) => { if (!dry(lx, lz, 0.2, 0.2)) return; const [x, z] = P(lx, lz); if (!this.inTown(x, z, 1) || (L.ext && rnd() < 0.35)) return; farTrees.push([x, 0.004, z, s, rnd(), rnd()]); };
+      const bush = (lx, lz, s) => { if (!dry(lx, lz, 0.15, 0.15)) return; const [x, z] = P(lx, lz); if (L.m > BACKDROP - 4 || L.ext) return; this.bushAt.push([x, 0.004, z, s, rnd()]); };
       // polish round 4: each district leans on its own roof colours (old town terracotta and plum, the centre slate and
       // warm grey, the garden suburb sage, the works slate and grey); still never the neighbour's
       const RCD = { old: [0, 4, 0, 3, 0], centre: [1, 3, 4, 1, 0], garden: [2, 2, 1, 0, 2], works: [1, 3, 1, 3, 4] }[L.district] || [0, 1, 2, 3, 4];
       const tints = () => { lastTint = other(6, lastTint); let r = RCD[(rnd() * RCD.length) | 0]; if (r === lastRoof) r = RCD[(RCD.indexOf(r) + 1) % RCD.length]; lastRoof = r; return { tint: lastTint, roofC: lastRoof }; };
       const B = (lx, lz, o) => {
-        if (back) return;
         const [x, z] = P(lx, lz), fw = o.foot ? o.foot[0] : o.tiers[0][1], fd = o.foot ? o.foot[1] : o.tiers[0][2];
         if (!dry(lx, lz, fw / 2 + 0.1, fd / 2 + 0.1)) return;
         slots.push({ kind: 'block', far: true, x, z, ry, r: rnd(), plain, face: 1, ...tints(), ...o });
@@ -1818,7 +1910,7 @@ export class City {
     while (qx < F.x1 - 1) {
       const len = lerp(2.4, 4.4, rnd());
       let ok = true;
-      for (let u = 0; u <= len; u += 0.4) if (depthAt(qx + u) < 2.5 || this.farMetric(qx + u, qz) > BACKDROP - 0.6) { ok = false; break; }
+      for (let u = 0; u <= len; u += 0.4) if (depthAt(qx + u) < 2.5 || !this.inTown(qx + u, qz, 2)) { ok = false; break; }
       if (!ok) { qx += 0.5; continue; }
       const h = (rnd() < 0.5 ? 0.86 : 1.16) * (1 - 0.3 * smooth(27, 39, this.farMetric(qx + len / 2, qz))), tiers = [], chim = [];
       let x = 0;
@@ -1832,7 +1924,7 @@ export class City {
     }
     for (const [x, z] of F.quay) {
       const depth = F.zr - z;
-      if (depth > 1.4 && depth < 2.5 && x - last > 1.6 + rnd() * 1.2 && this.farMetric(x, z) < BACKDROP - 2) { farTrees.push([x, 0.004, F.zr - 0.25 - rnd() * Math.min(0.5, depth - 1.0), 0.85 + rnd() * 0.3, rnd(), rnd()]); last = x; }
+      if (depth > 1.4 && depth < 2.5 && x - last > 1.6 + rnd() * 1.2 && this.inTown(x, z, 2)) { farTrees.push([x, 0.004, F.zr - 0.25 - rnd() * Math.min(0.5, depth - 1.0), 0.85 + rnd() * 0.3, rnd(), rnd()]); last = x; }
     }
   }
   roleColor(role) { const m = /^(bldTint|roof|carTint|homeTint)(\d)$/.exec(role); return new THREE.Color(m ? PAL[THEME][{ roof: 'roofs', carTint: 'carTints', homeTint: 'homeTints', bldTint: 'bldTints' }[m[1]]][+m[2]] : P(role)); }
@@ -2028,9 +2120,10 @@ export class City {
     const RU = (this.reflU = { tA: { value: reflectionTexture(31, 0.85) }, tB: { value: reflectionTexture(48, 0.6) }, uOff: { value: new THREE.Vector2() }, uA: { value: new THREE.Vector2(0.46, 0.3) }, uCol: { value: new THREE.Color('#ffffff') }, uT: { value: 0 }, uSpark: { value: 0 }, uSize: { value: new THREE.Vector2(wide, width - 0.5) } });
     // round 10: by day the water sparkles: sun glints, small soft points that wink in and out (uSpark 1 by day)
     const reflMat = new THREE.ShaderMaterial({
-      uniforms: RU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-      fragmentShader: `uniform sampler2D tA; uniform sampler2D tB; uniform vec2 uOff; uniform vec2 uA; uniform vec3 uCol; uniform float uT; uniform float uSpark; uniform vec2 uSize; varying vec2 vUv;
+      uniforms: Object.assign(RU, { uHazeC: U.uHazeC, uHazeF: U.uHazeF, uFootD: U.uFootD, uFootW: U.uFootW, uFootC: U.uFootC }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: 'varying vec2 vUv; varying vec2 vFtW; void main() { vUv = uv; vFtW = ( modelMatrix * vec4( position, 1.0 ) ).xz; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+      fragmentShader: `uniform sampler2D tA; uniform sampler2D tB; uniform vec2 uOff; uniform vec2 uA; uniform vec3 uCol; uniform float uT; uniform float uSpark; uniform vec2 uSize; varying vec2 vUv; varying vec2 vFtW; uniform vec2 uHazeC; uniform vec2 uHazeF;
+${FOOT_GLSL}
 float spH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 void main() {
   vec3 c = texture2D( tA, vec2( vUv.x * 4.0 + uOff.x, vUv.y ) ).rgb * uA.x + texture2D( tB, vec2( vUv.x * 3.0 + uOff.y, vUv.y ) ).rgb * uA.y;
@@ -2043,7 +2136,7 @@ void main() {
       c += vec3( 1.0, 0.97, 0.9 ) * exp( -dot( q * vec2( 1.0, 2.2 ), q * vec2( 1.0, 2.2 ) ) * 60.0 ) * tw * uSpark * 0.9;
     }
   }
-  gl_FragColor = vec4( c * uCol, 1.0 );
+  gl_FragColor = vec4( c * uCol * ( 1.0 - townFoot( vFtW ) ), 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`,
@@ -2064,15 +2157,15 @@ void main() {
     this.walk(parts, 0, near + 0.47, wide, 0.98, 0.2);
     this.walk(parts, 0, far - 0.5, wide, 1.0, 0.2);
     // dark railings on both quays (posts and a round top rail), gapped for the bridge
-    for (const [rz, xa, xb] of [[near + 0.12, -34, 46], [far - 0.14, -40, 50]]) {
+    for (const [rz, xa, xb] of [[near + 0.12, -58, 66], [far - 0.14, -58, 66]]) {
       for (const [a, b] of [[xa, bx - 0.75], [bx + 0.75, xb]]) {
         parts.push([CYL6, TM((a + b) / 2, 0.27, rz, 0.016, b - a, 0.016, 0, 0, Math.PI / 2), 'iron'], [CYL6, TM((a + b) / 2, 0.16, rz, 0.01, b - a, 0.01, 0, 0, Math.PI / 2), 'iron']);
         for (let x = a + 0.1; x <= b; x += 0.7) parts.push([CYL6, TM(x, 0.15, rz, 0.014, 0.26, 0.014), 'iron']);
       }
     }
     // promenade lamps and benches facing the water; fewer lamps along the far quay
-    for (let x = -32; x < 44; x += 5.4) { if (Math.abs(x - bx) < 1.4) continue; this.lampAt.push([x, near + 0.3, 0.02]); if (Math.abs(x + 2.3 - bx) > 1.4 && Math.abs(x + 2.3 - (this.b.x1 - 3.4)) > 1.2) parts.push(...benchParts(x + 2.3, 0.02, near + 0.5, Math.PI)); }
-    for (let x = -36; x < 48; x += 4.2) if (Math.abs(x - bx) > 1.4) this.lampAt.push([x, far - 0.3, 0.02]);
+    for (let x = -32 - 5.4 * 4; x < 62; x += 5.4) { if (Math.abs(x - bx) < 1.4) continue; this.lampAt.push([x, near + 0.3, 0.02]); if (Math.abs(x + 2.3 - bx) > 1.4 && Math.abs(x + 2.3 - (this.b.x1 - 3.4)) > 1.2) parts.push(...benchParts(x + 2.3, 0.02, near + 0.5, Math.PI)); }
+    for (let x = -36 - 4.2 * 5; x < 64; x += 4.2) if (Math.abs(x - bx) > 1.4) this.lampAt.push([x, far - 0.3, 0.02]);
     // round 10: festoons of little bulbs strung lamp to lamp along both quays, sagging between the posts (warm white
     // with a peach and a pale blue one now and then; self-lit at night, cream beads by day)
     const OCT = new THREE.OctahedronGeometry(1, 0), fest = (z, xs) => {
@@ -2153,7 +2246,7 @@ void main() {
     this.streakAt = [];
     // round 10: 140 of them (was 80): the far quay's lamps and its festoons, the moored boats' lights, each with its
     // own strength (instance colour), long and thin like light on slow water
-    const NS = 140, st = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: cookieTexture(), color: '#ffcf96', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }), NS);
+    const NS = 140, st = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), footFade(new THREE.MeshBasicMaterial({ map: cookieTexture(), color: '#ffcf96', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })), NS);
     this.streaks = st;
     this.streakLayout = () => {
       const o = new THREE.Object3D(), rnd = mulberry(77), rows = [];
@@ -2216,7 +2309,8 @@ void main() {
   setTheme(name) {
     // repaints address instances by their build index: put every culled set back in full first (see setView)
     const view = this.view, lot = this.viewLot;
-    if (view === 'floor') { this.applyView(null); this.view = 'block'; }
+    this.applyView(null);
+    if (view === 'floor') this.view = 'block';
     THEME = PAL[name] ? name : 'night';
     const night = THEME === 'night', T = PAL[THEME];
     this.night = night;
@@ -2260,7 +2354,8 @@ void main() {
     U.uHazeL.value.set(night ? 37 : 39, BACKDROP + 2);
     // finishing pass: by day the haze never quite swallows the far bank's back streets, which meet the backdrop's
     // painted town (skyline.js carries its nearest row below the horizon), so no flat band of haze lies between them
-    U.uHazeMax.value = night ? 0.9 : 0.36;
+    U.uHazeMax.value = night ? 0.5 : 0.3; // polish round 7: only the aerial tint; the melt at the horizon is townFoot's
+    U.uHaze.value.set(AIR[THEME]); U.uFootC.value.set(FOOT[THEME]); U.uFootW.value = night ? 9 : 11.5;
     if (this.farMat) this.paintFar();
     if (this.nearGroundMat) this.paintNear();
     U.uHazeR.value.copy(U.uHazeB.value);
@@ -2300,15 +2395,34 @@ void main() {
       keep = (x, z) => { const dx = x - lx, dz = z - lz; return dx * dx + dz * dz < r2 && dx * f.x + dz * f.y > -LOD_BACK; };
     }
     const farZ = this.river.far;
+    this.cullPose = null; // the block view's own cull starts afresh (cullBlock)
     for (const m of [...(this.trees || []), ...(this.bldSets || []), this.fallbackHouses, this.poles, this.glows, this.nearBlocks, this.nearRoofs, this.parked]) if (m) cullSet(m, keep && m === this.nearRoofs ? (x, z) => z > farZ && keep(x, z) : keep);
+    if (!floor) for (const m of [this.blocks, this.farTrees]) if (m) cullSet(m, null);
+  }
+
+  // The block view's cull (polish round 7). The town is a full disc round the block now, so that every orbit looks at a
+  // town; one heading sees about half of it. Each time the camera has moved a few metres or turned a few degrees, the
+  // instanced sets are compacted to what stands in its view (with a wide margin, CULL_PAD m, so nothing pops at an
+  // edge) and short of the backdrop, which hides everything behind it. Whatever stands inside the block's shadow frame
+  // (scene3d.js setShadowFrame) always stays: the shadow map is drawn once, not at every orbit.
+  cullBlock() {
+    const cam = this.skyline.cam;
+    if (!cam) return;
+    const e = cam.matrixWorld.elements, P = this.cullPose, px = e[12], py = e[13], pz = e[14];
+    // the camera's view direction is -z of its matrix
+    if (P && Math.hypot(px - P[0], py - P[1], pz - P[2]) < 2.5 && e[8] * P[3] + e[9] * P[4] + e[10] * P[5] > 0.9992 && cam.projectionMatrix.elements[0] === P[6]) return;
+    this.cullPose = [px, py, pz, e[8], e[9], e[10], cam.projectionMatrix.elements[0]];
+    const fr = this.cullFr || (this.cullFr = new THREE.Frustum()), m4 = this.cullM || (this.cullM = new THREE.Matrix4()), sp = this.cullS || (this.cullS = new THREE.Sphere());
+    fr.setFromProjectionMatrix(m4.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix));
+    const C = this.centre, f = U.uHazeF.value, far = U.uFootD.value + CULL_PAD * 0.5;
+    sp.radius = CULL_PAD;
+    const keep = (x, z) => (Math.abs(x) < 34 && Math.abs(z - C.y) < 28) || (x * f.x + z * f.y < far && fr.intersectsSphere((sp.center.set(x, 0.6, z), sp)));
+    for (const m of [...(this.trees || []), this.farTrees, this.blocks, this.poles, this.glows, this.nearBlocks, this.nearRoofs, this.parked]) if (m) cullSet(m, keep);
   }
 
   update(dt) {
     this.time += dt;
     const t = this.time;
-    // polish round 4: by day the aerial perspective leans to a cooler, deeper blue-grey than the pale fog, so the far
-    // bank's back rows go blue and soft instead of milky
-    if (this.scene.fog) { U.uHaze.value.copy(this.scene.fog.color); if (!this.night) U.uHaze.value.lerp(DAY_AIR, 0.75); }
     // polish round 3: by day the floor view's distance fog takes only half (the far corner of the panel was washed
     // toward white); at night it stays whole, the dusk eats the town
     U.uFogK.value += ((this.view === 'floor' ? (this.night ? 1 : 0.5) : 0) - U.uFogK.value) * Math.min(1, dt * 2);
@@ -2340,6 +2454,7 @@ void main() {
     if (this.ferry) { this.ferry.position.x = -18 + ((t * 0.5) % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.012; }
     U.uTime.value = t;
     // floor view: an orbit turned the camera more than about 25 degrees since the last cull, so cull again
+    if (this.view === 'block') this.cullBlock();
     if (this.view === 'floor') { const f = U.uHazeF.value; if (f.x * this.cullF.x + f.y * this.cullF.y < 0.9) this.applyView(this.viewLot); }
     if (dec) {
       const n = this.cabs.length;
