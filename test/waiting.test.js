@@ -54,8 +54,18 @@ test('it shows in the Main terminal head, the pill, the building chip and the li
   assert.match(fnSource('renderLiveTabs'), /done \? esc\(wait\.word\)/);
   // the wait is dated by the shift's own events, so a page opened later says the same
   const note = fnSource('note');
-  assert.match(note, /if \(ev\.status !== 'waiting'\) tr\.waitT = null; else tr\.waitT = ev\.t \?\? tr\.lastT;/);
+  assert.match(note, /if \(ev\.status !== 'waiting'\) backToWork\(tr, ev\); else tr\.waitT = ev\.t \?\? tr\.lastT;/);
   assert.match(APP, /S\.idleArmedAt = Date\.now\(\);/);
+});
+
+test('the time spent waiting for the next order is left out of the shift time', () => {
+  const back = new Function(`${fnSource('backToWork')}; return backToWork;`)();
+  const tr = { waitT: 9000, idleMs: 0, lastT: 9000 };
+  back(tr, { t: 500000 });
+  assert.deepEqual([tr.idleMs, tr.waitT], [491000, null]);
+  back(tr, { t: 600000 }); // working already: nothing to add
+  assert.equal(tr.idleMs, 491000);
+  assert.match(fnSource('renderStatus'), /- \(viewedTrack\(\)\?\.idleMs \|\| 0\)/);
 });
 
 test('one model for the whole crew: the pickers say it decides, the head names the model that runs', () => {

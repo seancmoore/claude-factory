@@ -378,7 +378,7 @@ function newTrack(job, o = {}) {
   return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
 }
 function freshTrackState() {
-  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), toolIds: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0, waitT: null, turnBad: false, paused: null };
+  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), toolIds: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0, waitT: null, idleMs: 0, turnBad: false, paused: null };
 }
 const viewed = (tr) => !!tr && S.mode !== 'idle' && S.viewing === tr.job && tracks.get(tr.job) === tr;
 const viewedTrack = () => (S.mode !== 'idle' && S.viewing ? tracks.get(S.viewing) || null : null);
@@ -405,6 +405,11 @@ function identify(tr, ev) {
   return id;
 }
 
+// The time a shift sat finished, waiting for an order, is no shift time: the header's clock leaves it out (tr.idleMs).
+function backToWork(tr, ev) {
+  if (tr.waitT != null) tr.idleMs += Math.max(0, (ev.t ?? tr.lastT) - tr.waitT);
+  tr.waitT = null;
+}
 // Track bookkeeping. Runs once per event, with or without a building.
 function note(tr, ev) {
   if (ev.t != null) tr.lastT = ev.t;
@@ -416,10 +421,10 @@ function note(tr, ev) {
       tr.status = 'running';
       if (tr.startAt == null) tr.startAt = Date.now() - (ev.t || 0);
       break;
-    case 'job.message': tr.paused = null; if (!ev.auto) { tr.status = 'running'; tr.waitT = null; } break;
+    case 'job.message': tr.paused = null; if (!ev.auto) { tr.status = 'running'; backToWork(tr, ev); } break;
     case 'job.status':
       tr.status = ev.status;
-      if (ev.status !== 'waiting') tr.waitT = null; else tr.waitT = ev.t ?? tr.lastT; // the idle close counts from here
+      if (ev.status !== 'waiting') backToWork(tr, ev); else tr.waitT = ev.t ?? tr.lastT; // the idle close counts from here
       break;
     case 'job.result': tr.turnBad = !!ev.isError; break;
     case 'job.paused': tr.paused = ev.resumeAt; break;
@@ -429,7 +434,7 @@ function note(tr, ev) {
     // the Shift log row counts tool calls live (the server's job summary only refreshes on a reload); by id, so a
     // rebuilt history never counts one twice
     case 'worker.tool': case 'foreman.tool': tr.toolIds.add(ev.toolId || `${ev.workerId || 'fm'}:${ev.t}:${ev.name}`); break;
-    case 'job.end': tr.status = ev.status; tr.ended = true; tr.endAt = Date.now(); break;
+    case 'job.end': backToWork(tr, ev); tr.status = ev.status; tr.ended = true; tr.endAt = Date.now(); break;
     default: break;
   }
 }
@@ -1601,8 +1606,9 @@ function renderStatus() {
   const canResume = S.mode !== 'replay' && m && S.ended && !m.demo && m.sessionId;
   $('resumeRow').classList.toggle('hidden', !canResume);
   if (canResume) $('resumeHint').textContent = `(${shortPath(m.cwd)})`;
-  // An ended shift's Time is its wall-clock length, like the shift log: a result's duration_ms covers one turn only.
-  const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : wait && wait.kind !== 'busy' ? st().startAt + (viewedTrack().waitT || 0) : Date.now()) - st().startAt : 0; // a finished shift's clock stands still
+  // An ended shift's Time runs from its start to its end, less the time it sat finished: a result's duration_ms covers one
+  // turn only.
+  const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : wait && wait.kind !== 'busy' ? st().startAt + (viewedTrack().waitT || 0) : Date.now()) - st().startAt - (viewedTrack()?.idleMs || 0) : 0; // a finished shift's clock stands still
   $('stTime').textContent = fmtDur(ms);
 }
 const st = () => S.stats || freshStats();
