@@ -1345,7 +1345,7 @@ export class Shell {
       this.wipe = open <= 0 ? 99 : wipe;
       this.LU.uWipe.value = this.wipe;
       this.roofA = open <= 0 ? 1 : roofA;
-      this.LU.uCut.value = open <= 0 ? 99 : g.top + 0.55 - (g.top + 0.75) * smooth(0.05, 0.9, open);
+      this.LU.uCut.value = open <= 0 ? 99 : g.top + 0.55 - (g.top + 1.1) * smooth(0.05, 0.85, open); // ends a full dither band under the slab: at 0.75 dots stayed on the corridors
       this.lid.visible = k > 0.01;
       this.signMat.opacity = this.lidVis(g.hd - 0.3);
       this.beaconMat.opacity = this.lidVis(g.mast[2]);

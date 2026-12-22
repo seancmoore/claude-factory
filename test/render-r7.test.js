@@ -66,3 +66,29 @@ test('night grade: contrast eases into black instead of cutting to it, and joins
   assert.ok(Math.abs((lo(p) - lo(p - 1e-4)) / 1e-4 - k) < 1e-2, 'same slope');
   assert.ok(lo(0.1) > 0.04 && hi(0.1) < 0);
 });
+
+test('a group chip may touch the hats it stands for, and the selected worker always keeps a name', () => {
+  const tags = method('placeTags');
+  assert.match(tags, /quick: true, own: ids,/, 'the fold owns every head in its group');
+  assert.match(tags, /force: t\.sel, must: t\.sel/);
+  const lay = method('layoutOverlay');
+  assert.match(lay, /own === p\.own \|\| \(own\.has && own\.has\(p\.own\)\)/);
+  assert.match(lay, /if \(oi < 0 && it\.must\) oi = 0;/);
+});
+
+test('name pill places: the head first, and never further aside than half the pill', () => {
+  const OFF_TAG = [[0, 0]];
+  const spots = new Function('OFF_TAG', `return ({${method('tagSpots')}}).tagSpots;`)(OFF_TAG);
+  const el = {}, a = spots(el, 60);
+  assert.deepEqual(a[0], [0, 0]);
+  for (const [dx, dy] of a) assert.ok(Math.abs(dx) < 30 && dy <= 0 && dy >= -40, `${dx}, ${dy}`);
+  assert.equal(spots(el, 60), a, 'the same list from frame to frame, so a pill keeps its place');
+  assert.notEqual(spots(el, 70), a);
+});
+
+test('an opened building leaves no dither dots: the wall cut ends a full band under the slab', () => {
+  const m = read('shell.js').match(/g\.top \+ ([\d.]+) - \(g\.top \+ ([\d.]+)\) \* smooth\(0\.05, ([\d.]+), open\)/).slice(1).map(Number);
+  const cut = m[0] - m[1]; // at open = 1, metres above the slab
+  assert.ok((cut + 0.1) / 0.45 + 0.5 <= 0, 'nothing drawn down to 10 cm under the slab');
+  assert.ok(m[2] < 1);
+});

@@ -380,13 +380,13 @@ export function roomAt(x, y) {
   for (const key in ROOMS) { const r = ROOMS[key]; if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return key; }
   return null;
 }
-// Where everybody on one floor is: { onFloor, rooms: { key: n }, moving }.
+// Where everybody on one floor is: { onFloor, rooms: { key: n }, moving }. moving: out in the corridors.
 export function census(workers) {
   const out = { onFloor: 0, rooms: {}, moving: 0 };
   for (const w of workers) {
     if (!onTheFloor(w)) continue;
     out.onFloor++;
-    const k = standing(w) ? roomAt(w.x, w.y) : null;
+    const k = roomAt(w.x, w.y); // walking through it or standing in it: whoever you can see inside (round 7 judges)
     if (k) out.rooms[k] = (out.rooms[k] || 0) + 1; else out.moving++;
   }
   return out;
