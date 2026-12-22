@@ -92,12 +92,16 @@ export const INBOX_STAND = { x: 951, y: 292 };
 export const FOREMAN_POS = { x: 900, y: 150 };
 export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually draw him: on his pouf behind the desk
 // Danielle, the front-desk prompt translator: always behind the reception desk in the Lobby (like the Foreman in his
-// office), in the middle of the room facing west to the street door, so every new hire walks in toward her; the
-// counter is on her west side, between her and the door. The ticket queue makes room for her: one place in front of
-// the kiosk, the other at its east side (reached round the north of the kiosk), and one break spot moved to the
-// Archive. The desk is the 'front desk' row in PROPS; her own footprint is a stand spot (kind 'frontdesk'), and the
+// office), her back right against the east wall in the south-east corner, facing west to the street door, so every
+// new hire walks in toward her; the counter is on her west side, between her and the door. She is as far east as her
+// footprint allows (x 320: its back edge 4 px off the wall) and well south of the time clock and its punch-card rack
+// in the north-east corner. (2026-12-21; before: x 258, y 550 mid-room, and x 205, y 536 first.) Every hire clocks in
+// at her counter (POOLS.pickup: one place right at it, one just north of it), so the kiosk is only where the Foreman's
+// hiring ticket arrives. To make room: the bench moved west along the south wall; coat rack, umbrella stand and snake
+// plant to the north-west corner; the Lobby break spot by the east wall north of her (one more is in the Archive).
+// The desk is the 'front desk' row in PROPS; her own footprint is a stand spot (kind 'frontdesk'), and the
 // planner gives her CLEAR like everybody else (blockers, timelines, solids).
-export const FRONT_DESK = { x: 205, y: 536, face: [55, 536] };
+export const FRONT_DESK = { x: 320, y: 566, face: [55, 566] };
 // The saved hire whose work Danielle does at the desk: a worker of this subagent_type never walks the floor.
 export const FRONT_DESK_TYPE = 'danielle';
 // Her look in both views and her portraits: pastel sky, a silver tiara, a rose dress (trim and sky sash, axo3d.js
@@ -110,18 +114,20 @@ export const CALL_TIME = 2.6; // seconds the Foreman and Danielle are on the pho
 export const CARD_LEAD = 0.8;
 export const CARD_HOLD = 1.5;
 
-// Short-stay standing spots that are not stations: the ticket machine queue and the inbox drop-off.
-// Spots are [x, y, faceX, faceY]. A full pool means waiting (outside for tickets, at the desk for the inbox).
+// Short-stay standing spots that are not stations: the clock-in places at Danielle's counter and the inbox drop-off.
+// Spots are [x, y, faceX, faceY]. A full pool means waiting (outside the street door to clock in, at the desk for the inbox).
 export const POOLS = {
-  pickup: { room: 'lobby', spots: [[182, 474, 100, 474], [125, 534, 125, 490]] }, // east of the kiosk, then in front
+  // clocking in is at Danielle's counter: one place right at it facing her (80 px from her), the next just north of it (93 px)
+  pickup: { room: 'lobby', spots: [[240, 576, 320, 576], [242, 516, 322, 516]] },
   inbox: { room: 'office', spots: [[951, 292, 951, 230], [847, 292, 847, 230], [785, 292, 785, 230], [723, 292, 723, 230]] },
 };
 
 // Where an idle worker takes a break. One worker per spot. (There is no spot at the water cooler: nobody fits
-// between it, the wall and the desks without touching one of them. The Lobby keeps one: its middle is the front desk.)
+// between it, the wall and the desks without touching one of them. The Lobby keeps one, by the east wall north of
+// Danielle's desk.)
 export const BREAK_SPOTS = [
   { key: 'archive', x: 240, y: 300, room: 'archive', face: [240, 200], say: 'Quick breather' },
-  { key: 'lobby', x: 316, y: 549, room: 'lobby', face: [316, 440], say: 'Stretching my gills' },
+  { key: 'lobby', x: 304, y: 502, room: 'lobby', face: [304, 440], say: 'Stretching my gills' },
 ];
 export const BREAK_AFTER = 12; // seconds idle at the desk before a break
 export const BREAK_LENGTH = 16; // seconds spent at the spot before heading back
@@ -159,11 +165,11 @@ const PROP_ROWS = [
   ['antenna', '2d', 'dish pad', 1470, 80, 1590, 200], ['antenna', '2d', 'mast', 1671, 71, 1685, 85],
   ['antenna', '2d', 'console', 1324, 112, 1356, 196], ['antenna', '2d', 'console', 1324, 216, 1356, 300],
   ['antenna', '2d', 'console', 1704, 112, 1736, 196], ['antenna', '2d', 'console', 1704, 216, 1736, 300],
-  ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 311, 438, 337, 452], ['lobby', '3d', 'bench', 200, 583, 310, 603],
-  ['lobby', '3d', 'plant', 316, 578, 340, 602], ['lobby', '3d', 'coat rack', 314, 480, 338, 504], ['lobby', '2d', 'coat rack', 311, 477, 341, 507], ['lobby', '3d', 'umbrella stand', 164, 586, 180, 602],
-  ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 309, 445, 335, 471], ['lobby', '2d', 'bench', 198, 580, 312, 600],
-  ['lobby', '2d', 'plant', 313, 575, 343, 605], ['lobby', '2d', 'plant', 59, 575, 89, 605],
-  ['lobby', 'both', 'front desk', 157, 513, 178, 559],
+  ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 311, 438, 337, 452], ['lobby', '3d', 'bench', 100, 583, 210, 603],
+  ['lobby', '3d', 'plant', 154, 436, 178, 460], ['lobby', '3d', 'coat rack', 60, 436, 84, 460], ['lobby', '2d', 'coat rack', 57, 433, 87, 463], ['lobby', '3d', 'umbrella stand', 88, 440, 104, 456],
+  ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 309, 445, 335, 471], ['lobby', '2d', 'bench', 98, 580, 212, 600],
+  ['lobby', '2d', 'plant', 151, 433, 181, 463], ['lobby', '2d', 'plant', 59, 575, 89, 605],
+  ['lobby', 'both', 'front desk', 272, 543, 293, 589],
   ['pods', 'both', 'water cooler', 1012, 476, 1032, 496],
   ['switchboard', '3d', 'patch panel', 1124, 444, 1190, 485], ['switchboard', '3d', 'patch panel', 1330, 444, 1396, 485],
   ['switchboard', '3d', 'stool', 1130, 484, 1150, 504], ['switchboard', '3d', 'stool', 1370, 484, 1390, 504],
@@ -703,30 +709,27 @@ export class FloorSim {
       ent.ready = true;
       ent.carry = null;
       const walkIn = [];
-      if (!parent) {
-        // In through the street door, then to a free place at the ticket machine.
-        ent.spot = { x: ent.x, y: ent.y, room: 'lobby', door: doorOf('lobby'), aisle: 'U' };
-        walkIn.push({ kind: 'goto', pool: 'pickup', label: 'Clocking in' });
-        walkIn.push({ kind: 'pickup' });
-      }
+      // Everyone clocks in through the Lobby: in by the street door to a free place at Danielle's counter, where she
+      // hands them their task card (cardFor: the walk ends there, its closest point to her). Sub-hires too.
+      ent.spot = { x: ent.x, y: ent.y, room: 'lobby', door: doorOf('lobby'), aisle: 'U' };
+      walkIn.push({ kind: 'goto', pool: 'pickup', label: 'Clocking in' });
+      walkIn.push({ kind: 'pickup' });
       walkIn.push({ kind: 'goto', desk: true, label: 'Heading to desk', walkIn: true });
       walkIn.push({ kind: 'settle', walkIn: true });
       // Clocking in comes first even if work was already queued while the hiring ticket was still in the pipe.
       ent.queue.unshift(...walkIn);
     };
     if (parent && !parent.gone) {
-      // A sub-hire: the parent worker calls them over. They step in at the door of the room the parent is in (or
-      // is walking to), at a moment when nobody is within CLEAR of that door, and head for a desk.
-      const room = parent.walk ? parent.walk.target.room : parent.spot && parent.spot.room;
-      const key = ROOMS[room] ? room : 'pods';
-      const door = doorOf(key);
-      ent.x = door.x; ent.y = door.y;
-      ent.spot = { x: door.x, y: door.y, room: null, door, aisle: ROOMS[key].aisle };
+      // A sub-hire: the parent worker calls them over. No ticket from the Foreman's machine, but they come in from the
+      // street like everyone else (Lobby door, Danielle's counter and card); the call arc runs from the parent
+      // to the street door the moment they step in.
       ent.onReveal = () => {
+        // the parent may have clocked out (or not be in sight) by the time the sub-hire steps in: then no call
+        if (parent.gone || parent.state === 'hidden') return;
         parent.bubble = { text: `Calling in ${w.name}`, kind: 'say', until: this.time + 2.5 };
         this.floatText(parent.x, parent.y, 'sub-hire!', w.color, 70);
-        if (!this.quiet) this.burst(ent.x, ent.y, 'confetti', 12, 30);
-        this.handoff({ x: parent.x, y: parent.y }, { x: ent.x, y: ent.y }, w.color, 'hire');
+        if (!this.quiet) this.burst(LOBBY_GATE.x, LOBBY_GATE.y, 'confetti', 12, 30);
+        this.handoff({ x: parent.x, y: parent.y }, { x: LOBBY_GATE.x, y: LOBBY_GATE.y }, w.color, 'hire');
       };
       go();
       return;
@@ -734,7 +737,7 @@ export class FloorSim {
     this.foreman.state = 'dispatching';
     this.foreman.bubble = { text: `Hiring ${w.name}: ${clipText(w.description, 30)}`, kind: 'say', until: this.time + 3 };
     if (this.instant) go();
-    else this.launchCapsule(PIPE_TICKETS, w.color, 1.2, () => { go(); this.floatText(LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 58, 'ticket!', w.color, 40); }, 'ticket');
+    else this.launchCapsule(PIPE_TICKETS, w.color, 1.2, () => { go(); this.floatText(LOBBY_DISPENSER.x, LOBBY_DISPENSER.y - 58, 'new hire!', w.color, 40); }, 'ticket');
   }
 
   tool(id, t) {
@@ -889,7 +892,7 @@ export class FloorSim {
     return take(SLOTS[station], (this.slotUse[station] = this.slotUse[station] || []), true)
       || take(OVERFLOW[station] || [], (this.overUse[station] = this.overUse[station] || []), false);
   }
-  // Pools (POOLS): the ticket machine queue and the inbox drop-off. One worker per spot, like slots.
+  // Pools (POOLS): the clock-in places at Danielle's counter and the inbox drop-off. One worker per spot, like slots.
   claimPool(w, name) {
     const P = POOLS[name];
     const use = (this.poolUse[name] = this.poolUse[name] || []);
@@ -939,9 +942,9 @@ export class FloorSim {
     if (this.instant) { onArrive && onArrive(); return; }
     this.capsules.push({ pts, color, t: 0, dur, onArrive, kind });
   }
-  handoff(from, to, color, kind, dur = 0.9) {
+  handoff(from, to, color, kind, dur = 0.9, id = null) {
     if (this.instant || this.quiet) return;
-    this.handoffs.push({ from, to, color, t: 0, dur, kind });
+    this.handoffs.push({ from, to, color, t: 0, dur, kind, id, born: this.time });
   }
   // h = height above the floor, in floor pixels.
   floatText(x, y, text, color, h = 50) {
@@ -1058,8 +1061,8 @@ export class FloorSim {
     const t0 = this.time + dk * TICK;
     w.walk = { xs, ys, n: N, t0, t1: t0 + N * TICK, pts: pts.slice(1), target, exit, started: false };
     this.hold(w, target.claim);
-    // the first walk of someone out of sight is the walk in; sub-hires (onReveal) step in at a room door instead
-    if (w.state === 'hidden' && !w.onReveal) this.cardFor(w, w.walk);
+    // the first walk of someone out of sight is the walk in from the street (everyone's, sub-hires included)
+    if (w.state === 'hidden') this.cardFor(w, w.walk);
     return true;
   }
   // What every other character is committed to, in ticks from now: { x, y } for someone standing, or
@@ -1162,7 +1165,8 @@ export class FloorSim {
       // the card's little hop from her hand lands on the worker at the hand-off; spent cards are dropped
       let spent = false;
       for (const c of fd.cards) {
-        if (!c.flown && this.time >= c.at - CARD_LEAD) { c.flown = true; this.handoff({ x: FRONT_DESK.x, y: FRONT_DESK.y }, { x: c.x, y: c.y }, c.color, 'card', CARD_LEAD); }
+        // (a hurried walk-in can be committed less than CARD_LEAD before its hand-off: the hop is shortened to land on time)
+        if (!c.flown && this.time >= c.at - CARD_LEAD) { c.flown = true; this.handoff({ x: FRONT_DESK.x, y: FRONT_DESK.y }, { x: c.x, y: c.y }, c.color, 'card', Math.min(CARD_LEAD, Math.max(0.2, c.at - this.time)), c.id); }
         if (this.time > c.at + CARD_HOLD) spent = true;
       }
       if (spent) fd.cards = fd.cards.filter((c) => this.time <= c.at + CARD_HOLD);
@@ -1302,7 +1306,8 @@ export class FloorSim {
         break;
       case 'pickup':
         w.state = 'idle';
-        if (a.t > 0.45) { w.carry = 'ticket'; w.cur = null; }
+        // clocking in at Danielle's counter: her card changes hands on arrival (cardFor), a beat, and on they go
+        if (a.t > 0.1) { w.carry = 'ticket'; w.cur = null; }
         break;
       case 'tool': {
         w.state = 'work';

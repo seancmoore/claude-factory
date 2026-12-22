@@ -1219,7 +1219,9 @@ export const CARRY_BUILDERS = {
   phone: (G) => [{ geo: G.box, m: B3(0, 0, 0.01, 0.026, 0.12, 0.024), c: '#7f93c9' }, { geo: G.box, m: B3(0, 0.055, 0.022, 0.04, 0.036, 0.034), c: '#f1e7d6' }, { geo: G.box, m: B3(0, -0.055, 0.022, 0.04, 0.036, 0.034), c: '#f1e7d6' }],
   ticket: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.1, 0.06, 0.006), c: '#f6f2ea' }, { geo: G.box, m: B3(0, 0.01, 0.004, 0.07, 0.008, 0.002), c: '#d9b25f' }],
   // Danielle's task card (the rewritten brief): cream with a rose header band and two soft ink lines, never gold
-  card: (G) => [{ geo: G.box, m: B3(0, 0, 0, 0.085, 0.11, 0.006), c: '#fff4ec' }, { geo: G.box, m: B3(0, 0.038, 0.004, 0.085, 0.024, 0.002), c: '#d98fa6' }, { geo: G.box, m: B3(0, 0.004, 0.004, 0.06, 0.007, 0.002), c: '#9a8f98' }, { geo: G.box, m: B3(-0.008, -0.018, 0.004, 0.044, 0.007, 0.002), c: '#9a8f98' }],
+  // 1.3x the first cut and gripped by its top edge (the card hangs 5 cm past the mitten), so with the arm held out it
+  // sticks out beyond the wide head and the counter's ledge where the floor camera reads it (same four boxes)
+  card: (G) => [{ geo: G.box, m: B3(0, -0.05, 0, 0.11, 0.143, 0.007), c: '#fff4ec' }, { geo: G.box, m: B3(0, -0.001, 0.005, 0.11, 0.031, 0.002), c: '#d98fa6' }, { geo: G.box, m: B3(0, -0.045, 0.005, 0.078, 0.009, 0.002), c: '#9a8f98' }, { geo: G.box, m: B3(-0.01, -0.073, 0.005, 0.057, 0.009, 0.002), c: '#9a8f98' }],
 };
 
 export function setCarry(parts, kind) {
@@ -1246,6 +1248,14 @@ export function setCarry(parts, kind) {
   const m = new THREE.Mesh(geoOnce('carry:' + kind, () => merge(CARRY_BUILDERS[kind](geo()))), VC.carry);
   m.castShadow = parts.cast;
   parts.carry.add(m);
+}
+
+// A loose task card (same geometry and material as the one in the mitten), for its hop over Danielle's counter.
+export function buildCard() {
+  const m = new THREE.Mesh(geoOnce('carry:card', () => merge(CARRY_BUILDERS.card(geo()))), VC.carry);
+  m.castShadow = false;
+  m.visible = false;
+  return m;
 }
 
 // Size check for the floor footprint: the box of a model's solid parts (no shadow blob, selection ring or lamp

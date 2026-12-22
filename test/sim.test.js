@@ -252,14 +252,14 @@ simTest('settle() after an instant replay leaves everyone where their last actio
   assert.ok(tooling.gone);
 });
 
-simTest('hand-offs are recorded for reports and sub-hires, then aged out', ({ FloorSim, INBOX, CLEAR, doorOf }) => {
+simTest('hand-offs are recorded for reports and sub-hires, then aged out', ({ FloorSim, INBOX, CLEAR, LOBBY_GATE }) => {
   const sim = new FloorSim(FROZEN);
   assert.deepEqual(sim.handoffs, []);
   sim.spawn(worker('boss', { color: '#6cb4ff' }));
   step(sim, 10);
   assert.equal(sim.handoffs.length, 0, 'a normal hire is not a hand-off');
 
-  // A sub-hire steps in at the door of the room their parent is in, never on top of the parent.
+  // A sub-hire clocks in through the Lobby like everyone else: the parent's call arc runs to the street door.
   const boss = sim.workers.get('boss');
   sim.spawn(worker('kid', { parentWorker: 'boss', color: '#5fd4a6' }));
   const kid = sim.workers.get('kid');
@@ -269,24 +269,24 @@ simTest('hand-offs are recorded for reports and sub-hires, then aged out', ({ Fl
   const hire = sim.handoffs[0];
   assert.deepEqual({ kind: hire.kind, color: hire.color, dur: hire.dur }, { kind: 'hire', color: '#5fd4a6', dur: 0.9 });
   assert.deepEqual(hire.from, { x: boss.x, y: boss.y });
-  assert.deepEqual(hire.to, doorOf('pods'), 'the arc runs from the parent to the door the new worker comes in by');
+  assert.deepEqual(hire.to, { x: LOBBY_GATE.x, y: LOBBY_GATE.y }, 'the arc runs from the parent to the street door the new worker comes in by');
   assert.ok(Math.hypot(hire.from.x - hire.to.x, hire.from.y - hire.to.y) >= CLEAR, 'so it has real length');
   assert.notEqual(kid.state, 'hidden');
   const t0 = hire.t;
   step(sim, 0.45);
   assert.ok(hire.t - t0 > 0.4 && hire.t - t0 < 0.6, 't runs from 0 to 1 over dur seconds');
   step(sim, 0.6);
-  assert.equal(sim.handoffs.length, 0, 'finished hand-offs are pruned');
+  assert.equal(sim.handoffs.filter((h) => h.kind !== 'card').length, 0, 'finished hand-offs are pruned (her task card for the kid may still be in the air)');
 
-  // The parent is walking: the new worker comes in at the door of the room the parent is heading for.
+  // The parent is walking: the new worker still comes in by the street door, and never touches the parent.
   step(sim, 6);
   sim.tool('boss', { toolId: 't1', station: 'engine', summary: '$ ls', name: 'Bash' });
   for (let i = 0; i < 300 && !boss.path.length; i++) sim.update(DT);
   assert.ok(boss.path.length, 'the parent is on the way to the Engine Room');
   sim.spawn(worker('kid2', { parentWorker: 'boss', color: '#f2b84b' }));
   let arc = null, gap = Infinity;
-  for (let i = 0; i < 600 && !arc; i++) { sim.update(DT); arc = sim.handoffs.find((h) => h.color === '#f2b84b') || null; }
-  assert.deepEqual(arc.to, doorOf('engine'));
+  for (let i = 0; i < 600 && !arc; i++) { sim.update(DT); arc = sim.handoffs.find((h) => h.kind === 'hire' && h.color === '#f2b84b') || null; }
+  assert.deepEqual(arc.to, { x: LOBBY_GATE.x, y: LOBBY_GATE.y });
   assert.ok(Math.hypot(arc.from.x - arc.to.x, arc.from.y - arc.to.y) >= CLEAR, 'never a zero-length arc');
   const kid2 = sim.workers.get('kid2');
   step(sim, 8, () => { if (kid2.state !== 'hidden' && !kid2.gone) gap = Math.min(gap, Math.hypot(kid2.x - boss.x, kid2.y - boss.y)); });
@@ -403,19 +403,19 @@ simTest('routes inside a room go around the furniture, never through a wall, and
   }
   assert.ok(legs > 200);
   assert.deepEqual([...bad.keys()], [], 'no route cuts through furniture in either view');
-  // In and out by the street door, whoever is at the ticket machine.
+  // In and out by the street door, whoever is at the clock-in places at Danielle's counter.
   const queue = all.filter((o) => o.kind === 'pickup');
   for (const standers of [[], queue]) {
     const exit = [doorOf('lobby'), ...roomLeg('lobby', doorOf('lobby'), LOBBY_GATE, standers)];
     assert.deepEqual(propCrossings(exit), []);
-    for (const o of standers) assert.ok(reach(exit, o) >= CLEAR + 2, 'the way out passes clear of the ticket queue');
+    for (const o of standers) assert.ok(reach(exit, o) >= CLEAR + 2, 'the way out passes clear of the clock-in places');
   }
   for (const s of queue) {
     const enter = [LOBBY_IN, ...roomLeg('lobby', LOBBY_IN, s, queue.filter((o) => o !== s))];
     assert.deepEqual(propCrossings(enter), []);
     const wallY = LOBBY_IN.y + ((ROOMS.lobby.x - LOBBY_IN.x) / (enter[1].x - LOBBY_IN.x)) * (enter[1].y - LOBBY_IN.y); // where the first stretch crosses the west wall
     assert.ok(wallY > 494 && wallY < 556, `arrivals come in through the street doorway, not the wall (y ${wallY.toFixed(0)})`);
-    for (const o of queue) if (o !== s) assert.ok(reach(enter, o) >= CLEAR + 2, 'the way in passes clear of the other place at the machine');
+    for (const o of queue) if (o !== s) assert.ok(reach(enter, o) >= CLEAR + 2, 'the way in passes clear of the other clock-in place');
   }
   assert.ok(FOREMAN_SEAT.y < 160);
 });
@@ -810,18 +810,23 @@ simTest('more hires than Crew Desks has places: the extra ones wait outside, out
   const names = new Map();
   const n = DESK_PLACES + 4;
   for (let i = 0; i < n; i++) { names.set('w' + i, 'w' + i); sim.spawn(worker('w' + i)); }
-  step(sim, 40, () => { checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`); assertDesksUnique(sim); });
+  const carded = new Set();
+  const cards = () => { for (const c of sim.frontDesk.cards) carded.add(c.id); };
+  step(sim, 40, () => { checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`); assertDesksUnique(sim); cards(); });
   const all = [...sim.workers.values()];
   assert.equal(all.filter((w) => w.state !== 'hidden').length, DESK_PLACES, 'everyone with a place is in');
   assert.equal(all.filter((w) => w.state === 'hidden' && !w.hasDesk).length, 4, 'the rest are still outside');
   // Places free up as people clock out, and the waiting ones come in.
   for (let i = 0; i < 4; i++) sim.done('w' + i, 'completed');
-  step(sim, 40, () => { checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`); assertDesksUnique(sim); });
+  step(sim, 40, () => { checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`); assertDesksUnique(sim); cards(); });
   assert.equal(all.filter((w) => !w.gone && w.state !== 'hidden' && w.hasDesk).length, DESK_PLACES);
   for (let i = 4; i < n; i++) sim.done('w' + i, 'completed');
-  step(sim, 90, () => checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`));
+  step(sim, 90, () => { checkFloor(mod, sim, names, `t=${sim.time.toFixed(1)}s`); cards(); });
   assert.ok(all.every((w) => w.gone));
   assert.equal(sim.squeezes, 0);
+  // the ones who waited outside still clocked in at Danielle's counter: one card per hire, no more
+  assert.equal(carded.size, n);
+  assert.equal(sim.frontDesk.cardCount, n);
 });
 
 simTest('the default demo and the rush hour demo each show a worker on a break, cut short by their first tool', (mod) => {
@@ -885,6 +890,50 @@ simTest('Danielle: every order rings the front desk, and a danielle subagent wor
   assert.equal(quiet.workers.size, 0);
 });
 
+simTest('everyone clocks in through the Lobby: every hire (sub-hires, background workers, later turns) walks in by the street door to Danielle\'s counter and gets her card there', (mod) => {
+  const { FloorSim, ROOMS, LOBBY_GATE, LOBBY_IN, FRONT_DESK, POOLS } = mod;
+  // the clock-in places are at her counter (the second one, just north of the first, is 93 px from her)
+  for (const [x, y] of POOLS.pickup.spots) assert.ok(Math.hypot(x - FRONT_DESK.x, y - FRONT_DESK.y) <= 100);
+  for (const [prompt, seed] of [['rush hour', 1], ['rush hour', 9], ['', 2]]) {
+    const events = rushEvents(seed, prompt);
+    const spawns = events.filter(({ ev }) => ev.kind === 'worker.spawn' && ev.type !== 'danielle').map(({ ev }) => ev);
+    const label = `${prompt || 'default'} demo, seed ${seed}`;
+    if (prompt) assert.ok(spawns.some((s) => s.parentWorker), `${label}: has a sub-hire`);
+    const sim = new FloorSim(FROZEN);
+    const first = new Map(), cards = new Set(), handed = new Map();
+    let i = 0;
+    for (let tm = 0; tm < events[events.length - 1].at + 45; tm += DT) {
+      while (i < events.length && events[i].at <= tm) feedFloor(sim, events[i++].ev, new Map());
+      sim.update(DT);
+      for (const w of sim.workers.values()) {
+        if (w.state === 'hidden' || w.gone) continue;
+        if (!first.has(w.id)) first.set(w.id, { x: w.x, y: w.y, walk: w.walk });
+      }
+      for (const c of sim.frontDesk.cards) {
+        cards.add(c.id);
+        const w = sim.workers.get(c.id);
+        if (!handed.has(c.id) && w && sim.time >= c.at) handed.set(c.id, Math.hypot(w.x - FRONT_DESK.x, w.y - FRONT_DESK.y));
+      }
+    }
+    for (const s of spawns) {
+      const f = first.get(s.workerId);
+      assert.ok(f, `${label}: ${s.workerId} came on the floor`);
+      assert.ok(f.x < ROOMS.lobby.x && Math.abs(f.y - LOBBY_IN.y) < 30, `${label}: ${s.workerId}${s.parentWorker ? ' (sub-hire)' : ''} first shows up in the street (${f.x.toFixed(0)},${f.y.toFixed(0)})`);
+      const wk = f.walk;
+      assert.ok(wk, `${label}: ${s.workerId} shows up walking`);
+      let gate = Infinity;
+      for (let k = 0; k <= wk.n; k++) gate = Math.min(gate, Math.hypot(wk.xs[k] - LOBBY_GATE.x, wk.ys[k] - LOBBY_GATE.y));
+      assert.ok(gate < 40, `${label}: ${s.workerId} walks in through the street door (closest ${gate.toFixed(0)} px)`);
+      assert.ok(wk.xs.some((x, k) => x > ROOMS.lobby.x + 20 && wk.ys[k] > ROOMS.lobby.y && wk.ys[k] < ROOMS.lobby.y + ROOMS.lobby.h), `${label}: ${s.workerId} comes into the Lobby`);
+      assert.ok(cards.has(s.workerId), `${label}: ${s.workerId}${s.parentWorker ? ' (sub-hire)' : ''} gets Danielle's task card`);
+      const d = handed.get(s.workerId);
+      assert.ok(d != null && d <= 100, `${label}: ${s.workerId}${s.parentWorker ? ' (sub-hire)' : ''} stands at her counter when the card changes hands (${d == null ? 'never' : d.toFixed(0) + ' px from her'})`);
+    }
+    assert.equal(sim.frontDesk.cardCount, spawns.length, `${label}: one card per hire, no more`);
+    assert.equal(sim.squeezes, 0);
+  }
+});
+
 simTest('Danielle hands one task card to every worker who walks in from the street, and none in a fast-forward', (mod) => {
   const { FloorSim, FRONT_DESK, ROOMS, CARD_LEAD, CARD_HOLD } = mod;
   for (const [prompt, seed] of [['rush hour', 1], ['', 2]]) {
@@ -905,13 +954,20 @@ simTest('Danielle hands one task card to every worker who walks in from the stre
       for (const h of sim.handoffs) if (h.kind === 'card') arcs.add(h);
     }
     const label = `${prompt || 'default'} demo, seed ${seed}`;
-    // in from the street door (west of the lobby); sub-hires step in at a room door instead
+    // in from the street door (west of the lobby); sub-hires too
     const walkIns = [...seen].filter(([, p]) => p.x < ROOMS.lobby.x).map(([id]) => id);
     assert.ok(walkIns.length >= 4, `${label}: workers walked in (${walkIns.length})`);
-    assert.deepEqual([...cards.keys()].sort(), walkIns.sort(), `${label}: one card per worker who walked in from the street, none for sub-hires`);
+    assert.deepEqual([...cards.keys()].sort(), walkIns.sort(), `${label}: one card per worker who walked in from the street`);
     assert.equal(sim.frontDesk.cardCount, walkIns.length);
     assert.equal(arcs.size, walkIns.length, `${label}: each card hops from her desk once`);
-    for (const h of arcs) assert.ok(h.from.x === FRONT_DESK.x && h.from.y === FRONT_DESK.y && h.dur === CARD_LEAD);
+    for (const h of arcs) {
+      // the hop lasts CARD_LEAD and lands at the hand-off; a hurried walk-in committed later gets a shorter hop (at least
+      // 0.2 s) that still lands on time
+      const c = cards.get(h.id);
+      assert.ok(c && h.from.x === FRONT_DESK.x && h.from.y === FRONT_DESK.y, `${label}: a card arc from her desk to a worker who got a card`);
+      assert.ok(Math.abs(h.dur - Math.min(CARD_LEAD, Math.max(0.2, c.at - h.born))) < 1e-9, `${label}: hop length ${h.dur}`);
+      if (c.at - h.born >= 0.2) assert.ok(Math.abs(h.born + h.dur - c.at) < 1e-9, `${label}: the hop lands at the hand-off`);
+    }
     for (const [id, c] of cards) {
       // the moment of closest approach on the committed walk in: a sample of it, nearer the desk than any other
       const wk = before.get(id);
@@ -931,4 +987,37 @@ simTest('Danielle hands one task card to every worker who walks in from the stre
     assert.equal(quiet.frontDesk.cards.length, 0);
     assert.ok(!quiet.handoffs.some((h) => h.kind === 'card'));
   }
+});
+
+// Display rules for the task card (public/axoanim.js, pure): what a worker holds, and which card Danielle is handing.
+test('the task card: a worker shows it for CARD_HOLD over the ticket and tool props, never over a report; Danielle hands the next card in line', async () => {
+  const ax = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'axoanim.js')).href);
+  const { CARD_HOLD, CARD_LEAD } = await import(pathToFileURL(SIM_FILE).href);
+  const { cardCarry, deskCard } = ax;
+  assert.equal(cardCarry('ticket', null, 5), 'ticket', 'no card yet');
+  assert.equal(cardCarry('ticket', 4, 3.9), 'ticket', 'not before the hand-off');
+  for (const carry of [null, 'ticket', 'cup', 'wrench']) {
+    assert.equal(cardCarry(carry, 4, 4), 'card', `over ${carry}`);
+    assert.equal(cardCarry(carry, 4, 4 + CARD_HOLD - 0.01), 'card', `for the whole hold over ${carry}`);
+    assert.equal(cardCarry(carry, 4, 4 + CARD_HOLD), carry, `then back to ${carry}`);
+  }
+  assert.equal(cardCarry('package', 4, 4.5), 'package', 'a report parcel wins');
+  // two workers arriving close together: she reaches for the second as soon as the first has it
+  const a = { id: 'a', at: 10 }, b = { id: 'b', at: 10.5 };
+  assert.equal(deskCard([a, b], 10 - CARD_LEAD - 0.01), null);
+  assert.equal(deskCard([a, b], 9.6), a);
+  assert.equal(deskCard([b, a], 10.1), b, 'the next card in her hand comes before the one just handed');
+  assert.equal(deskCard([a], 10.4), a, 'with none ahead, the one just handed (arm coming back)');
+  assert.equal(deskCard([a, b], 10.9), b);
+  assert.equal(deskCard([a, b], 11.2), null);
+  // the hop over the counter: starts once her arm is out, peaks above every head, lands exactly at the hand-off
+  const { cardFlight, CARD_FLY } = ax;
+  assert.ok(CARD_FLY < CARD_LEAD, 'she holds it out before it leaves her hand');
+  assert.equal(cardFlight(null, 10), null);
+  assert.equal(cardFlight(a, 10 - CARD_FLY - 0.01), null, 'still in her hand');
+  assert.equal(cardFlight(a, 10), null, 'in the worker\'s hand from the hand-off on');
+  const from = cardFlight(a, 10 - CARD_FLY + 0.001), top = cardFlight(a, 10 - CARD_FLY / 2), to = cardFlight(a, 9.999);
+  assert.ok(from.k < 0.01 && to.k > 0.99, 'from her to the worker');
+  assert.ok(top.h > 0.9 && top.h > from.h && top.h > to.h, 'over the heads');
+  assert.ok(top.s > 1.8 && Math.abs(to.s - 1) < 0.05, 'big in the air, hand size on landing');
 });

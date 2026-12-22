@@ -624,7 +624,7 @@ export class Scene2D {
   // riding along it.
   drawHandoffs(ctx) {
     const fx = this.arcFx || (this.arcFx = []);
-    for (const h of this.handoffs || []) { if (h.seen2d) continue; h.seen2d = true; if (fx.length >= 8) fx.shift(); fx.push({ h, t0: this.time, life: Math.max(1.35, (h.dur || 0.9) * 1.5) }); }
+    for (const h of this.handoffs || []) { if (h.seen2d) continue; h.seen2d = true; if (fx.length >= 8) fx.shift(); fx.push({ h, t0: this.time, life: h.kind === 'card' ? (h.dur || 0.8) / 0.68 : Math.max(1.35, (h.dur || 0.9) * 1.5) }); } // a card's note lands (n 0.68) at its hand-off
     if (!fx.length) return;
     const T = this.T, k = this.k, sk = this.sk;
     ctx.save();
@@ -944,10 +944,13 @@ export class Scene2D {
     const R = TOKEN.r * sk;
     ctx.save(); ctx.translate(x, y - TOKEN.lift * sk); ctx.rotate(Math.atan2(FRONT_DESK.face[1] - y, FRONT_DESK.face[0] - x)); ctx.drawImage(bmp, -R, -R, R * 2, R * 2); ctx.restore();
     const kp = Math.max(1, this.k * 0.75);
-    this.stamp(ctx, `dnplate|${this.themeName}`, x - 44 * kp, y + 36, 88, 24, kp, (g) => {
-      g.fillStyle = T.plate; rr(g, 4, 1, 80, 22, 11); g.fill();
+    // her nameplate sits just north of her, its right end 4 px off the east wall: clear of the wall, the counter (south
+    // of it on her west side) and the clock-in places west of the counter
+    const ew = ROOMS.lobby.x + ROOMS.lobby.w - 4;
+    this.stamp(ctx, `dnplate|${this.themeName}`, ew - 72 * kp, y - 36 - 24 * kp, 72, 24, kp, (g) => {
+      g.fillStyle = T.plate; rr(g, 2, 1, 68, 22, 11); g.fill();
       g.strokeStyle = alpha(col, 0.95); g.lineWidth = 1.6; g.stroke();
-      g.font = '700 13px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink(T, 0.92); g.fillText(FRONT_DESK_LOOK.name, 44, 12.5);
+      g.font = '700 13px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = ink(T, 0.92); g.fillText(FRONT_DESK_LOOK.name, 36, 12.5);
     });
     const c = d.call;
     if (!c) return;

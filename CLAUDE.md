@@ -763,21 +763,39 @@ Lobby and, when a saved hire with id `danielle` exists, a subagent the Foreman b
   and `loadCrew()` add the default `FRONT_DESK_HIRE` (`withFrontDesk()`) to any crew without her, so every install has
   her; the owner may edit her (style, tools) in the Hiring hall. A raw `cleanCrew()` without her changes nothing.
   `'tiara'` is in the server's `HATS`; app.js always paints her portraits sky with the tiara and dress.
-- Sim (`public/sim.js`): `FRONT_DESK` { x 205, y 536, face [55, 536] }: mid-Lobby, facing west toward the street door
+- Sim (`public/sim.js`): `FRONT_DESK` { x 320, y 566, face [55, 566] }: her back against the Lobby's east wall in the south-east corner (x 320 is as far east as her footprint can go, 4 px off the wall), facing west toward the street door
   (`LOBBY_GATE`), so every new hire walks in toward her. It is her stand spot (kind `frontdesk` in `standSpots()`;
   `blockers()`, `timelines()` and `solids()` include her, so walkers keep `CLEAR` from her; tests that count visible
-  crew subtract 2). PROPS row `['lobby', 'both', 'front desk', 157, 513, 178, 559]`, the counter on her west side
-  (her hands rest on it like a pods desk; the footprint test allows that). To fit her: the ticket pool (`POOLS.pickup`)
-  has a second spot at the kiosk's east side (182, 474, facing west, reached round its north); break spot lobby-a moved
-  to the Archive (key `archive`, 240, 300), lobby-b is now key `lobby` (316, 549); coat rack 314,480,338,504 (2D row
-  311,477,341,507), snake plant 316,578,340,602. `FRONT_DESK_LOOK` { morph sky, hat tiara, vest `#d98fa6` (rose dress),
+  crew subtract 2). PROPS row `['lobby', 'both', 'front desk', 272, 543, 293, 589]`, the counter on her west side
+  (her hands rest on it like a pods desk; the footprint test allows that). The owner asked (2026-12-21) for her desk
+  "close to the wall, away from the punch cards": the punch cards are the time clock with its card rack in the
+  north-east corner (PROPS 'time clock' 311..337 x 438..452), so she sits in the opposite, south-east corner (history:
+  x 205, y 536 mid-room, then x 258, y 550). Lobby layout around her: the clock-in places (`POOLS.pickup`) are at her
+  counter, (240, 576) right at it and (242, 516) just north of it, both facing east toward her (80 and 93 px from her);
+  the kiosk is only where the Foreman's hiring ticket arrives (its float text now says "new hire!"). Break spot key
+  `lobby` (304, 502, facing north) by the east wall north of her; the other one is in the Archive (240, 300). North-west
+  corner (nobody walks round the north of the kiosk any more): coat rack 60..84 x 436..460 (2D 57..87 x 433..463;
+  `lobby_coatrack` at 72, 448), umbrella stand 88..104 x 440..456, snake plant 154..178 x 436..460 (2D 151..181, just
+  east of the kiosk's "Tickets" label; `lobby_snake` at 166, 448). South wall: potted plant 60..88, bench 100..210 (2D
+  98..212; `lobby_bench` at 155). decor.js's east-wall print (`printSea`) moved from y 590 (right behind her) to 498, and the north-wall axolotl print
+  (`printAxo`) from x 170 to 186, between the snake plant and the north door.
+  Tuning: one clock-in place was far too slow (tools 8 to 12 s late in rush hour); two places with the old 0.45 s
+  pickup pause tripped 6.2 to 7.9 s; the pickup pause is now 0.1 s (the card changes hands on arrival), and every
+  6 s test passes with no test loosened.
+  decor.js hangs the Lobby pendant from `FRONT_DESK`. `FRONT_DESK_LOOK` { morph sky, hat tiara, vest `#d98fa6` (rose dress),
   dress { trim `#fff4ec`, sash `#9cc8ea` } }, `FRONT_DESK_TYPE`, `CALL_TIME` 2.6 s. `sim.frontDesk` = { bubble,
   call: { at, dur, followUp }, work, typingUntil, ids, finished, cards, cardCount }.
 - Task card (display only, no sound cue): when a street walk-in is committed, `cardFor(w, walk)` picks the planned
   sample closest to her desk and pushes `{ id, at, x, y, color, flown }` to `frontDesk.cards`. Once per worker
-  (`w.carded`), never while `instant`, none for sub-hires; the walk is never touched. She holds it out `CARD_LEAD`
+  (`w.carded`), never while `instant`; the walk is never touched. She holds it out `CARD_LEAD`
   (0.8 s) before `at`, the worker holds it `CARD_HOLD` (1.5 s) after; `update()` emits a `card` hand-off at
-  `at - CARD_LEAD` and drops spent cards.
+  `at - CARD_LEAD` (duration `min(CARD_LEAD, max(0.2, at - now))`, so a hurried walk-in's hop still lands at the
+  hand-off; hand-offs carry `id` and `born`; the Blueprint's card note lands at `dur`) and drops spent cards. A
+  sub-hire's call (bubble, float, arc) is skipped when the parent is gone or hidden by the time they step in.
+  The hop (3D, 2026-12-21): anything held at arm's length is hidden under the wide heads from the floor camera, so for
+  the last `CARD_FLY` (0.55 s) before `at` the card itself flies: `cardFlight(card, now)` (axoanim.js, pure: progress,
+  height to about 1 m, scale to 2.1x) drives `flyCards()` in scene3d.js, two loose `buildCard()` meshes (axo3d.js) that
+  face the camera, drawn only during a hop (one extra draw each). Then the worker holds it up and lowers it walking off.
 - The call: `prompt()` (app.js feeds it for `job.created` and every non-auto `job.message`) runs `ringFrontDesk()` when
   the order letter reaches the Foreman: `frontDesk.call`, her bubble ("Rewriting it..." / "Updating the brief..."), a
   `call` hand-off arc Foreman to desk, `onCall` hook. Never while `instant` (rebuilds and replay scrubs do not ring).
@@ -787,25 +805,45 @@ Lobby and, when a saved hire with id `danielle` exists, a subagent the Foreman b
   become her bubble and typing (`typingUntil`), `done()` once per id (`deskDone()`) sends a `report` arc from the desk
   to the inbox and bumps `inboxCount`. She still shows in the Crew panel and terminal like any hire (app.js identity
   from the crew snapshot); clicking her card selects her but the camera has no worker to follow.
-- 3D (`scene3d.js`): `buildFrontDesk()` (counter, rose band, slips, succulent, `buildPhone()`) in both lobby builders
-  (inside the PROPS row), laid out from `FRONT_DESK.face` (front and rose band toward the door, she stands behind it);
+- 3D (`scene3d.js`): `buildFrontDesk()` in both lobby builders
+  (inside the PROPS row), laid out from `FRONT_DESK.face` with `at(u, v)` (u along the counter, v in from the door side;
+  she stands behind it). Door side: dark recessed kick plate, three raised panels, rose band, cream pinstripe, a raised
+  transaction ledge (riser + overhanging rounded wood cap) with a cream nameplate under its lip, a silver service bell
+  and the succulent on the ledge. Her side, a lower work surface: a small monitor with its glow toward her, the phone
+  (`buildPhone()`), a rose pen cup, a cream in-tray of slips and a reading lamp. All parts reuse existing materials and
+  cast flags so `mergeStatic` adds no draw (world meshes 174 before and after, about +1.9k triangles). The Blueprint
+  (`blueprint-art.js`) draws the same parts from the PROPS row with the same `at()`;
   `buildPhone()` also on the Foreman's desk (`fmPhone`), `buildFrontDeskClerk()` (her model, rotated to her facing),
-  `renderFrontDesk()` each frame (picks the current card, turns her toward that worker, a few sparkles at the hand-off,
+  `renderFrontDesk()` each frame (picks the current card with axoanim.js `deskCard(cards, t)`: the earliest one still to
+  be handed, else the one handed most recently, so a second worker right behind the first gets their own hand-off; turns her toward that worker, a few sparkles at the hand-off,
   `setCarry` phone over card), her name tag (`deskTag`) and bubble (`deskBubble`, counts toward `BUBBLE_MAX`) in the
   overlay pass. Workers' carry goes through `cardCarry()`. The cradle handset hides while its owner holds the phone.
-  A `call` arc flies like a `hire` one; a `card` hand-off draws no arc in 3D (the card is in her hand).
+  A `call` arc flies like a `hire` one; a `card` hand-off draws no arc in 3D (`flyCards()` moves the card itself).
   Cost: Danielle at full detail 9 draws / 11.5k triangles, floor detail 6.4k.
 - Motion (`axoanim.js`): `callEnv(call, now)` (0..1, 0.35 s lift and hang-up), `animateForeman(..., phone)`,
   `animateFrontDesk(P, A, d, t, dt, phone, card, yaw)` (idle life, blinks, typing while working, the phone pose, the
   card reach; the phone wins), `cardReach(card, now)` (arm out over `CARD_LEAD`, back in 0.6 s), `cardCarry(carry,
-  cardAt, now)` (the card for `CARD_HOLD` s; never over a report or tool carry, only over the hiring ticket); clips
-  `fm-phone`, `dn-idle`, `dn-typing`, `dn-phone`, `dn-card` in animlab.html. `setCarry(parts, 'phone')` (axo3d.js) puts
+  cardAt, now)` (the card for `CARD_HOLD` s, over the hiring ticket and tool props too; only the report parcel `package` wins); clips
+  `fm-phone`, `dn-idle`, `dn-typing`, `dn-phone`, `dn-card`, `dn-take` (the worker's side) in animlab.html. `setCarry(parts, 'phone')` (axo3d.js) puts
   the handset at the side of the head on the right arm's side (the short arm only reaches the cheek), not in the
   mitten; `'card'` is a cream card with a rose header in the mitten.
 - Portraits: app.js `isDesk(w)` (type `danielle`) always gives her the tiara and `data-dress="1"`; portrait.js
   `spec.dress` applies `FRONT_DESK_LOOK` vest + dress (part of the look and fit keys). The hat picker has a Tiara chip.
-- Blueprint: `blueprint-art.js` draws the counter, a phone symbol (and one on the Foreman's desk) and the tiara hat
+- Blueprint: `blueprint-art.js` draws the counter (ledge, nameplate, bell, succulent, monitor, in-tray, pen cup, lamp),
+  a phone symbol (and one on the Foreman's desk) and the tiara hat
   (silver arc, pearl points, rose stone); `scene2d.js` `drawFrontDesk()` draws her token facing the door, her
-  nameplate (her colour, never gold), her bubble and, during a call, ring pulses and sound-wave arcs at both seats;
+  nameplate (her colour, never gold; 72 wide, just north of her with its right end 4 px off the east wall, clear of the
+  wall, the counter and the clock-in places), her bubble and, during a call, ring pulses and sound-wave arcs at both seats;
   the `call` arc draws like a hire, a `card` as a short low hop from her token to the worker.
-- `npm test`: 286 tests, 284 pass, 2 todo.
+- Everyone clocks in through the Lobby (owner's rule, 2026-12-21): every non-instant hire, sub-hires included,
+  starts hidden at `LOBBY_IN`, walks in by the street door (`LOBBY_GATE`), gets Danielle's card on that first walk
+  (`plan()` calls `cardFor` for any hidden worker's first walk), which ends at a clock-in place at her counter. Sub-hires get no
+  ticket capsule from the Foreman's machine; their parent's `hire` arc and confetti go to `LOBBY_GATE` when they step
+  in (they used to appear at the door of the parent's room, with no card). Background workers and later-turn hires
+  were already on this path. Exceptions: Danielle herself (`deskSpawn`) and `instant` rebuilds / replay scrubs
+  (`settle()` places people directly, no cards). The card is handed at the walk-in sample closest to her desk, which
+  is the walk's end at her counter, so it changes hands as the worker arrives (she reaches out `CARD_LEAD` before);
+  they stand there 0.1 s and go on holding it. Test: sim.test.js "everyone clocks in through the Lobby" (rush hour seeds
+  1 and 9 and the default demo: every spawn first shows up in the street, passes within 40 px of the gate, enters the
+  Lobby, gets a card and stands within 100 px of her when it changes hands; one card per hire; 0 squeezes).
+- `npm test`: 287 tests, 285 pass, 2 todo.

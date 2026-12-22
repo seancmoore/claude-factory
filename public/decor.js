@@ -20,7 +20,7 @@
 // The printed things (plaques, prints, clock faces, pegboard, corkboard, notice) share ONE canvas atlas.
 
 import * as THREE from './vendor/three.module.js';
-import { ROOMS, STATIONS, W, H, UA, LA, CORRIDORS, SLOTS, OVERFLOW, DESK_AISLE_Y, PROPS, doorOf, mix } from './sim.js';
+import { ROOMS, STATIONS, W, H, UA, LA, CORRIDORS, SLOTS, OVERFLOW, DESK_AISLE_Y, PROPS, FRONT_DESK, doorOf, mix } from './sim.js';
 import { assetMaps } from './textures.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 
@@ -631,7 +631,7 @@ function plaqueSpot(key) {
 const DRESSING = [
   { room: 'antenna', kind: 'map', x: 1478, y: 0.27, w: 0.42, h: 0.155 },
   { room: 'antenna', kind: 'clock', x: 1598, y: 0.28, r: 0.07 },
-  { room: 'lobby', kind: 'print', cell: 'printAxo', x: 170, y: 0.26, w: 0.15, h: 0.22 },
+  { room: 'lobby', kind: 'print', cell: 'printAxo', x: 186, y: 0.26, w: 0.15, h: 0.22 }, // between the snake plant (to 178) and the north door (from 194)
   { room: 'lobby', kind: 'shelf', x: 288, y: 0.27, w: 0.3 },
   { room: 'dock', kind: 'clock', x: 1506, y: 0.28, r: 0.07 },
   { room: 'dock', kind: 'peg', x: 1690, y: 0.26, w: 0.4, h: 0.29 },
@@ -1361,7 +1361,7 @@ export function buildDecor(scene) {
   art('antenna', 's', 1690, () => A('pWave', 0.3, 0.1, 0.14, { poster: true }));
   // Lobby: a notice board, a framed print, bunting along the back wall, two prints on the front
   art('lobby', 'n', 118, () => A('cork2', 0.29, 0.17, 0.125, { frame: '#8c6f4e' }));
-  art('lobby', 'e', 590, () => A('printSea', 0.29, 0.1, 0.13));
+  art('lobby', 'e', 498, () => A('printSea', 0.29, 0.1, 0.13)); // over the break spot, clear of Danielle's back
   { const b = wallFrame('lobby', 'n', 128); kC.at(b); bunting(kC, -0.66, 0.62, 0.395, 0.035, 1); kC.at(null); }
   { const b = wallFrame('lobby', 'n', 304); kC.at(b); bunting(kC, -0.36, 0.34, 0.395, 0.03, 3); kC.at(null); }
   art('lobby', 's', 110, () => A('pHands', 0.3, 0.1, 0.14, { poster: true }));
@@ -1445,7 +1445,7 @@ export function buildDecor(scene) {
   // sight), a cord that fades out above, and a warm pool on the floor under it.
   const PEND = [
     ['planning', 245, 905, 'drum'], ['planning', 300, 950, 'drum'], ['workbench', 750, 905, 'dome'], ['workbench', 1050, 905, 'dome'],
-    ['engine', 1560, 880, 'cage'], ['switchboard', 1157, 486, 'cage'], ['switchboard', 1363, 486, 'cage'], ['lobby', 200, 520, 'globe'],
+    ['engine', 1560, 880, 'cage'], ['switchboard', 1157, 486, 'cage'], ['switchboard', 1363, 486, 'cage'], ['lobby', FRONT_DESK.x - 5, FRONT_DESK.y - 16, 'globe'], // the lobby's hangs over Danielle at the front desk
     ['dock', 1600, 520, 'cage'],
   ];
   const PH = 0.92, shadeCol = { planning: '#e9c9b4', workbench: '#e6c4bc', engine: '#b9d2c6', switchboard: '#bcd6de', lobby: '#ece4d6', pods: '#cfcadb', dock: '#d6dccf' };

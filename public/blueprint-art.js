@@ -3,7 +3,7 @@
 // Nothing here keeps state or reads the DOM except paperGrain() (one cached canvas per theme). Every function draws
 // in floor px (1 px = 1 cm, 100 px = 1 m) unless it says otherwise; `px` is one device pixel in the current units,
 // so hairlines stay one device pixel wide at every zoom.
-import { W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_SEAT, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf } from './sim.js';
+import { W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, FOREMAN_SEAT, FRONT_DESK, PROPS, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf } from './sim.js';
 
 export const FONT = 'Inter, "Segoe UI", system-ui, sans-serif';
 export const SERIF = '"Fraunces Factory", Fraunces, Georgia, serif';
@@ -569,14 +569,31 @@ function furniture(g, T, px, key, night) {
       // ticket dispenser, time clock, bench, coat rack, two plants
       box(101, 470, 149, 496, 6); seg([[111, 489], [139, 489]], 0.6, 1.4); label('Tickets', 125, 461);
       circ(322, 458, 12, 0.85); seg([[322, 458], [322, 450]], 0.8, 1.3); seg([[322, 458], [328, 461]], 0.8, 1.3);
-      box(198, 580, 312, 600, 5); for (let x = 212; x < 300; x += 14) seg([[x, 583], [x, 597]], 0.4);
-      circ(326, 492, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[326 + Math.cos(a) * 10, 492 + Math.sin(a) * 10], [326 + Math.cos(a) * 15, 492 + Math.sin(a) * 15]], 0.6, 1.3); }
-      plant(g, T, px, 328, 590, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
-      // Danielle's front desk (sim.js PROPS 'front desk'): the counter, a stack of order slips, and the desk phone
-      // (she faces west, so the front with its band line is the west side)
-      box(157, 513, 178, 559, 6); seg([[161, 517], [161, 555]], 0.45);
-      rr(g, 164, 545, 10, 8, 1.5); L(0.55, 1); g.stroke();
-      phone(170, 524);
+      box(98, 580, 212, 600, 5); for (let x = 112; x < 200; x += 14) seg([[x, 583], [x, 597]], 0.4);
+      circ(72, 448, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[72 + Math.cos(a) * 10, 448 + Math.sin(a) * 10], [72 + Math.cos(a) * 15, 448 + Math.sin(a) * 15]], 0.6, 1.3); }
+      plant(g, T, px, 166, 448, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
+      // Danielle's front desk (sim.js PROPS 'front desk', laid out like scene3d.js buildFrontDesk): the counter with its
+      // transaction ledge and nameplate on the door side, a service bell and a succulent on the ledge, and on her side
+      // the monitor, the desk phone, a pen cup, the in-tray of order slips and the lamp
+      const fd = PROPS.find((q) => q.name === 'front desk');
+      if (fd) {
+        const fx = Math.sign(FRONT_DESK.face[0] - FRONT_DESK.x), fy = Math.sign(FRONT_DESK.face[1] - FRONT_DESK.y), side = fx !== 0;
+        const len = side ? fd.y1 - fd.y0 : fd.x1 - fd.x0, mx = (fd.x0 + fd.x1) / 2, my = (fd.y0 + fd.y1) / 2;
+        const at = (u, v) => (side ? [fx < 0 ? fd.x0 + v : fd.x1 - v, my + fx * u] : [mx + fy * u, fy > 0 ? fd.y1 - v : fd.y0 + v]);
+        const span = (u0, v0, u1, v1) => { const [ax, ay] = at(u0, v0), [bx, by] = at(u1, v1); return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)]; };
+        box(fd.x0, fd.y0, fd.x1, fd.y1, 6);
+        const [lx0, ly0, lx1, ly1] = span(-len / 2 + 1, 0.5, len / 2 - 1, 7.5);
+        rr(g, lx0, ly0, lx1 - lx0, ly1 - ly0, 2.5); L(0.55, 1); g.stroke();
+        seg([at(-6, 1.8), at(6, 1.8)], 0.7, 1.6);
+        circ(...at(-len / 2 + 8, 3.75), 1.6, 0.7, null); circ(...at(len / 2 - 6, 3.75), 2.2, 0.55, ink(T, 0.18));
+        const [sx0, sy0, sx1, sy1] = span(len / 2 - 16, 12.4, len / 2 - 6, 13.6);
+        rr(g, sx0, sy0, sx1 - sx0, sy1 - sy0, 0.6); g.fillStyle = T.screen; g.fill(); L(0.8, 1); g.stroke();
+        phone(...at(0, 13));
+        circ(...at(-6.5, 19), 1.4, 0.6, null);
+        const [tx0, ty0, tx1, ty1] = span(-16, 9.8, -10, 17.2);
+        rr(g, tx0, ty0, tx1 - tx0, ty1 - ty0, 1); L(0.6, 1); g.stroke(); seg([at(-15, 12), at(-11, 12)], 0.4); seg([at(-15, 14.5), at(-11, 14.5)], 0.4);
+        const [ax, ay] = at(-len / 2 + 4, 17); circ(ax, ay, 2.6, 0.6, null); circ(ax, ay, 0.8, 0.7, ink(T, 0.5));
+      }
       break;
     }
     case 'pods': {

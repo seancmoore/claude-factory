@@ -5,8 +5,8 @@
 
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
-import { buildAxo, setCarry, studioEnvironment } from './axo3d.js';
-import { createAnim, animateWorker, animateForeman, animateFrontDesk, callEnv, cardCarry, dressCrew } from './axoanim.js';
+import { buildAxo, buildCard, setCarry, studioEnvironment } from './axo3d.js';
+import { createAnim, animateWorker, animateForeman, animateFrontDesk, callEnv, cardCarry, cardFlight, CARD_FLY, deskCard, dressCrew } from './axoanim.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import * as TX from './textures.js';
 import * as DE from './decor.js';
@@ -1037,10 +1037,12 @@ export class Scene3D {
     face.rotation.x = Math.PI / 2;
     this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(cx), FLOOR_Y + 0.76, Z(445) + 0.047, [0.008, 0.1, 0.004]);
     this.anim.clockHand.userData.dyn = true;
-    this.model('lobby_bench', 255, r.y + r.h - 17);
-    this.model('lobby_coatrack', 326, 492); // east wall: the north-west corner is the way round the kiosk
-    this.model('lobby_umbrella', 172, 594);
-    this.model('lobby_snake', 328, 590); // south-east corner
+    this.model('lobby_bench', 155, r.y + r.h - 17); // south wall, clear of the clock-in place at Danielle's counter
+    // the north-west corner (nobody walks round the north of the kiosk any more): coat rack, umbrella stand, and the
+    // snake plant just past the kiosk's label
+    this.model('lobby_coatrack', 72, 448);
+    this.model('lobby_umbrella', 96, 448);
+    this.model('lobby_snake', 166, 448);
     this.buildFrontDesk();
     const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
@@ -1048,34 +1050,67 @@ export class Scene3D {
     this.B(0.1, 0.1, (LOBBY_GAP[1] - LOBBY_GAP[0]) * S + 0.18, frame, r.x + 4, (LOBBY_GAP[0] + LOBBY_GAP[1]) / 2, 1.25);
   }
 
-  // Danielle's front desk (the 'front desk' row in sim.js PROPS): a rounded reception counter in the warm furniture
-  // tones with a lighter wood top, a soft rose band on its front, a desk phone, a little plant and a stack of order
-  // slips. Everything stays inside the PROPS footprint; she stands behind it (buildFrontDeskClerk). The counter runs
-  // across her facing (FRONT_DESK.face): its front, with the rose band, faces away from her, toward the street door.
+  // Danielle's front desk (the 'front desk' row in sim.js PROPS): a reception counter in the warm furniture tones. Its
+  // front (toward the street door) has a dark kick plate, three raised panels, a rose band and a cream pinstripe, and
+  // a raised transaction ledge with a cream nameplate under its lip, a service bell and a little succulent. Her side is
+  // a lower work surface: a small monitor with a soft screen glow, the desk phone, a pen cup, an in-tray of order slips
+  // and a reading lamp. Everything stays inside the PROPS footprint and reuses the floor's materials (no new draws);
+  // she stands behind it (buildFrontDeskClerk). The counter runs across her facing (FRONT_DESK.face).
   buildFrontDesk() {
     const p = PROPS.find((q) => q.name === 'front desk');
     if (!p) return;
     const cx = (p.x0 + p.x1) / 2, cy = (p.y0 + p.y1) / 2, w = (p.x1 - p.x0) * S, d = (p.y1 - p.y0) * S;
-    const top = FLOOR_Y + 0.3;
+    const top = FLOOR_Y + 0.3, s = top + 0.014; // s: the work surface
     const fx = Math.sign(FRONT_DESK.face[0] - FRONT_DESK.x), fy = Math.sign(FRONT_DESK.face[1] - FRONT_DESK.y);
     const side = fx !== 0; // she faces along x: the counter is long in y
-    const len = side ? p.y1 - p.y0 : p.x1 - p.x0;
+    const len = side ? p.y1 - p.y0 : p.x1 - p.x0, L = len * S;
     // floor px of a point u along the counter (from its middle) and v in from the front edge
     const at = (u, v) => (side ? [fx < 0 ? p.x0 + v : p.x1 - v, cy + fx * u] : [cx + fy * u, fy > 0 ? p.y1 - v : p.y0 + v]);
     const rot = side ? Math.PI / 2 : 0;
-    this.B(w - 0.03, 0.29, d - 0.04, this.tm('furniture'), ...at(0, (side ? p.x1 - p.x0 : p.y1 - p.y0) / 2 - 1), FLOOR_Y, { r: 0.05 });
-    this.B(w, 0.026, d, this.tm('wood'), cx, cy, top - 0.012, { r: 0.06 });
-    const L = len * S;
-    this.B(L - 0.06, 0.035, 0.008, mat('#d98fa6', { rough: 0.7 }), ...at(0, 2.2), FLOOR_Y + 0.17, { sharp: true, cast: false, rotY: rot });
-    this.B(L - 0.2, 0.012, 0.008, mat('#f1e7d6', { rough: 0.8 }), ...at(0, 2.2), FLOOR_Y + 0.105, { sharp: true, cast: false, rotY: rot });
-    // order slips (cream, one peach) and a small succulent at one end, the phone at the other
-    const back = (side ? p.x1 - p.x0 : p.y1 - p.y0) / 2 + 2; // a little behind the middle of the top, toward her
-    this.B(0.07, 0.012, 0.05, mat('#f6f2ea'), ...at(-len / 2 + 12, back), top + 0.012, { cast: false, rotY: rot + 0.2 });
-    this.B(0.065, 0.006, 0.045, mat('#f3c9a8'), ...at(-len / 2 + 12, back), top + 0.024, { cast: false, rotY: rot - 0.1 });
-    this.C(0.022, 0.035, mat('#c98f6a', { rough: 0.9 }), ...at(-len / 2 + 24, back - 5), top + 0.012);
-    this.C(0.026, 0.03, mat('#7fae84', { rough: 0.9 }), ...at(-len / 2 + 24, back - 5), top + 0.045, { geo: G.sphere });
-    // the phone turned toward her (its handset sits on the side nearest her)
-    this.deskPhone = this.buildPhone(...at(len / 2 - 9, back - 1), top + 0.012, Math.atan2(-fx, -fy) - Math.PI + 0.35);
+    // a box au long (along the counter), h tall, av deep (front to back), its centre at (u, v)
+    const box = (au, h, av, m, u, v, elev, o = {}) => this.B(au, h, av, m, ...at(u, v), elev, { ...o, rotY: rot + (o.turn || 0) });
+    const wood = this.tm('wood'), furn = this.tm('furniture'), metal = this.tm('metal');
+    const dark = mat('#3a3550', { rough: 0.55 }), rose = mat('#d98fa6', { rough: 0.7 }), cream = mat('#f1e7d6', { rough: 0.8 });
+    const glow = mat('#cfd6ee', { emissive: '#8fb3ff', ei: 0.25 }), flat = { sharp: true, cast: false };
+    // carcass on a recessed kick plate, the wood top over it
+    box(L - 0.08, 0.042, 0.15, dark, 0, 11.5, FLOOR_Y, { r: 0.03 });
+    box(L - 0.04, 0.25, 0.18, furn, 0, 11, FLOOR_Y + 0.04, { r: 0.03 });
+    this.B(w, 0.026, d, wood, cx, cy, top - 0.012, { r: 0.06 });
+    // the front: three raised panels, the rose band, a cream pinstripe
+    const pw = (L - 0.1 - 0.03) / 3;
+    for (const k of [-1, 0, 1]) box(pw, 0.09, 0.005, furn, k * (pw / S + 1.5), 1.75, FLOOR_Y + 0.055);
+    box(L - 0.1, 0.035, 0.006, rose, 0, 1.7, FLOOR_Y + 0.16, flat);
+    box(L - 0.12, 0.01, 0.006, cream, 0, 1.7, FLOOR_Y + 0.215, flat);
+    // the transaction ledge: a riser along the front and a rounded wood cap overhanging it toward the door
+    box(L - 0.06, 0.04, 0.05, furn, 0, 4.5, s);
+    box(L - 0.02, 0.016, 0.075, wood, 0, 3.75, s + 0.04, { r: 0.02 });
+    const ledge = s + 0.056;
+    // her nameplate on the riser, facing the door: a cream plate with two lines of lettering
+    box(0.12, 0.024, 0.004, mat('#f6f2ea'), 0, 1.8, s + 0.008, flat);
+    box(0.07, 0.003, 0.002, dark, 0, 1.55, s + 0.022, { sharp: true });
+    box(0.045, 0.003, 0.002, dark, 0, 1.55, s + 0.014, { sharp: true });
+    // on the ledge: a service bell (silver dome on a dark base) and the succulent
+    this.C(0.016, 0.005, dark, ...at(-len / 2 + 8, 3.75), ledge);
+    this.C(0.013, 0.012, metal, ...at(-len / 2 + 8, 3.75), ledge + 0.005 - 0.006, { geo: G.dome });
+    this.C(0.0035, 0.007, metal, ...at(-len / 2 + 8, 3.75), ledge + 0.015, { geo: G.ball });
+    this.C(0.02, 0.03, mat('#c98f6a', { rough: 0.9 }), ...at(len / 2 - 6, 3.75), ledge);
+    this.C(0.024, 0.028, mat('#7fae84', { rough: 0.9 }), ...at(len / 2 - 6, 3.75), ledge + 0.03, { geo: G.sphere });
+    // her side, north to south: the monitor (its screen toward her), the phone, a pen cup, the in-tray, the lamp
+    box(0.04, 0.005, 0.03, dark, len / 2 - 11, 13, s, { r: 0.008 });
+    box(0.008, 0.03, 0.006, dark, len / 2 - 11, 13.5, s, { sharp: true });
+    box(0.1, 0.065, 0.01, dark, len / 2 - 11, 13, s + 0.026);
+    box(0.088, 0.053, 0.002, glow, len / 2 - 11, 13.6, s + 0.032, flat);
+    this.deskPhone = this.buildPhone(...at(0, 14), s - 0.002, Math.atan2(-fx, -fy) - Math.PI + 0.35);
+    this.C(0.011, 0.028, rose, ...at(-6.5, 19), s, { cast: false });
+    this.C(0.0022, 0.036, dark, ...at(-6.9, 18.6), s + 0.004);
+    this.C(0.0022, 0.032, dark, ...at(-6, 19.4), s + 0.004);
+    box(0.06, 0.005, 0.075, cream, -13, 13.5, s, flat);
+    for (const e of [-3.6, 3.6]) box(0.06, 0.013, 0.004, cream, -13, 13.5 + e, s, flat);
+    box(0.052, 0.006, 0.066, mat('#f6f2ea'), -13, 13.5, s + 0.005, { cast: false, turn: 0.12 });
+    box(0.05, 0.004, 0.062, mat('#f3c9a8'), -13, 13.5, s + 0.011, { cast: false, turn: -0.08 });
+    this.C(0.016, 0.006, dark, ...at(-len / 2 + 4, 17), s);
+    this.C(0.0035, 0.075, metal, ...at(-len / 2 + 4, 17), s + 0.006);
+    this.C(0.024, 0.028, cream, ...at(-len / 2 + 4, 17), s + 0.07, { geo: G.cone, cast: false });
   }
   // A desk phone: a rounded base and a handset in its cradle. The cradle handset is hidden while its owner holds the
   // phone (the handset in the mitten is setCarry 'phone'), so it is not merged into the static meshes.
@@ -1098,6 +1133,9 @@ export class Scene3D {
     this.floor.add(parts.root);
     this.deskParts = parts;
     this.deskAnim = createAnim('danielle', parts);
+    // the task cards in the air (two clock-in places, so two at most); drawn only during a hop
+    this.cardFlyers = [buildCard(), buildCard()];
+    for (const m of this.cardFlyers) this.floor.add(m);
   }
 
   // Crew Desks: six matching desks, each with a monitor (its code screen sits in the model's bezel), keyboard, mug,
@@ -1391,7 +1429,8 @@ export class Scene3D {
   // Built-in furniture, used when interior.glb is unavailable.
   buildLobbyBasic() {
     const r = ROOMS.lobby;
-    // ticket dispenser where new hires clock in: a slim pedestal against the north side, clear of the walk out
+    // ticket dispenser where the Foreman's hiring tickets arrive (new hires clock in at Danielle's counter): a slim
+    // pedestal against the north side
     const dx = LOBBY_DISPENSER.x, dy = Math.min(LOBBY_DISPENSER.y - 58, r.y + 60);
     this.dispenserY = dy;
     this.B(0.44, 0.62, 0.2, this.tm('furnitureHi'), dx, dy, 0.05, { r: 0.08 });
@@ -1407,10 +1446,10 @@ export class Scene3D {
     this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(cx), 0.8, Z(452) + 0.07, [0.008, 0.06, 0.004]);
     this.anim.clockHand.userData.dyn = true;
     // bench against the south wall + plants + door frame
-    this.B(1.1, 0.06, 0.2, this.tm('wood'), 255, r.y + r.h - 17, 0.26, { r: 0.06 });
-    for (const ox of [-0.45, 0.45]) this.B(0.06, 0.22, 0.18, this.tm('furniture'), 255 + ox * 100, r.y + r.h - 17, 0.05);
-    this.plant(328, 590, 0.9);
-    this.plant(326, 492, 0.8); // inside the 'coat rack' rows
+    this.B(1.1, 0.06, 0.2, this.tm('wood'), 155, r.y + r.h - 17, 0.26, { r: 0.06 });
+    for (const ox of [-0.45, 0.45]) this.B(0.06, 0.22, 0.18, this.tm('furniture'), 155 + ox * 100, r.y + r.h - 17, 0.05);
+    this.plant(166, 448, 0.9);
+    this.plant(72, 448, 0.8); // inside the 'coat rack' rows
     this.buildFrontDesk();
     const frame = mat('#d9b25f', { metal: 0.4, rough: 0.4 });
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
@@ -1786,7 +1825,7 @@ export class Scene3D {
     for (const h of this.handoffs || []) {
       if (h.seen3d) continue;
       h.seen3d = true;
-      if (h.kind === 'card') continue; // Danielle's task card is handed over in her hand (renderFrontDesk), no arc
+      if (h.kind === 'card') continue; // Danielle's task card hops over the counter itself (flyCards), no arc
       const fx0 = X(h.from.x), fz0 = Z(h.from.y), tx = X(h.to.x), tz = Z(h.to.y);
       // a report leaves from the sender's hands, a step toward the inbox so it never passes through their head, and
       // lands on top of the inbox pile; a sub-hire ticket hops from above one head to above the other
@@ -3117,9 +3156,8 @@ export class Scene3D {
     const t = this.time, dt = A.lastT == null ? 0 : Math.max(0, Math.min(0.1, t - A.lastT));
     A.lastT = t;
     const d = this.frontDesk, phone = callEnv(d.call, t);
-    // the task card she is handing out now (sim.frontDesk.cards): the earliest one still in her hand or just handed
-    let card = null;
-    for (const c of d.cards) if (t >= c.at - CARD_LEAD && t <= c.at + 0.6 && (!card || c.at < card.at)) card = c;
+    // the task card she is handing out now (sim.frontDesk.cards), see deskCard()
+    const card = deskCard(d.cards, t);
     let yaw = 0;
     if (card) {
       // turn toward the worker (where they stand now), relative to the way her desk faces
@@ -3133,8 +3171,29 @@ export class Scene3D {
     }
     animateFrontDesk(P, A, d, t, dt, phone, card, yaw);
     P.root.scale.setScalar(this.charScale || 1);
-    setCarry(P, phone > 0.3 ? 'phone' : card && t < card.at ? 'card' : null);
+    setCarry(P, phone > 0.3 ? 'phone' : card && t < card.at - CARD_FLY ? 'card' : null);
+    this.flyCards(d.cards, t);
     if (this.deskPhone) this.deskPhone.handset.visible = phone <= 0.3;
+  }
+  // The task cards hopping over the counter (axoanim cardFlight), from her side to wherever the worker stands now, turned
+  // to the camera so the card reads as a card from every angle.
+  flyCards(cards, t) {
+    let n = 0;
+    for (const c of cards) {
+      if (n >= this.cardFlyers.length) break;
+      const f = cardFlight(c, t);
+      if (!f) continue;
+      const w = this.workers.get(c.id), wx = w ? w.x : c.x, wy = w ? w.y : c.y;
+      const dx = wx - FRONT_DESK.x, dy = wy - FRONT_DESK.y, far = Math.hypot(dx, dy) || 1;
+      const at = 22 + (Math.max(22, far - 22) - 22) * f.k; // px from her centre: from her hand to the worker's
+      const m = this.cardFlyers[n++];
+      m.visible = true;
+      m.position.set(X(FRONT_DESK.x + (dx / far) * at), f.h, Z(FRONT_DESK.y + (dy / far) * at));
+      m.quaternion.copy(this.camera.quaternion);
+      m.rotateZ(f.tilt);
+      m.scale.setScalar(f.s);
+    }
+    for (; n < this.cardFlyers.length; n++) this.cardFlyers[n].visible = false;
   }
   // The task card being handed to worker id, or null (a handful at most, so a plain scan).
   cardOf(id) {
