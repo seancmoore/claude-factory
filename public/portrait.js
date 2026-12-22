@@ -567,6 +567,12 @@ function hooks(canvas, spec) {
   return { pip: !!spec.status && get('--av-pip') === '1', ring: get('--av-ring'), inner: get('--ring') };
 }
 
+const EXPRESSIONS = ['focus', 'neutral', 'happy', 'sad'];
+function otherFace(s, tier) {
+  for (const face of EXPRESSIONS) { const a = arts.get(artKey({ ...s, face }, tier)); if (a) return a; }
+  return null;
+}
+
 // Paint a portrait into a canvas. spec: { morph, hat, face?, status?, foreman?, size?, bare?, theme? } (size in CSS px;
 // default the canvas's laid-out width; bare: the figure alone on a transparent canvas, no disc; theme: 'night' or
 // 'day' to override the page theme). A look already rendered is drawn at once; a new look joins the queue.
@@ -592,6 +598,9 @@ export function paintPortrait(canvas, spec) {
     let pre = cache.get(key + '|pre');
     if (!pre) { pre = finish(s, px, th, P.img, fx); cache.set(key + '|pre', pre); }
     blit(canvas, pre, 'preset');
+  } else if (otherFace(s, tier)) {
+    // the same worker, painted, with another expression (working, then done): stands in until the new face is drawn
+    blit(canvas, finish(s, px, th, otherFace(s, tier), fx), 'preset');
   } else {
     let ph = cache.get(key + '|ph');
     if (!ph) { ph = placeholder(s, px, th, fx); cache.set(key + '|ph', ph); }

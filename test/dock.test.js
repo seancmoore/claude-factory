@@ -41,6 +41,17 @@ test('the panels and the floor agree on where it happened, for live events and f
   assert.match(APP, /tr\.events = events\.map\(takeEvent\);/);
 });
 
+test('handing over files reads as words, not as the tool\'s name', () => {
+  const APP = read('public/app.js');
+  const src = ['plural', 'tidySummary', 'tidyEvent', 'handOver'].map((n) => APP.match(new RegExp(`function ${n}\\([^\\n]*(?:}\\n|\\n[\\s\\S]*?\\n}\\n)`))[0]).join('');
+  const tidy = new Function(`${src}; return tidyEvent;`)();
+  const say = (input) => tidy({ kind: 'worker.tool', summary: 'SendUserFile', input }).summary;
+  assert.equal(say({ file_path: 'reports/latency.html' }), 'Handing over latency.html');
+  assert.equal(say({ files: ['a\\b\\guide.md', 'c.md'] }), 'Handing over guide.md');
+  assert.equal(say({}), 'Handing over the files');
+  assert.equal(tidy({ kind: 'worker.tool', summary: 'Updating plan (1 items)' }).summary, 'Updating plan (1 item)');
+});
+
 test('a worker carries the parcel to the dock, works there, and it leaves with the truck', async () => {
   const { FloorSim, SLOTS, OVERFLOW } = await loadSim();
   assert.equal(SLOTS.dock.length, 1);

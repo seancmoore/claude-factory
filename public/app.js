@@ -472,7 +472,16 @@ function feed(tr, ev) {
 // a count of one reads "(1 item)" everywhere it shows (terminal, panels, floor bubbles, live feed).
 function plural(n, one, many = one + 's') { return `${n} ${n === 1 ? one : many}`; }
 function tidySummary(s) { return typeof s === 'string' ? s.replace(/\((\d+) items\)/g, (m, n) => `(${plural(Number(n), 'item')})`) : s; }
-function tidyEvent(ev) { if (ev && typeof ev.summary === 'string') ev.summary = tidySummary(ev.summary); return ev; }
+function tidyEvent(ev) {
+  if (ev && typeof ev.summary === 'string') ev.summary = ev.kind === 'worker.tool' && ev.summary === 'SendUserFile' ? handOver(ev.input) : tidySummary(ev.summary);
+  return ev;
+}
+// The normalizer has no words of its own for this tool, so it came through as its bare name
+function handOver(input) {
+  const f = input && (input.file_path || (Array.isArray(input.files) ? input.files[0] : ''));
+  const name = typeof f === 'string' ? f.split(/[\\/]/).pop() : '';
+  return name ? `Handing over ${name}` : 'Handing over the files';
+}
 // Whatever ships something is worked at the Shipping Dock (shipsOut, sim.js), in the panels as on the floor.
 function placeEvent(ev) { if (ev && ev.station && shipsOut(ev.name, ev.input)) ev.station = 'dock'; return ev; }
 function takeEvent(ev) { return placeEvent(tidyEvent(ev)); }
