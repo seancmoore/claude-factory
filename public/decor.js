@@ -827,25 +827,25 @@ function buildClutter(k, kp) {
     if (f) {
       const w = f.w * 0.94, d = f.d * 0.5, H = 0.36, cz = f.cz + f.d * 0.04, top = FL + H + 0.024;
       k.box(f.cx, FL + 0.03, cz, w - 0.16, 0.06, d - 0.16, PAL.steelDk);
-      k.box(f.cx, FL + 0.06 + (H - 0.06) / 2, cz, w - 0.08, H - 0.06, d - 0.08, '#e3dcd2', { r: 0.02 });
-      k.box(f.cx, FL + H + 0.012, cz, w, 0.024, d, '#8fa9a6', { r: 0.01 });
+      k.box(f.cx, FL + 0.06 + (H - 0.06) / 2, cz, w - 0.08, H - 0.06, d - 0.08, '#fbf6ec', { r: 0.02 });
+      k.box(f.cx, FL + H + 0.012, cz, w, 0.024, d, '#f6fbf4', { r: 0.01 });
       for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { // cupboard fronts and their handles
         const x = f.cx + (i - 1.5) * ((w - 0.1) / 4), z = cz + s * (d / 2 - 0.036);
-        k.box(x, FL + 0.2, z, (w - 0.1) / 4 - 0.02, 0.22, 0.012, i % 2 ? '#d9b9a4' : '#efe7da', { r: 0.006 });
+        k.box(x, FL + 0.2, z, (w - 0.1) / 4 - 0.02, 0.22, 0.012, i % 2 ? '#a9d6c4' : '#ffffff', { r: 0.006 });
         k.box(x, FL + 0.285, z + s * 0.01, 0.07, 0.01, 0.01, PAL.steelDk);
       }
-      // flask rack: a low shelf on two posts, round-shouldered flasks and tubes in the lab's colours
-      const rz = cz - d * 0.2, rw = w * 0.5;
-      for (const s of [-1, 1]) k.box(f.cx + s * rw / 2, top + 0.07, rz, 0.014, 0.14, 0.1, PAL.steel);
-      k.box(f.cx, top + 0.14, rz, rw + 0.03, 0.012, 0.11, PAL.wood, { r: 0.004 });
-      const liquid = [PAL.coral, '#8fd3b0', PAL.dusty, '#e9c48c', PAL.lav];
-      for (let i = 0; i < 5; i++) {
-        const x = f.cx + (i - 2) * (rw / 5);
-        k.cyl(x, top + 0.035, rz, 0.036, 0.07, liquid[i], { top: 0.42, seg: 18 });
-        k.cyl(x, top + 0.088, rz, 0.013, 0.04, '#e9f1f2', { seg: 12 });
-        if (i !== 2) for (const o of [-0.025, 0.025]) { k.cyl(x + o, top + 0.185, rz, 0.0095, 0.08, liquid[(i + 2) % 5], { seg: 10 }); k.ball(x + o, top + 0.226, rz, 0.011, 0.009, 0.011, '#efe9e0'); }
+      // glassware along the back: round-bottomed and conical flasks in the lab's colours, a rack of tubes in the middle
+      const rz = cz - d * 0.24, liquid = ['#ff9d8c', '#7fe3b0', '#8fb4ff', '#ffd28a', '#c9a8ff'];
+      for (let i = 0; i < 4; i++) {
+        const x = f.cx + [-0.4, -0.25, 0.25, 0.4][i] * w, c = liquid[i];
+        if (i % 2) k.ball(x, top + 0.058, rz, 0.06, 0.058, 0.06, c, { seg: 20 }); else k.cyl(x, top + 0.05, rz, 0.064, 0.1, c, { top: 0.34, seg: 22 });
+        k.cyl(x, top + 0.13, rz, 0.02, 0.07, '#f4fbff', { seg: 20 });
+        k.cyl(x, top + 0.167, rz, 0.027, 0.012, '#ffffff', { seg: 20 });
       }
-      k.ball(f.cx, top + 0.19, rz, 0.042, 0.042, 0.042, '#a9dcc4', { seg: 16 }); k.cyl(f.cx, top + 0.243, rz, 0.012, 0.045, '#e9f1f2', { seg: 12 });
+      k.box(f.cx, top + 0.055, rz, 0.3, 0.014, 0.07, '#e2b98d', { r: 0.004 });
+      k.box(f.cx, top + 0.008, rz, 0.3, 0.016, 0.08, '#e2b98d', { r: 0.004 });
+      for (const o of [-1, 1]) k.box(f.cx + o * 0.146, top + 0.034, rz, 0.012, 0.06, 0.07, '#e2b98d');
+      for (let i = 0; i < 5; i++) { const x = f.cx + (i - 2) * 0.054; k.cyl(x, top + 0.075, rz, 0.017, 0.12, liquid[(i * 2 + 1) % 5], { seg: 16 }); k.cyl(x, top + 0.145, rz, 0.019, 0.022, '#ffffff', { seg: 16 }); }
       for (const [s, ry, on] of [[-1, 0.22, '#8fe0ab'], [1, -0.2, '#9dbdf2']]) { // laptops, their screens toward the room's south side
         const x = f.cx + s * w * 0.32, z = cz + d * 0.2, q = new Kit(k.b).at(M(x, top, z, 1, 1, 1, 0, ry, 0));
         q.box(0, 0.007, 0, 0.23, 0.012, 0.15, '#c9c6d4', { r: 0.004 });
@@ -856,7 +856,7 @@ function buildClutter(k, kp) {
       }
       { // microscope
         const x = f.cx + 0.02, z = cz + d * 0.22;
-        k.cyl(x, top + 0.01, z, 0.055, 0.02, PAL.slate, { seg: 18 });
+        k.cyl(x, top + 0.01, z, 0.055, 0.02, '#8a86a6', { seg: 18 });
         k.box(x, top + 0.085, z - 0.036, 0.026, 0.15, 0.026, '#e6e1ec', { r: 0.008 });
         k.box(x, top + 0.05, z + 0.004, 0.075, 0.01, 0.07, PAL.steelDk);
         k.cyl(x, top + 0.135, z + 0.006, 0.019, 0.1, '#e6e1ec', { rx: 0.35, seg: 14 });

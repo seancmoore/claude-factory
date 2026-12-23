@@ -14,7 +14,7 @@ export const STATIONS = {
   antenna: { label: 'Radio Room', sub: 'Web search · fetch', tint: '#b59cff', icon: '📡' },
   planning: { label: 'Test Lab', sub: 'Tests · tryouts · plans', tint: '#ffb38a', icon: '🧪' },
   workbench: { label: 'Assembly Line', sub: 'Edit · Write', tint: '#ff9f86', icon: '🔧' },
-  engine: { label: 'Engine Room', sub: 'Bash · PowerShell', tint: '#7fe0b0', icon: '⚙' },
+  engine: { label: 'Engine Room', sub: 'Builds · servers · git', tint: '#7fe0b0', icon: '⚙' },
   switchboard: { label: 'Switchboard', sub: 'MCP · skills · other', tint: '#7ad3e8', icon: '🔌' },
   pods: { label: 'Crew Desks', sub: 'Thinking · writing', tint: '#c9c3b5', icon: '' },
   lobby: { label: 'Lobby', sub: 'Hiring · clock out', tint: '#c9c3b5', icon: '' },
