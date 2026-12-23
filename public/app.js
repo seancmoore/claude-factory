@@ -1,4 +1,4 @@
-import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff, onTheFloor, crewPhase, tallyCrew, firstSteps, shipsOut } from './sim.js';
+import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff, onTheFloor, crewPhase, tallyCrew, firstSteps, stationOf } from './sim.js';
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
@@ -43,7 +43,7 @@ function facIconName(v) {
 const facIcon = (v) => icon(facIconName(v));
 // Shown large (factory tiles, the Icon field and its menu, polish round 1): Phosphor's fill weight, never a hairline.
 const facIconBig = (v) => icon(facIconName(v) + '-fill');
-const STATION_ICON = { archive: 'file', antenna: 'globe', engine: 'terminal', workbench: 'pencil', planning: 'list', switchboard: 'lightning', office: 'sparkle', dock: 'package', pods: 'pencil', lobby: 'arrow-right' };
+const STATION_ICON = { archive: 'file', antenna: 'globe', engine: 'terminal', workbench: 'pencil', planning: 'check', switchboard: 'lightning', office: 'sparkle', dock: 'package', pods: 'pencil', lobby: 'arrow-right' };
 // The small picture for a tool call: by tool name first, then by the station it walks to.
 function toolIcon(name, station) {
   const n = String(name || '').replace(/^mcp__/, '');
@@ -483,8 +483,9 @@ function handOver(input) {
   const name = typeof f === 'string' ? f.split(/[\\/]/).pop() : '';
   return name ? `Handing over ${name}` : 'Handing over the files';
 }
-// Whatever ships something is worked at the Shipping Dock (shipsOut, sim.js), in the panels as on the floor.
-function placeEvent(ev) { if (ev && ev.station && shipsOut(ev.name, ev.input)) ev.station = 'dock'; return ev; }
+// Where a tool call is worked (stationOf, sim.js: what ships goes to the dock, a shell command to the room that does
+// that job), in the panels as on the floor.
+function placeEvent(ev) { if (ev && ev.station && ev.name) ev.station = stationOf(ev); return ev; }
 function takeEvent(ev) { return placeEvent(tidyEvent(ev)); }
 
 // One event of a tracked shift, live: bookkeeping, floor, and the panels if it is the viewed shift.

@@ -657,22 +657,20 @@ function furniture(g, T, px, key, night) {
       break;
     }
     case 'planning': {
-      // two planning tables with cork tops along the north wall (stickies are live)
+      // two cork boards along the north wall (the results on them are live)
       for (const x0 of [70, 308]) {
         box(x0, 734, x0 + 162, 794, 5);
         g.fillStyle = ink(T, 0.18);
         for (let i = 0; i < 60; i++) g.fillRect(x0 + 6 + rnd() * 150, 740 + rnd() * 48, 1.5, 1.5);
       }
-      // round table with six chairs
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * TAU + 0.52, cx = 270 + Math.cos(a) * 54, cy = 946 + Math.sin(a) * 36;
-        g.save(); g.translate(cx, cy); g.rotate(a + Math.PI / 2);
-        rr(g, -9, -8, 18, 16, 4); g.fillStyle = fill; g.fill(); L(0.75, 1.2); g.stroke();
-        line(g, [[-8, -9], [8, -9]]); L(0.75, 1.6); g.stroke();
-        g.restore();
+      // lab bench: a rack of flasks down the middle, a laptop at each end, a microscope
+      box(203, 906, 337, 986, 6);
+      seg([[211, 946], [329, 946]], 0.35);
+      for (let i = 0; i < 5; i++) { circ(240 + i * 15, 936, 5, 0.75, ink(T, 0.12 + (i % 2) * 0.14)); circ(240 + i * 15, 936, 1.8, 0.6); }
+      for (const [x, r0] of [[224, -0.12], [312, 0.1]]) {
+        g.save(); g.translate(x, 966); g.rotate(r0); rr(g, -11, -8, 22, 16, 2); L(0.7, 1.1); g.stroke(); line(g, [[-11, -2], [11, -2]]); L(0.45, 0.9); g.stroke(); g.restore();
       }
-      circ(270, 946, 38, 0.9);
-      g.save(); g.translate(262, 940); g.rotate(-0.2); rr(g, -13, -9, 26, 18, 2); L(0.5, 1); g.stroke(); g.restore();
+      circ(268, 966, 7, 0.75); circ(268, 966, 3, 0.7, ink(T, 0.4)); line(g, [[268, 959], [268, 953]]); L(0.75, 1.6); g.stroke();
       // whiteboard on the east wall with its marker tray
       rr(g, 478, 852, 9, 78, 2); g.fillStyle = T.sheet0; g.fill(); L(0.85, 1.3); g.stroke();
       seg([[474, 860], [474, 922]], 0.5);

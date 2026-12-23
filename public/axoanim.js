@@ -832,7 +832,7 @@ export const CLIPS = {
   antenna: { label: 'Radio Room', station: 'antenna' },
   engine: { label: 'Engine Room', station: 'engine' },
   switchboard: { label: 'Switchboard', station: 'switchboard' },
-  planning: { label: 'Planning', station: 'planning' },
+  planning: { label: 'Testing', station: 'planning' },
   workbench: { label: 'Assembly Line', station: 'workbench' },
   desk: { label: 'Crew Desks' },
   office: { label: 'Generic', station: 'office' },

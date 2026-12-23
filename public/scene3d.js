@@ -16,7 +16,7 @@ import { Post } from './post.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import * as FX from './fx.js';
 import { paintPortrait } from './portrait.js';
-import {
+import { MARK_COLOR,
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
   CARD_LEAD, STAFF,
@@ -126,7 +126,7 @@ const HEAD_PUFFS = 2;
 const CARRY_MAX = 24; // carried things of one kind drawn in one instanced mesh
 // Crowds (polish round 1): this many standing in one room fold their name chips into one room chip
 const CROWD_MIN = 4;
-const CROWD_VERB = { archive: 'reading', antenna: 'searching', planning: 'planning', workbench: 'editing', engine: 'running', switchboard: 'connecting', pods: 'at their desks', lobby: 'waiting', dock: 'shipping' };
+const CROWD_VERB = { archive: 'reading', antenna: 'searching', planning: 'testing', workbench: 'editing', engine: 'running', switchboard: 'connecting', pods: 'at their desks', lobby: 'waiting', dock: 'shipping' };
 // Rooms whose crowd verb is a tool at work ("4 running"): only a worker with that tool open counts there
 const CROWD_TOOL = new Set(['archive', 'antenna', 'planning', 'workbench', 'engine', 'switchboard', 'dock']);
 // A worker whose name pill is gone (polish round 4, WS2): not on the floor, or fading out at the time clock.
@@ -1301,8 +1301,8 @@ export class Scene3D {
     this.model('pods_cooler', pr.x + pr.w - 18, pr.y + pr.h / 2 - 34);
   }
 
-  // Planning: a smooth round table with five chairs, a whiteboard on a wheeled A-frame and framed cork boards on
-  // posts either side of the door (the stickies pin to their cork).
+  // Test Lab (it was the Planning Room until 2026-12-23): a whiteboard on a wheeled A-frame and framed cork boards on
+  // posts either side of the door, where results are pinned up. The lab bench is in decor.js, in the clutter batch.
   buildPlanning() {
     if (!this.lib) return this.buildPlanningBasic();
     const r = ROOMS.planning;
@@ -1324,12 +1324,6 @@ export class Scene3D {
     stickies.forEach(([x, y, c], i) => { o.position.set(X(x), y, Z(r.y + 17)); o.rotation.set(0, 0, Math.sin(i * 7.3) * 0.12); o.scale.set(0.2, 0.18, 0.01); o.updateMatrix(); this.stickyMesh.setMatrixAt(i, o.matrix); this.stickyMesh.setColorAt(i, new THREE.Color(c)); });
     cullable(this.stickyMesh).count = 3;
     this.world.add(this.stickyMesh);
-    const tx = r.x + 220, ty = r.y + 205;
-    this.model('planning_table', tx, ty);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU + 0.3;
-      this.model('planning_chair', tx + Math.cos(a) * 56, ty + Math.sin(a) * 56, { rotY: Math.atan2(-Math.cos(a), -Math.sin(a)) });
-    }
     this.model('planning_whiteboard', r.x + r.w - 52, r.y + 168, { rotY: -0.5 });
   }
 
@@ -1742,10 +1736,6 @@ export class Scene3D {
     stickies.forEach(([x, y, c], i) => { o.position.set(X(x), y, Z(r.y + 17)); o.rotation.set(0, 0, Math.sin(i * 7.3) * 0.12); o.scale.set(0.2, 0.18, 0.01); o.updateMatrix(); this.stickyMesh.setMatrixAt(i, o.matrix); this.stickyMesh.setColorAt(i, new THREE.Color(c)); });
     cullable(this.stickyMesh).count = 3;
     this.world.add(this.stickyMesh);
-    // round table + chairs
-    this.C(0.75, 0.05, this.tm('wood'), r.x + 220, r.y + 205, 0.38);
-    this.C(0.06, 0.34, this.tm('metal'), r.x + 220, r.y + 205, 0.04);
-    for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU + 0.3; this.C(0.13, 0.04, mat('#3a3f5c'), r.x + 220 + Math.cos(a) * 95, r.y + 205 + Math.sin(a) * 60, 0.26); }
     // whiteboard on wheels
     this.B(0.8, 0.6, 0.04, mat('#f7f6f2', { rough: 0.3 }), r.x + r.w - 52, r.y + 168, 0.45, { rotY: -0.5 });
     this.B(0.05, 0.45, 0.05, this.tm('metal'), r.x + r.w - 52, r.y + 168, 0.04);
@@ -2163,15 +2153,14 @@ export class Scene3D {
 
   // Station effects while someone works, for the floor that is shown: Archive pages that drift and flutter, Engine
   // steam puffs, Assembly spark streaks with a hot glow, Switchboard electric twinkles, Radio signal rings off the
-  // dish. Plans pinned to the board are sim state, so they pile up in every building.
+  // dish.
   simAmbient(sim, dt) {
     const fx3d = this.active && sim === this.sim && this.floor.visible && this.sparks;
     const R = FX.rnd, F = FX.FRAME, C = FX.CURVE, A = this.sparks, B = this.bits;
     for (const w of sim.workers.values()) {
       if (w.state !== 'work' || !w.cur || w.path.length || w.gone) continue;
       const st = w.cur.station;
-      const r = Math.random(); // sim state below: keep the draw the sim has always made
-      if (st === 'planning' && r < dt * 1.2) sim.stickies = Math.min(24, sim.stickies + 1);
+      Math.random(); // keep the draw the sim has always made, so a seeded floor plays out the same
       if (!fx3d) continue;
       const fx = Math.sin(w.face), fz = Math.cos(w.face);
       const hx = X(w.x) + fx * 0.22, hz = Z(w.y) + fz * 0.22;
@@ -3328,8 +3317,14 @@ export class Scene3D {
         this.sparks.align[i] = 1; this.sparks.grav[i] = 7; this.sparks.floorY[i] = 0.07;
       }
     });
-    // planning: stickies pile up as plans are written
+    // Test Lab: every finished test or tryout is pinned up, green or red (three plans are always there)
     this.stickyMesh.count = Math.min(this.stickyMax, 3 + this.stickies);
+    const mkKey = this.shown + ':' + (this.sim.markN || 0) + ':' + this.stickies;
+    if (mkKey !== this.markKey) {
+      this.markKey = mkKey;
+      this.sim.marks.forEach((ok, i) => { if (3 + i < this.stickyMax) this.stickyMesh.setColorAt(3 + i, new THREE.Color(ok ? MARK_COLOR.pass : MARK_COLOR.fail)); });
+      if (this.stickyMesh.instanceColor) this.stickyMesh.instanceColor.needsUpdate = true;
+    }
     // lobby clock
     this.anim.clockHand.rotation.z = -t * 0.8;
     // pod screens light up in the occupant's color

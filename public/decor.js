@@ -117,8 +117,8 @@ const ICONS = {
   dock(g) { // parcel box
     g.moveTo(-34, -14); g.lineTo(0, -32); g.lineTo(34, -14); g.lineTo(34, 22); g.lineTo(0, 38); g.lineTo(-34, 22); g.closePath(); g.moveTo(-34, -14); g.lineTo(0, 4); g.lineTo(34, -14); g.moveTo(0, 4); g.lineTo(0, 38);
   },
-  planning(g) { // pin
-    g.moveTo(-18, -30); g.lineTo(18, -30); g.moveTo(-12, -30); g.lineTo(-14, 2); g.moveTo(12, -30); g.lineTo(14, 2); g.moveTo(-28, 4); g.lineTo(28, 4); g.moveTo(0, 4); g.lineTo(0, 38);
+  planning(g) { // flask
+    g.moveTo(-14, -36); g.lineTo(14, -36); g.moveTo(-9, -36); g.lineTo(-9, -10); g.lineTo(-31, 26); g.quadraticCurveTo(-36, 38, -23, 38); g.lineTo(23, 38); g.quadraticCurveTo(36, 38, 31, 26); g.lineTo(9, -10); g.lineTo(9, -36); g.moveTo(-21, 12); g.lineTo(21, 12);
   },
   workbench(g) { // wrench
     g.moveTo(-30, 30); g.lineTo(6, -6); g.moveTo(6, -6); g.arc(16, -16, 16, Math.PI * 0.75, Math.PI * 0.25 + Math.PI * 2 - 0.0001, false);
@@ -821,7 +821,51 @@ function buildClutter(k, kp) {
     }
   }
 
-  // Planning: a flip chart on an easel, turned toward the table (its page is an atlas print)
+  // Test Lab: an island bench with cupboards, a rack of flasks, two laptops, a microscope and a tray of samples
+  {
+    const f = fpOf('planning', 'lab bench');
+    if (f) {
+      const w = f.w * 0.94, d = f.d * 0.5, H = 0.36, cz = f.cz + f.d * 0.04, top = FL + H + 0.024;
+      k.box(f.cx, FL + 0.03, cz, w - 0.16, 0.06, d - 0.16, PAL.steelDk);
+      k.box(f.cx, FL + 0.06 + (H - 0.06) / 2, cz, w - 0.08, H - 0.06, d - 0.08, '#e3dcd2', { r: 0.02 });
+      k.box(f.cx, FL + H + 0.012, cz, w, 0.024, d, '#8fa9a6', { r: 0.01 });
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { // cupboard fronts and their handles
+        const x = f.cx + (i - 1.5) * ((w - 0.1) / 4), z = cz + s * (d / 2 - 0.036);
+        k.box(x, FL + 0.2, z, (w - 0.1) / 4 - 0.02, 0.22, 0.012, i % 2 ? '#d9b9a4' : '#efe7da', { r: 0.006 });
+        k.box(x, FL + 0.285, z + s * 0.01, 0.07, 0.01, 0.01, PAL.steelDk);
+      }
+      // flask rack: a low shelf on two posts, round-shouldered flasks and tubes in the lab's colours
+      const rz = cz - d * 0.2, rw = w * 0.5;
+      for (const s of [-1, 1]) k.box(f.cx + s * rw / 2, top + 0.07, rz, 0.014, 0.14, 0.1, PAL.steel);
+      k.box(f.cx, top + 0.14, rz, rw + 0.03, 0.012, 0.11, PAL.wood, { r: 0.004 });
+      const liquid = [PAL.coral, '#8fd3b0', PAL.dusty, '#e9c48c', PAL.lav];
+      for (let i = 0; i < 5; i++) {
+        const x = f.cx + (i - 2) * (rw / 5);
+        k.cyl(x, top + 0.035, rz, 0.036, 0.07, liquid[i], { top: 0.42, seg: 18 });
+        k.cyl(x, top + 0.088, rz, 0.013, 0.04, '#e9f1f2', { seg: 12 });
+        if (i !== 2) for (const o of [-0.025, 0.025]) { k.cyl(x + o, top + 0.185, rz, 0.0095, 0.08, liquid[(i + 2) % 5], { seg: 10 }); k.ball(x + o, top + 0.226, rz, 0.011, 0.009, 0.011, '#efe9e0'); }
+      }
+      k.ball(f.cx, top + 0.19, rz, 0.042, 0.042, 0.042, '#a9dcc4', { seg: 16 }); k.cyl(f.cx, top + 0.243, rz, 0.012, 0.045, '#e9f1f2', { seg: 12 });
+      for (const [s, ry, on] of [[-1, 0.22, '#8fe0ab'], [1, -0.2, '#9dbdf2']]) { // laptops, their screens toward the room's south side
+        const x = f.cx + s * w * 0.32, z = cz + d * 0.2, q = new Kit(k.b).at(M(x, top, z, 1, 1, 1, 0, ry, 0));
+        q.box(0, 0.007, 0, 0.23, 0.012, 0.15, '#c9c6d4', { r: 0.004 });
+        q.box(0, 0.0145, 0.012, 0.19, 0.002, 0.075, PAL.steelDk);
+        q.box(0, 0.085, -0.085, 0.23, 0.15, 0.008, '#c9c6d4', { rx: -0.2 });
+        q.box(0, 0.086, -0.0795, 0.21, 0.13, 0.003, '#2b2f45', { rx: -0.2 });
+        for (let j = 0; j < 4; j++) q.box(-0.03 + (j % 2) * 0.012, 0.127 - j * 0.026, -0.0855 + j * 0.0053, 0.12 - (j % 3) * 0.02, 0.01, 0.003, on, { rx: -0.2 });
+      }
+      { // microscope
+        const x = f.cx + 0.02, z = cz + d * 0.22;
+        k.cyl(x, top + 0.01, z, 0.055, 0.02, PAL.slate, { seg: 18 });
+        k.box(x, top + 0.085, z - 0.036, 0.026, 0.15, 0.026, '#e6e1ec', { r: 0.008 });
+        k.box(x, top + 0.05, z + 0.004, 0.075, 0.01, 0.07, PAL.steelDk);
+        k.cyl(x, top + 0.135, z + 0.006, 0.019, 0.1, '#e6e1ec', { rx: 0.35, seg: 14 });
+        k.cyl(x, top + 0.195, z + 0.028, 0.013, 0.035, PAL.slate, { rx: 0.35, seg: 12 });
+      }
+    }
+  }
+
+  // Test Lab: a flip chart on an easel, turned toward the bench (its page is an atlas print)
   {
     const f = fpOf('planning', 'flip chart');
     if (f) {
@@ -1358,7 +1402,7 @@ export function buildDecor(scene) {
     void wm;
   };
   {
-    // Planning: walnut inlay, a pale parquet square under the round table (alternate 0.5 m squares a shade apart),
+    // Test Lab: walnut inlay, a pale parquet square under the bench (alternate 0.5 m squares a shade apart),
     // and a peach entry runner from the north door toward the table
     inlay('planning', '#4a3428', 1, 22);
     const px0 = 150, px1 = 390, py0 = 852, py1 = 998;

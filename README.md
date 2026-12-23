@@ -108,11 +108,11 @@ To carry on with a shift that has ended, press **Continue**. The button is above
 | Foreman's Office | The main agent. Reports and the final answer land here. |
 | Lobby | Workers clock in at the front desk, clock out, and take breaks. |
 | Crew Desks | Thinking and writing. |
-| Archive | Read, Grep and Glob. |
-| Engine Room | Bash and PowerShell commands. |
-| Radio Room | Web search and web fetch. |
-| Assembly Line | Edit and Write. |
-| Planning Room | Todos and plans. |
+| Archive | Read, Grep and Glob, and shell commands that only look (`ls`, `cat`, `git log`). |
+| Engine Room | Builds, servers, installs, git and every other program run from the shell. |
+| Radio Room | Web search, web fetch and downloads (`curl`). |
+| Assembly Line | Edit and Write, and files written or moved from the shell. |
+| Test Lab | Tests, checks and quick scripts tried out in the shell; todos and plans. Results are pinned to its boards, green or red. |
 | Switchboard | MCP tools, skills and everything else. |
 | Shipping Dock | Pushes, deploys, sent messages and handed-over files; the final answer leaves on the truck. |
 
