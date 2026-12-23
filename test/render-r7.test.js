@@ -119,3 +119,14 @@ test('a group chip without room gives the names back, and plates never cover peo
 test('Engine Room glyphs are always a real character', () => {
   assert.match(read('sim.js'), /GLYPHS\[\(Math\.random\(\) \* GLYPHS\.length\) \| 0\]/);
 });
+
+test('the full-screen effect shaders link with the first frame, not inside it', () => {
+  assert.match(read('scene3d.js'), /Promise\.all\(\[this\.compileFor\(vis\), this\.post \? this\.post\.compileAsync\(\) : null\]\)/);
+  assert.match(read('fx.js'), /this\.points\.userData\.linkEarly = true;/);
+  assert.match(read('scene3d.js'), /o\.userData\.linkEarly && !o\.visible/, 'the hidden particle pools too');
+  assert.match(read('scene3d.js'), /r\.info\.programs\.every\(\(p\) => !p\.isReady \|\| p\.isReady\(\)\)/, 'the sky light waits for an empty build queue');
+  const post = read('post.js'), body = post.match(/\n  compileAsync\(\) \{[\s\S]*?\n  \}\r?\n/)[0];
+  for (const m of ['gtaoMaterial', 'pdMaterial', 'b.bright', 'b.down', 'b.up', 'this.tiltH', 'this.tiltV', 'this.grade']) assert.ok(body.includes(m), m);
+  assert.match(body, /finally \{ r\.setRenderTarget\(prev\); \}/);
+  assert.match(body, /geo\.deleteAttribute\('normal'\)/, 'the same program as the real passes, not a twin');
+});

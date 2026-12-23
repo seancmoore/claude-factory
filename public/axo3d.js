@@ -1526,7 +1526,8 @@ export function measureAxo(parts) {
 
 // ---------- environment (soft studio reflections) ----------
 // A tiny room of light panels, prefiltered into an environment map so glossy skin, metal and glass pick up highlights.
-export function studioEnvironment(renderer, warm = '#ffe7c4', cool = '#a9c4ff') {
+// own: a PMREMGenerator to use and leave alive (its linked shaders then serve the caller's next environment).
+export function studioEnvironment(renderer, warm = '#ffe7c4', cool = '#a9c4ff', own = null) {
   const scene = new THREE.Scene();
   const room = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 10), new THREE.MeshBasicMaterial({ color: '#2a2c38', side: THREE.BackSide }));
   room.position.y = 2;
@@ -1541,9 +1542,9 @@ export function studioEnvironment(renderer, warm = '#ffe7c4', cool = '#a9c4ff') 
   panel(cool, 3.5, 4.9, 2, -1, 3, 2.5, -Math.PI / 2);
   panel('#ffffff', 2.5, 0, 2, 4.9, 4, 1.2, Math.PI);
   panel('#5a4a3a', 1, 0, -0.9, 0, 9, 9, 0, -Math.PI / 2); // warm floor bounce
-  const pm = new THREE.PMREMGenerator(renderer);
+  const pm = own || new THREE.PMREMGenerator(renderer);
   const env = pm.fromScene(scene, 0.035).texture;
-  pm.dispose();
+  if (!own) pm.dispose();
   return env;
 }
 

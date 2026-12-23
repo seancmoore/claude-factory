@@ -108,6 +108,7 @@ export class Particles {
     this.points.frustumCulled = false;
     this.points.renderOrder = additive ? 6 : 5;
     this.points.visible = false; // nothing is drawn (no draw call, no program bind) while the pool is empty
+    this.points.userData.linkEarly = true; // ... but it is linked with the first frame (scene3d.js linkFirst): the first spark froze the page for 2 s
   }
   get count() { return this.n; }
   clear() { this.n = 0; this.geo.setDrawRange(0, 0); this.points.visible = false; }

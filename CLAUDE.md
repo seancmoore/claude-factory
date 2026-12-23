@@ -1431,3 +1431,8 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
   `tagSpots(el, w, under)` has three places under the feet; TAG_SINK is 0 (pills stand clear of hats). Rush hour at night: 92 % named. Crew Desks has
   five more label places in the corridor. Blueprint: people are drawn over room plates and numbers, never under them. The hover card leaves with its
   worker (`tip`). A failed worker is listed before the finished ones. At 860 px tall or less the summary card hides once the shift has ended.
+- Loading (round 8): a draw with a shader that is not linked yet waits for the driver's WHOLE build queue, so one stray program freezes the page for
+  seconds. `linkFirst()` now also links the post passes (`Post.compileAsync()`, same geometry attributes as FullScreenQuad or three makes a twin) and
+  the hidden particle pools (`userData.linkEarly`). `this.pmrem` is one PMREM generator for the studio light and every sky; `loadEnv()` starts its
+  shader during the download and waits for an empty queue.
+- A shift that gets two limit notices in one pause is resumed once: `scheduleResume()` clears the replaced entry's timer (test/resume-once.test.js).

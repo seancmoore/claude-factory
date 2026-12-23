@@ -98,6 +98,7 @@ const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (b
 // close-up camera (closeTilt): the tilt from vertical reached CLOSE_ZOOM x closer than the fit (0.87 rad = 50 degrees
 // from vertical, 40 degrees above the floor)
 const CLOSE_PHI = 0.87, CLOSE_ZOOM = 2.3, CLOSE_MIN = 0.42;
+const ENV_WAIT = 20; // seconds the sky's lighting may wait for its shader (loadEnv); the studio light stands in
 const LINK_MAX = 20; // seconds the first frame may wait for its shaders (linkFirst)
 // the arrival flight on first load (startArrival): seconds, and the high block-ish pose it starts from (distance x the
 // fitted one, tilt from vertical, yaw added)
@@ -561,7 +562,8 @@ export class Scene3D {
     // lives in a render target whose pixels are gone: rebuild it, and redraw the shadow map.
     canvas.addEventListener('webglcontextrestored', () => {
       const old = this.scene.environment;
-      this.scene.environment = studioEnvironment(this.renderer);
+      this.pmrem = new THREE.PMREMGenerator(this.renderer); // the old one's targets went with the context
+      this.scene.environment = studioEnvironment(this.renderer, undefined, undefined, this.pmrem);
       if (old && old.dispose) old.dispose();
       this.shadowDirty = 3;
     });
@@ -603,7 +605,9 @@ export class Scene3D {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.hemi, this.sun, this.sun.target);
-    this.studioEnv = studioEnvironment(this.renderer);
+    // one generator for the studio light and every sky (loadEnv): a second one built the same shaders again (round 8)
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.studioEnv = studioEnvironment(this.renderer, undefined, undefined, this.pmrem);
     this.scene.environment = this.studioEnv;
     this.envs = {};
     this.scene.fog = new THREE.Fog('#000000', 30, 70);
@@ -613,13 +617,23 @@ export class Scene3D {
     if (this.envs[name]) { this.scene.environment = this.envs[name]; return; }
     if (this.envs[name] === null) return; // loading, or failed: the studio environment stays
     this.envs[name] = null;
+    // Round 8: its shader starts linking now, while the picture downloads, and is used once linked (ENV_WAIT s at most):
+    // built on the spot it froze the page for 3 to 4 s on a laptop, right as people first reached for a button.
+    const r = this.renderer, pm = this.pmrem, prev = r.getRenderTarget(), rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+    try { r.setRenderTarget(rt); pm.compileEquirectangularShader(); } catch { /* built at its first use instead */ } finally { r.setRenderTarget(prev); rt.dispose(); }
+    // the whole queue, not only its own shader: a draw with a new one waits for everything the driver still has to build
+    const linked = () => { try { return (this.linked || !this.active) && r.info.programs.every((p) => !p.isReady || p.isReady()); } catch { return true; } };
     new THREE.TextureLoader().load(ENV_FILES[name], (t) => {
       t.mapping = THREE.EquirectangularReflectionMapping;
       t.colorSpace = THREE.SRGBColorSpace;
-      const pm = new THREE.PMREMGenerator(this.renderer);
-      this.envs[name] = pm.fromEquirectangular(t).texture;
-      pm.dispose(); t.dispose();
-      if (this.themeName === name) this.scene.environment = this.envs[name];
+      const t0 = performance.now(), use = () => {
+        if (this.disposed) { t.dispose(); return; }
+        if (!linked() && performance.now() - t0 < ENV_WAIT * 1000) { setTimeout(use, 60); return; }
+        this.envs[name] = this.pmrem.fromEquirectangular(t).texture;
+        t.dispose();
+        if (this.themeName === name) this.scene.environment = this.envs[name];
+      };
+      use();
     }, undefined, () => {});
   }
 
@@ -2807,9 +2821,12 @@ export class Scene3D {
       if (!this.renderer.compileAsync) { this.linked = true; return false; }
       this.updateCamera(0); this.updateShells(0); this.updateView();
       const vis = new THREE.Object3D();
-      vis.traverse = vis.traverseVisible = (f) => this.scene.traverseVisible((o) => { if (!o.isLight) f(o); });
+      vis.traverse = vis.traverseVisible = (f) => {
+        this.scene.traverseVisible((o) => { if (!o.isLight) f(o); });
+        this.scene.traverse((o) => { if (o.userData.linkEarly && !o.visible) f(o); }); // hidden now, drawn within the first seconds
+      };
       const done = () => { this.linked = true; this.linkInfo = { ms: Math.round(performance.now() - this.linkT0), programs: this.renderer.info.programs.length }; };
-      this.compileFor(vis).then(done, done);
+      Promise.all([this.compileFor(vis), this.post ? this.post.compileAsync() : null]).then(done, done);
     }
     if (performance.now() - this.linkT0 > LINK_MAX * 1000) this.linked = true;
     return !this.linked;

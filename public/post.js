@@ -462,14 +462,37 @@ export class Post {
     const rise = Math.min(1, t / 0.2), fall = 1 - Math.max(0, t - 0.2) / Math.max(0.01, p.d - 0.2);
     return p.s * rise * rise * (3 - 2 * rise) * fall * fall;
   }
-  render() {
-    const r = this.renderer, u = this.grade.uniforms;
+  // Every full-screen shader the stack draws, linked in parallel ahead of the first frame (round 8). They are in no scene,
+  // so compiling the scene missed them: each one then linked inside the first frames and froze the page (1 to 4 s in
+  // all on a laptop). Compiled in a scene of their own, without lights or fog, for the targets they are drawn into.
+  compileAsync() {
+    const r = this.renderer, prev = r.getRenderTarget(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.syncTone();
+    const geo = new THREE.PlaneGeometry(2, 2);
+    geo.deleteAttribute('normal'); // like FullScreenQuad's triangle: three keys a program on having normals, and a twin helps nobody
+    const link = (target, mats) => {
+      const s = new THREE.Scene();
+      for (const m of mats) s.add(new THREE.Mesh(geo, m));
+      r.setRenderTarget(target);
+      return r.compileAsync(s, cam);
+    };
+    try {
+      const b = this.bloom, g = this.gtao;
+      return Promise.all([link(g.gtaoRenderTarget, [g.gtaoMaterial, g.pdMaterial]), link(b.rts[0], [b.bright, b.down, b.up]), link(this.tiltA, [this.tiltH, this.tiltV]), link(null, [this.grade])]);
+    } catch (e) { return Promise.reject(e); } finally { r.setRenderTarget(prev); }
+  }
+  syncTone() {
+    const r = this.renderer;
     if (this.toneMapping !== r.toneMapping) {
       this.toneMapping = r.toneMapping;
       const name = { [THREE.AgXToneMapping]: 'AGX', [THREE.NeutralToneMapping]: 'NEUTRAL', [THREE.ACESFilmicToneMapping]: 'ACES_FILMIC' }[r.toneMapping];
       this.grade.defines = name ? { [name + '_TONE_MAPPING']: '' } : {};
       this.grade.needsUpdate = true;
     }
+  }
+  render() {
+    const r = this.renderer, u = this.grade.uniforms;
+    this.syncTone();
     u.toneMappingExposure.value = r.toneMappingExposure;
     r.setRenderTarget(this.sceneRT);
     r.clear();
