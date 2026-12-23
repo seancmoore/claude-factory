@@ -669,6 +669,9 @@ function scheduleResume(run, resetAt, text) {
     title: run.meta.title, cwd: run.meta.cwd, mode: run.meta.mode, model: run.meta.model, profileId: run.meta.profileId,
     maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate, guard: run.meta.guard, attempt,
   };
+  // One resume per shift: a second limit notice replaces the first one's entry, and its timer goes too (it used to stay
+  // armed, so the same shift was resumed twice into the same folder).
+  for (const s of schedule) if (s.jobId === run.meta.id) { clearTimeout(scheduleTimers.get(s.id)); scheduleTimers.delete(s.id); }
   schedule = schedule.filter((s) => s.jobId !== run.meta.id);
   schedule.push(entry);
   saveSchedule();
@@ -681,6 +684,7 @@ function armSchedule(entry) {
   const ms = Math.max(1000, entry.at - Date.now());
   // setTimeout caps near 24.8 days; re-arm in chunks for long waits.
   scheduleTimers.set(entry.id, setTimeout(() => {
+    if (!schedule.includes(entry)) { scheduleTimers.delete(entry.id); return; } // replaced or cancelled meanwhile
     if (entry.at - Date.now() > 2000) return armSchedule(entry);
     try { fireSchedule(entry); } catch (e) {
       // The entry is kept: try again later, and give up (visibly) after a few failures.
