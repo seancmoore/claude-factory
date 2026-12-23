@@ -20,7 +20,7 @@ It runs on your machine on top of the real `claude` CLI, so you see what your ag
 
 ![A demo shift from the first click: the order goes in, the Foreman explains his plan, hires his saved shopping crew and they walk to their stations](docs/demo.gif)
 
-**Contents:** [Quick start](#quick-start) · [Tutorial](#tutorial) · [Keyboard shortcuts](#keyboard-shortcuts) · [Features](#features) · [Access levels](#access-levels) · [Saved workers](#saved-workers-explained) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
+**Contents:** [Quick start](#quick-start) · [Update](#update-to-a-new-version) · [Tutorial](#tutorial) · [Keyboard shortcuts](#keyboard-shortcuts) · [Features](#features) · [Access levels](#access-levels) · [Saved workers](#saved-workers-explained) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
@@ -44,6 +44,30 @@ Options: `npm start -- --port 9000 --no-open`. Environment variables:
 | `CLAUDE_BIN` | Path to the `claude` binary if it isn't found automatically |
 
 On Windows, `scripts/launch-windows.ps1` starts the server in the background and opens it as a Chrome app window. Point a desktop shortcut at it.
+
+## Update to a new version
+
+Your shifts, saved crew and settings live in `data/`, which git ignores, so an update leaves them alone. Restarting the server ends every running shift, so bring those to a stop first.
+
+1. **Pause the work.** Send each running shift a message such as *Save your progress and the next steps, then stop.* When it says it is done, press **Clock out**.
+2. **Stop the server.** Press Ctrl+C in its terminal. If you started it with `scripts/launch-windows.ps1` there is no terminal, so run this in PowerShell instead:
+
+   ```powershell
+   Get-NetTCPConnection -LocalPort 8795 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
+   ```
+
+3. **Get the new version** from the `claude-factory` folder:
+
+   ```bash
+   git pull
+   npm test
+   ```
+
+   There is nothing to install or build. `npm test` is optional and takes about a minute.
+4. **Start it again** with `npm start` (or your desktop shortcut) and reload any page that was open.
+5. **Pick the work back up.** Open the shift in the **Shift log**, tick **Continue this session** above the order box, set the same **Access** level as before, and tell the foreman to carry on. It keeps everything the session knew, but helpers and background commands from before the restart are gone, so ask it to check what they left behind.
+
+To go back, run `git log --oneline` to find the version you had, then `git checkout <commit>` and start the server again. `git checkout main` returns you to the newest one.
 
 ## Tutorial
 
@@ -71,14 +95,16 @@ For a busier floor, type `rush hour` in the terminal and press **Demo** (twelve 
 
 Real shifts use your Claude Code plan or API credit like any other Claude Code session. The header shows workers on the floor, tool calls, tokens, estimated cost, shift time and how much of your 5 hour limit is used.
 
-While the shift runs you can keep typing. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once.
+While the shift runs you can keep typing. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once. A shift with nothing left to do says **Finished** and closes itself after the idle time set in Hiring hall, Settings; it stays open while a background worker is still busy.
+
+To carry on with a shift that has ended, open it in the **Shift log** and tick **Continue this session** before you send the next order.
 
 ### 4. Read the floor
 
 | Room | What happens there |
 |---|---|
 | Foreman's Office | The main agent. Reports and the final answer land here. |
-| Lobby | Workers clock in and out, and take breaks. |
+| Lobby | Workers clock in at the front desk, clock out, and take breaks. |
 | Crew Desks | Thinking and writing. |
 | Archive | Read, Grep and Glob. |
 | Engine Room | Bash and PowerShell commands. |
@@ -185,7 +211,8 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Talk to a running shift.** Sessions stay open, so you can send follow-up orders to the foreman while the crew works.
 - **Run as many shifts as you like** at the same time, and switch between them with the live tabs or the building chips. Each tab shows which building its shift is in. A fourth shift runs like any other while all three buildings are busy: its log, roster and stats are live, its tab says "waiting", and its crew moves into the first building that finishes, first come first served. If you refresh the page, the running shifts are given buildings again in the order they started.
 - **Per-worker cost.** See tokens and an estimated cost for each worker, calibrated against the cost Claude Code reports.
-- **Auto-resume after usage limits.** If a shift hits your plan's limit, the factory pauses and picks it back up when the limit resets.
+- **Auto-resume after usage limits.** If a shift hits your plan's limit, the factory pauses and picks it back up, once, when the limit resets. The server has to be running and online at that moment.
+- **One model for the whole crew.** In Hiring hall, Settings you can run the Foreman and every worker of new shifts on one model, whatever a saved worker is set to.
 - **Replay.** Every shift is saved. Scrub through it at 1× to 8×, or download the raw Claude stream. A replay plays in a building just like a live shift (a free one, or the one that finished longest ago) and gives it back when you close the replay.
 - **Shift log.** Search past shifts by their order text, filter them with the All, Live, Done and Failed chips, and press **Run again** to put an old order back in the terminal. A demo you run again stays a demo: it never turns into a real shift.
 - **Demo shifts.** Scripted shifts that use no tokens, so you can see it working before you spend anything. Type "rush hour" before pressing Demo for a packed floor with twelve workers, or "find me a winter jacket" for the shopping crew. Add `?seed=42` to the address to make every demo from that tab play out the same way each time.
@@ -258,8 +285,9 @@ Run the tests with `npm test`.
 
 - **"claude" is not found.** Install Claude Code and check that `claude` runs in the same terminal. If it lives somewhere unusual, set `CLAUDE_BIN` to its full path.
 - **The port is taken.** Run `npm start -- --port 9000` or set `FACTORY_PORT`.
-- **The 3D floor is slow.** Switch to **Blueprint**, or set 3D quality in Hiring hall, Settings. There are four choices: High, Balanced (nearly the same look for less work), Low (no shadows or effects) and Auto, which starts on Balanced on laptop graphics, steps up to High if the floor stays smooth and down if it struggles. High and Balanced also lower the render resolution a little by themselves while frames are slow. Press **P** to see the numbers, the tier and the render scale.
-- **A shift stopped with a usage limit message.** Leave the page running. With auto-resume on (Hiring hall, Settings) the shift picks itself back up when your limit resets.
+- **The 3D floor is slow.** Switch to **Blueprint**, or set 3D quality in Hiring hall, Settings. There are four choices: High, Balanced (nearly the same look for less work), Low (no shadows or effects) and Auto, which starts on Balanced on laptop graphics, steps up to High if the floor stays smooth and down if it struggles. The first load can take 20 to 40 seconds on a busy laptop while the graphics card prepares the floor. High and Balanced also lower the render resolution a little by themselves while frames are slow. Press **P** to see the numbers, the tier and the render scale.
+- **A shift stopped with a usage limit message.** Leave the page running. With auto-resume on (Hiring hall, Settings) the shift picks itself back up when your limit resets. Keep the computer awake and online: if Claude can't be reached at that moment, the resumed shift ends as failed. Your work is still there. Open the shift from before the pause in the Shift log, tick **Continue this session** and tell it to carry on.
+- **The page looks old after an update.** Restart the server, then reload the page. See [Update to a new version](#update-to-a-new-version).
 - **Nothing happens when a shift tries to edit or run commands.** The shift is on Read only. Start it again with a higher access level.
 
 ## Contributing

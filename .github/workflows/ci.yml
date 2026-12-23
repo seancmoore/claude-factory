@@ -24,7 +24,8 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       # A per-test timeout turns any future hang into a named failure instead of a cancelled 10 minute job.
-      - run: npm test -- --test-timeout=120000
+      # Node 18 does not know the flag and would exit before running a single test.
+      - run: npm test ${{ matrix.node != 18 && '-- --test-timeout=120000' || '' }}
       - name: Server boots
         shell: bash
         run: |

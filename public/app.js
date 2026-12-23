@@ -1638,8 +1638,10 @@ function renderStatus() {
     if (cls === 'idle') pill.querySelector('b').textContent = `Building ${target + 1} is free`;
     if (!S.armedDemo) $('btnSend').textContent = `Start shift in building ${target + 1}`;
   }
-  const canResume = S.mode !== 'replay' && m && S.ended && !m.demo && m.sessionId;
+  // A real shift that is over can be carried on, also one opened from the Shift log (after a restart that is the only way back)
+  const canResume = m && !m.demo && m.sessionId && (S.mode === 'replay' ? !S.live.has(m.id) : S.ended);
   $('resumeRow').classList.toggle('hidden', !canResume);
+  if (S.resumeFor !== (m ? m.id : null)) { S.resumeFor = m ? m.id : null; $('optResume').checked = false; } // a tick never carries over to another shift
   if (canResume) $('resumeHint').textContent = `(${shortPath(m.cwd)})`;
   // An ended shift's Time runs from its start to its end, less the time it sat finished: a result's duration_ms covers one
   // turn only.
@@ -2090,17 +2092,18 @@ $('prompt').addEventListener('keydown', (e) => {
 
 function liveShiftOpen() { return S.mode === 'live' && S.meta && !S.ended && !S.meta.demo; }
 async function startShift(prompt, { forceNew } = {}) {
+  // read before the replay closes: closing it lets go of the shift on screen
+  const from = !forceNew && !$('resumeRow').classList.contains('hidden') && $('optResume').checked && S.meta?.sessionId ? S.meta : null;
   if (S.mode === 'replay') exitReplay(true);
   if (!forceNew && liveShiftOpen()) {
     await api(`/api/jobs/${S.viewing}/message`, { method: 'POST', body: JSON.stringify({ text: prompt }) });
     return;
   }
-  const resume = !forceNew && !$('resumeRow').classList.contains('hidden') && $('optResume').checked && S.meta?.sessionId;
   const w = +opt.workers.value;
   const body = {
     prompt, model: opt.model.value, mode: opt.mode.value, maxWorkers: w >= 33 ? 0 : w, delegate: opt.delegate.checked, profileId: opt.profile.value,
-    cwd: resume ? S.meta.cwd : realCwd(opt.cwd.value) || S.defaultCwd,
-    resumeSessionId: resume ? S.meta.sessionId : undefined,
+    cwd: from ? from.cwd : realCwd(opt.cwd.value) || S.defaultCwd,
+    resumeSessionId: from ? from.sessionId : undefined,
   };
   // The panels let go of the viewed shift so the new one's job.created can take them; a failed start gives them back.
   const was = forceNew ? { mode: S.mode, meta: S.meta, ended: S.ended } : null;

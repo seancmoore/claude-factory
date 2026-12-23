@@ -529,9 +529,11 @@ body.view-2d .empty { display: none; }
 @container welcome (max-height: 430px) { .wl-how { display: none; } }
 @container welcome (max-height: 300px) { .empty-try button[data-order^="find"] { display: none; } }
 /* tall columns: a larger Foreman and a looser rhythm instead of a dead band under the list */
-@container welcome (min-height: 520px) { .wl-hero { grid-template-columns: 120px minmax(0, 1fr); } .wl-stage canvas.av.hero-fm { width: 132px; height: 132px; } }
+@container welcome (min-height: 520px) { .wl-hero { grid-template-columns: 132px minmax(0, 1fr); } .wl-stage canvas.av.hero-fm { width: 128px; height: 128px; } }
 /* tall terminals (1920x1080): the hero and the steps take the spare height so no gap tops 40 px */
-@container welcome (min-height: 550px) { .wl-hero { max-height: 260px; grid-template-columns: 140px minmax(0, 1fr); } .wl-stage canvas.av.hero-fm { width: 156px; height: 156px; } .wl-how { gap: 20px; padding-top: 20px; } }
+@container welcome (min-height: 550px) { .wl-hero { max-height: 260px; grid-template-columns: 146px minmax(0, 1fr); } .wl-stage canvas.av.hero-fm { width: 142px; height: 142px; } .wl-how { gap: 20px; padding-top: 20px; } }
+/* very tall terminals (full screen on a 1440p monitor): the blocks stay together at the top, the spare height goes above the order box */
+@container welcome (min-height: 680px) { .wl-hero { flex: 0 0 236px; } .wl-how { gap: 24px; padding-top: 24px; margin-bottom: auto; } }
 
 .detail { position: absolute; inset: 0; background: var(--panel); display: flex; flex-direction: column; animation: slide .25s ease-out; z-index: 3; }
 @keyframes slide { from { transform: translateX(30px); opacity: 0; } to { transform: none; opacity: 1; } }
