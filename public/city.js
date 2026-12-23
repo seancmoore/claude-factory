@@ -137,6 +137,24 @@ const DOME = new THREE.SphereGeometry(1, 12, 6, 0, TAU, 0, Math.PI / 2), DOME8 =
 
 // Merge parts into one vertex-coloured geometry. Each part: [geometry, Matrix4, role, glow = 0]. A role is a PAL key
 // (repainted on a theme switch) or a literal '#hex'. glow > 0 makes the part self-lit (lamps, headlights).
+// a parked car, nose along +x, in the street's soft toy scale: a rounded lower body with sills and bumpers, a glasshouse
+// that leans in on every side under a painted roof, wheels with hubs in dark arches, lamps front and back
+function carGeometry() {
+  const cab = (x0, x1, w, xa, xb, w2, y0, y1) => { // a box leaning in from (x0..x1, w) at y0 to (xa..xb, w2) at y1
+    const g = new THREE.BoxGeometry(1, 1, 1), P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) { const up = P.getY(i) > 0, f = P.getX(i) > 0; P.setXYZ(i, up ? (f ? xb : xa) : f ? x1 : x0, up ? y1 : y0, Math.sign(P.getZ(i)) * (up ? w2 : w) / 2); }
+    g.computeVertexNormals();
+    return g;
+  };
+  const I = TM(0, 0, 0), out = [[rbox(0.62, 0.085, 0.27, 0.035, 2), TM(0, 0.115, 0), '#ffffff'], [rbox(0.56, 0.05, 0.25, 0.02, 1), TM(0, 0.065, 0), 'cabDark'],
+    [cab(-0.225, 0.15, 0.235, -0.165, 0.055, 0.19, 0.15, 0.235), I, 'cabDark'], [rbox(0.235, 0.022, 0.2, 0.01, 1), TM(-0.055, 0.24, 0), '#ffffff'],
+    [cab(-0.075, -0.045, 0.242, -0.068, -0.048, 0.198, 0.15, 0.236), I, '#ffffff'], [BOX, TM(0.312, 0.08, 0, 0.02, 0.028, 0.22), 'iron'], [BOX, TM(-0.312, 0.08, 0, 0.02, 0.028, 0.22), 'iron']];
+  for (const sz of [-1, 1]) {
+    for (const x of [0.185, -0.185]) out.push([CYL10, TM(x, 0.058, sz * 0.12, 0.058, 0.05, 0.058, 0, Math.PI / 2), 'tire'], [CYL6C, TM(x, 0.058, sz * 0.147, 0.03, 0.006, 0.03, 0, Math.PI / 2), 'van']);
+    out.push([BOX, TM(0.309, 0.122, sz * 0.092, 0.012, 0.03, 0.05), 'headlight'], [BOX, TM(-0.309, 0.125, sz * 0.1, 0.012, 0.03, 0.045), 'tail']);
+  }
+  return mergeParts(out);
+}
 function mergeParts(parts) {
   let n = 0;
   const gs = parts.map(([geo, m, role, glow = 0]) => { const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.applyMatrix4(m); n += g.attributes.position.count; return [g, role, glow]; });
@@ -1058,7 +1076,7 @@ export class City {
     // parked cars: stand-ins until the models arrive (useModels)
     const N = this.nearTown, R = this.ring, cr = mulberry(661);
     for (const [x, a, b] of this.median) for (const e of [-1, 1]) for (let z = a + 0.5; z < b - 0.4; z += 0.82) if (cr() < 0.42) N.cars.push([x + e * 1.2, z, Math.PI / 2 + (e > 0 ? 0 : Math.PI), (cr() * 5) | 0]);
-    const cg = mergeParts([[rbox(0.6, 0.13, 0.27, 0.05), TM(0, 0.095, 0), '#ffffff'], [BOX, TM(-0.04, 0.2, 0, 0.32, 0.1, 0.23), 'cabDark'], [BOX, TM(-0.04, 0.255, 0, 0.3, 0.02, 0.22), '#ffffff'], [CYL6C, TM(0.18, 0.05, 0, 0.055, 0.3, 0.055, 0, Math.PI / 2), 'tire'], [CYL6C, TM(-0.19, 0.05, 0, 0.055, 0.3, 0.055, 0, Math.PI / 2), 'tire']]);
+    const cg = carGeometry();
     this.painted.push(cg);
     const carRoles = N.cars.map((c) => (c[3] < 4 ? `carTint${c[3]}` : 'cab'));
     this.parked = this.instanceSet(cg, this.vcMat, N.cars.map(([x, z, ry]) => [x, -0.012, z, 1, 1, 1, ry]), carRoles.map((r) => this.roleColor(r)));
@@ -1245,7 +1263,7 @@ export class City {
     const Q = F.quay, depthAt = (x) => { let best = Q[0]; for (const q of Q) if (Math.abs(q[0] - x) < Math.abs(best[0] - x)) best = q; return F.zr - best[1]; };
     for (let i = 0; i + 2 < Q.length; i += 2) {
       const a = Q[i], b = Q[i + 2], da = F.zr - a[1], db = F.zr - b[1];
-      if (da < 0.5 || db < 0.5) continue;
+      if (da < 0.95 || db < 0.95) continue; // (no sliver of lawn where the wedge runs out)
       const strip = (o0, o1, n0, y, kind) => pen.poly([[a[0], y, F.zr - o0], [b[0], y, F.zr - o0], [b[0], y, Math.min(F.zr - o0, F.zr - (o1 ?? db - n0))], [a[0], y, Math.min(F.zr - o0, F.zr - (o1 ?? da - n0))]], GROUND[kind]);
       pen.poly([[a[0], -0.014, F.zr], [b[0], -0.014, F.zr], [b[0], 0.012, F.zr], [a[0], 0.012, F.zr]], { ...GROUND.kerb, ao: [0.6, 0.6, 1, 1] });
       strip(0, null, 0.0, 0.012, 'kerb'); if (da > 0.8 && db > 0.8) strip(0.09, null, 0.09, 0.028, 'grass');
@@ -1324,8 +1342,8 @@ export class City {
       pen.pop();
     }
     // the promenade on the near bank and a quay walk on the far bank
-    this.walk(parts, 0, near + 0.53, wide, 0.86, 0.2);
-    this.walk(parts, 0, far - 0.56, wide, 0.88, 0.2);
+    pad(this.pen, -wide / 2, near + 0.1, wide / 2, near + 0.96, 0.012, 'walk', { r: 0 });
+    pad(this.penFar, -wide / 2, far - 1.0, wide / 2, far - 0.12, 0.012, 'walk', { r: 0 });
     // dark railings on the copings (posts and two rails), gapped for the bridge
     for (const [rz, xa, xb] of [[near + 0.0, -58, 66], [far - 0.0, -58, 66]]) {
       for (const [a, b] of [[xa, bx - 0.8], [bx + 0.8, xb]]) {
@@ -1530,6 +1548,14 @@ export class City {
   // boats or the far quay, and the town further than LOD_R from that lot is a few pixels at the panel's top edge. Those
   // are hidden, and every instanced set of the town (houses, trees, lamps and their pools) is compacted to the
   // instances near the lot. setView('block'): everything. Idempotent; scene3d calls it (guarded) on every view change.
+  // The quality tier (scene3d.js setTier): Low keeps every colour and shape but skips the surfaces' second texture read
+  // (relief and gloss) and thins the far trees.
+  setTier(t) {
+    const lean = t === 'low';
+    if (lean === !!this.lean) return;
+    this.lean = lean; this.cullPose = null;
+    U.uRelief.value = lean ? 0 : 1;
+  }
   setView(mode, lotIndex = 0) {
     const floor = mode === 'floor';
     const lot = Math.max(0, Math.min(this.lots.length - 1, lotIndex | 0));
@@ -1579,7 +1605,8 @@ export class City {
     const C = this.centre, f = U.uHazeF.value, far = U.uFootD.value + CULL_PAD * 0.5;
     sp.radius = CULL_PAD;
     const keep = (x, z) => (Math.abs(x) < 34 && Math.abs(z - C.y) < 28) || (x * f.x + z * f.y < far && fr.intersectsSphere((sp.center.set(x, 0.6, z), sp)));
-    for (const m of [...this.trees, ...this.farTrees, ...this.bldSets, this.poles, this.parked]) if (m) { cullSet(m, keep); m.visible = m.count > 0; }
+    const thin = this.lean ? (x, z) => Math.abs((x * 7.13 + z * 3.71) % 1) < 0.55 && keep(x, z) : keep; // Low: about half the far trees
+    for (const m of [...this.trees, ...this.farTrees, ...this.bldSets, this.poles, this.parked]) if (m) { cullSet(m, this.farTrees.includes(m) ? thin : keep); m.visible = m.count > 0; }
   }
 
   // Polish round 7: the floor view's crisp night grade crushes the streets round the building to near-black navy (the

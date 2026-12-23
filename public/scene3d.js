@@ -1892,6 +1892,7 @@ export class Scene3D {
     // New York around the block: skyline, streets, truck roads, parks, cabs and the river (see city.js)
     const lots = LOTS.map((l) => ({ x0: l.x - LOT_HALF.x, x1: l.x + LOT_HALF.x, z0: l.z - LOT_HALF.z, z1: l.z + LOT_HALF.z, roadZ: l.z + Z(533) }));
     this.city = new City(this.scene, { lots, truckReach: TRUCK_REACH, streets: [{ x: (LOTS[0].x + LOTS[1].x) / 2 }], parks: PARKS }, { roadMat: this.tm('road') });
+    this.city.setTier?.(this.quality);
     // the ground runs out to the painted skyline
     this.ground.geometry.dispose();
     this.ground.geometry = new THREE.CircleGeometry(this.city.skyline.radius + 1, 64);
@@ -2299,6 +2300,7 @@ export class Scene3D {
   setTier(t) {
     const was = this.quality, cfg = TIERS[t];
     this.quality = t;
+    this.city?.setTier?.(t);
     if (this.sparks) this.sparks.keep = this.bits.keep = t === 'low' ? 0.5 : 1; // low quality: half the particles
     const shadows = !!cfg.shadow;
     if (shadows !== this.renderer.shadowMap.enabled) {

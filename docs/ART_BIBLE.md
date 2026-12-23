@@ -212,6 +212,30 @@ switched off by `prefers-reduced-motion`.
 - **Sound** matches the visuals and stays off by default: the spawn pop, the parcel whoosh with a landing tick, and
   a gentle major 6th arpeggio (C E G A over a low C) for shift complete.
 
+## 4d. The town outside (visual round 11)
+
+This section wins over 4a wherever they differ on what the town is made of.
+
+- **Miniature, not blocks.** Everything outside is a high-end model railway: real massing first (pitched roofs with
+  overhanging eaves, dormers, bays, porches, chimneys, stepped gables, shop fronts), then one baked surface on it.
+  A plain box with windows drawn on is never acceptable, at any distance.
+- **One surface material.** Walls, roofs, paving, lawns and shells sample the same 16-layer texture array
+  (`assets/town/color.webp`, `data.webp`). A new surface is a new layer, never a new material or a one-off texture.
+  Layers only carry variation: the material divides by each layer's mean, so a tint is the colour seen from afar.
+- **Scale.** Bricks, tiles and slabs are laid in metres and stay small. If a single stone reads from the block camera,
+  it is too big. On the ground the texture stays at about half strength, so the street never competes with the rooms.
+- **Colour.** Twelve house schemes (wall, roof, accent). Two neighbours never share one. Roofs are the loudest colour
+  outside, walls and paving are cream, stone and slate. At night colours lose a third of their saturation.
+- **Green.** Crowns are leaf cards on a soft volume with normals of the volume, so light wraps round a tree instead of
+  sparkling on it. Six species; autumn colour and blossom are accents, about one tree in eight.
+- **Ground.** Every surface is a raised pad with a kerb. Heights are fixed steps (road, paving, lawn, path) at least
+  1.4 cm apart; the block camera cannot separate less.
+- **Painted light.** What is painted over the ground is only light: contact shade, long shadows outside the sun's
+  shadow frame, mown stripes, and lamp pools at night. No colour of its own.
+- **Night.** Street lamps wash the lower walls and shop fronts spill on the pavement; windows vary in warmth and some
+  stay dark. The floor view's paving steps back behind the lit rooms.
+- **No shimmer.** Relief fades before its detail is smaller than a pixel; everything else is mipmapped.
+
 ## 5. Shape language
 
 - Proportions are chunky and toy-like: thick walls (cap visibly rounded), fat desk tops, short stubby lamp posts.
@@ -577,3 +601,6 @@ harder to read, and tests are green.
   crew. WS3: the far bank has four districts and fades by colour, never translucency; the vignette only darkens (12 %
   cap); the status beacon is a small bead, not a disc; hover is a warm neutral, never gold. The day canvas feather is
   8 px (24 px showed a milky cream rim).
+- 2026-12-23 visual round 11: section 4d, the town outside. Boxes with drawn windows, blob trees and flat fills were
+  replaced by fifteen kinds of buildings, leafy trees and textured, kerbed ground in one baked surface material.
+  Because everything outside the factories still read as blocky next to the rounded crew and furnished rooms.

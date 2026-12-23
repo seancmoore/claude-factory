@@ -388,6 +388,11 @@ function shellGeometry(d, variant) {
     add(CYL8, TM(0, top - 0.02, s * (hd + 0.13), 0.035, d.w + 0.2, 0.035, 0, 0, Math.PI / 2), 'capDk');
     add(CYL8, TM(s * (hw + 0.13), top - 0.02, 0, 0.035, d.d + 0.2, 0.035, 0, Math.PI / 2), 'capDk');
   }
+  // round 11: a course of corbels under the cornice, so the eaves throw a toothed shade along the wall
+  for (const s of [-1, 1]) {
+    for (let x = -hw + 0.3; x < hw - 0.2; x += 0.3) add(BOX, TM(x, top - 0.165, s * (hd + 0.035), 0.11, 0.1, 0.11), 'capDk');
+    for (let z = -hd + 0.3; z < hd - 0.2; z += 0.3) add(BOX, TM(s * (hw + 0.035), top - 0.165, z, 0.11, 0.1, 0.11), 'capDk');
+  }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     add(CYL8, TM(sx * (hw + 0.13), y0 + SHELL_H / 2, sz * (hd - 0.32), 0.03, SHELL_H, 0.03), 'frame');
     B(sx * hw, y0 + SHELL_H / 2, sz * hd, 0.3, SHELL_H + 0.01, 0.3, variant === 1 ? 'capDk' : wallDk, 0.07, { pat: wallPat === 1 ? 1 : 0 }); // corner piers
@@ -438,13 +443,16 @@ function shellGeometry(d, variant) {
     glassWall(side, pts, 0.012);
     wbox(side, a, (yb + yt + r) / 2, 0.02, 0.035, yt + r - yb, 0.03, 'mull', 0);
     for (const y of [yb + 0.27, yt]) wbox(side, a, y, 0.02, w, 0.03, 0.03, 'mull', 0);
-    part(side, a, yt, 0.012, ARCH, r + 0.035, r + 0.035, 0.32, 'cap');
+    part(side, a, yt, 0.012, ARCH, r + 0.035, r + 0.035, 0.62, 'cap');
+    for (const k of [-1, 1]) wbox(side, a + k * (r + 0.035), (yb + yt) / 2, 0.03, 0.07, yt - yb, 0.07, 'cap', 0); // stone jambs
     wbox(side, a, yt + r + 0.04, 0.03, 0.1, 0.1, 0.05, 'cap', 0); // keystone
     wbox(side, a, ySill, 0.04, w + 0.14, 0.05, 0.1, 'cap', 0);
   };
   const window1 = (side, a) => { // steel factory window: wide, 3 x 4 panes, cream surround
     const w = 0.82, yb = ySill + 0.04, yt = y0 + 1.52;
     wbox(side, a, (yb + yt) / 2, 0.01, w + 0.1, yt - yb + 0.1, 0.03, 'cap', 0.012);
+    wbox(side, a, yt + 0.09, 0.07, w + 0.22, 0.05, 0.16, 'cap', 0); // a hood over the head, on two brackets
+    for (const k of [-1, 1]) wbox(side, a + (k * (w + 0.06)) / 2, (yb + yt) / 2, 0.035, 0.06, yt - yb + 0.08, 0.07, 'cap', 0);
     glassWall(side, [[a - w / 2, yb], [a + w / 2, yb], [a + w / 2, yt], [a - w / 2, yt]], 0.03);
     for (const k of [-1, 1]) wbox(side, a + (k * w) / 6, (yb + yt) / 2, 0.037, 0.025, yt - yb, 0.02, 'mull', 0);
     for (let k = 1; k < 4; k++) wbox(side, a, yb + ((yt - yb) * k) / 4, 0.037, w, 0.025, 0.02, 'mull', 0);
@@ -456,7 +464,9 @@ function shellGeometry(d, variant) {
     wbox(side, a, (yb + yt) / 2, 0.02, 0.03, yt - yb, 0.03, 'mull', 0);
     wbox(side, a, yb + (yt - yb) * 0.55, 0.02, w, 0.03, 0.03, 'mull', 0);
     for (const k of [-1, 1]) wbox(side, a + (k * (w + 0.06)) / 2, (yb + yt) / 2, 0.02, 0.06, yt - yb + 0.06, 0.04, 'cap', 0);
-    wbox(side, a, yt + 0.03, 0.02, w + 0.12, 0.06, 0.04, 'cap', 0);
+    wbox(side, a, yt + 0.05, 0.05, w + 0.22, 0.07, 0.12, 'cap', 0);
+    wbox(side, a, ySill - 0.09, 0.07, w + 0.02, 0.12, 0.13, 'wood', 0); // a flower box under every window
+    for (const k of [-0.17, 0, 0.17]) part(side, a + k, ySill, 0.09, BALL_S, 0.1, 0.07, 0.065, k ? 'leaf' : 'bloom');
     wbox(side, a, ySill, 0.04, w + 0.14, 0.05, 0.1, 'cap', 0);
     // porthole: cream ring, dark louvred vent
     part(side, a, y0 + 1.55, 0.015, RING, 0.11, 0.11, 0.15, 'cap');
@@ -464,7 +474,11 @@ function shellGeometry(d, variant) {
     for (const k of [-1, 0, 1]) wbox(side, a, y0 + 1.55 + k * 0.045, 0.02, 0.15, 0.015, 0.02, 'mull', 0);
   };
   const windowFn = [window0, window1, window2][variant];
-  const pilaster = (side, a) => wbox(side, a, y0 + (SHELL_H + 0.3) / 2, 0.03, 0.17, SHELL_H - 0.3, 0.08, wallDk, 0, { pat: wallPat === 1 ? 1 : 0 });
+  const pilaster = (side, a) => { // a buttress: a stone foot, the shaft, a stone head under the corbels
+    wbox(side, a, y0 + (SHELL_H + 0.3) / 2, 0.05, 0.2, SHELL_H - 0.3, 0.13, wallDk, 0, { pat: wallPat === 1 ? 1 : 0 });
+    wbox(side, a, y0 + 0.43, 0.06, 0.26, 0.12, 0.17, 'cap', 0);
+    wbox(side, a, top - 0.25, 0.06, 0.26, 0.07, 0.17, 'cap', 0);
+  };
   for (const side of ['S', 'N', 'E', 'W']) {
     const L = WALLS[side].L, n = Math.floor((L - 0.9) / 1.2), half = variant === 1 ? 0.46 : 0.34;
     for (let k = 0; k < n; k++) {
