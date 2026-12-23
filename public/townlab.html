@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><title>Town lab</title><style>html,body{margin:0;height:100%;background:#223;overflow:hidden}canvas{display:block}</style>
+<!-- Developer page: one street corner of the town, close up and at the block camera's distance. ?t=night|day&d=metres&a=heading&e=pitch&x=&z=&fov= -->
+<script type="module">
+import * as THREE from './vendor/three.module.js';
+import { townMaterial, leafMaterial, townTextures, townTheme, U, LAYER } from './town-mat.js';
+import { Pen, KINDS, buildKind, TONE, SCHEMES } from './town-kit.js';
+import { treeKind, hedgeGeometry, TREES } from './town-green.js';
+const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? +q.get(k) : d), night = q.get('t') !== 'day';
+const R = new THREE.WebGLRenderer({ antialias: true }); R.setPixelRatio(num('dpr', 1.5)); R.setSize(innerWidth, innerHeight); document.body.append(R.domElement);
+R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = night ? THREE.AgXToneMapping : THREE.NeutralToneMapping; R.toneMappingExposure = num('exp', night ? 1.25 : 1);
+const S = new THREE.Scene(), cam = new THREE.PerspectiveCamera(num('fov', 34), innerWidth / innerHeight, 0.1, 260); S.background = new THREE.Color(night ? '#332b58' : '#cfe0ea');
+townTheme(night ? 'night' : 'day'); U.uFootD.value = 500; U.uHazeR.value.set(400, 500); U.uFogK.value = 0;
+const sun = new THREE.DirectionalLight(night ? '#a9b3ec' : '#fff1d6', night ? 1.1 : 2.7); sun.position.set(-19, 25.6, 12); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 1, far: 70 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; S.add(sun, sun.target);
+S.add(new THREE.HemisphereLight(night ? '#8f98da' : '#dcebff', night ? '#3a3040' : '#c9b79c', night ? 0.75 : 0.9));
+const px = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.needsUpdate = true; return t; };
+const gmat = townMaterial({ ground: { uGndMap: { value: px(128, 128, 128) }, uGndGlow: { value: px(0, 0, 0) }, uGndBox: { value: new THREE.Vector4(-50, -50, 0.01, 0.01) }, uGndGlowI: { value: 1 } } });
+const p = new Pen(), flat = (x0, z0, x1, z1, y, layer, tone) => p.poly([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], { layer, tone });
+flat(-14, -14, 14, 14, 0, LAYER.asphalt, [0.5, 0.5, 0.54]);
+for (const [x0, z0, x1, z1] of [[-12, -5.2, 2.2, -0.9], [3.6, -5.2, 12, -0.9], [-12, 0.7, 2.2, 5.6], [3.6, 0.7, 12, 5.6]]) { p.box((x0 + x1) / 2, 0, (z0 + z1) / 2, x1 - x0, 0.06, z1 - z0, { layer: LAYER.render, tone: TONE.stone, noTop: true }); flat(x0, z0, x1, z1, 0.06, LAYER.render, TONE.stone); flat(x0 + 0.09, z0 + 0.09, x1 - 0.09, z1 - 0.09, 0.065, LAYER.flags, [0.86, 0.82, 0.76]); flat(x0 + 0.7, z0 + 0.7, x1 - 0.7, z1 - 0.7, 0.08, LAYER.grass, [0.5, 0.68, 0.3]); }
+const g = new THREE.Mesh(p.geometry(), gmat); g.receiveShadow = true; S.add(g);
+const mat = townMaterial({ inst: true }), leaf = leafMaterial(), lod = num('lod', 0);
+const H = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b]; };
+const put = (geo, m, list, tree) => { const I = new THREE.InstancedMesh(geo, m, list.length), M = new THREE.Matrix4(), a0 = [], a1 = [], a2 = []; list.forEach((h, i) => { M.compose(new THREE.Vector3(h.x, h.y ?? 0.065, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.r || 0), new THREE.Vector3(1, 1, 1).multiplyScalar(h.s || 1)); I.setMatrixAt(i, M); if (tree) I.setColorAt(i, new THREE.Color(...(h.c || [1, 1, 1]))); else { a0.push(...H(h.wall), LAYER[h.wl || 'render']); a1.push(...H(h.roof), LAYER[h.rl || 'clay']); a2.push(...H(h.acc || '#3f6f78'), h.seed ?? (i * 0.377 + h.x * 0.13 + 9) % 1); } }); if (!tree) { geo.setAttribute('aI0', new THREE.InstancedBufferAttribute(new Float32Array(a0), 4)); geo.setAttribute('aI1', new THREE.InstancedBufferAttribute(new Float32Array(a1), 4)); geo.setAttribute('aI2', new THREE.InstancedBufferAttribute(new Float32Array(a2), 4)); } I.castShadow = I.receiveShadow = true; I.frustumCulled = false; S.add(I); };
+const PALW = SCHEMES;
+const names = Object.keys(KINDS), by = {}; let pi = 0;
+const house = (k, x, z, r, c = pi++) => { const w = PALW[c % PALW.length]; (by[k] ||= []).push({ x, z, r, wall: w[0], wl: w[1], roof: w[2], rl: w[3], acc: w[4] }); };
+if (q.get('set') === 'all') names.forEach((k, i) => house(k, -8.5 + (i % 5) * 4, -8 + Math.floor(i / 5) * 5, 0));
+else { let x = -10.6; for (const k of ['villa', 'gablefront', 'cottage', 'pair']) { house(k, x + KINDS[k].w / 2, -2.9, 0); x += KINDS[k].w + 0.55; } house('shop', 4.9, -2.3, 0); house('terrace', 6.55, -2.3, 0); house('gabled', 7.75, -2.3, 0); house('town', 9.0, -2.3, 0); house('terrace', 10.3, -2.3, 0); house('cafe', 5.4, 2.4, Math.PI * 0, 5); house('terrace', -10.4, 3, Math.PI); house('terrace', -9.2, 3, Math.PI); house('town', -7.9, 3, Math.PI); house('gabled', -6.6, 3, Math.PI); house('flats', -3.6, 3, 0); house('shop', 0.2, 3, 0, 2); }
+for (const k in by) put(buildKind(k, lod), mat, by[k]);
+const T = Object.keys(TREES), tl = {}; const tree = (k, x, z, s = 1) => (tl[k] ||= []).push({ x, z, s, r: x * 7, c: [0.9 + 0.2 * ((x * 3.3 + 50) % 1), 0.95, 0.9] });
+if (q.get('set') === 'all') T.forEach((k, i) => tree(k, -9 + i * 2.6, 9.5)); else [['oak', -8, -1.5], ['cherry', -5.3, -1.35], ['lime', -2.9, -1.4], ['fir', 1.4, -4], ['maple', -6.6, -4.4], ['plane', 4.0, 1.35], ['lime', 7.6, 1.3], ['oak', 9.6, 2.6, 1.2], ['bush', -9.4, -1.6], ['bush', -7, -1.55], ['bush', -4, -1.5], ['bush', -0.3, -1.5], ['fir', 11, 4.4], ['maple', 8, 4.6]].forEach((a) => tree(...a));
+for (const k in tl) put(treeKind(k, lod), leaf, tl[k], true);
+put(hedgeGeometry(), leaf, Array.from({ length: 11 }, (_, i) => ({ x: -10.8 + i * 0.95, z: -5.0 + 0.55 })), true);
+const d = num('d', 24), a = num('a', 0.35), e = num('e', 0.72), tx = num('x', 0), tz = num('z', 0);
+cam.position.set(tx + Math.sin(a) * Math.cos(e) * d, Math.sin(e) * d, tz + Math.cos(a) * Math.cos(e) * d); cam.lookAt(tx, 0.4, tz);
+await townTextures().ready; let n = 0; const loop = () => { R.render(S, cam); if (++n === 12) { window.__info = `${R.info.render.calls} calls ${R.info.render.triangles} tris`; document.title = 'ready'; } if (n < 40) setTimeout(loop, 60); }; loop();
+</script>

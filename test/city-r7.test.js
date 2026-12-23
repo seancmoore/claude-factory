@@ -52,6 +52,7 @@ function look(THREE, c, theta, { r = 89, phi = 0.873, aspect = 1.03, tx = 0.75, 
   return cam;
 }
 const spots = (m) => Array.from({ length: m.count }, (_, i) => [m.instanceMatrix.array[i * 16 + 12], m.instanceMatrix.array[i * 16 + 14]]);
+const spotsOf = (sets) => sets.flatMap(spots), townCount = (c) => c.bldSets.reduce((n, m) => n + m.count, 0);
 const HEADINGS = Array.from({ length: 16 }, (_, k) => (k / 16) * Math.PI * 2);
 
 test('every heading of an orbit looks at a town: no empty quarter in the frame', async () => {
@@ -60,7 +61,7 @@ test('every heading of an orbit looks at a town: no empty quarter in the frame',
   for (const aspect of [1.03, 1.3]) for (const th of HEADINGS) {
     const cam = look(THREE, c, th, { aspect });
     c.cullBlock();
-    const houses = [...spots(c.blocks), ...spots(c.nearBlocks), ...spots(c.farTrees)], v = new THREE.Vector3(), bins = new Map();
+    const houses = [...spotsOf(c.bldSets), ...spotsOf(c.farTrees)], v = new THREE.Vector3(), bins = new Map();
     for (const [x, z] of houses) { v.set(x, 0, z).project(cam); if (Math.abs(v.x) < 1 && Math.abs(v.y) < 1) { const k = Math.floor((v.x + 1) * 3); bins.set(k, (bins.get(k) || 0) + 1); } }
     // six columns across the panel, each with buildings or trees of the town in it
     for (let k = 0; k < 6; k++) assert.ok((bins.get(k) || 0) >= 5, `heading ${(th * 57.3).toFixed(0)}, aspect ${aspect}: column ${k} holds ${bins.get(k) || 0}`);
@@ -70,7 +71,7 @@ test('every heading of an orbit looks at a town: no empty quarter in the frame',
 test('the block cull drops nothing that is in the frame or in the shadow map', async () => {
   const { THREE, c } = await city();
   c.applyView(null);
-  const sets = ['blocks', 'nearBlocks', 'nearRoofs', 'farTrees', 'poles'], all = sets.map((k) => spots(c[k])), v = new THREE.Vector3();
+  const sets = [...c.bldSets, ...c.trees, ...c.farTrees, c.poles], all = sets.map(spots), v = new THREE.Vector3();
   let drawn = 0, total = 0;
   for (const th of HEADINGS) {
     const cam = look(THREE, c, th);
@@ -78,12 +79,12 @@ test('the block cull drops nothing that is in the frame or in the shadow map', a
     c.cullBlock();
     const far = c.uniforms.uFootD.value, f = c.uniforms.uHazeF.value;
     sets.forEach((k, i) => {
-      const kept = new Set(spots(c[k]).map((p) => p.join()));
+      const kept = new Set(spots(k).map((p) => p.join()));
       total += all[i].length; drawn += kept.size;
       for (const [x, z] of all[i]) {
         v.set(x, 0, z).project(cam);
         const seen = Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && x * f.x + z * f.y < far, shades = Math.abs(x) < 31 && Math.abs(z) < 25;
-        if (seen || shades) assert.ok(kept.has([x, z].join()), `${k} at ${x.toFixed(1)}, ${z.toFixed(1)} went missing at ${(th * 57.3).toFixed(0)} degrees`);
+        if (seen || shades) assert.ok(kept.has([x, z].join()), `${k.name || 'a lamp'} at ${x.toFixed(1)}, ${z.toFixed(1)} went missing at ${(th * 57.3).toFixed(0)} degrees`);
       }
     });
   }
@@ -93,12 +94,12 @@ test('the block cull drops nothing that is in the frame or in the shadow map', a
 test('a theme switch repaints the whole town, culled or not, and the ground ends in the horizon\'s own colour', async () => {
   const { THREE, c } = await city();
   c.applyView(null);
-  const n = c.nearBlocks.count;
+  const n = townCount(c);
   look(THREE, c, 0);
   c.cullBlock();
-  assert.ok(c.nearBlocks.count < n);
+  assert.ok(townCount(c) < n);
   c.setTheme('day');
-  assert.equal(c.nearBlocks.count, n, 'back in full, so colours land on their own instances');
+  assert.equal(townCount(c), n, 'back in full, so colours land on their own instances');
   const horizon = /day: \{[\s\S]*?sky: \[\['(#[0-9a-f]{6})', 0\]/.exec(fs.readFileSync(path.join(PUB, 'skyline.js'), 'utf8'))[1];
   assert.equal('#' + c.uniforms.uFootC.value.getHexString(), horizon);
   assert.equal(c.skyline.haze, c.uniforms.uFootC, 'the backdrop and the ground share one colour');
@@ -108,13 +109,14 @@ test('a theme switch repaints the whole town, culled or not, and the ground ends
 test('the floor view keeps its own, smaller cull', async () => {
   const { c, scene } = await city();
   c.setView('floor', 0);
-  assert.equal(c.blocks.visible, false);
-  assert.equal(c.farTrees.visible, false);
-  const count = c.nearBlocks.count;
+  assert.ok(c.farTrees.every((m) => !m.visible) && !c.farGround.visible, 'nothing of the far bank');
+  assert.ok(spotsOf(c.bldSets).every(([, z]) => z > c.river.far));
+  const count = townCount(c);
   c.update(0.016);
-  assert.equal(c.nearBlocks.count, count, 'the block cull does not run over it');
-  // what the town may cost there, in triangles, per building (before round 7: 46.2k, 41.2k, 46.7k)
-  for (const [lot, max] of [[0, 46300], [1, 41200], [2, 46800]]) {
+  assert.equal(townCount(c), count, 'the block cull does not run over it');
+  // what the town may cost there, in triangles, per building (before round 11: 46.2k, 41.2k, 46.7k; real houses
+  // and trees instead of boxes and blobs may add 80k and 15 draws)
+  for (const [lot, max] of [[0, 126000], [1, 121000], [2, 126000]]) {
     c.setView('floor', lot);
     let tris = 0;
     scene.traverseVisible((m) => {
@@ -125,5 +127,5 @@ test('the floor view keeps its own, smaller cull', async () => {
     assert.ok(tris <= max, `the town of floor view ${lot + 1}: ${Math.round(tris)} triangles`);
   }
   c.setView('block');
-  assert.equal(c.blocks.visible, true);
+  assert.ok(c.farTrees.every((m) => m.visible) && c.farGround.visible);
 });

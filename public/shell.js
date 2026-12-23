@@ -23,6 +23,7 @@
 // with screen size (fwidth), so they read close up and never shimmer from the block camera.
 
 import * as THREE from './vendor/three.module.js';
+import { U as TU, LAYER, LAYERS, LAYER_M, LAYER_MEAN, townTextures } from './town-mat.js';
 
 export const STATUS_COLORS = { free: '#5d6684', running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
 
@@ -152,6 +153,10 @@ const HALFDISC = new THREE.CircleGeometry(1, 14, 0, Math.PI);
 // units, vents, hatches, parapet studs, roof kit) are moved to the end of the buffer and userData.farCount is the
 // vertex count before them, so a far shell draws drawRange(0, farCount) and skips its clutter (Shell.setDetail).
 const SMALL_PART = 0.45;
+// Round 11: what each role is made of: a layer of the town's baked surfaces (town-mat.js: brick, boards, render, stone,
+// slate, tiles, planks, flags), laid in metres on every face; roles not listed stay plain paint.
+const SURF = [[/^wall(Dk)?0$/, 'brick'], [/^wall(Dk)?1$/, 'render'], [/^wall(Dk)?2$/, 'board'], [/^plinth/, 'stone'], [/^cap/, 'render'], [/^saw0$/, 'slate'], [/^saw1$/, 'clay'], [/^roof/, 'deck'], [/^(wood|woodDk|deck|signBack|signBatten)$/, 'planks'], [/^walk$/, 'flags'], [/^(leaf|leaf2)$/, 'grass'], [/^(slat|door)$/, 'seam']];
+const surfOf = (role) => { const r = SURF.find(([re]) => re.test(role)); return r ? LAYER[r[1]] : -1; };
 function mergeKit(list, aoFn, lidY = Infinity) {
   let n = 0;
   let gs = list.map((p) => { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); g.applyMatrix4(p.m); n += g.attributes.position.count; return [g, p]; });
@@ -166,14 +171,14 @@ function mergeKit(list, aoFn, lidY = Infinity) {
     gs = big.concat(small);
     farCount = big.reduce((k, e) => k + e[0].attributes.position.count, 0);
   }
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), glo = new Float32Array(n), pat = new Float32Array(n), ao = new Float32Array(n), lid = new Float32Array(n);
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), glo = new Float32Array(n), pat = new Float32Array(n), ao = new Float32Array(n), lid = new Float32Array(n), lay = new Float32Array(n).fill(-1);
   const ranges = [];
   let o = 0;
   for (const [g, p] of gs) {
     const c = g.attributes.position.count, pa = g.attributes.position.array;
     pos.set(pa, o * 3); nor.set(g.attributes.normal.array, o * 3);
     if (p.glow) glo.fill(p.glow, o, o + c);
-    if (p.pat) pat.fill(p.pat, o, o + c);
+    if (p.pat === 3) pat.fill(3, o, o + c); else lay.fill(surfOf(p.role), o, o + c);
     if (lidY < Infinity) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < c * 3; i += 3) { if (pa[i] < lo) lo = pa[i]; if (pa[i] > hi) hi = pa[i]; } if ((lo + hi) / 2 > lidY) lid.fill(1, o, o + c); }
     const ga = g.attributes.ao, fn = p.ao === false ? null : p.ao || aoFn;
     for (let i = 0; i < c; i++) ao[o + i] = ga ? ga.array[i] : fn ? fn(pa[i * 3], pa[i * 3 + 1], pa[i * 3 + 2]) : 1;
@@ -188,6 +193,7 @@ function mergeKit(list, aoFn, lidY = Infinity) {
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   out.setAttribute('aGlow', new THREE.BufferAttribute(glo, 1));
   out.setAttribute('aPat', new THREE.BufferAttribute(pat, 1));
+  out.setAttribute('aLay', new THREE.BufferAttribute(lay, 1));
   out.setAttribute('aLid', new THREE.BufferAttribute(lid, 1));
   out.userData.ranges = ranges;
   out.userData.ao = ao;
@@ -235,75 +241,57 @@ uniform float uCut; uniform float uWipe; varying float vLid; varying float vLidY
   }`);
 }
 function shellMat(mat, { glow = true, pattern = true, lid = null } = {}) {
+  if (pattern) townTextures();
   mat.customProgramCacheKey = () => `shell${+glow}${+pattern}${lid ? 'L' : ''}`;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U);
+    Object.assign(sh.uniforms, U, pattern ? { uTCol: TU.uTCol, uTDat: TU.uTDat, uRelief: TU.uRelief, uKeyC: TU.uKeyC, uKeyDir: TU.uKeyDir, uNight: TU.uNight, uStreetL: TU.uStreetL } : null);
     if (lid) lidPatch(sh, lid, true);
     let v = sh.vertexShader, f = sh.fragmentShader;
     v = v.replace('#include <common>', `#include <common>
 attribute float aGlow; varying float vGlow;
-${pattern ? 'attribute float aPat; varying float vPat; varying vec3 vSW; varying vec3 vSN;' : ''}`);
+${pattern ? 'attribute float aPat; attribute float aLay; varying float vPat; flat varying float vLay; varying vec3 vSW; varying vec3 vSN;' : ''}`);
     v = v.replace('#include <project_vertex>', `#include <project_vertex>
   vGlow = aGlow;
-  ${pattern ? 'vPat = aPat; vSW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz; vSN = mat3( modelMatrix ) * objectNormal;' : ''}`);
+  ${pattern ? 'vPat = aPat; vLay = aLay; vSW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz; vSN = mat3( modelMatrix ) * objectNormal;' : ''}`);
     f = f.replace('#include <common>', `#include <common>
 varying float vGlow; uniform float uGlowI;
-${pattern ? 'varying float vPat; varying vec3 vSW; varying vec3 vSN;' : ''}`);
+${pattern ? `precision highp sampler2DArray;
+varying float vPat; flat varying float vLay; varying vec3 vSW; varying vec3 vSN; uniform sampler2DArray uTCol; uniform sampler2DArray uTDat; uniform float uRelief; uniform vec3 uKeyC; uniform vec3 uKeyDir; uniform float uNight; uniform vec3 uStreetL;
+const float TS[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_M.map((m) => (1 / m).toFixed(4)).join(', ')} );
+const float TM[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_MEAN.map((m) => (1 / m).toFixed(4)).join(', ')} );` : ''}`);
     if (pattern) f = f.replace('#include <color_fragment>', `#include <color_fragment>
-  if ( vPat > 0.5 ) {
+  vec4 tD = vec4( 0.5, 0.5, 0.1, 1.0 ); vec2 tUv = vec2( 0.0 );
+  if ( vLay > -0.5 ) {
+    // the surface laid along the face: u level, v down the slope (tiles lap the right way on every roof)
     vec3 sn = normalize( vSN );
-    vec2 st = abs( sn.y ) > 0.75 ? vec2( 1.0, 0.0 ) : normalize( vec2( -sn.z, sn.x ) + 1e-5 );
-    float su = vPat > 2.5 ? vSW.x : dot( vSW.xz, st );
-    if ( vPat < 1.5 ) {
-      // brick: running bond, light mortar, a little tone per brick; gone once a course is under ~3 px
-      vec2 g = vec2( su / 0.16, ( vSW.y - 0.012 ) / 0.054 );
-      float row = floor( g.y );
-      g.x += 0.5 * mod( row, 2.0 );
-      vec2 fw = max( fwidth( g ), vec2( 1e-4 ) ), fr = fract( g );
-      float mx = 1.0 - smoothstep( 0.035, 0.035 + fw.x * 1.5, min( fr.x, 1.0 - fr.x ) );
-      float my = 1.0 - smoothstep( 0.08, 0.08 + fw.y * 1.5, min( fr.y, 1.0 - fr.y ) );
-      float fade = 1.0 - smoothstep( 0.12, 0.3, max( fw.x, fw.y ) );
-      float h = fract( sin( dot( floor( g ), vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
-      vec3 bc = diffuseColor.rgb * ( 0.9 + 0.2 * h );
-      bc = mix( bc, diffuseColor.rgb * 1.22 + 0.025, max( mx, my ) * 0.6 );
-      diffuseColor.rgb = mix( diffuseColor.rgb, bc, fade );
-    } else if ( vPat > 4.5 ) {
-      // polish round 2: roof gravel: fine grains (gone once under a few px) over soft large blotches that always read
-      vec2 gq = vSW.xz / 0.06, gfw = max( fwidth( gq ), vec2( 1e-4 ) );
-      float gfade = 1.0 - smoothstep( 0.35, 0.9, max( gfw.x, gfw.y ) );
-      float gn = fract( sin( dot( floor( gq ), vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
-      vec2 bq = vSW.xz / 1.4, bi = floor( bq ), bf = fract( bq ); bf = bf * bf * ( 3.0 - 2.0 * bf );
-      float h00 = fract( sin( dot( bi, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), h10 = fract( sin( dot( bi + vec2( 1.0, 0.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-      float h01 = fract( sin( dot( bi + vec2( 0.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), h11 = fract( sin( dot( bi + vec2( 1.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-      float blot = mix( mix( h00, h10, bf.x ), mix( h01, h11, bf.x ), bf.y );
-      diffuseColor.rgb *= ( 0.84 + 0.3 * blot ) * mix( 1.0, 0.84 + 0.32 * gn, gfade );
-    } else if ( vPat > 3.5 ) {
-      // polish round 3: warm tar paper. Rolls 0.9 m wide along x, each its own tone, lapped: a dark seam line with a
-      // lighter lap edge just above it (the next roll's edge, catching the light), end joints staggered per roll every
-      // 3.6 m, and soft large blotches (patched, weathered) that always read
-      float r = vSW.z / 0.9, fw = max( fwidth( r ), 1e-4 ), fr = fract( r );
-      float h = fract( sin( floor( r ) * 91.7 + 3.1 ) * 43758.5453 );
-      float seam = 1.0 - smoothstep( 0.02, 0.02 + fw * 1.5, min( fr, 1.0 - fr ) );
-      float lap = smoothstep( 0.03, 0.03 + fw * 1.5, fr ) * ( 1.0 - smoothstep( 0.075, 0.075 + fw * 1.5, fr ) );
-      float e = ( vSW.x + h * 3.6 ) / 3.6, efw = max( fwidth( e ), 1e-4 ), ef = fract( e );
-      float joint = 1.0 - smoothstep( 0.006, 0.006 + efw * 1.5, min( ef, 1.0 - ef ) );
-      float fade = 1.0 - smoothstep( 0.08, 0.26, fw );
-      vec2 bq = vSW.xz / 1.7, bi = floor( bq ), bf = fract( bq ); bf = bf * bf * ( 3.0 - 2.0 * bf );
-      float b00 = fract( sin( dot( bi, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), b10 = fract( sin( dot( bi + vec2( 1.0, 0.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-      float b01 = fract( sin( dot( bi + vec2( 0.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ), b11 = fract( sin( dot( bi + vec2( 1.0, 1.0 ), vec2( 12.9898, 78.233 ) ) ) * 43758.5453 );
-      float blot = mix( mix( b00, b10, bf.x ), mix( b01, b11, bf.x ), bf.y );
-      diffuseColor.rgb *= ( 0.93 + 0.12 * h ) * ( 0.9 + 0.18 * blot ) * mix( 1.0, 0.72, seam * fade ) * mix( 1.0, 1.16, lap * fade ) * mix( 1.0, 0.82, joint * fade * ( 1.0 - seam ) );
-    } else {
-      // painted siding (2) or corrugated metal (3): soft rounded ribs
-      float r = su / ( vPat > 2.5 ? 0.085 : 0.12 );
-      float fw = max( fwidth( r ), 1e-4 );
-      float s = 0.5 + 0.5 * cos( r * 6.2832 );
-      float fade = 1.0 - smoothstep( 0.12, 0.3, fw );
-      diffuseColor.rgb *= mix( 1.0, 0.86 + 0.22 * s, fade );
-    }
+    if ( abs( sn.y ) > 0.95 ) tUv = vSW.xz;
+    else { vec3 dn = normalize( sn * sn.y - vec3( 0.0, 1.0, 0.0 ) ), al = normalize( vec3( sn.z, 0.0, -sn.x ) ); tUv = vec2( dot( vSW, al ), dot( vSW, dn ) ); }
+    tUv *= TS[ int( vLay + 0.5 ) ];
+    diffuseColor.rgb *= mix( vec3( 1.0 ), texture( uTCol, vec3( tUv, vLay ) ).rgb * TM[ int( vLay + 0.5 ) ], 0.75 );
+    if ( uRelief > 0.0 ) tD = texture( uTDat, vec3( tUv, vLay ) );
+  } else if ( vPat > 2.5 ) {
+    // corrugated metal: soft rounded ribs along world x, gone once a rib is under a few pixels
+    float r = vSW.x / 0.085, fw = max( fwidth( r ), 1e-4 );
+    diffuseColor.rgb *= mix( 1.0, 0.86 + 0.22 * ( 0.5 + 0.5 * cos( r * 6.2832 ) ), 1.0 - smoothstep( 0.12, 0.3, fw ) );
+  }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  if ( uRelief > 0.0 && vLay > -0.5 ) {
+    vec2 dux = dFdx( tUv ), duy = dFdy( tUv );
+    float rk = uRelief * ( 1.0 - smoothstep( 0.02, 0.09, max( length( dux ), length( duy ) ) ) );
+    vec3 dpx = dFdx( vViewPosition ), dpy = dFdy( vViewPosition ), p1 = cross( dpy, normal ), p0 = cross( normal, dpx );
+    vec3 tT = p1 * dux.x + p0 * duy.x, tB = p1 * dux.y + p0 * duy.y;
+    float det = max( dot( tT, tT ), dot( tB, tB ) ), sc = det > 0.0 ? inversesqrt( det ) : 0.0;
+    vec2 nm = ( tD.xy * 2.0 - 1.0 ) * vec2( 1.0, -1.0 ) * rk;
+    normal = normalize( normal - ( tT * nm.x + tB * nm.y ) * sc );
   }`);
     if (glow) f = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += vColor.rgb * vGlow * uGlowI;`);
+  totalEmissiveRadiance += vColor.rgb * vGlow * uGlowI;${pattern ? `
+  {
+    // the street lamps wash the walls from the pavement up at night; slates and paint take a soft gloss from the key light
+    vec3 wn = normalize( vSN );
+    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vSW.y, 0.0 ) * 1.15 ) * ( 1.0 - abs( wn.y ) ) * 1.1 * step( vSW.y, 2.2 );
+    float nh = max( dot( inverseTransformDirection( normal, viewMatrix ), normalize( uKeyDir + normalize( cameraPosition - vSW ) ) ), 0.0 );
+    if ( vLay > -0.5 ) totalEmissiveRadiance += uKeyC * pow( nh, 22.0 ) * tD.b * 0.28;
+  }` : ''}`);
     sh.vertexShader = v; sh.fragmentShader = f;
   };
   return mat;
