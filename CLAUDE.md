@@ -1436,3 +1436,5 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
   the hidden particle pools (`userData.linkEarly`). `this.pmrem` is one PMREM generator for the studio light and every sky; `loadEnv()` starts its
   shader during the download and waits for an empty queue.
 - A shift that gets two limit notices in one pause is resumed once: `scheduleResume()` clears the replaced entry's timer (test/resume-once.test.js).
+- Quality switches go through `changeTier()`, never `setTier()` straight: Low <-> the others changes every material's shader, so the new set links while
+  the old tier keeps drawing (one frozen frame of 25 s before, 3.7 s after, night floor on the owner's laptop with three shifts running).

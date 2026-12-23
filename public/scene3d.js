@@ -2271,7 +2271,29 @@ export class Scene3D {
       this.autoState = { ema: 0, up: 0, down: 0, steppedUp: false, steppedDown: false, hold: AUTO.grace };
       q = integratedGPU(this.renderer) ? 'balanced' : 'high';
     } else this.auto = false;
-    this.setTier(TIERS[q] ? q : 'high');
+    this.changeTier(TIERS[q] ? q : 'high');
+  }
+  // Low <-> the others changes every material's shader (shadows, and the target they draw for). Built on the spot that was
+  // one frozen frame of up to 20 s on a busy laptop, just when Auto wanted to help (round 8). So the new set links in
+  // parallel while the old tier keeps drawing, and the switch comes when it is ready (LINK_MAX s at most).
+  changeTier(t, then) {
+    const n = (this.tierN = (this.tierN || 0) + 1), r = this.renderer, cfg = TIERS[t];
+    const go = () => { if (this.tierN !== n || this.disposed) return; this.tierN++; this.setTier(t); if (then) then(); };
+    if (!r.compileAsync || !!cfg.shadow === r.shadowMap.enabled) { go(); return; }
+    if (!this.linked) { go(); this.linkT0 = 0; return; } // still loading: the first frame waits for the new set instead
+    const was = r.shadowMap.enabled, prev = r.getRenderTarget(), rt = cfg.post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
+    let p;
+    try { r.shadowMap.enabled = !!cfg.shadow; r.setRenderTarget(rt); p = r.compileAsync(this.firstSeen(), this.camera, this.scene); } catch { /* built in the first frame instead */ } finally { r.shadowMap.enabled = was; r.setRenderTarget(prev); if (rt) rt.dispose(); }
+    Promise.race([Promise.resolve(p).catch(() => {}), new Promise((res) => setTimeout(res, LINK_MAX * 1000))]).then(go);
+  }
+  // What the next frames show, as a root for compileAsync: everything visible, and the particle pools hidden while empty.
+  firstSeen() {
+    const vis = new THREE.Object3D();
+    vis.traverse = vis.traverseVisible = (f) => {
+      this.scene.traverseVisible((o) => { if (!o.isLight) f(o); });
+      this.scene.traverse((o) => { if (o.userData.linkEarly && !o.visible) f(o); }); // hidden now, drawn within the first seconds
+    };
+    return vis;
   }
   // Draw tier t. Shadows only recompile the materials when they switch on or off (Low <-> the others).
   setTier(t) {
@@ -2349,9 +2371,8 @@ export class Scene3D {
   }
   autoStep(t) {
     const a = this.autoState;
-    a.up = a.down = 0; a.ema = 0; a.hold = AUTO.grace;
-    this.setTier(t);
-    this.opts.onQuality && this.opts.onQuality(t);
+    a.up = a.down = 0; a.ema = 0; a.hold = LINK_MAX + 5; // no second step while the new tier's shaders are being built
+    this.changeTier(t, () => { a.ema = 0; a.hold = AUTO.grace; this.opts.onQuality && this.opts.onQuality(t); });
   }
   // the shown floor has a shift with crew on it (dynamic resolution may trade sharpness for pace then)
   floorBusy() {
@@ -2820,13 +2841,8 @@ export class Scene3D {
       this.linkT0 = performance.now();
       if (!this.renderer.compileAsync) { this.linked = true; return false; }
       this.updateCamera(0); this.updateShells(0); this.updateView();
-      const vis = new THREE.Object3D();
-      vis.traverse = vis.traverseVisible = (f) => {
-        this.scene.traverseVisible((o) => { if (!o.isLight) f(o); });
-        this.scene.traverse((o) => { if (o.userData.linkEarly && !o.visible) f(o); }); // hidden now, drawn within the first seconds
-      };
-      const done = () => { this.linked = true; this.linkInfo = { ms: Math.round(performance.now() - this.linkT0), programs: this.renderer.info.programs.length }; };
-      Promise.all([this.compileFor(vis), this.post ? this.post.compileAsync() : null]).then(done, done);
+      const t0 = this.linkT0, done = () => { if (this.linkT0 !== t0) return; this.linked = true; this.linkInfo = { ms: Math.round(performance.now() - this.linkT0), programs: this.renderer.info.programs.length }; };
+      Promise.all([this.compileFor(this.firstSeen()), this.post ? this.post.compileAsync() : null]).then(done, done);
     }
     if (performance.now() - this.linkT0 > LINK_MAX * 1000) this.linked = true;
     return !this.linked;

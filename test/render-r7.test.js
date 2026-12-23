@@ -121,7 +121,7 @@ test('Engine Room glyphs are always a real character', () => {
 });
 
 test('the full-screen effect shaders link with the first frame, not inside it', () => {
-  assert.match(read('scene3d.js'), /Promise\.all\(\[this\.compileFor\(vis\), this\.post \? this\.post\.compileAsync\(\) : null\]\)/);
+  assert.match(read('scene3d.js'), /Promise\.all\(\[this\.compileFor\(this\.firstSeen\(\)\), this\.post \? this\.post\.compileAsync\(\) : null\]\)/);
   assert.match(read('fx.js'), /this\.points\.userData\.linkEarly = true;/);
   assert.match(read('scene3d.js'), /o\.userData\.linkEarly && !o\.visible/, 'the hidden particle pools too');
   assert.match(read('scene3d.js'), /r\.info\.programs\.every\(\(p\) => !p\.isReady \|\| p\.isReady\(\)\)/, 'the sky light waits for an empty build queue');
@@ -129,4 +129,26 @@ test('the full-screen effect shaders link with the first frame, not inside it', 
   for (const m of ['gtaoMaterial', 'pdMaterial', 'b.bright', 'b.down', 'b.up', 'this.tiltH', 'this.tiltV', 'this.grade']) assert.ok(body.includes(m), m);
   assert.match(body, /finally \{ r\.setRenderTarget\(prev\); \}/);
   assert.match(body, /geo\.deleteAttribute\('normal'\)/, 'the same program as the real passes, not a twin');
+});
+
+test('a quality switch that rebuilds every shader links them first; a newer choice wins', async () => {
+  const src = method('changeTier');
+  const make = (enabled, linked = true) => {
+    let free; const log = [];
+    const r = { shadowMap: { enabled }, getRenderTarget: () => null, setRenderTarget() {}, compileAsync() { log.push('link ' + r.shadowMap.enabled); return new Promise((f) => { free = f; }); } };
+    const o = new Function('TIERS', 'THREE', 'LINK_MAX', 'setTimeout', `return ({${src}});`)({ low: {}, balanced: { post: true, shadow: 1024 }, high: { post: true, shadow: 2048 } }, { WebGLRenderTarget: class { dispose() {} } }, 20, () => {});
+    return Object.assign(o, { renderer: r, linked, log, firstSeen: () => null, setTier(t) { log.push('set ' + t); r.shadowMap.enabled = t !== 'low'; }, free: () => free() });
+  };
+  const tick = () => new Promise((f) => setImmediate(f));
+  let s = make(true);
+  s.changeTier('low'); await tick();
+  assert.deepEqual(s.log, ['link false'], 'the old tier keeps drawing');
+  assert.equal(s.renderer.shadowMap.enabled, true);
+  s.free(); await tick();
+  assert.deepEqual(s.log, ['link false', 'set low']);
+  s = make(true); s.changeTier('high'); assert.deepEqual(s.log, ['set high'], 'same shaders: at once');
+  s = make(true, false); s.changeTier('low'); assert.deepEqual(s.log, ['set low'], 'nothing drawn yet: at once');
+  s = make(true, false); s.linkT0 = 5; s.changeTier('low'); assert.equal(s.linkT0, 0, 'and the first frame waits for the new shaders');
+  s = make(true); s.changeTier('low'); s.changeTier('balanced'); s.free(); await tick();
+  assert.deepEqual(s.log, ['link false', 'set balanced'], 'the earlier choice is dropped');
 });
