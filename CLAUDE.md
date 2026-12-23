@@ -1457,3 +1457,18 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
   wall, facing due south. Her head is straight: no greet turn any more (`deskTurn*`, `DESK_BUSY*`, `DESK_GLANCE_*` are gone), only `DESK_SWAY` and a chin
   lift (`DESK_CHIN`). Clock-in spots (246, 534) first, then (312, 552); a spot right by the north door (244, 494) forced walks in a heavy churn.
   Time clock at x 166 between the kiosk and the north door, snake plant in the south-east corner, Lobby break spot (150, 550).
+
+## Rooms by real use: the Test Lab (2026-12-23)
+- Counted over every recorded shift (17.7k tool calls): the Engine Room got 50 % of them (every shell command) and the Planning Room none at all.
+  `shellRoom(input)` in sim.js now reads the command: looking goes to the Archive, writing files (also a script typed in that saves one) to Assembly,
+  `curl` and `wget` to other machines to the Radio Room, tests, checks and scripts typed into the shell to the Test Lab; the Engine Room keeps builds,
+  servers, installs, git and programs run from a file. New split: Archive 38, Radio 27, Engine 13, Assembly 10.5, Test Lab 10.5 %.
+- It runs in the page (`stationOf()`, used by the sim and by `placeEvent()` in app.js), so old shifts replay with it and the server is untouched:
+  `server/normalize.js` still says `engine` for every shell command. `commandsOf()` splits a line and drops quotes, here-documents and comments.
+- The Test Lab is the old Planning Room: the key is still `planning` (recorded events, spots, tests). Todos and plans still go there.
+  The round table and five chairs (14 meshes) are gone; the lab bench is drawn by `buildClutter()` (decor.js) in the clutter batch, 0 extra draws.
+- Its boards show real results: `sim.marks` (true passed, false failed, newest `MARKS_MAX`), pinned by `pinResult()` when a tool at `planning` gets its
+  result; green and red are `MARK_COLOR`. `sim.stickies` is `marks.length`. No random notes any more.
+- Tests: `test/shell-room.test.js` (cases per room, very long commands, the boards), `test/dock.test.js`.
+- Memory, measured (High, 944 x 915): textures 165 MB, render targets 90 MB, all geometry 26 MB. A room is 1 to 2 MB, so rooms are not where memory
+  goes: the biggest textures are the two painted town grounds (city.js, 2560 px wide, about 39 MB with their light layers).

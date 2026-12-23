@@ -577,3 +577,6 @@ harder to read, and tests are green.
   crew. WS3: the far bank has four districts and fades by colour, never translucency; the vignette only darkens (12 %
   cap); the status beacon is a small bead, not a disc; hover is a warm neutral, never gold. The day canvas feather is
   8 px (24 px showed a milky cream rim).
+- 2026-12-23 rooms: the Planning Room is the Test Lab. Its silhouette is an island bench (cream cupboards, a sage top) with a rack of coloured flasks, two
+  laptops and a microscope, in place of the round table and chairs; the whiteboard, flip chart and cork boards stay, and the notes on the cork are
+  results, green or red. Because no real shift had ever used the Planning Room.
