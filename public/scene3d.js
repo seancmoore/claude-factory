@@ -110,7 +110,7 @@ const FLOOR_TILT = 0.34; // tilt-shift strength on the floor view outside the sl
 // and down one tier after AUTO.downAfter s under AUTO.downFps; it never steps up after a step down.
 export const TIERS = {
   high: { post: true, shadow: 2048, dpr: 1.5, aoDiv: 2, levels: 5, floorTilt: true, label: 'High' }, // polish round 2: 5 glow levels (the tighter night glow no longer needs the 1/64 halo; two passes less)
-  balanced: { post: true, shadow: 1024, dpr: 1, aoDiv: 4, levels: 5, floorTilt: false, label: 'Balanced' },
+  balanced: { blockScale: 1, post: true, shadow: 1024, dpr: 1, aoDiv: 4, levels: 5, floorTilt: false, label: 'Balanced' },
   low: { post: false, shadow: 0, dpr: 1, label: 'Low' },
 };
 const TIER_ORDER = ['low', 'balanced', 'high'];
@@ -2324,13 +2324,16 @@ export class Scene3D {
     if (this.post) {
       d.ema = d.ema ? d.ema + (dt * 1000 - d.ema) * 0.08 : dt * 1000;
       const moving = this.camMovingUser ?? this.camMoving;
+      // where a still camera rests: 100 %, except that Balanced draws the block view (the whole town, softened by the
+      // tilt-shift anyway) at RENDER_SCALES[blockScale]
+      const rest = this.blockView ? TIERS[this.quality].blockScale || 0 : 0;
       d.rest = moving ? 0 : (d.rest || 0) + dt;
       // polish round 1: a still camera is the frame people read, so it always draws at 100 % (back within
       // DYN.settle s of the camera coming to rest); only a moving camera trades sharpness for pace: 85 % after
       // DYN.downAfter s over DYN.slowMs, 72 % only after DYN.deepAfter s under 24 fps (DYN.deepMs)
-      if (!moving && d.rest >= DYN.settle && d.i > 0) {
-        d.i = 0; d.slow = d.deep = d.fast = 0; d.hold = 0.75; d.ema = 0; d.byMove = false;
-        this.renderScale = RENDER_SCALES[0];
+      if (!moving && d.rest >= DYN.settle && d.i !== rest) {
+        d.i = rest; d.slow = d.deep = d.fast = 0; d.hold = 0.75; d.ema = 0; d.byMove = false;
+        this.renderScale = RENDER_SCALES[rest];
         this.post.setScale(this.renderScale);
       } else if (d.hold > 0) d.hold -= dt;
       else {
@@ -2340,7 +2343,7 @@ export class Scene3D {
         let i = d.i;
         if (moving && i === 0 && d.slow >= DYN.downAfter) { i = 1; d.byMove = true; }
         else if (moving && i === 1 && d.deep >= DYN.deepAfter) { i = 2; d.byMove = true; }
-        else if (d.fast >= DYN.upAfter && i > 0) i--;
+        else if (d.fast >= DYN.upAfter && i > rest) i--;
         if (i !== d.i) {
           d.i = i; d.slow = d.fast = 0; d.hold = 0.75; d.ema = 0;
           this.renderScale = RENDER_SCALES[i];

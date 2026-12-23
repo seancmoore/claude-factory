@@ -229,13 +229,24 @@ function paint(theme, radius) {
     }
     g.globalAlpha = 1;
   };
+  // one house, hall or tower: a wall under a roof of its own (round 11 follow-up: flat tops read as a row of boxes)
   const block = (x, w, hm, color, hz2, chance, scale) => {
-    const top = rowAt(hm), hh = HROW - top;
-    sil((c) => roundTop(c, x, top, w, hh + 2, 6 * scale), color, hz2, top);
-    const r = rnd();
-    if (r < 0.22 && w > 40) { const t2 = top - hh * 0.1; sil((c) => roundTop(c, x + w * 0.22, t2, w * 0.56, hh * 0.1 + 3, 5 * scale), color, hz2, t2); }
-    else if (r < 0.3 && w > 26) { const tx = x + w * (0.25 + rnd() * 0.4), t2 = top - 12 * scale; sil((c) => { roundTop(c, tx, t2, 10 * scale, 8 * scale, 3 * scale); c.rect(tx + 1, top - 5 * scale, 1.5, 5 * scale); c.rect(tx + 7.5 * scale, top - 5 * scale, 1.5, 5 * scale); }, color, hz2, t2); }
-    else if (r < 0.36) { const t2 = top - 18 * scale; sil((c) => { c.beginPath(); c.rect(x + w * 0.5 - 1, t2, 2, 18 * scale); }, color, hz2, t2); }
+    const top = rowAt(hm), hh = HROW - top, r = rnd();
+    const rise = Math.min(hh * 0.45, w * (0.3 + rnd() * 0.22)); // how far a pitched roof climbs above the wall
+    const roof = (path, up) => sil(path, color, hz2, top - up);
+    const poly = (pts) => (c) => { c.beginPath(); pts.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py))); c.closePath(); };
+    const eave = 1.6 * scale, foot = top + 3;
+    sil((c) => roundTop(c, x, top, w, hh + 2, 3 * scale), color, hz2, top);
+    if (r < 0.34) roof(poly([[x - eave, foot], [x + w / 2, top - rise], [x + w + eave, foot]]), rise); // gable to the street
+    else if (r < 0.6) { const k = Math.min(w * 0.3, rise); roof(poly([[x - eave, foot], [x + k, top - rise * 0.7], [x + w - k, top - rise * 0.7], [x + w + eave, foot]]), rise); } // hipped
+    else if (r < 0.74) { const n = Math.max(2, Math.round(w / (15 * scale))), s = w / n; for (let i = 0; i < n; i++) roof(poly([[x + i * s, foot], [x + (i + 0.5) * s, top - s * 0.55], [x + (i + 1) * s, foot]]), s * 0.55); } // a terrace of gables
+    else if (r < 0.84) roof((c) => { c.beginPath(); c.ellipse(x + w / 2, foot, w / 2, rise * 0.7, 0, Math.PI, 0); c.closePath(); }, rise); // a vaulted hall
+    else if (r < 0.91) { // a church: a gable and a slim spire
+      roof(poly([[x - eave, foot], [x + w / 2, top - rise], [x + w + eave, foot]]), rise);
+      const tw = 9 * scale, tx = x + w * 0.22, up = hh * 0.35 + 8 * scale;
+      roof(poly([[tx - tw / 2, foot], [tx - tw / 2, top - up], [tx, top - up - 26 * scale], [tx + tw / 2, top - up], [tx + tw / 2, foot]]), up + 26 * scale);
+    } else roof((c) => roundTop(c, x + w * 0.2, top - hh * 0.12, w * 0.6, hh * 0.12 + 3, 5 * scale), hh * 0.12); // a flat roof, stepped in
+    if (r < 0.74 && w > 20 * scale) for (const f of rnd() < 0.5 ? [0.24] : [0.2, 0.78]) roof(poly([[x + w * f, foot], [x + w * f, top - rise * 0.75], [x + w * f + 4 * scale, top - rise * 0.75], [x + w * f + 4 * scale, foot]]), rise * 0.75); // chimneys
     windows(x, top, w, chance, scale, P.haze.win);
   };
   // heights in meters above the horizon at 60 m away: low and wide, a model town's distant edge, not a wall

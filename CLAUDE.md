@@ -1472,3 +1472,31 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
 - Tests: `test/shell-room.test.js` (cases per room, very long commands, the boards), `test/dock.test.js`.
 - Memory, measured (High, 944 x 915): textures 165 MB, render targets 90 MB, all geometry 26 MB. A room is 1 to 2 MB, so rooms are not where memory
   goes: the biggest textures are the two painted town grounds (city.js, 2560 px wide, about 39 MB with their light layers).
+
+## Visual round 11: the town outside (2026-12-23)
+Replaces the box town. Older notes about `blocks`, `nearBlocks`, `nearRoofs`, `landmarks`, `useFarHeroes`, `softPrism`, `patch(... windows ...)`,
+`paintFar/paintNear` and far.glb no longer apply.
+- `public/town-mat.js`: the shared haze uniforms `U`, `townTextures()` (two 16-layer texture arrays from `assets/town/color.webp` and `data.webp`,
+  256 px a layer, halved from 512 px masters by `scripts/town/half.py`, filled asynchronously) and `townMaterial({ ground })`, one program for all buildings and one for the ground. `LAYER` names the
+  layers, `LAYER_M` their size in metres, `LAYER_MEAN` their mean colour (the shader divides by it, so tints are final linear colours). If a layer is
+  baked again, its mean must be updated. `townTheme(mode)` sets night and day by uniforms only, never a recompile. `uRelief` 0 = no second read (Low).
+- `public/town-kit.js`: `Pen` (geometry pen with uv in metres, layer, tint role, baked shade, window id), `KINDS` (house kinds), `SCHEMES`,
+  `buildKind(name, lod)`. `public/town-green.js`: tree kinds. `public/town-build.js`: ground pads (`GROUND`, `pad`, `padPoly`, `ribbon`), `Homes`
+  (`front()` fills a street front, `add()` one house, `build()` makes the instanced sets) and `plant()`.
+- `public/townlab.html`: a street corner close up for judging the kit (`?t=day|night&d=<m>&a=&e=`).
+- `city.js`: sets are now `bldSets[]`, `trees[]`, `farTrees[]` (arrays), `poles`, `parked`, `groundMesh`, `farGround`. `buildGroundLight()` /
+  `paintGround()` paint only light and shade (2048 colour + 1024 glow canvas over 140 m), repainted per theme. Ground heights: road -0.014, paving
+  0.012, lawn 0.028, path 0.044, then 0.058 up; keep 1.4 cm between layers. A house added by hand must go through `this.homes`, so trees and shade
+  know about it.
+- `shell.js`: factories sample the same layers through `SURF` (colour role -> layer).
+- `City.setTier(t)` (called from scene3d.js): Low drops the relief and about half the far trees, Balanced a quarter of them. Ground, water and trees
+  carry a `renderOrder` so what they hide behind is drawn first (about 1 ms of GPU time in the block view).
+- Tests: `test/town-r11.test.js`, `test/city-r7.test.js`. The texture and leaf bakers live in the local cf-tools folder (`scripts/town/`).
+- Memory (block view, night): the layers are 256 px, the painted light is one channel (`RedFormat`) and its canvases shrink to 1 x 1 after upload; the
+  sky's and the layers' CPU copies are dropped too. After a lost graphics context `City.restoreContext()` (called from scene3d.js) brings all of it back:
+  anything new that frees its source must be added there. Material uniforms set in `onBeforeCompile` are invisible to a scene scan of `material.*`.
+- Low draws straight to the page's canvas, where alpha-to-coverage would let the page shine through leaves: `uHard` cuts them hard there.
+- Speed: `TIERS.balanced.blockScale` 1 makes a resting camera draw the block view at `RENDER_SCALES[1]` (85 %) on Balanced (`watchPerf()`); every other
+  still view stays at 100 %. At 2560 x 1440 the block view then costs about what it did before the rebuild.
+- Night: `block()` in skyline.js gives every painted house its own roof (gable, hip, terrace, vault, church, stepped); `uLitFrac` 0.38 and a street wash
+  of 0.6 on the walls keep the town quieter than the factories.

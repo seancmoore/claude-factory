@@ -29,7 +29,7 @@ export const U = {
   // baked relief is drawn (0 on Low: no second texture read), windows at night, street light on the lower walls, the
   // key light's direction (sun or moon) for the soft gloss, and the light and shade painted on the ground
   uTCol: { value: null }, uTDat: { value: null }, uAlb: { value: new THREE.Color(1, 1, 1) }, uRelief: { value: 1 }, uHard: { value: 0 },
-  uNight: { value: 1 }, uLitFrac: { value: 0.46 }, uStreetL: { value: new THREE.Color('#ffb870') }, uKeyDir: { value: new THREE.Vector3(-0.56, 0.75, 0.35).normalize() }, uKeyC: { value: new THREE.Color('#a9b3ec') }, uSkyC: { value: new THREE.Color('#8e9ad8') },
+  uNight: { value: 1 }, uLitFrac: { value: 0.38 }, uStreetL: { value: new THREE.Color('#ffb870') }, uKeyDir: { value: new THREE.Vector3(-0.56, 0.75, 0.35).normalize() }, uKeyC: { value: new THREE.Color('#a9b3ec') }, uSkyC: { value: new THREE.Color('#8e9ad8') },
 };
 
 export const LAYER = { render: 0, brick: 1, board: 2, stone: 3, clay: 4, slate: 5, seam: 6, deck: 7, asphalt: 8, flags: 9, setts: 10, grass: 11, path: 12, planks: 13, spr: 14, shop: 15 };
@@ -228,7 +228,7 @@ float twH( float x ) { return fract( sin( x * 127.1 ) * 43758.5453 ); }`)
     float nh = max( dot( wNv, normalize( uKeyDir + vD ) ), 0.0 );
     totalEmissiveRadiance += uKeyC * ( pow( nh, 22.0 ) * tGloss * 0.34 + pow( nh, 60.0 ) * tGlass * 0.6 ) * vAo;
     ${ground ? 'totalEmissiveRadiance += gGlow * ( diffuseColor.rgb * 5.0 + ( 0.02 + 0.13 * tGloss ) );' : `// street lamps wash the lower walls at night, warmest at the pavement
-    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 2.1 ) * ( 1.0 - 0.7 * abs( wNv.y ) ) * 0.95;`}
+    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 2.1 ) * ( 1.0 - 0.7 * abs( wNv.y ) ) * 0.6;`}
   }`)
       .replace('#include <fog_fragment>', hazeFrag(range));
   };
