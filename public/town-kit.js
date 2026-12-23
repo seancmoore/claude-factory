@@ -15,6 +15,8 @@ export const ROLE = { fixed: 0, wall: 1, roof: 2, accent: 3, trim: 4 };
 // fixed colours (day values: the material's uAlb dims them at night)
 export const TONE = { cream: [0.93, 0.89, 0.81], white: [0.98, 0.96, 0.92], stone: [0.66, 0.61, 0.53], stoneDk: [0.42, 0.39, 0.36], brick: [0.53, 0.28, 0.20], brickDk: [0.38, 0.21, 0.17], pot: [0.59, 0.31, 0.21], iron: [0.2, 0.2, 0.24], wood: [0.46, 0.28, 0.18], woodDk: [0.30, 0.18, 0.13], lead: [0.55, 0.58, 0.63], green: [0.42, 0.58, 0.3], greenDk: [0.27, 0.42, 0.24], deck: [0.62, 0.6, 0.58], glassR: [0.6, 0.72, 0.8], red: [0.85, 0.42, 0.4], yellow: [0.95, 0.8, 0.45], pink: [0.92, 0.62, 0.68], soil: [0.36, 0.27, 0.21], verdigris: [0.47, 0.68, 0.6], sand: [0.88, 0.76, 0.55], asphalt: [0.5, 0.5, 0.53] };
 
+function bytes(N) { const n = N.length / 3, a = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) a[i * 4 + k] = Math.round(N[i * 3 + k] * 127); return new THREE.BufferAttribute(a, 4, true); }
+function halves(V, size) { const n = V.length / size, a = new Uint16Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < size; k++) a[i * 4 + k] = THREE.DataUtils.toHalfFloat(V[i * size + k]); return new THREE.Float16BufferAttribute(a, 4); }
 export class Pen {
   constructor() { this.p = []; this.n = []; this.u = []; this.m = []; this.t = []; this.i = []; this.st = []; this.f = [1, 0, 0, 0, 0]; this.lod = 0; this.wid = 0; }
   // a frame: x' axis turned ry about y, then moved; nested frames compose
@@ -72,13 +74,14 @@ export class Pen {
     }
     return this;
   }
+  // 40 bytes a vertex, not 60: normals in bytes, layer / role / shade / window id and tint in half floats
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('normal', bytes(this.n));
     g.setAttribute('aUv', new THREE.Float32BufferAttribute(this.u, 2));
-    g.setAttribute('aMat', new THREE.Float32BufferAttribute(this.m, 4));
-    g.setAttribute('aTone', new THREE.Float32BufferAttribute(this.t, 3));
+    g.setAttribute('aMat', halves(this.m, 4));
+    g.setAttribute('aTone', halves(this.t, 3));
     g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.i, 1) : new THREE.Uint16BufferAttribute(this.i, 1));
     g.computeBoundingSphere();
     return g;

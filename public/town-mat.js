@@ -28,7 +28,7 @@ export const U = {
   // round 11, the surface material: the two texture arrays, the theme's multiplier on every albedo, how much of the
   // baked relief is drawn (0 on Low: no second texture read), windows at night, street light on the lower walls, the
   // key light's direction (sun or moon) for the soft gloss, and the light and shade painted on the ground
-  uTCol: { value: null }, uTDat: { value: null }, uAlb: { value: new THREE.Color(1, 1, 1) }, uRelief: { value: 1 },
+  uTCol: { value: null }, uTDat: { value: null }, uAlb: { value: new THREE.Color(1, 1, 1) }, uRelief: { value: 1 }, uHard: { value: 0 },
   uNight: { value: 1 }, uLitFrac: { value: 0.46 }, uStreetL: { value: new THREE.Color('#ffb870') }, uKeyDir: { value: new THREE.Vector3(-0.56, 0.75, 0.35).normalize() }, uKeyC: { value: new THREE.Color('#a9b3ec') }, uSkyC: { value: new THREE.Color('#8e9ad8') },
 };
 
@@ -42,7 +42,7 @@ export const LAYER_MEAN = [0.77, 0.647, 0.733, 0.628, 0.498, 0.627, 0.7, 0.642, 
 export const SPR = { sashA: [0, 0], sashB: [1, 0], sashC: [2, 0], shelf: [3, 0], tallA: [0, 1], tallB: [1, 1], arch: [2, 1], round: [3, 1], door: [0, 2], doorGlass: [1, 2], doorDouble: [2, 2], garage: [3, 2], clock: [0, 3], vent: [1, 3], shutter: [2, 3], lattice: [3, 3] };
 
 // ---------- the baked layers ----------
-const SIZE = 512;
+const SIZE = 256; // a texel is 3 to 15 mm of wall or street; the closest camera's pixel is about 8 mm (512 cost four times the memory)
 let townTex = null;
 export function townTextures() {
   if (townTex) return townTex;
@@ -64,6 +64,16 @@ export function townTextures() {
   U.uTCol.value = townTex.color; U.uTDat.value = townTex.data;
   townTex.ready = typeof Image === 'undefined' ? Promise.resolve(false) : Promise.all([fill(townTex.color, 'color'), fill(townTex.data, 'data')]).then(() => true, (e) => { console.warn('town: surface textures not loaded, plain colours instead', e && e.message); return false; });
   return townTex;
+}
+// After a lost graphics context: the CPU copies were let go, so fetch the pictures again (from the browser's cache).
+export function restoreTownTextures() {
+  if (!townTex) return;
+  for (const [t, name, px] of [[townTex.color, 'color', [215, 213, 208, 255]], [townTex.data, 'data', [128, 128, 40, 255]]]) {
+    const d = new Uint8Array(4 * LAYERS);
+    for (let i = 0; i < LAYERS; i++) d.set(px, i * 4);
+    t.onUpdate = null; t.dispose(); t.image = { data: d, width: 1, height: 1, depth: LAYERS }; t.needsUpdate = true;
+    fill(t, name).catch(() => {});
+  }
 }
 // One picture per array, its layers stacked top to bottom; read back a few layers at a time so no frame waits on it.
 async function fill(tex, name) {
@@ -190,10 +200,13 @@ float twH( float x ) { return fract( sin( x * 127.1 ) * 43758.5453 ); }`)
     diffuseColor.rgb *= 1.0 + 0.28 * on * ( 1.0 - tGlass );
   }
   ${ground ? `vec2 gUv = ( vHzW.xz - uGndBox.xy ) * uGndBox.zw;
-  vec4 gM = texture2D( uGndMap, gUv );
+  // one channel each, to keep 25 MB of video memory free: 0.5 is untouched ground, darker is shade (it leans blue), lighter is
+  // sun; the lamp pools hold only their strength, their amber is the constant (#ffc484, linear)
+  float gR = texture2D( uGndMap, gUv ).r;
+  vec3 gM = gR * mix( vec3( 1.0 ), vec3( 1.0, 1.03, 1.22 ), clamp( ( 0.5 - gR ) * 4.6, 0.0, 1.0 ) );
   float gIn = step( 0.0, gUv.x ) * step( gUv.x, 1.0 ) * step( 0.0, gUv.y ) * step( gUv.y, 1.0 );
-  diffuseColor.rgb *= mix( vec3( 1.0 ), gM.rgb * 2.0, gIn );
-  vec3 gGlow = texture2D( uGndGlow, gUv ).rgb * uGndGlowI * gIn;` : ''}`)
+  diffuseColor.rgb *= mix( vec3( 1.0 ), gM * 2.0, gIn );
+  vec3 gGlow = vec3( 1.0, 0.552, 0.231 ) * pow( texture2D( uGndGlow, gUv ).r, 2.2 ) * uGndGlowI * gIn;` : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( uRelief > 0.0 ) {
     float rk = ${ground ? '0.55 * ' : ''}uRelief * ( 1.0 - smoothstep( 0.02, 0.09, max( length( dFdx( vTUv ) ), length( dFdy( vTUv ) ) ) ) ); // far away the relief is under a pixel
@@ -254,7 +267,7 @@ export function leafMaterial({ range = 'R' } = {}) {
   #endif
   vLN = ln; }`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vHzW; varying vec3 vLN; uniform vec3 uAlb; uniform vec3 uKeyDir; uniform vec3 uKeyC; uniform float uNight; uniform vec3 uStreetL;
+varying vec3 vHzW; varying vec3 vLN; uniform float uHard; uniform vec3 uAlb; uniform vec3 uKeyDir; uniform vec3 uKeyC; uniform float uNight; uniform vec3 uStreetL;
 ${HAZE_PARS}`)
       .replace('#include <map_fragment>', `vec4 lfT = texture2D( map, vMapUv );
   vec2 lfD = vMapUv * 512.0; float lfL = max( 0.0, 0.5 * log2( max( dot( dFdx( lfD ), dFdx( lfD ) ), dot( dFdy( lfD ), dFdy( lfD ) ) ) ) );
@@ -270,7 +283,8 @@ ${HAZE_PARS}`)
     float thru = pow( max( 0.0, dot( vD, -normalize( uKeyDir - wn * 0.4 ) ) ), 2.0 );
     totalEmissiveRadiance += diffuseColor.rgb * uKeyC * ( wrap * 0.3 + thru * 0.35 * vec3( 1.1, 1.05, 0.5 ) );
     totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 1.7 ) * 0.26; }`)
-      .replace('#include <fog_fragment>', hazeFrag(range));
+      .replace('#include <fog_fragment>', `${hazeFrag(range)}
+  if ( uHard > 0.5 ) { if ( gl_FragColor.a < 0.5 ) discard; gl_FragColor.a = 1.0; }`); // straight onto the page's canvas (Low) a part-covered edge would let the page shine through
   };
   return mat;
 }

@@ -426,9 +426,11 @@ float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a 
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
     t.anisotropy = 4;
     t.needsUpdate = true;
+    t.onUpdate = () => { t.image.data = null; t.onUpdate = null; }; // 8 MB of RAM back once it is on the GPU
     this.textures[name] = t;
     return t;
   }
+  repaint() { for (const k of Object.keys(this.textures)) { this.textures[k].dispose(); delete this.textures[k]; } this.setTheme(this.theme); }
   setTheme(name) {
     if (!PALETTES[name]) name = 'night';
     this.theme = name;

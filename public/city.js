@@ -11,7 +11,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { Skyline } from './skyline.js';
-import { U, BACKDROP, HAZE_LAT, FOOT_GLSL, HAZE_PARS, HAZE_VERT, hazeFrag, LAYER, townTheme, townTextures } from './town-mat.js';
+import { U, BACKDROP, HAZE_LAT, FOOT_GLSL, HAZE_PARS, HAZE_VERT, hazeFrag, LAYER, townTheme, townTextures, restoreTownTextures } from './town-mat.js';
 import { Pen, KINDS } from './town-kit.js';
 import { Homes, GROUND, groundMaterial, pad, padPoly, outline, patchOn, ribbon, disc, geoPart, plant } from './town-build.js';
 
@@ -1096,9 +1096,14 @@ export class City {
     const S = 70, C = this.centre, mk = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
     this.lightBox = { x0: C.x - S, z0: C.y - S, w: 2 * S };
     this.lightCanvas = [mk(2048), mk(1024)];
-    const tex = (c, srgb) => { const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-    this.gndU.uGndMap.value = tex(this.lightCanvas[0], false);
-    this.gndU.uGndGlow.value = tex(this.lightCanvas[1], true);
+    const tex = (c) => {
+      const t = new THREE.CanvasTexture(c); t.flipY = false; t.anisotropy = 4; t.format = THREE.RedFormat; // light only: one byte a texel
+      t.userData.size = c.width;
+      t.onUpdate = () => { c.width = c.height = 1; }; // on the GPU now: the canvas's 20 MB go back until the next theme (paintGround)
+      return t;
+    };
+    this.gndU.uGndMap.value = tex(this.lightCanvas[0]);
+    this.gndU.uGndGlow.value = tex(this.lightCanvas[1]);
     this.gndU.uGndBox.value.set(C.x - S, C.y - S, 1 / (2 * S), 1 / (2 * S));
     this.groundMesh = new THREE.Mesh(this.pen.geometry(), this.groundMat);
     this.farGround = new THREE.Mesh(this.penFar.geometry(), this.groundMat);
@@ -1106,7 +1111,10 @@ export class City {
     for (const m of [this.groundMesh, this.farGround]) { m.receiveShadow = true; m.renderOrder = 2; this.group.add(m); }
     this.pen = this.penFar = null;
   }
+  // A lost and restored graphics context: what was let go after its upload is fetched or painted again (scene3d.js).
+  restoreContext() { restoreTownTextures(); this.paintGround(); this.skyline.repaint(); }
   paintGround() {
+    this.lightCanvas.forEach((c, i) => { c.width = c.height = i ? 1024 : 2048; });
     const { x0, z0, w } = this.lightBox, [cc, ec] = this.lightCanvas, g = cc.getContext('2d'), e = ec.getContext('2d'), night = THEME === 'night', rnd = mulberry(6060), C = this.centre, N = this.nearTown, F = this.far;
     for (const [c, cv] of [[g, cc], [e, ec]]) { const s = cv.width / w; c.setTransform(s, 0, 0, s, -x0 * s, -z0 * s); }
     g.globalAlpha = 1; g.fillStyle = '#808080'; g.fillRect(x0, z0, w, w);
@@ -1558,6 +1566,7 @@ export class City {
     if (share === (this.farShare || 1)) return;
     this.farShare = share; this.cullPose = null;
     U.uRelief.value = t === 'low' ? 0 : 1;
+    U.uHard.value = t === 'low' ? 1 : 0;
   }
   setView(mode, lotIndex = 0) {
     const floor = mode === 'floor';

@@ -171,12 +171,12 @@ function mergeKit(list, aoFn, lidY = Infinity) {
     gs = big.concat(small);
     farCount = big.reduce((k, e) => k + e[0].attributes.position.count, 0);
   }
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), glo = new Float32Array(n), pat = new Float32Array(n), ao = new Float32Array(n), lid = new Float32Array(n), lay = new Float32Array(n).fill(-1);
+  const pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), col = new Float32Array(n * 3), glo = new Float32Array(n), pat = new Float32Array(n), ao = new Float32Array(n), lid = new Float32Array(n), lay = new Float32Array(n).fill(-1);
   const ranges = [];
   let o = 0;
   for (const [g, p] of gs) {
     const c = g.attributes.position.count, pa = g.attributes.position.array;
-    pos.set(pa, o * 3); nor.set(g.attributes.normal.array, o * 3);
+    pos.set(pa, o * 3); const na = g.attributes.normal.array; for (let i = 0; i < c; i++) for (let k = 0; k < 3; k++) nor[(o + i) * 4 + k] = Math.round(na[i * 3 + k] * 127); // four bytes, not twelve
     if (p.glow) glo.fill(p.glow, o, o + c);
     if (p.pat === 3) pat.fill(3, o, o + c); else lay.fill(surfOf(p.role), o, o + c);
     if (lidY < Infinity) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < c * 3; i += 3) { if (pa[i] < lo) lo = pa[i]; if (pa[i] > hi) hi = pa[i]; } if ((lo + hi) / 2 > lidY) lid.fill(1, o, o + c); }
@@ -189,7 +189,7 @@ function mergeKit(list, aoFn, lidY = Infinity) {
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   out.setAttribute('aGlow', new THREE.BufferAttribute(glo, 1));
   out.setAttribute('aPat', new THREE.BufferAttribute(pat, 1));

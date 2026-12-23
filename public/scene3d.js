@@ -565,6 +565,7 @@ export class Scene3D {
       this.pmrem = new THREE.PMREMGenerator(this.renderer); // the old one's targets went with the context
       this.scene.environment = studioEnvironment(this.renderer, undefined, undefined, this.pmrem);
       if (old && old.dispose) old.dispose();
+      this.city?.restoreContext?.();
       this.shadowDirty = 3;
     });
   }
