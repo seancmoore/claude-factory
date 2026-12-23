@@ -1,10 +1,11 @@
 // A shift that hits the usage limit twice in one pause is resumed once (22 Dec 2026: the first notice's timer stayed
 // armed when the second replaced its entry, so two copies of one shift ran in the same folder).
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
-const SRC = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const SRC = fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8').replace(/\r\n/g, '\n');
 const fn = (name) => SRC.match(new RegExp(`\\nfunction ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}\\n`))[0];
 
 function rig() {
