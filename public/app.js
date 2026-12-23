@@ -1647,7 +1647,7 @@ function renderStatus() {
   if (canResume) {
     const on = $('optResume').checked;
     $('resumeHint').textContent = on ? `Same session, in ${shortPath(m.cwd)}` : 'The crew still knows everything from it';
-    if (on && !S.armedDemo && !open) $('btnSend').textContent = 'Continue shift';
+    if (on && !S.armedDemo && !open) $('btnSend').textContent = 'Continue';
   }
   // An ended shift's Time runs from its start to its end, less the time it sat finished: a result's duration_ms covers one
   // turn only.

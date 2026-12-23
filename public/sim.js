@@ -104,8 +104,8 @@ export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually dra
 // The Secretary (the front desk), the built-in prompt translator: always behind the reception desk in the Lobby (like the Foreman in his
 // office). She stands in the north-east corner with her back to the north wall and faces straight south, the floor's open side, so
 // her face reads from the floor camera without turning her head (23 Dec 2026, the owner's call; before: the south-east corner facing the
-// street door with her head turned). The counter is in front of her. Every hire clocks in there (POOLS.pickup: one place in front of
-// the counter, one south-west of it); the kiosk is only where the Foreman's hiring ticket arrives. The time clock stands by the
+// street door with her head turned). The counter is in front of her. Every hire clocks in there (POOLS.pickup: one place south-west
+// of the counter, one in front of it); the kiosk is only where the Foreman's hiring ticket arrives. The time clock stands by the
 // kiosk, the snake plant in the south-east corner, the Lobby break spot by the bench.
 // The desk is the 'front desk' row in PROPS; her own footprint is a stand spot (kind 'frontdesk'), and the
 // planner gives her CLEAR like everybody else (blockers, timelines, solids).
@@ -152,9 +152,10 @@ export const CARD_HOLD = 1.5;
 // Short-stay standing spots that are not stations: the clock-in places at the Secretary's counter and the inbox drop-off.
 // Spots are [x, y, faceX, faceY]. A full pool means waiting (outside the street door to clock in, at the desk for the inbox).
 export const POOLS = {
-  // clocking in is at the Secretary's counter: one place in front of it facing her (88 px from her), the next south-west of her (91 px).
+  // clocking in is at the Secretary's counter: first the place south-west of her (96 px from her), so nobody hides
+  // her face from the floor camera, then the one in front of her (88 px).
   // Neither may be nearer the north door: right beside it (244, 494) five walks in a heavy churn had to be forced
-  pickup: { room: 'lobby', spots: [[312, 552, 312, 464], [250, 534, 250, 464]] },
+  pickup: { room: 'lobby', spots: [[246, 534, 246, 464], [312, 552, 312, 464]] },
   // the report is held up for the camera while waiting to hand it in (the arc flies back to the tray)
   inbox: { room: 'office', spots: [[951, 292, 951, 392], [847, 292, 847, 392], [785, 292, 785, 392], [723, 292, 723, 392]] },
 };
