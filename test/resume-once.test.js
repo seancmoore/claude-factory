@@ -23,7 +23,8 @@ function rig() {
     const RESUME_MIN_MS = 1000, RESUME_MAX_TRIES = 6, RESUME_MAX_FAILS = 3, RESUME_RETRY_MS = 1000;
     const saveSchedule = () => {}, pushJobs = () => {}, emit = () => {}, broadcast = () => {}, parseReset = () => null;
     const fireSchedule = (e) => { onFire(e); dropEntry(e); };
-    ${fn('scheduleResume')} ${fn('armSchedule')} ${fn('dropEntry')} ${fn('cancelSchedule')}
+    const fireWhenOnline = (e) => fireSchedule(e);
+    ${fn('scheduleResume')} ${fn('entryFor')} ${fn('plan')} ${fn('armSchedule')} ${fn('dropEntry')} ${fn('cancelSchedule')}
     return { scheduleResume, cancelSchedule, entries: () => schedule, timers: scheduleTimers };`)(...Object.values(env));
   const run = (ms) => { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.f(); } };
   return { api, fired, run };

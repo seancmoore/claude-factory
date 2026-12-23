@@ -66,6 +66,7 @@
           <button type="button" class="soft" id="btnDemo2"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo shift</button>
           <button type="button" class="ghost" id="btnFocusPrompt"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg>Write an order</button>
         </div>
+        <button type="button" class="wl-cont hidden" id="wlContinue"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-replay"/></svg><span class="rs-t"><b>Pick up where you left off</b><span id="wlContinueTitle"></span></span><span class="rs-btn" aria-hidden="true">Continue</span></button>
         <div class="empty-try" id="emptyTry" title="Fills the order box. Demo plays it with no tokens.">
           <span>Try</span><button type="button" data-order="rush hour">rush hour</button><button type="button" data-order="find me a winter jacket under $150">find me a winter jacket under $150</button><button type="button" data-order="review my latest commit">review my latest commit</button>
         </div>
@@ -87,7 +88,11 @@
         <!-- shift complete: rises from the composer over the end of the log (app.js shiftToast) -->
         <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
         <div class="resume hidden" id="resumeRow">
-          <label><input type="checkbox" id="optResume"> Continue this session <span class="muted" id="resumeHint"></span></label>
+          <!-- the whole card is the button; the checkbox holds the choice -->
+          <label class="rs-card"><input type="checkbox" id="optResume" aria-label="Continue this shift">
+            <svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-replay"/></svg>
+            <span class="rs-t"><b class="rs-off">Carry on with this shift?</b><b class="rs-on">Continuing this shift</b><span id="resumeHint"></span></span>
+            <span class="rs-btn rs-off" aria-hidden="true">Continue</span><span class="rs-btn rs-on" aria-hidden="true">Cancel</span></label>
         </div>
         <div class="live-hint hidden" id="liveHint"></div>
         <textarea id="prompt" rows="3" placeholder="Give the Foreman an order… (Enter to send, Shift+Enter for a new line)"></textarea>

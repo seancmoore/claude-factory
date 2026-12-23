@@ -13,17 +13,36 @@ function fnSource(name) {
   return app.slice(at, end + 2);
 }
 
-test('Continue this session is offered for ended real shifts only, live or from the Shift log', () => {
+const plain = (name) => { const at = app.indexOf(`\nfunction ${name}(`); assert.ok(at >= 0, name); return app.slice(at, app.indexOf('\n}\n', at) + 2); };
+
+test('Continue is offered for ended real shifts only, live or from the Shift log', () => {
   const line = app.match(/const canResume = (.+);\n/)[1];
-  const can = new Function('S', 'm', `return !!(${line});`);
-  const live = new Set(['b']);
+  const can = new Function('S', 'm', `${plain('canContinue')}; return !!(${line});`);
+  const live = new Set(['b']), jobs = [{ id: 'b', sessionId: 's2' }];
   const real = { id: 'a', sessionId: 's1' };
-  assert.equal(can({ mode: 'replay', ended: false, live }, real), true, 'opened from the Shift log');
-  assert.equal(can({ mode: 'live', ended: true, live }, real), true);
-  assert.equal(can({ mode: 'live', ended: false, live }, real), false, 'still running');
-  assert.equal(can({ mode: 'replay', live }, { id: 'b', sessionId: 's2' }), false, 'its session is in use');
-  assert.equal(can({ mode: 'replay', live }, { id: 'c', sessionId: 's3', demo: true }), false);
-  assert.equal(can({ mode: 'replay', live }, { id: 'd' }), false, 'no session to go back to');
+  assert.equal(can({ mode: 'replay', ended: false, live, jobs }, real), true, 'opened from the Shift log');
+  assert.equal(can({ mode: 'live', ended: true, live, jobs }, real), true);
+  assert.equal(can({ mode: 'live', ended: false, live, jobs }, real), false, 'still running');
+  assert.equal(can({ mode: 'replay', live, jobs }, { id: 'b', sessionId: 's2' }), false, 'its session is in use');
+  assert.equal(can({ mode: 'replay', live, jobs }, { id: 'e', sessionId: 's2' }), false, 'a newer shift is at work in the same session');
+  assert.equal(can({ mode: 'replay', live, jobs }, { id: 'c', sessionId: 's3', demo: true }), false);
+  assert.equal(can({ mode: 'replay', live, jobs }, { id: 'd' }), false, 'no session to go back to');
+});
+
+test('Continue is a labelled button in the Shift log, in the composer and on the start screen', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+  assert.match(app, /canContinue\(j\) \? `<button class="cont" data-a="continue"[^`]*Continue<\/button>`/);
+  assert.match(html, /id="optResume"[\s\S]{0,500}>Continue<\/span>/);
+  assert.match(html, /id="wlContinue"[\s\S]{0,400}>Continue<\/span>/);
+});
+
+test('Continue readies an order, never writes over one, and takes its own back', () => {
+  const p = { value: '', focus() {}, select() {} }, box = { checked: false };
+  const order = app.match(/const CONTINUE_ORDER = '(.+)';/)[1];
+  const set = new Function('$', 'CONTINUE_ORDER', `${plain('setContinue')}; return setContinue;`)((id) => (id === 'prompt' ? p : box), order);
+  set(true); assert.equal(p.value, order); assert.equal(box.checked, true);
+  set(false); assert.equal(p.value, '');
+  p.value = 'mine'; set(true); assert.equal(p.value, 'mine'); set(false); assert.equal(p.value, 'mine');
 });
 
 test('continuing from a replay sends the old session and folder, although the replay closes first', async () => {

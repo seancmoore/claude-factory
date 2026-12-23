@@ -681,50 +681,12 @@ function phonePose(A, k, u, face) {
 // d: sim.frontDesk ({ work, typingUntil, bubble, call }); t is sim time. She types while she works as a secretary
 // subagent (or just had a tool), otherwise idles behind the counter: breathing, weight shifts, look-arounds and blinks
 // from her own clock (never Math.random), and a friendly smile now and then.
-// Polish round 5 (WS1): greet the floor. Idle (no call, no typing, no hire walking in from the street), her chest
-// turns up to DESK_TURN_CHEST and her head up to DESK_TURN_HEAD more toward the open side (OPEN_HEADING, the same
-// fixed direction the crew turns to; nothing reads the camera), eased over about DESK_TURN_EASE s. Every
-// DESK_GLANCE_PER s of her own clock she glances back at the street door for DESK_GLANCE_HOLD s. Display only: her
-// root, FRONT_DESK and the yaw scene3d passes are untouched; the turn is layered on the pose.
-export const DESK_TURN_CHEST = 0.6, DESK_TURN_HEAD = 1.0, DESK_TURN_EASE = 0.4, DESK_GLANCE_PER = 9, DESK_GLANCE_HOLD = 1.3;
-// during a glance the head keeps this share of its turn (the chest all of it), so even then a cheek and an eye show
-export const DESK_GLANCE_HEAD = 0.35;
-// polish round 6: on a call, typing or with a hire walking in she keeps this share of the turn [chest, head]: hands and
-// shoulders to the counter, face three-quarter to the floor (she was a blue back of a head for all of a rush hour)
-export const DESK_BUSY = 0.8, DESK_BUSY_TURN = [0.6, 0.95];
-// Is a hire on the way in from the street (a task card not handed over yet, or just handed)? sim.frontDesk.cards.
-function hireComing(d, t) {
-  const cards = d.cards;
-  if (!cards) return false;
-  for (let i = 0; i < cards.length; i++) if (t <= cards[i].at + 0.6) return true;
-  return false;
-}
-// The wanted greet turn at sim time t: DESK_BUSY (a call, typing, a hire on the way in), 1 turned to the
-// floor, 0.5 a glance back toward the door (mostly the head: the chest stays turned and the head keeps
-// DESK_GLANCE_HEAD of its turn, so even then she shows a cheek and an eye).
-// Pure: exported for tests.
-export function deskTurnWant(A, d, t, phone = 0) {
-  if (phone > 0 || d.call && t >= d.call.at - 0.2 && t <= d.call.at + d.call.dur) return DESK_BUSY;
-  if (d.work != null || t < (d.typingUntil || 0)) return DESK_BUSY;
-  if (hireComing(d, t)) return DESK_BUSY;
-  const c = fract((t * A.rate + A.off) / DESK_GLANCE_PER + A.seed * 0.53);
-  return c < DESK_GLANCE_HOLD / DESK_GLANCE_PER ? 0.5 : 1;
-}
-// [chest, head] yaw in radians, signed, for her desk heading h (the root's yaw) at full turn.
-const DESK_OUT = [0, 0];
-export function deskTurn(h) {
-  let dd = OPEN_HEADING - h;
-  while (dd > Math.PI) dd -= TAU;
-  while (dd < -Math.PI) dd += TAU;
-  const s = Math.sign(dd) || 1, a = Math.abs(dd);
-  const chest = Math.min(DESK_TURN_CHEST, a * 0.4);
-  DESK_OUT[0] = s * chest;
-  DESK_OUT[1] = s * Math.min(DESK_TURN_HEAD, Math.max(0, a - chest - 0.2));
-  return DESK_OUT;
-}
-// How far (rad) the Secretary's chin comes up while she is turned to the floor: the camera looks down on her desk, and at
-// 0.08 her eyes sat at the very bottom of her head (polish round 7).
-const DESK_CHIN = 0.22;
+// Her head faces straight ahead (23 Dec 2026, the owner's call): the desk faces the floor's open side (sim.js FRONT_DESK), so
+// neither chest nor head is turned toward the camera any more. Only small life is left: DESK_SWAY of the idle look-around, a
+// little sway while typing, and the body leaning toward a worker as she hands over a task card.
+export const DESK_SWAY = 0.2;
+// How far (rad) her chin is up: the camera looks down on her desk, and level her eyes sit at the very bottom of her head.
+const DESK_CHIN = 0.16;
 export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0) {
   dt = clamp(dt, 0, 0.05);
   A._dt = dt;
@@ -732,40 +694,21 @@ export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0
   const u = t * A.rate + A.off;
   let face = 'neutral';
   const busy = d.work != null || t < (d.typingUntil || 0);
-  // the greet turn (critically damped toward 0 or 1, about DESK_TURN_EASE s either way); the lab (A.lab) never turns
-  // two springs: the chest (A.greet) turns for a glance too, the head (A.greetH) only when fully turned
-  const want = A.lab ? 0 : deskTurnWant(A, d, t, phone), on = want === DESK_BUSY,
-    wantC = on ? DESK_BUSY_TURN[0] : want > 0 ? 1 : 0, wantH = on ? DESK_BUSY_TURN[1] : want >= 1 ? 1 : want > 0 ? DESK_GLANCE_HEAD : 0;
-  if (A.greet == null) { A.greet = wantC; A.greetV = 0; A.greetH = wantH; A.greetHV = 0; }
-  const wk = 9 / DESK_TURN_EASE;
-  spring(A, 'greet', wantC, wk * wk / 4, wk, dt);
-  spring(A, 'greetH', wantH, wk * wk / 4, wk, dt);
-  if (A.greet < 0.001 && wantC === 0) { A.greet = 0; A.greetV = 0; }
-  if (A.greetH < 0.001 && wantH === 0) { A.greetH = 0; A.greetHV = 0; }
-  const g = clamp(A.greet, 0, 1.05);
   if (busy) {
     // quick typing on the counter, alternating taps, eyes on the work
     const tL = Math.pow(Math.max(0, Math.sin(u * TAU * 4)), 2), tR = Math.pow(Math.max(0, Math.sin(u * TAU * 4 + Math.PI)), 2);
     limbs(A, 0.55 + tL * 0.08, -1.15 + tL * 0.22, 0.55 + tR * 0.08, -1.15 + tR * 0.22);
     Q.headX = 0.14 + Math.sin(u * TAU * 0.8) * 0.03; Q.pitch = 0.05;
-    Q.headY = Math.sin(u * 0.5) * 0.12;
+    Q.headY = Math.sin(u * 0.5) * 0.05;
     face = 'focus';
   } else {
-    // hands resting on the counter, a slow look round the lobby, a smile every so often
+    // hands resting on the counter, breathing, a smile every so often
     limbs(A, 0.5, -0.85, 0.5, -0.85);
     idle(A, t, true);
-    // the smile (closed-eye arcs) only while she looks at the door, so turned to the floor her eyes read
-    if (fract(u / 11 + A.seed) < 0.22 && A.greetH < 0.75) face = 'happy';
+    Q.headY *= DESK_SWAY;
+    if (fract(u / 11 + A.seed) < 0.12) face = 'happy';
   }
-  if (g > 0) {
-    // turned to the floor: the look-around shrinks to a gentle sway, the chin lifts so the face and tiara read
-    const [tc, th] = deskTurn(P.root ? P.root.rotation.y : -Math.PI / 2);
-    const gc = g, gh = clamp(A.greetH, 0, 1.05);
-    Q.headY *= 1 - 0.7 * gh;
-    Q.yaw += tc * gc;
-    Q.headY += th * gh;
-    Q.headX -= DESK_CHIN * gc;
-  }
+  if (!A.lab) Q.headX -= DESK_CHIN;
   // the task card: she turns toward the worker and holds it out in her right hand, then settles back (the phone wins)
   const r = phone > 0.3 ? 0 : cardReach(card, t);
   if (r > 0) {
@@ -776,7 +719,7 @@ export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0
     const R = A.arm[1];
     // the arm comes up and out over the counter's ledge, so the card is held above it toward the worker
     R[0] = lerp(R[0], -1.8, r); R[1] = lerp(R[1], 0.15, r); R[2] = lerp(R[2], 0.5, r);
-    Q.yaw += y * 0.35 * r; Q.headY = lerp(Q.headY, Q.headY * 0.7 + y * 0.2, r); // polish round 6: a look, not a full turn away
+    Q.yaw += y * 0.35 * r; // the body leans over, the head stays in line with it
     Q.headX = lerp(Q.headX, 0.04, r);
     Q.pitch += 0.05 * r; Q.roll -= 0.03 * r;
     face = 'happy';

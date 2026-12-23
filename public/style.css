@@ -321,8 +321,24 @@ button svg.ic { pointer-events: none; }
 .toggle:hover { color: var(--text); }
 .actions { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
 .spacer { flex: 1; }
-.resume { font-size: 12.5px; color: var(--soft); }
-.resume label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+/* Continue: the way back into a shift that has ended. One look in the composer (.rs-card) and on the start screen (.wl-cont) */
+.rs-card, .wl-cont {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 8px 8px 12px; border-radius: 14px; cursor: pointer; text-align: left; font-size: 12.5px; color: var(--text);
+  background: color-mix(in srgb, var(--accent) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent); transition: background var(--dur), box-shadow var(--dur);
+}
+.rs-card:hover, .wl-cont:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.rs-card > .ic, .wl-cont > .ic { width: 17px; height: 17px; flex: none; color: var(--accent); }
+.rs-t { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.rs-t b { font-weight: 600; }
+.rs-t > span { font-size: var(--fs-xs); font-weight: 400; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-btn { flex: none; padding: 7px 13px; border-radius: 10px; font-weight: 600; color: var(--on-accent); background: var(--accent); }
+.resume .rs-card input[type=checkbox] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.rs-card:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--accent); }
+.rs-card:has(input:checked) { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.rs-card:has(input:checked) .rs-off, .rs-card:not(:has(input:checked)) .rs-on { display: none; }
+.rs-card .rs-btn.rs-on { color: var(--soft); background: transparent; box-shadow: inset 0 0 0 1px var(--ring-hi); }
+.wl-cont { flex: none; }
+@container welcome (max-height: 360px) { .wl-cont .rs-t > span { display: none; } }
 /* Demo, Clock out, Stop are quiet; Start shift is the one gold button on screen */
 .composer .actions .ghost, .composer .actions .danger { background: transparent; box-shadow: inset 0 0 0 1px var(--ring-hi); }
 .composer .actions .ghost:hover:not(:disabled) { background: var(--glass-hi); }

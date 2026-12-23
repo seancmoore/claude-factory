@@ -370,7 +370,8 @@ class Normalizer {
         durationMs: m.duration_ms ?? null, numTurns: m.num_turns ?? null,
         tokens: { input: (u.input_tokens || 0), cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, output: u.output_tokens || 0 },
         permissionDenials: (m.permission_denials || []).map((d) => d.tool_name || d.toolName || 'tool'),
-        sessionId: m.session_id,
+        // A run that never got as far as init (offline, say) reports a made-up session: nothing can be resumed from it.
+        sessionId: this.sessionId ? m.session_id : null,
       });
       // The turn is over: foreground workers are finished. Background workers keep running into later turns, and so
       // do the helpers they hired (foreground to their parent, but the parent is still running them).

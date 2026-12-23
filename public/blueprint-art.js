@@ -584,10 +584,10 @@ function furniture(g, T, px, key, night) {
       rr(g, 54, 486, 40, 78, 5); L(0.45, 1.1); g.stroke();
       // ticket dispenser, time clock, bench, coat rack, two plants
       box(101, 470, 149, 496, 6); seg([[111, 489], [139, 489]], 0.6, 1.4); label('Tickets', 125, 461);
-      circ(322, 458, 12, 0.85); seg([[322, 458], [322, 450]], 0.8, 1.3); seg([[322, 458], [328, 461]], 0.8, 1.3);
+      circ(166, 458, 12, 0.85); seg([[166, 458], [166, 450]], 0.8, 1.3); seg([[166, 458], [172, 461]], 0.8, 1.3);
       box(98, 580, 212, 600, 5); for (let x = 112; x < 200; x += 14) seg([[x, 583], [x, 597]], 0.4);
       circ(72, 448, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[72 + Math.cos(a) * 10, 448 + Math.sin(a) * 10], [72 + Math.cos(a) * 15, 448 + Math.sin(a) * 15]], 0.6, 1.3); }
-      plant(g, T, px, 166, 448, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
+      plant(g, T, px, 330, 594, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
       // The Secretary's front desk (sim.js PROPS 'front desk', laid out like scene3d.js buildFrontDesk): the counter with its
       // transaction ledge and nameplate on the door side, a service bell and a succulent on the ledge, and on her side
       // the monitor, the desk phone, a pen cup, the in-tray of order slips and the lamp

@@ -39,6 +39,7 @@ export function classify(ev, job) {
       return { kind: 'answered', level: 'info', title: 'Answer ready', body: titleOf(job) };
     case 'job.paused': {
       const at = fmtClock12(ev.resumeAt);
+      if (ev.why === 'network') return { kind: 'paused', level: 'warn', title: 'Lost the connection to Claude', body: 'Carries on by itself once it is back' };
       return { kind: 'paused', level: 'warn', title: 'Paused for the usage limit', body: at ? `Picks back up at ${at}` : 'Picks back up when the limit resets' };
     }
     case 'job.end': {

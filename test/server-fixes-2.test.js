@@ -93,7 +93,7 @@ async function startServer(t, env = {}, prep) {
   if (prep) prep(data);
   const port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FAKE_LINES: path.join(data, 'lines.txt'), ...env },
+    env: { ...process.env, FACTORY_ONLINE_HOST: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FAKE_LINES: path.join(data, 'lines.txt'), ...env },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';

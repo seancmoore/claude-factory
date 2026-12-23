@@ -102,16 +102,14 @@ export const INBOX_STAND = { x: 951, y: 292 };
 export const FOREMAN_POS = { x: 900, y: 150 };
 export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually draw him: on his pouf behind the desk
 // The Secretary (the front desk), the built-in prompt translator: always behind the reception desk in the Lobby (like the Foreman in his
-// office), her back right against the east wall in the south-east corner, facing west to the street door, so every
-// new hire walks in toward her; the counter is on her west side, between her and the door. She is as far east as her
-// footprint allows (x 320: its back edge 4 px off the wall) and well south of the time clock and its punch-card rack
-// in the north-east corner. (2026-12-21; before: x 258, y 550 mid-room, and x 205, y 536 first.) Every hire clocks in
-// at her counter (POOLS.pickup: one place right at it, one just north of it), so the kiosk is only where the Foreman's
-// hiring ticket arrives. To make room: the bench moved west along the south wall; coat rack, umbrella stand and snake
-// plant to the north-west corner; the Lobby break spot by the east wall north of her (one more is in the Archive).
+// office). She stands in the north-east corner with her back to the north wall and faces straight south, the floor's open side, so
+// her face reads from the floor camera without turning her head (23 Dec 2026, the owner's call; before: the south-east corner facing the
+// street door with her head turned). The counter is in front of her. Every hire clocks in there (POOLS.pickup: one place in front of
+// the counter, one south-west of it); the kiosk is only where the Foreman's hiring ticket arrives. The time clock stands by the
+// kiosk, the snake plant in the south-east corner, the Lobby break spot by the bench.
 // The desk is the 'front desk' row in PROPS; her own footprint is a stand spot (kind 'frontdesk'), and the
 // planner gives her CLEAR like everybody else (blockers, timelines, solids).
-export const FRONT_DESK = { x: 320, y: 566, face: [55, 566] };
+export const FRONT_DESK = { x: 312, y: 464, face: [312, 700] };
 // The built-in subagent whose work she does at the desk: a worker of this subagent_type never walks the floor.
 // 'danielle' was her id when she was a saved hire; shifts recorded then still replay at the desk.
 export const FRONT_DESK_TYPE = 'secretary';
@@ -154,19 +152,19 @@ export const CARD_HOLD = 1.5;
 // Short-stay standing spots that are not stations: the clock-in places at the Secretary's counter and the inbox drop-off.
 // Spots are [x, y, faceX, faceY]. A full pool means waiting (outside the street door to clock in, at the desk for the inbox).
 export const POOLS = {
-  // clocking in is at the Secretary's counter: one place right at it facing her (80 px from her), the next just north of it (93 px)
-  pickup: { room: 'lobby', spots: [[240, 576, 320, 576], [242, 516, 322, 516]] },
+  // clocking in is at the Secretary's counter: one place in front of it facing her (88 px from her), the next south-west of her (91 px).
+  // Neither may be nearer the north door: right beside it (244, 494) five walks in a heavy churn had to be forced
+  pickup: { room: 'lobby', spots: [[312, 552, 312, 464], [250, 534, 250, 464]] },
   // the report is held up for the camera while waiting to hand it in (the arc flies back to the tray)
   inbox: { room: 'office', spots: [[951, 292, 951, 392], [847, 292, 847, 392], [785, 292, 785, 392], [723, 292, 723, 392]] },
 };
 
 // Where an idle worker takes a break. One worker per spot. (There is no spot at the water cooler: nobody fits
-// between it, the wall and the desks without touching one of them. The Lobby keeps one, by the east wall north of
-// the Secretary's desk.)
+// between it, the wall and the desks without touching one of them. The Lobby keeps one, in front of the bench.)
 // The Lobby spot is tried first and the Archive one second, which keeps the busier rush hour inside its 6 s tool
 // bound; the Archive spot faces the open side like the rest of that room.
 export const BREAK_SPOTS = [
-  { key: 'lobby', x: 304, y: 502, room: 'lobby', face: [304, 440], say: 'Stretching my gills' },
+  { key: 'lobby', x: 150, y: 550, room: 'lobby', face: [150, 700], say: 'Stretching my gills' },
   { key: 'archive', x: 240, y: 296, room: 'archive', face: [240, 396], say: 'Quick breather' },
 ];
 export const BREAK_AFTER = 12; // seconds idle at the desk before a break
@@ -205,11 +203,11 @@ const PROP_ROWS = [
   ['antenna', '2d', 'dish pad', 1470, 80, 1590, 200], ['antenna', '2d', 'mast', 1671, 71, 1685, 85],
   ['antenna', '2d', 'console', 1324, 112, 1356, 196], ['antenna', '2d', 'console', 1324, 216, 1356, 300],
   ['antenna', '2d', 'console', 1704, 112, 1736, 196], ['antenna', '2d', 'console', 1704, 216, 1736, 300],
-  ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 311, 438, 337, 452], ['lobby', '3d', 'bench', 100, 583, 210, 603],
-  ['lobby', '3d', 'plant', 154, 436, 178, 460], ['lobby', '3d', 'coat rack', 60, 436, 84, 460], ['lobby', '2d', 'coat rack', 57, 433, 87, 463], ['lobby', '3d', 'umbrella stand', 88, 440, 104, 456],
-  ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 309, 445, 335, 471], ['lobby', '2d', 'bench', 98, 580, 212, 600],
-  ['lobby', '2d', 'plant', 151, 433, 181, 463], ['lobby', '2d', 'plant', 59, 575, 89, 605],
-  ['lobby', 'both', 'front desk', 272, 543, 293, 589],
+  ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 153, 438, 179, 452], ['lobby', '3d', 'bench', 100, 583, 210, 603],
+  ['lobby', '3d', 'plant', 318, 582, 342, 606], ['lobby', '3d', 'coat rack', 60, 436, 84, 460], ['lobby', '2d', 'coat rack', 57, 433, 87, 463], ['lobby', '3d', 'umbrella stand', 88, 440, 104, 456],
+  ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 153, 445, 179, 471], ['lobby', '2d', 'bench', 98, 580, 212, 600],
+  ['lobby', '2d', 'plant', 316, 580, 344, 608], ['lobby', '2d', 'plant', 59, 575, 89, 605],
+  ['lobby', 'both', 'front desk', 289, 491, 335, 512],
   ['pods', 'both', 'water cooler', 1012, 476, 1032, 496],
   ['switchboard', '3d', 'patch panel', 1124, 444, 1190, 485], ['switchboard', '3d', 'patch panel', 1330, 444, 1396, 485],
   ['switchboard', '3d', 'stool', 1130, 484, 1150, 504], ['switchboard', '3d', 'stool', 1370, 484, 1390, 504],

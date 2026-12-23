@@ -1163,18 +1163,18 @@ export class Scene3D {
     this.lobbyTicket = this.B(0.12, 0.08, 0.006, mat('#f6f2ea'), dx, dy + 10, FLOOR_Y + 0.37, { cast: false });
     this.lobbyTicket.rotation.x = 0.25;
     this.lobbyTicket.userData.dyn = true;
-    const cx = r.x + r.w - 26;
+    const cx = 166; // between the kiosk and the north door
     this.model('lobby_timeclock', cx, 445);
     const face = add(this.world, G.cyl, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.25 }), X(cx), FLOOR_Y + 0.76, Z(445) + 0.04, [0.068, 0.01, 0.068]);
     face.rotation.x = Math.PI / 2;
     this.anim.clockHand = add(this.world, G.box, mat('#1d1b26'), X(cx), FLOOR_Y + 0.76, Z(445) + 0.047, [0.008, 0.1, 0.004]);
     this.anim.clockHand.userData.dyn = true;
     this.model('lobby_bench', 155, r.y + r.h - 17); // south wall, clear of the clock-in place at the Secretary's counter
-    // the north-west corner (nobody walks round the north of the kiosk any more): coat rack, umbrella stand, and the
-    // snake plant just past the kiosk's label
+    // the north-west corner (nobody walks round the north of the kiosk any more): coat rack and umbrella stand; the snake
+    // plant fills the south-east corner
     this.model('lobby_coatrack', 72, 448);
     this.model('lobby_umbrella', 96, 448);
-    this.model('lobby_snake', 166, 448);
+    this.model('lobby_snake', 330, 594);
     this.buildFrontDesk();
     const frame = mat('#8a6a50', { rough: 0.7 }); // walnut street-door frame (was gold, polish round 1)
     this.B(0.1, 1.25, 0.1, frame, r.x + 4, LOBBY_GAP[0] - 4, 0.04);
@@ -1183,7 +1183,7 @@ export class Scene3D {
   }
 
   // The Secretary's front desk (the 'front desk' row in sim.js PROPS): a reception counter in the warm furniture tones. Its
-  // front (toward the street door) has a dark kick plate, three raised panels, a rose band and a cream pinstripe, and
+  // front (toward the room) has a dark kick plate, three raised panels, a rose band and a cream pinstripe, and
   // a raised transaction ledge with a cream nameplate under its lip, a service bell and a little succulent. Her side is
   // a lower work surface: a small monitor with a soft screen glow, the desk phone, a pen cup, an in-tray of order slips
   // and a reading lamp. Everything stays inside the PROPS footprint and reuses the floor's materials (no new draws);
@@ -1595,8 +1595,8 @@ export class Scene3D {
     this.B(0.3, 0.05, 0.04, mat('#e2bd6a', { emissive: '#e2bd6a', ei: 0.6 }), dx, dy + 11, 0.5);
     this.lobbyTicket = this.B(0.12, 0.08, 0.01, mat('#f6f2ea'), dx, dy + 12, 0.38, { cast: false });
     this.lobbyTicket.userData.dyn = true;
-    // time clock on a post, in the corner by the door
-    const cx = r.x + r.w - 26;
+    // time clock on a post, between the kiosk and the north door
+    const cx = 166; // between the kiosk and the north door
     this.B(0.26, 0.36, 0.14, this.tm('furniture'), cx, 445, 0.5, { r: 0.04 });
     this.C(0.025, 0.46, this.tm('metal'), cx, 445, 0.05);
     const face = this.C(0.085, 0.02, mat('#f4f1ea', { emissive: '#f4f1ea', ei: 0.25 }), cx, 452, 0.72);
@@ -1606,7 +1606,7 @@ export class Scene3D {
     // bench against the south wall + plants + door frame
     this.B(1.1, 0.06, 0.2, this.tm('wood'), 155, r.y + r.h - 17, 0.26, { r: 0.06 });
     for (const ox of [-0.45, 0.45]) this.B(0.06, 0.22, 0.18, this.tm('furniture'), 155 + ox * 100, r.y + r.h - 17, 0.05);
-    this.plant(166, 448, 0.9);
+    this.plant(330, 594, 0.9);
     this.plant(72, 448, 0.8); // inside the 'coat rack' rows
     this.buildFrontDesk();
     const frame = mat('#8a6a50', { rough: 0.7 }); // walnut street-door frame (was gold, polish round 1)

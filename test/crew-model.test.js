@@ -29,7 +29,7 @@ async function server(t) {
   fs.writeFileSync(bin, IS_WIN ? '@node "%~dp0fake.js" %*\r\n' : '#!/bin/sh\nexec node "$(dirname "$0")/fake.js" "$@"\n');
   if (!IS_WIN) fs.chmodSync(bin, 0o755);
   const port = await freePort();
-  const env = { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: bin, FAKE_OUT: outFile };
+  const env = { ...process.env, FACTORY_ONLINE_HOST: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: bin, FAKE_OUT: outFile };
   delete env.CLAUDE_CODE_SUBAGENT_MODEL; delete env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE;
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const exited = new Promise((r) => proc.once('exit', r));
