@@ -288,7 +288,7 @@ const float TM[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_MEAN.map((m) => (1 / m
   {
     // the street lamps wash the walls from the pavement up at night; slates and paint take a soft gloss from the key light
     vec3 wn = normalize( vSN );
-    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vSW.y, 0.0 ) * 1.15 ) * ( 1.0 - abs( wn.y ) ) * 1.1 * step( vSW.y, 2.2 );
+    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vSW.y, 0.0 ) * 1.15 ) * ( 1.0 - abs( wn.y ) ) * 0.85 * step( vSW.y, 2.2 );
     float nh = max( dot( inverseTransformDirection( normal, viewMatrix ), normalize( uKeyDir + normalize( cameraPosition - vSW ) ) ), 0.0 );
     if ( vLay > -0.5 ) totalEmissiveRadiance += uKeyC * pow( nh, 22.0 ) * tD.b * 0.28;
   }` : ''}`);

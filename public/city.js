@@ -35,7 +35,7 @@ export const PAL = {
     ground: '#695c5f', road: '#65585b', sidewalk: '#8d807e', curb: '#a0928c', lane: '#b4ac99', lamp: '#ffc98a', lampHead: '#ffd9a8', pole: '#2c2a38',
     grass: '#54744f', grassEdge: '#4d6b4c', path: '#8d8180', pathEdge: '#a09386', foliage: '#4a7a68', foliage2: '#55856c', foliage3: '#42706a', trunk: '#5a463f',
     bench: '#7a5b45', iron: '#2a2836', stone: '#5f5b6c', stoneLt: '#7d788a', pond: '#2c3d55', water: '#2a3a5a', bank: '#545062', coping: '#8d8698',
-    fountain: '#4c6880', soil: '#3b3236', flowerA: '#c48a98', flowerB: '#d8c9a4', flowerC: '#9a8cc0', planter: '#5d5869', shelter: '#3d3b4d', shelterGlass: '#6d7a9a', hydrant: '#9a5a5e', manhole: '#2b2935',
+    fountain: '#4c6880', soil: '#3b3236', flowerA: '#c48a98', flowerB: '#d8c9a4', flowerC: '#9a8cc0', planter: '#5d5869', shelter: '#3d3b4d', shelterGlass: '#6d7a9a', hydrant: '#9a5a5e', manhole: '#57546a',
     // city blocks: wall tints (instance colours), roofs stay dusky and matte
     bldMul: '#ffffff', bldTints: ['#918a9c', '#9b8e92', '#888c9a', '#9f948a', '#8d9396', '#968a9a'], bldCap: '#a39cb0', bldDetail: '#55526a',
     houseRoof: '#5c4a52', glass: '#262a40', houseMul: '#a8a5b8',
@@ -63,7 +63,7 @@ export const PAL = {
     ground: '#cbccd0', road: '#c6c7cc', sidewalk: '#ece6db', curb: '#f6f1e8', lane: '#f4eee0', lamp: '#fff1d6', lampHead: '#f4ead8', pole: '#5d5a68',
     grass: '#9cc283', grassEdge: '#a9c994', path: '#e8dcc4', pathEdge: '#f2ead8', foliage: '#86b179', foliage2: '#98bd84', foliage3: '#76a57a', trunk: '#8b6a55',
     bench: '#b08560', iron: '#4a4858', stone: '#c9c0b0', stoneLt: '#ddd5c6', pond: '#86a3b8', water: '#8db2cc', bank: '#cfc5b4', coping: '#ece4d4',
-    fountain: '#a9c6dc', soil: '#7d6a5c', flowerA: '#d49aa6', flowerB: '#efe2bd', flowerC: '#ad9fd0', planter: '#c9c0b0', shelter: '#6a6878', shelterGlass: '#b4c6d6', hydrant: '#b46a68', manhole: '#7e786f',
+    fountain: '#a9c6dc', soil: '#7d6a5c', flowerA: '#d49aa6', flowerB: '#efe2bd', flowerC: '#ad9fd0', planter: '#c9c0b0', shelter: '#6a6878', shelterGlass: '#b4c6d6', hydrant: '#b46a68', manhole: '#9a98a0',
     bldMul: '#ffffff', bldTints: ['#d8cbbd', '#cfd3c4', '#c6ced8', '#dcd2bb', '#d5c8cf', '#c8d4cf'], bldCap: '#efe8dc', bldDetail: '#bdb8b8',
     houseRoof: '#b88a7c', glass: '#8ea6c0', houseMul: '#ffffff',
     roofs: ['#d59c88', '#a2b3cd', '#b2c6a3', '#efe4cd', '#c2b2ca'], garden: '#8fb07e',
@@ -1051,6 +1051,9 @@ export class City {
         for (let u = 0.3; u < ex1 - ex0; u += 1.0 + rnd()) { const x = ex0 + u, tz = z - (face ? -1 : 1) * cell * 0.4; if (!H.list.some((h) => Math.abs(h.x - x) < h.w / 2 + 0.25 && Math.abs(h.z - tz) < h.d / 2 + 0.25)) (rnd() < 0.65 ? this.treeAt : this.bushAt).push([x, 0.03, tz, 0.65 + rnd() * 0.3, rnd(), rnd()]); }
       }
     }
+    // nothing grows through a wall
+    const free = ([x, , z, s]) => !H.list.some((h) => { const dx = x - h.x, dz = z - h.z; if (dx * dx + dz * dz > 9) return false; const c = Math.cos(h.ry), n = Math.sin(h.ry); return Math.abs(dx * c - dz * n) < h.w / 2 + 0.22 * s && Math.abs(dx * n + dz * c) < h.d / 2 + 0.22 * s; });
+    for (const k of ['treeAt', 'farTreeAt', 'bushAt']) this[k] = this[k].filter(free);
     this.bldSets = H.build(this.group);
     // parked cars: stand-ins until the models arrive (useModels)
     const N = this.nearTown, R = this.ring, cr = mulberry(661);
@@ -1587,7 +1590,7 @@ export class City {
     this.liftK = k;
     const lift = (m, base, L) => m && m.color.set(base).multiply(tmpC.setRGB(1 + L[0] * k, 1 + L[1] * k, 1 + L[2] * k));
     // at night the floor view's paving steps well back behind the lit rooms; the block view's a little
-    this.groundMat.color.setRGB(...(this.night ? [0.68 - 0.26 * k, 0.66 - 0.26 * k, 0.6 - 0.24 * k] : [1, 1, 1]));
+    this.groundMat.color.setRGB(...(this.night ? [0.78 - 0.26 * k, 0.69 - 0.24 * k, 0.56 - 0.2 * k] : [1, 1, 1]));
     lift(this.vcMat, '#ffffff', KERB_LIFT);
   }
 

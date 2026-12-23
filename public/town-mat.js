@@ -173,7 +173,7 @@ float twH( float x ) { return fract( sin( x * 127.1 ) * 43758.5453 ); }`)
   vec4 tD = vec4( 0.5, 0.5, 0.15, 1.0 );
   if ( uRelief > 0.0 || vWin > 0.0 ) tD = texture( uTDat, vec3( vTUv, vLay ) );
   if ( vLay < 13.5 ) tC.rgb = mix( vec3( 1.0 ), tC.rgb * TM[ int( vLay + 0.5 ) ], ${ground ? '0.5' : '0.78'} );
-  diffuseColor.rgb *= tC.rgb * vTint * uAlb * vAo;
+  diffuseColor.rgb *= tC.rgb * mix( vTint, vec3( dot( vTint, vec3( 0.3, 0.55, 0.15 ) ) ), 0.34 * uNight ) * uAlb * vAo; // colours go quieter in the dark
   float tGlass = vWin > 0.0 ? tD.b : 0.0, tGloss = vWin > 0.0 ? 0.1 : tD.b;
   vec3 tLit = vec3( 0.0 );
   if ( vWin > 0.0 ) {
@@ -260,7 +260,7 @@ ${HAZE_PARS}`)
   vec2 lfD = vMapUv * 512.0; float lfL = max( 0.0, 0.5 * log2( max( dot( dFdx( lfD ), dFdx( lfD ) ), dot( dFdy( lfD ), dFdy( lfD ) ) ) ) );
   diffuseColor.a = lfT.a * ( 1.0 + lfL * 0.28 );
   float lfF = step( 0.5, vMapUv.x ) * step( 0.5, vMapUv.y ) * smoothstep( 0.86, 0.95, lfT.b );`)
-      .replace('#include <color_fragment>', `vec3 lfC = lfT.rgb * 1.85 * vColor.rgb;
+      .replace('#include <color_fragment>', `vec3 lfC = mix( vec3( 0.36 ), lfT.rgb, 0.62 ) * 1.75 * vColor.rgb;
   diffuseColor.rgb = mix( lfC, vec3( 0.95, 0.8, 0.82 ), lfF ) * uAlb;`)
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -269,7 +269,7 @@ ${HAZE_PARS}`)
     vec3 vD = normalize( cameraPosition - vHzW );
     float thru = pow( max( 0.0, dot( vD, -normalize( uKeyDir - wn * 0.4 ) ) ), 2.0 );
     totalEmissiveRadiance += diffuseColor.rgb * uKeyC * ( wrap * 0.3 + thru * 0.35 * vec3( 1.1, 1.05, 0.5 ) );
-    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 1.7 ) * 0.5; }`)
+    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 1.7 ) * 0.26; }`)
       .replace('#include <fog_fragment>', hazeFrag(range));
   };
   return mat;
