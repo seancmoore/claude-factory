@@ -1443,7 +1443,7 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
 - Continue (`canContinue()`, `continueShift()`, `setContinue()`, `useSettings()` in app.js): a labelled button in every Shift log row that can go on, the
   card above the order box (`#resumeRow`; `#optResume` still holds the choice, guard.js ticks it) and `#wlContinue` on the start screen (last real shift of
   the past week). Not offered while any live shift is in the same session. It fills an empty order box with `CONTINUE_ORDER`, selected.
-  Test: `test/continue-shift.test.js`.
+  `nameShifts()` shows a continued shift under the name its session began with. Test: `test/continue-shift.test.js`.
 - Overnight (`server/overnight.js`, wired in index.js): schedule entries have a `kind`: `limit`, `network` (`scheduleRetry()`: an error result or an exit
   whose text is `isConnectionTrouble()`; 1, 2, 5, 10, then every 15 min, 12 tries) or `restart` (`cutOff()`: status running at startup, seen in the last
   24 h, at most 3 restarts in a row without a finished turn). Every timed resume goes through `fireWhenOnline()`: it waits for a plain TCP

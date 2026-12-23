@@ -1613,7 +1613,8 @@ function renderStatus() {
   pill.className = 'pill ' + cls;
   pill.querySelector('b').textContent = text;
   renderWaitNote(S.mode === 'live' ? wait : null);
-  $('shiftTitle').textContent = m ? m.prompt.replace(/\s+/g, ' ') : '';
+  const mj = m && S.jobs.find((x) => x.id === m.id);
+  $('shiftTitle').textContent = m ? (mj && mj.continued ? mj.title : m.prompt).replace(/\s+/g, ' ') : '';
   const open = S.mode === 'live' && m && !S.ended;
   const realOpen = open && !m.demo;
   $('btnStop').classList.toggle('hidden', !open || (!!wait && wait.kind !== 'busy')); // nothing left to stop: Clock out closes it
@@ -1661,6 +1662,15 @@ const st = () => S.stats || freshStats();
 function canContinue(j) {
   if (!j || j.demo || !j.sessionId || S.live.has(j.id)) return false;
   return !S.jobs.some((x) => x.sessionId === j.sessionId && S.live.has(x.id));
+}
+// A continued shift goes by the name of the shift its session began with, not by "carry on" (jobs: newest first).
+function nameShifts(jobs) {
+  const first = new Map();
+  for (const j of jobs) if (j.sessionId && !j.demo) first.set(j.sessionId, j);
+  return jobs.map((j) => {
+    const root = !j.demo && j.sessionId && first.get(j.sessionId);
+    return root && root !== j ? { ...j, title: root.title, continued: true } : j;
+  });
 }
 const CONTINUE_ORDER = 'Carry on where you left off and finish the order.';
 // On: an empty order box gets a ready order, selected, so Enter sends it and typing replaces it.
@@ -1918,7 +1928,7 @@ async function api(path, opts = {}) {
 }
 
 function onJobs(msg) {
-  S.jobs = msg.jobs;
+  S.jobs = nameShifts(msg.jobs);
   S.live = new Set(msg.live);
   S.schedule = msg.schedule || [];
   renderShifts();
@@ -2306,7 +2316,7 @@ function renderShifts() {
     const live = S.live.has(j.id);
     const when = new Date(j.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
     const status = live ? (j.status === 'waiting' ? 'open' : 'running') : j.status;
-    const tags = `${j.demo ? '<span class="tag">Demo</span>' : ''}${j.profileName && j.profileId !== 'general' && j.profileName !== 'Auto' ? `<span class="tag">${esc(j.profileName)}</span>` : ''}`;
+    const tags = `${j.demo ? '<span class="tag">Demo</span>' : j.continued ? '<span class="tag">Continued</span>' : ''}${j.profileName && j.profileId !== 'general' && j.profileName !== 'Auto' ? `<span class="tag">${esc(j.profileName)}</span>` : ''}`;
     const tr = tracks.get(j.id), nw = Math.max(j.workers || 0, tr ? tr.idents.size : 0), nt = Math.max(j.tools || 0, tr ? tr.toolIds.size : 0);
     const meta = [when, `${nw} ${nw === 1 ? 'worker' : 'workers'}`, `${nt} ${nt === 1 ? 'tool' : 'tools'}`, j.turns > 1 ? `${j.turns} turns` : '', j.durationMs ? fmtDur(j.durationMs) : '', j.costUsd ? '$' + j.costUsd.toFixed(2) : '', j.cwd && j.cwd !== 'demo' ? esc(shortPath(j.cwd)) : ''].filter(Boolean);
     html += `<div class="srow ${live ? 'live' : ''}" data-id="${esc(j.id)}" data-go="${live ? 'watch' : 'open'}" role="button" tabindex="0" title="${live ? 'Watch this shift' : 'Open this shift at its end'}">
@@ -3268,7 +3278,7 @@ function veilAfterFirstFrame() {
   setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
   try {
     const s = await stateP;
-    S.jobs = s.jobs; S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
+    S.jobs = nameShifts(s.jobs); S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
     applyStaff(s.staff);
     paintCrewModel();

@@ -65,3 +65,12 @@ test('continuing from a replay sends the old session and folder, although the re
   assert.equal(off.resumeSessionId, undefined, 'unticked: a new shift');
   assert.equal(off.cwd, '/new');
 });
+
+test('a continued shift keeps the name its session began with', () => {
+  const name = new Function(`${plain('nameShifts')}; return nameShifts;`)();
+  const jobs = [{ id: 'd', sessionId: 'demo', demo: true, title: 'rush hour' }, { id: 'c', sessionId: 's', title: 'Carry on' }, { id: 'x', title: 'no session' }, { id: 'b', sessionId: 's', title: 'go on' }, { id: 'a', sessionId: 's', title: 'Build the shop' }];
+  const out = name(jobs);
+  assert.deepEqual(out.map((j) => j.title), ['rush hour', 'Build the shop', 'no session', 'Build the shop', 'Build the shop']);
+  assert.deepEqual(out.map((j) => !!j.continued), [false, true, false, true, false]);
+  assert.equal(jobs[1].title, 'Carry on', 'the list from the server is not changed');
+});
