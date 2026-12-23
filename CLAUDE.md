@@ -1436,7 +1436,39 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
   the hidden particle pools (`userData.linkEarly`). `this.pmrem` is one PMREM generator for the studio light and every sky; `loadEnv()` starts its
   shader during the download and waits for an empty queue.
 - A shift that gets two limit notices in one pause is resumed once: `scheduleResume()` clears the replaced entry's timer (test/resume-once.test.js).
-- `Continue this session` also shows for a real shift opened from the Shift log (`canResume`; `startShift` reads the shift before the replay closes): after a
-  server restart that is the only way back into a session. The tick is cleared whenever another shift is viewed. Test: `test/continue-shift.test.js`.
 - Quality switches go through `changeTier()`, never `setTier()` straight: Low <-> the others changes every material's shader, so the new set links while
   the old tier keeps drawing (one frozen frame of 25 s before, 3.7 s after, night floor on the owner's laptop with three shifts running).
+
+## Continue, overnight, and the front desk in the corner (2026-12-23)
+- Continue (`canContinue()`, `continueShift()`, `setContinue()`, `useSettings()` in app.js): a labelled button in every Shift log row that can go on, the
+  card above the order box (`#resumeRow`; `#optResume` still holds the choice, guard.js ticks it) and `#wlContinue` on the start screen (last real shift of
+  the past week). Not offered while any live shift is in the same session. It fills an empty order box with `CONTINUE_ORDER`, selected.
+  `nameShifts()` shows a continued shift under the name its session began with. Test: `test/continue-shift.test.js`.
+- Overnight (`server/overnight.js`, wired in index.js): schedule entries have a `kind`: `limit`, `network` (`scheduleRetry()`: an error result or an exit
+  whose text is `isConnectionTrouble()`; 1, 2, 5, 10, then every 15 min, 12 tries) or `restart` (`cutOff()`: status running at startup, seen in the last
+  24 h, at most 3 restarts in a row without a finished turn). Every timed resume goes through `fireWhenOnline()`: it waits for a plain TCP
+  connection to the API (or HTTPS_PROXY / ANTHROPIC_BASE_URL) and, after a restart, for the old process to be gone. Waiting costs no tries.
+  `config.autoResume` switches all of it.
+- A run that fails before `system init` reports a made-up session id: the normalizer drops it, and `meta.sessionId` starts as the session being
+  resumed. The id is saved on init (`saveIndex()`), so a shift cut off in its first turn can go on.
+- Env for tests: `FACTORY_ONLINE_HOST` (`off` or host:port), `FACTORY_ONLINE_EVERY_MS`, `FACTORY_NET_RETRY_MS`, `FACTORY_RESTART_WAIT_MS`,
+  `FACTORY_ORPHAN_WAIT_MS`. Server tests set `FACTORY_ONLINE_HOST: 'off'`, so they never need a network. Test: `test/overnight.test.js`.
+- Front desk (replaces "Front desk by the east wall"): `FRONT_DESK` { x 312, y 464, face [312, 700] }, the Lobby's north-east corner, back to the north
+  wall, facing due south. Her head is straight: no greet turn any more (`deskTurn*`, `DESK_BUSY*`, `DESK_GLANCE_*` are gone), only `DESK_SWAY` and a chin
+  lift (`DESK_CHIN`). Clock-in spots (246, 534) first, then (312, 552); a spot right by the north door (244, 494) forced walks in a heavy churn.
+  Time clock at x 166 between the kiosk and the north door, snake plant in the south-east corner, Lobby break spot (150, 550).
+
+## Rooms by real use: the Test Lab (2026-12-23)
+- Counted over every recorded shift (17.7k tool calls): the Engine Room got 50 % of them (every shell command) and the Planning Room none at all.
+  `shellRoom(input)` in sim.js now reads the command: looking goes to the Archive, writing files (also a script typed in that saves one) to Assembly,
+  `curl` and `wget` to other machines to the Radio Room, tests, checks and scripts typed into the shell to the Test Lab; the Engine Room keeps builds,
+  servers, installs, git and programs run from a file. New split: Archive 38, Radio 27, Engine 13, Assembly 10.5, Test Lab 10.5 %.
+- It runs in the page (`stationOf()`, used by the sim and by `placeEvent()` in app.js), so old shifts replay with it and the server is untouched:
+  `server/normalize.js` still says `engine` for every shell command. `commandsOf()` splits a line and drops quotes, here-documents and comments.
+- The Test Lab is the old Planning Room: the key is still `planning` (recorded events, spots, tests). Todos and plans still go there.
+  The round table and five chairs (14 meshes) are gone; the lab bench is drawn by `buildClutter()` (decor.js) in the clutter batch, 0 extra draws.
+- Its boards show real results: `sim.marks` (true passed, false failed, newest `MARKS_MAX`), pinned by `pinResult()` when a tool at `planning` gets its
+  result; green and red are `MARK_COLOR`. `sim.stickies` is `marks.length`. No random notes any more.
+- Tests: `test/shell-room.test.js` (cases per room, very long commands, the boards), `test/dock.test.js`.
+- Memory, measured (High, 944 x 915): textures 165 MB, render targets 90 MB, all geometry 26 MB. A room is 1 to 2 MB, so rooms are not where memory
+  goes: the biggest textures are the two painted town grounds (city.js, 2560 px wide, about 39 MB with their light layers).

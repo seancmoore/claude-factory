@@ -12,9 +12,9 @@ export const STATIONS = {
   archive: { label: 'Archive', sub: 'Read · Grep · Glob', tint: '#8fb3ff', icon: '📚' },
   office: { label: "Foreman's Office", sub: 'Main agent', tint: '#e2bd6a', icon: '★' },
   antenna: { label: 'Radio Room', sub: 'Web search · fetch', tint: '#b59cff', icon: '📡' },
-  planning: { label: 'Planning Room', sub: 'Todos · plans', tint: '#ffb38a', icon: '📌' },
+  planning: { label: 'Test Lab', sub: 'Tests · tryouts · plans', tint: '#ffb38a', icon: '🧪' },
   workbench: { label: 'Assembly Line', sub: 'Edit · Write', tint: '#ff9f86', icon: '🔧' },
-  engine: { label: 'Engine Room', sub: 'Bash · PowerShell', tint: '#7fe0b0', icon: '⚙' },
+  engine: { label: 'Engine Room', sub: 'Builds · servers · git', tint: '#7fe0b0', icon: '⚙' },
   switchboard: { label: 'Switchboard', sub: 'MCP · skills · other', tint: '#7ad3e8', icon: '🔌' },
   pods: { label: 'Crew Desks', sub: 'Thinking · writing', tint: '#c9c3b5', icon: '' },
   lobby: { label: 'Lobby', sub: 'Hiring · clock out', tint: '#c9c3b5', icon: '' },
@@ -102,16 +102,14 @@ export const INBOX_STAND = { x: 951, y: 292 };
 export const FOREMAN_POS = { x: 900, y: 150 };
 export const FOREMAN_SEAT = { x: 900, y: 124 }; // where both views actually draw him: on his pouf behind the desk
 // The Secretary (the front desk), the built-in prompt translator: always behind the reception desk in the Lobby (like the Foreman in his
-// office), her back right against the east wall in the south-east corner, facing west to the street door, so every
-// new hire walks in toward her; the counter is on her west side, between her and the door. She is as far east as her
-// footprint allows (x 320: its back edge 4 px off the wall) and well south of the time clock and its punch-card rack
-// in the north-east corner. (2026-12-21; before: x 258, y 550 mid-room, and x 205, y 536 first.) Every hire clocks in
-// at her counter (POOLS.pickup: one place right at it, one just north of it), so the kiosk is only where the Foreman's
-// hiring ticket arrives. To make room: the bench moved west along the south wall; coat rack, umbrella stand and snake
-// plant to the north-west corner; the Lobby break spot by the east wall north of her (one more is in the Archive).
+// office). She stands in the north-east corner with her back to the north wall and faces straight south, the floor's open side, so
+// her face reads from the floor camera without turning her head (23 Dec 2026, the owner's call; before: the south-east corner facing the
+// street door with her head turned). The counter is in front of her. Every hire clocks in there (POOLS.pickup: one place south-west
+// of the counter, one in front of it); the kiosk is only where the Foreman's hiring ticket arrives. The time clock stands by the
+// kiosk, the snake plant in the south-east corner, the Lobby break spot by the bench.
 // The desk is the 'front desk' row in PROPS; her own footprint is a stand spot (kind 'frontdesk'), and the
 // planner gives her CLEAR like everybody else (blockers, timelines, solids).
-export const FRONT_DESK = { x: 320, y: 566, face: [55, 566] };
+export const FRONT_DESK = { x: 312, y: 464, face: [312, 700] };
 // The built-in subagent whose work she does at the desk: a worker of this subagent_type never walks the floor.
 // 'danielle' was her id when she was a saved hire; shifts recorded then still replay at the desk.
 export const FRONT_DESK_TYPE = 'secretary';
@@ -154,19 +152,20 @@ export const CARD_HOLD = 1.5;
 // Short-stay standing spots that are not stations: the clock-in places at the Secretary's counter and the inbox drop-off.
 // Spots are [x, y, faceX, faceY]. A full pool means waiting (outside the street door to clock in, at the desk for the inbox).
 export const POOLS = {
-  // clocking in is at the Secretary's counter: one place right at it facing her (80 px from her), the next just north of it (93 px)
-  pickup: { room: 'lobby', spots: [[240, 576, 320, 576], [242, 516, 322, 516]] },
+  // clocking in is at the Secretary's counter: first the place south-west of her (96 px from her), so nobody hides
+  // her face from the floor camera, then the one in front of her (88 px).
+  // Neither may be nearer the north door: right beside it (244, 494) five walks in a heavy churn had to be forced
+  pickup: { room: 'lobby', spots: [[246, 534, 246, 464], [312, 552, 312, 464]] },
   // the report is held up for the camera while waiting to hand it in (the arc flies back to the tray)
   inbox: { room: 'office', spots: [[951, 292, 951, 392], [847, 292, 847, 392], [785, 292, 785, 392], [723, 292, 723, 392]] },
 };
 
 // Where an idle worker takes a break. One worker per spot. (There is no spot at the water cooler: nobody fits
-// between it, the wall and the desks without touching one of them. The Lobby keeps one, by the east wall north of
-// the Secretary's desk.)
+// between it, the wall and the desks without touching one of them. The Lobby keeps one, in front of the bench.)
 // The Lobby spot is tried first and the Archive one second, which keeps the busier rush hour inside its 6 s tool
 // bound; the Archive spot faces the open side like the rest of that room.
 export const BREAK_SPOTS = [
-  { key: 'lobby', x: 304, y: 502, room: 'lobby', face: [304, 440], say: 'Stretching my gills' },
+  { key: 'lobby', x: 150, y: 550, room: 'lobby', face: [150, 700], say: 'Stretching my gills' },
   { key: 'archive', x: 240, y: 296, room: 'archive', face: [240, 396], say: 'Quick breather' },
 ];
 export const BREAK_AFTER = 12; // seconds idle at the desk before a break
@@ -205,17 +204,17 @@ const PROP_ROWS = [
   ['antenna', '2d', 'dish pad', 1470, 80, 1590, 200], ['antenna', '2d', 'mast', 1671, 71, 1685, 85],
   ['antenna', '2d', 'console', 1324, 112, 1356, 196], ['antenna', '2d', 'console', 1324, 216, 1356, 300],
   ['antenna', '2d', 'console', 1704, 112, 1736, 196], ['antenna', '2d', 'console', 1704, 216, 1736, 300],
-  ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 311, 438, 337, 452], ['lobby', '3d', 'bench', 100, 583, 210, 603],
-  ['lobby', '3d', 'plant', 154, 436, 178, 460], ['lobby', '3d', 'coat rack', 60, 436, 84, 460], ['lobby', '2d', 'coat rack', 57, 433, 87, 463], ['lobby', '3d', 'umbrella stand', 88, 440, 104, 456],
-  ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 309, 445, 335, 471], ['lobby', '2d', 'bench', 98, 580, 212, 600],
-  ['lobby', '2d', 'plant', 151, 433, 181, 463], ['lobby', '2d', 'plant', 59, 575, 89, 605],
-  ['lobby', 'both', 'front desk', 272, 543, 293, 589],
+  ['lobby', '3d', 'dispenser', 103, 480, 147, 500], ['lobby', '3d', 'time clock', 153, 438, 179, 452], ['lobby', '3d', 'bench', 100, 583, 210, 603],
+  ['lobby', '3d', 'plant', 318, 582, 342, 606], ['lobby', '3d', 'coat rack', 60, 436, 84, 460], ['lobby', '2d', 'coat rack', 57, 433, 87, 463], ['lobby', '3d', 'umbrella stand', 88, 440, 104, 456],
+  ['lobby', '2d', 'dispenser', 101, 470, 149, 496], ['lobby', '2d', 'time clock', 153, 445, 179, 471], ['lobby', '2d', 'bench', 98, 580, 212, 600],
+  ['lobby', '2d', 'plant', 316, 580, 344, 608], ['lobby', '2d', 'plant', 59, 575, 89, 605],
+  ['lobby', 'both', 'front desk', 289, 491, 335, 512],
   ['pods', 'both', 'water cooler', 1012, 476, 1032, 496],
   ['switchboard', '3d', 'patch panel', 1124, 444, 1190, 485], ['switchboard', '3d', 'patch panel', 1330, 444, 1396, 485],
   ['switchboard', '3d', 'stool', 1130, 484, 1150, 504], ['switchboard', '3d', 'stool', 1370, 484, 1390, 504],
   ['switchboard', '2d', 'patch panel', 1126, 442, 1218, 482], ['switchboard', '2d', 'patch panel', 1302, 442, 1394, 482],
-  ['planning', '3d', 'round table', 195, 850, 345, 1000], ['planning', '3d', 'whiteboard', 402, 867, 474, 909],
-  ['planning', '2d', 'pin board', 70, 734, 232, 794], ['planning', '2d', 'pin board', 308, 734, 470, 794], ['planning', '2d', 'round table', 203, 897, 337, 995],
+  ['planning', '3d', 'lab bench', 195, 850, 345, 1000], ['planning', '3d', 'whiteboard', 402, 867, 474, 909],
+  ['planning', '2d', 'pin board', 70, 734, 232, 794], ['planning', '2d', 'pin board', 308, 734, 470, 794], ['planning', '2d', 'lab bench', 203, 897, 337, 995],
   ['workbench', '3d', 'conveyor', 655, 772, 858, 828], ['workbench', '3d', 'conveyor', 942, 772, 1145, 828],
   ['workbench', '3d', 'robot arm', 774, 739, 806, 771], ['workbench', '3d', 'robot arm', 1004, 739, 1036, 771],
   ['workbench', '3d', 'bench', 690, 890, 810, 926], ['workbench', '3d', 'bench', 990, 890, 1110, 926], ['workbench', '3d', 'crate', 870, 984, 930, 1004],
@@ -316,6 +315,8 @@ export function morphOf(c) {
 }
 
 export const HAT_OF_TYPE = { 'general-purpose': 'hardhat', Explore: 'explorer', Plan: 'beret', 'web-fetch': 'antenna', claude: 'hardhat' };
+export const MARKS_MAX = 13; // with the three plans always up, the sixteen places on the two boards
+export const MARK_COLOR = { pass: '#7fdc9c', fail: '#ff8f86' };
 export const CARRY = { archive: 'book', workbench: 'wrench', engine: 'laptop', antenna: 'radio', planning: 'clipboard', switchboard: 'plug', dock: 'package' };
 
 const NAMES = ['Pip', 'Juno', 'Moss', 'Rook', 'Echo', 'Fern', 'Bolt', 'Nova', 'Kit', 'Sage', 'Wren', 'Taz', 'Ivy', 'Ozzy', 'Lux', 'Mika', 'Dot', 'Remy', 'Clay', 'Blu', 'Zed', 'Poppy', 'Hugo', 'Tilly', 'Gus', 'Nell', 'Otto', 'Bean', 'Coco', 'Finn', 'Lulu', 'Milo'];
@@ -339,16 +340,23 @@ const SHIP_CMD = [
   /^(docker(\s+(compose|image))?|gem)\s+push\b/, /^twine\s+upload\b/,
   /^aws\s+s3\s+(cp|sync|mv)\b/, /^(kubectl|terraform)\s+apply\b/, /^scp\s/, /^rsync\b.*\s\S+:\S*/,
 ];
+// The commands of a shell line, each on its own. Quoted text never counts (grep "git push" reads, it does not push), nor
+// does the body of a here-document, a comment, or what only leads up to a command (FOO=1, sudo, npx, cd).
+function commandsOf(input) {
+  return String((input && input.command) || '').replace(/\\\r?\n/g, ' ')
+    .replace(/<<-?\s*(['"]?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n[ \t]*\2(?=\s|$)|$)/g, '<<HERE$3')
+    .replace(/@(['"])\r?\n[\s\S]*?\n\1@/g, '""')
+    .replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""')
+    .split(/&&|\|\||[;|\n]|(?<![<>&\d])&(?![>&])/)
+    .map((c) => c.trim().replace(/^[({]\s*/, '').replace(/^(?:(?:do|then|else|if|while|until|!)\s+)*/, '')
+      .replace(/^\$?\w+\s*=\s*\$?\(\s*/, '').replace(/^(?:\w+=\S*\s+|(?:sudo|npx|bunx|time|command|nohup)\s+(?:-y\s+)?|timeout\s+\S+\s+)*/, ''))
+    .filter((c) => c && !c.startsWith('#'));
+}
 export function shipsOut(name, input) {
   name = String(name || '');
   if (SHIP_TOOLS.has(name)) return true;
   if (name === 'Bash' || name === 'PowerShell') {
-    // quoted text never counts (grep "git push" reads, it does not push); each command of a chain is judged alone
-    const cmd = String((input && input.command) || '').replace(/\\\r?\n/g, ' ').replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""');
-    return cmd.split(/&&|\|\||[;|\n&]/).some((c) => {
-      c = c.trim().replace(/^(?:\w+=\S*\s+|(?:sudo|npx|bunx|time|command)\s+(?:-y\s+)?)*/, '');
-      return !/\s--dry-run\b/.test(c) && SHIP_CMD.some((re) => re.test(c));
-    });
+    return commandsOf(input).some((c) => !/\s--dry-run\b/.test(c) && SHIP_CMD.some((re) => re.test(c)));
   }
   if (!name.startsWith('mcp__')) return false;
   const act = name.split('__').slice(2).join('__').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/-/g, '_');
@@ -356,9 +364,46 @@ export function shipsOut(name, input) {
   return /(^|_)(send|publish|deploy|forward|reply|share|upload|submit)(_|$)/.test(act) || /^post(_|$)/.test(act)
     || /(create|merge)_(pull_request|release)/.test(act) || /(add|create)_(\w+_)?comment/.test(act) || /^push_files/.test(act);
 }
+// ---------- which room a shell command belongs in ----------
+// Half of all tool calls are shell commands, and most of them are not machine work: they look at files, write files, fetch
+// a page or run a check. Each goes to the room that does that job; the Engine Room keeps builds, servers, installs, git and
+// programs being run. A script typed straight into the shell is somebody trying something out (the Lab), unless it writes a
+// file: that is an edit, whatever the tool is called (Assembly). The strongest thing a line does decides (a check that also prints a log is a check).
+const RUNNER = /^(python[\d.]*|py|node|deno|bun|ruby|perl|php|Rscript|tsx|ts-node)\b/;
+const INLINE = /^(python[\d.]*|py|node|deno|bun|ruby|perl|php|Rscript)\b.*?(\s-(?!-)\w*[ecp]\b|<<HERE|\s-\s*$)/;
+const SAVES = /open\([^)\n]*,\s*(?:mode=)?['"][wax]b?\+?['"]|write_(?:text|bytes)\(|(?:write|append)File(?:Sync)?\(|\.save\(|json\.dump\(/;
+const TEST_CMD = [
+  /^(npm|pnpm|yarn|bun)\s+(run\s+)?(t|test|lint|check|typecheck|e2e|coverage)(:\S+)?(\s|$)/,
+  /^(vitest|jest|mocha|ava|pytest|tox|eslint|prettier|stylelint|ruff|mypy|flake8|pylint|playwright|cypress|phpunit|rspec|shellcheck|lighthouse)\b/,
+  /^tsc\b.*--noEmit\b/, /^(cargo|go|dotnet|deno|swift|mvn|gradle|\.\/gradlew|make)\s+(test|vet|clippy|check|bench|verify)\b/,
+];
+const WEB_CMD = /^(curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|yt-dlp)\b/i;
+const LOCAL_URL = /(localhost|127\.0\.0\.1|\[::1\])/;
+const WRITE_CMD = [
+  /^(sed|perl)\s+(-\S+\s+)*-\w*i/, /^(tee|cp|mv|mkdir|rm|rmdir|touch|ln|install|patch|unzip|tar|zip|chmod)\b/, /^git\s+(-C\s+\S+\s+)?(apply|mv|rm)\b/,
+  /^(Set-Content|Add-Content|Out-File|New-Item|Copy-Item|Move-Item|Remove-Item|Rename-Item)\b/i,
+  /^(cat|echo|printf)\b.*(?<![\d&])>{1,2}\s*(?!&|\/dev\/null)\S/,
+];
+const LOOK_CMD = [
+  /^(ls|dir|cat|head|tail|less|grep|egrep|rg|ag|find|fd|wc|stat|du|df|tree|diff|cmp|jq|yq|awk|sed|cut|sort|uniq|tr|column|nl|xxd|od|strings|file|basename|dirname|realpath|readlink|pwd|which|identify|md5sum|sha\d*sum|xargs)\b/,
+  /^git\s+(-C\s+\S+\s+|--no-pager\s+)*(status|log|diff|show|blame|ls-files|ls-tree|grep|rev-parse|rev-list)\b/,
+  /^(Get-Content|Get-ChildItem|Select-String|Get-Item|Test-Path|Resolve-Path|Measure-Object|Select-Object|Where-Object|ForEach-Object|Sort-Object|Format-\w+)\b/i,
+];
+const ASIDE = /^(cd|pushd|popd|echo|printf|export|set|sleep|true|false|exit|wait|date|for|done|fi|esac|break|continue|\w+=\S*$|Set-Location|Write-(Output|Host))\b|^[)}]|^\w+=/i;
+export function shellRoom(input) {
+  const cmds = commandsOf(input), any = (list) => cmds.some((c) => list.some((re) => re.test(c)));
+  if (any(TEST_CMD) || cmds.some((c) => RUNNER.test(c) && /\s(--test\b|--check\b|-m\s+(pytest|unittest|py_compile)\b)/.test(c))) return 'planning';
+  if (cmds.some((c) => WEB_CMD.test(c)) && !LOCAL_URL.test(String(input.command))) return 'antenna';
+  const raw = String((input && input.command) || '');
+  if (cmds.some((c) => INLINE.test(c))) return SAVES.test(raw) ? 'workbench' : 'planning';
+  const main = cmds.filter((c) => !ASIDE.test(c) || WRITE_CMD.some((re) => re.test(c)));
+  if (main.length && main.every((c) => [...WRITE_CMD, ...LOOK_CMD].some((re) => re.test(c)))) return any(WRITE_CMD) ? 'workbench' : 'archive';
+  return 'engine';
+}
 // The station a tool call is worked at. ev: { name, input, station } (station: the server's, by tool name).
 export function stationOf(ev) {
   if (shipsOut(ev.name, ev.input)) return 'dock';
+  if ((ev.name === 'Bash' || ev.name === 'PowerShell') && ev.station === 'engine' && ev.input && ev.input.command) return shellRoom(ev.input);
   return ev.station in SLOTS ? ev.station : 'switchboard';
 }
 
@@ -723,7 +768,8 @@ export class FloorSim {
     // t runs 0..1 over dur seconds (same convention as capsules); finished ones are pruned in update().
     this.handoffs = [];
     this.inboxCount = 0;
-    this.stickies = 0;
+    this.stickies = 0; // results pinned up in the Test Lab (marks.length)
+    this.marks = []; // the results themselves, oldest first: true passed, false failed
     this.slotUse = {};
     this.overUse = {};
     this.poolUse = {};
@@ -890,11 +936,18 @@ export class FloorSim {
     w.toolCount++;
     w.queue.push({ at: this.time, kind: 'tool', toolId: t.toolId, station: stationOf(t), summary: t.summary, name: t.name, result: null });
   }
+  // A finished test or tryout goes up on the Test Lab's boards: green passed, red failed (the newest MARKS_MAX stay up).
+  pinResult(ok) {
+    this.marks.push(!!ok);
+    if (this.marks.length > MARKS_MAX) this.marks.shift();
+    this.stickies = this.marks.length;
+    this.markN = (this.markN || 0) + 1;
+  }
   toolResult(id, toolId, isError) {
     const w = this.workers.get(id);
     if (!w) return;
     const act = (w.cur && w.cur.toolId === toolId) ? w.cur : w.queue.find((a) => a.toolId === toolId);
-    if (act) { act.result = isError ? 'error' : 'ok'; return; }
+    if (act) { act.result = isError ? 'error' : 'ok'; if (act.station === 'planning') this.pinResult(!isError); return; }
     // A tool the worker already walked away from (parallel calls: the next one was waiting). Show its result
     // where the worker stands now, so a failure is never passed off as a success.
     if (!w.openTools || !w.openTools.delete(toolId)) return;
@@ -1160,7 +1213,6 @@ export class FloorSim {
       if (st === 'engine' && r < dt * 5) this.particles.push({ x: w.x + (Math.random() - 0.5) * 20, y: w.y - 36, vx: 0, vy: -40, life: 0, max: 1, kind: 'glyph', ch: GLYPHS[(Math.random() * GLYPHS.length) | 0], color: '#7fe0b0' });
       if (st === 'antenna' && r < dt * 1.6) this.particles.push({ x: w.x, y: w.y - 40, vx: 0, vy: 0, life: 0, max: 1.2, kind: 'wave', color: '#b59cff' });
       if (st === 'switchboard' && r < dt * 4) this.particles.push({ x: w.x + (Math.random() - 0.5) * 30, y: w.y - 40, vx: (Math.random() - 0.5) * 30, vy: -20, life: 0, max: 0.6, kind: 'dot', color: '#7ad3e8' });
-      if (st === 'planning' && r < dt * 1.2) this.stickies = Math.min(18, this.stickies + 1);
     }
   }
 

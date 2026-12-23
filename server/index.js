@@ -15,6 +15,7 @@ const { buildTimeline } = require('./demo');
 const crewLib = require('./crew');
 const { buildTranscript, listWorkers } = require('./transcript');
 const { parseReset } = require('./limits');
+const overnight = require('./overnight');
 const { buildMarkdown } = require('./export');
 const guardLib = require('./guard');
 const staffLib = require('./staff');
@@ -110,7 +111,6 @@ function writeJSONAtomic(f, get) {
 }
 const flushSync = (f, v) => { try { writeJSONSync(f, v); } catch (e) { console.error(`Could not save ${f}: ${e.message}`); } };
 let jobs = readJSON(INDEX, []);
-for (const j of jobs) if (j.status === 'running' || j.status === 'waiting') j.status = 'interrupted';
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 30, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
 config.staff = staffLib.normalizeStaff(config.staff); // the Foreman's and the Secretary's names and looks (Staff tab)
@@ -121,6 +121,10 @@ const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: con
 let crew = crewLib.loadCrew(CREW);
 if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
+// Shifts the last server was still running. The ones cut off in the middle of their work carry on (see carryOn below).
+const lastSeen = (j) => { try { return fs.statSync(path.join(JOBS, j.id + '.events.jsonl')).mtimeMs; } catch { return j.createdAt || 0; } };
+const interrupted = config.autoResume ? overnight.cutOff(jobs, schedule, lastSeen) : [];
+for (const j of jobs) if (j.status === 'running' || j.status === 'waiting') j.status = 'interrupted';
 
 let saveTimer = null;
 function saveIndex() {
@@ -237,7 +241,7 @@ function tally(run, ev) {
       break;
     }
     case 'worker.tool': case 'foreman.tool': meta.tools = (meta.tools || 0) + 1; break;
-    case 'job.init': meta.sessionId = ev.sessionId; meta.modelName = ev.model; break;
+    case 'job.init': meta.sessionId = ev.sessionId; meta.modelName = ev.model; saveIndex(); break; // on disk at once: a restart needs it
     case 'job.result':
       meta.costUsd = ev.costUsd; meta.sessionId = ev.sessionId || meta.sessionId;
       meta.resultPreview = String(ev.result || '').slice(0, 280); meta.isError = ev.isError;
@@ -276,6 +280,7 @@ function newMeta(body, demo) {
     model: demo ? '' : String(body.model || ''),
     cwd: demo ? 'demo' : body.cwd || DEFAULT_CWD,
     resumeFrom: body.resumeSessionId || null,
+    sessionId: body.resumeSessionId || null, // until its own init says otherwise
     profileId: profile ? profile.id : 'auto',
     profileName: profile ? profile.name : 'Auto',
     maxWorkers: Math.max(0, Math.min(64, Number(body.maxWorkers) || 0)),
@@ -386,6 +391,7 @@ function writeTurn(run, text) {
   run.proc.stdin.write(userLine(text));
   run.pendingTurns = (run.pendingTurns || 0) + 1;
   run.turnActive = true;
+  run.turnErr = '';
 }
 
 function flushCrewStats(run) {
@@ -397,7 +403,11 @@ function onTurnEnd(run, ev) {
 }
 function turnEnd(run, ev) {
   if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt, ev.result);
-  else if (!ev.limitHit) run.meta.resumeAttempt = 0;
+  else if (ev.isError && !ev.limitHit && overnight.isConnectionTrouble(ev.result || run.turnErr)) scheduleRetry(run);
+  else if (!ev.limitHit) {
+    run.meta.resumeAttempt = 0;
+    if (!ev.isError) { run.meta.netAttempt = 0; run.meta.restarts = 0; }
+  }
   if (!run.proc) { run.turnActive = false; return; } // demo
   run.pendingTurns = Math.max(0, (run.pendingTurns || 0) - 1);
   // A queued follow-up (or the save-fix message) is still to be answered: the shift is still working.
@@ -482,7 +492,7 @@ function runReal(body, extra = {}) {
   if (config.crewModel) meta.model = config.crewModel;
   if (extra.title) meta.title = String(extra.title).slice(0, 90);
   if (extra.resumedFromJob) meta.resumedFromJob = extra.resumedFromJob;
-  if (extra.resumeAttempt) meta.resumeAttempt = extra.resumeAttempt;
+  for (const k of ['resumeAttempt', 'netAttempt', 'restarts']) if (extra[k]) meta[k] = extra[k];
   const cwd = meta.cwd;
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw Object.assign(new Error(`Folder not found: ${cwd}`), { status: 400 });
   const profile = profileById(meta.profileId);
@@ -540,15 +550,18 @@ function runReal(body, extra = {}) {
   proc.stderr.on('data', (d) => {
     errBuf += d;
     if (errBuf.length > 4000) errBuf = errBuf.slice(-4000);
+    run.turnErr = ((run.turnErr || '') + d).slice(-4000);
     emit(run, { kind: 'job.stderr', text: String(d).slice(0, 800) });
   });
   proc.on('error', (e) => endRun(run, 'failed', { error: `Could not start Claude Code (${CLAUDE}): ${e.message}` }));
   proc.on('close', (code) => {
     // A shift closed while it waits out a usage limit is not a failure: its scheduled resume picks it back up.
     // Clock out during a pause keeps the resume too (by design, see server-fixes-1); Stop is what cancels it.
+    // The same goes for one that lost its connection, also when Claude Code went down without a last word.
+    if (code && run.turnActive && !run.stopping && !run.closing && !run.meta.pausedUntil && overnight.isConnectionTrouble(run.turnErr)) scheduleRetry(run);
     const limitPause = !!run.meta.pausedUntil && !run.stopping;
     const status = run.stopping ? 'stopped' : limitPause ? 'done' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError ? 'done' : 'failed';
-    const reason = limitPause ? 'limit' : run.closing || undefined;
+    const reason = limitPause ? (run.meta.pausedFor === 'network' ? 'network' : 'limit') : run.closing || undefined;
     endRun(run, status, { code, reason, error: code && !run.stopping && !limitPause ? errBuf.trim().slice(-600) : undefined });
   });
   proc.stdin.on('error', () => {});
@@ -570,7 +583,7 @@ function sendMessage(id, text, opts = {}) {
   }
   if (!run.proc || run.closing || !run.proc.stdin.writable) throw Object.assign(new Error('This shift is closing'), { status: 409 });
   // A manual follow-up replaces the automatic one.
-  if (!opts.auto) { cancelSchedule(id); run.meta.resumeAttempt = 0; }
+  if (!opts.auto) { cancelSchedule(id); run.meta.resumeAttempt = 0; run.meta.netAttempt = 0; }
   run.meta.pausedUntil = null;
   writeTurn(run, text);
   emit(run, { kind: 'job.message', text, queued: run.meta.status === 'running' });
@@ -663,12 +676,41 @@ function scheduleResume(run, resetAt, text) {
     if (fromHourAgo != null && fromHourAgo <= now) resetAt = now;
   }
   const at = Math.max(resetAt + 90 * 1000, now + RESUME_MIN_MS * 2 ** attempt); // give the window a moment to actually reset
-  run.meta.pausedUntil = at;
-  const entry = {
-    id: 'r-' + crypto.randomBytes(3).toString('hex'), at, jobId: run.meta.id, sessionId: run.meta.sessionId,
-    title: run.meta.title, cwd: run.meta.cwd, mode: run.meta.mode, model: run.meta.model, profileId: run.meta.profileId,
-    maxWorkers: run.meta.maxWorkers, delegate: run.meta.delegate, guard: run.meta.guard, attempt,
+  plan(run, { ...entryFor(run.meta, 'limit', at), attempt });
+}
+// Everything a resume needs to know about its shift. kind: 'limit' (a usage limit), 'network' (the connection was
+// lost) or 'restart' (the server went away under it).
+function entryFor(meta, kind, at) {
+  return {
+    id: 'r-' + crypto.randomBytes(3).toString('hex'), kind, at, jobId: meta.id, sessionId: meta.sessionId,
+    title: meta.title, cwd: meta.cwd, mode: meta.mode, model: meta.model, profileId: meta.profileId,
+    maxWorkers: meta.maxWorkers, delegate: meta.delegate, guard: meta.guard,
+    netAttempt: meta.netAttempt || 0, restarts: meta.restarts || 0,
   };
+}
+// A turn lost to the connection: try again soon, and later each time. fireSchedule waits until Claude can be reached, so a
+// night offline costs one try, not all of them.
+const NET_MAX_TRIES = 12;
+const NET_UNIT_MS = Number(process.env.FACTORY_NET_RETRY_MS || 60000);
+function scheduleRetry(run) {
+  if (!run.meta.autoResume || run.meta.demo || run.stopping || run.guardStopped) return;
+  const n = run.meta.netAttempt || 0;
+  if (n >= NET_MAX_TRIES) {
+    run.meta.pausedUntil = null;
+    cancelSchedule(run.meta.id);
+    emit(run, { kind: 'job.stderr', text: `Auto-resume failed: Claude could not be reached after ${n} tries, so the factory stopped trying. Continue this shift by hand once the connection is back.` });
+    return;
+  }
+  const entry = entryFor(run.meta, 'network', Date.now() + overnight.retryDelay(n, NET_UNIT_MS));
+  // Lost before the session even opened: a new order is sent again as it was written, there is nothing to go back to.
+  if (!run.norm.sessionId) entry.prompt = run.meta.prompt;
+  entry.attempt = run.meta.resumeAttempt || 0;
+  entry.netAttempt = n + 1;
+  plan(run, entry);
+}
+function plan(run, entry) {
+  run.meta.pausedUntil = entry.at;
+  run.meta.pausedFor = entry.kind;
   // One resume per shift: a second limit notice replaces the first one's entry, and its timer goes too (it used to stay
   // armed, so the same shift was resumed twice into the same folder).
   for (const s of schedule) if (s.jobId === run.meta.id) { clearTimeout(scheduleTimers.get(s.id)); scheduleTimers.delete(s.id); }
@@ -676,7 +718,7 @@ function scheduleResume(run, resetAt, text) {
   schedule.push(entry);
   saveSchedule();
   armSchedule(entry);
-  emit(run, { kind: 'job.paused', resumeAt: at });
+  emit(run, { kind: 'job.paused', resumeAt: entry.at, why: entry.kind });
   pushJobs();
 }
 function armSchedule(entry) {
@@ -686,19 +728,40 @@ function armSchedule(entry) {
   scheduleTimers.set(entry.id, setTimeout(() => {
     if (!schedule.includes(entry)) { scheduleTimers.delete(entry.id); return; } // replaced or cancelled meanwhile
     if (entry.at - Date.now() > 2000) return armSchedule(entry);
-    try { fireSchedule(entry); } catch (e) {
-      // The entry is kept: try again later, and give up (visibly) after a few failures.
-      entry.fails = (entry.fails || 0) + 1;
-      entry.error = e.message;
-      console.error('auto-resume failed:', e.message);
-      if (entry.fails >= RESUME_MAX_FAILS) dropEntry(entry);
-      else { entry.at = Date.now() + RESUME_RETRY_MS; armSchedule(entry); saveSchedule(); }
-      broadcast({ type: 'schedule.failed', id: entry.id, jobId: entry.jobId, title: entry.title, error: e.message, gaveUp: entry.fails >= RESUME_MAX_FAILS });
-      const run = live.get(entry.jobId);
-      if (run) emit(run, { kind: 'job.stderr', text: `Auto-resume failed: ${e.message}` });
-      pushJobs();
-    }
+    fireWhenOnline(entry);
   }, Math.min(ms, 2 ** 31 - 1)));
+}
+// Timers fire the moment a laptop wakes up, often before its Wi-Fi is back, and a shift started then fails at once. So a
+// resume waits until Claude can be reached, and until the shift's old process is really gone (a restarted server).
+const ONLINE_EVERY_MS = Number(process.env.FACTORY_ONLINE_EVERY_MS || 20000);
+const ORPHAN_WAIT_MS = Number(process.env.FACTORY_ORPHAN_WAIT_MS || 3 * 60000); // not for ever: the number may belong to another program by now
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+async function fireWhenOnline(entry) {
+  const waiting = entry.pid && Date.now() - entry.at < ORPHAN_WAIT_MS && alive(entry.pid);
+  const ready = !waiting && await overnight.reachable();
+  if (!schedule.includes(entry) || shuttingDown) return; // fired by hand or cancelled meanwhile
+  if (!ready) {
+    if (!waiting && !entry.offline) { entry.offline = true; console.log(`"${entry.title}" waits for the connection to come back`); pushJobs(); }
+    clearTimeout(scheduleTimers.get(entry.id));
+    scheduleTimers.set(entry.id, setTimeout(() => fireWhenOnline(entry), ONLINE_EVERY_MS));
+    return;
+  }
+  entry.offline = false;
+  fireOrRetry(entry);
+}
+function fireOrRetry(entry) {
+  try { fireSchedule(entry); } catch (e) {
+    // The entry is kept: try again later, and give up (visibly) after a few failures.
+    entry.fails = (entry.fails || 0) + 1;
+    entry.error = e.message;
+    console.error('auto-resume failed:', e.message);
+    if (entry.fails >= RESUME_MAX_FAILS) dropEntry(entry);
+    else { entry.at = Date.now() + RESUME_RETRY_MS; armSchedule(entry); saveSchedule(); }
+    broadcast({ type: 'schedule.failed', id: entry.id, jobId: entry.jobId, title: entry.title, error: e.message, gaveUp: entry.fails >= RESUME_MAX_FAILS });
+    const run = live.get(entry.jobId);
+    if (run) emit(run, { kind: 'job.stderr', text: `Auto-resume failed: ${e.message}` });
+    pushJobs();
+  }
 }
 function dropEntry(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
@@ -706,27 +769,41 @@ function dropEntry(entry) {
   schedule = schedule.filter((s) => s.id !== entry.id);
   saveSchedule();
 }
+const RESUME_WHY = {
+  limit: 'Your usage limit has reset.',
+  network: 'The connection was lost for a while and is back.',
+  restart: 'The factory was restarted while you were working: helpers and background commands that were running are gone, so check what they finished.',
+};
 // Starts the resume. Throws (and keeps the entry) if it could not start, so "Resume now" can say why.
 function fireSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
   scheduleTimers.delete(entry.id);
-  const msg = 'Your usage limit has reset. Continue exactly where you left off and finish the original order.';
-  const attempt = (entry.attempt || 0) + 1;
+  const msg = entry.prompt || `${RESUME_WHY[entry.kind] || RESUME_WHY.limit} Continue exactly where you left off and finish the original order.`;
+  const attempt = (entry.attempt || 0) + (entry.kind === 'limit' || !entry.kind ? 1 : 0);
   const run = live.get(entry.jobId);
   if (run && run.proc && !run.closing) {
     sendMessage(entry.jobId, msg, { auto: true });
     run.meta.resumeAttempt = attempt;
+    run.meta.netAttempt = entry.netAttempt || 0;
   } else {
     const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
     runReal(
       { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, guard: entry.guard ?? undefined, resumeSessionId: entry.sessionId, autoResume: true },
-      { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId, resumeAttempt: attempt },
+      { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId, resumeAttempt: attempt, netAttempt: entry.netAttempt, restarts: entry.restarts },
     );
   }
   dropEntry(entry);
   pushJobs();
 }
 for (const e of schedule) armSchedule(e);
+// After a restart, the shifts that were cut off carry on by themselves, a little apart from each other.
+const RESTART_WAIT_MS = Number(process.env.FACTORY_RESTART_WAIT_MS || 15000);
+interrupted.forEach((j, i) => {
+  const e = { ...entryFor(j, 'restart', Date.now() + RESTART_WAIT_MS * (i + 1)), sessionId: j.sessionId || j.resumeFrom, pid: j.pid, attempt: j.resumeAttempt || 0, restarts: (j.restarts || 0) + 1 };
+  schedule.push(e);
+  armSchedule(e);
+});
+if (interrupted.length) saveSchedule();
 
 // ---------- raw stream reads ----------
 const SEQ_TAIL = /,"seq":(\d+),"t":-?\d+,"job":"[\w-]+"\}\s*$/;
@@ -933,6 +1010,8 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         if (!body.demo && !String(body.prompt || '').trim()) return send(res, 400, { error: 'Prompt is empty' });
         const meta = body.demo ? runDemo(body) : runReal(body);
+        // Continued by hand while an automatic resume of the same session was still planned: one of them is enough.
+        if (meta.resumeFrom) for (const s of schedule.filter((x) => x.sessionId === meta.resumeFrom)) cancelSchedule(s.jobId);
         return send(res, 200, { job: meta });
       }
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/message$/)) && req.method === 'POST') {

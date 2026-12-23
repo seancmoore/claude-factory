@@ -117,8 +117,8 @@ const ICONS = {
   dock(g) { // parcel box
     g.moveTo(-34, -14); g.lineTo(0, -32); g.lineTo(34, -14); g.lineTo(34, 22); g.lineTo(0, 38); g.lineTo(-34, 22); g.closePath(); g.moveTo(-34, -14); g.lineTo(0, 4); g.lineTo(34, -14); g.moveTo(0, 4); g.lineTo(0, 38);
   },
-  planning(g) { // pin
-    g.moveTo(-18, -30); g.lineTo(18, -30); g.moveTo(-12, -30); g.lineTo(-14, 2); g.moveTo(12, -30); g.lineTo(14, 2); g.moveTo(-28, 4); g.lineTo(28, 4); g.moveTo(0, 4); g.lineTo(0, 38);
+  planning(g) { // flask
+    g.moveTo(-14, -36); g.lineTo(14, -36); g.moveTo(-9, -36); g.lineTo(-9, -10); g.lineTo(-31, 26); g.quadraticCurveTo(-36, 38, -23, 38); g.lineTo(23, 38); g.quadraticCurveTo(36, 38, 31, 26); g.lineTo(9, -10); g.lineTo(9, -36); g.moveTo(-21, 12); g.lineTo(21, 12);
   },
   workbench(g) { // wrench
     g.moveTo(-30, 30); g.lineTo(6, -6); g.moveTo(6, -6); g.arc(16, -16, 16, Math.PI * 0.75, Math.PI * 0.25 + Math.PI * 2 - 0.0001, false);
@@ -643,7 +643,7 @@ function plaqueSpot(key) {
 const DRESSING = [
   { room: 'antenna', kind: 'map', x: 1478, y: 0.27, w: 0.42, h: 0.155 },
   { room: 'antenna', kind: 'clock', x: 1598, y: 0.28, r: 0.07 },
-  { room: 'lobby', kind: 'print', cell: 'printAxo', x: 186, y: 0.26, w: 0.15, h: 0.22 }, // between the snake plant (to 178) and the north door (from 194)
+  { room: 'lobby', kind: 'print', cell: 'printAxo', x: 186, y: 0.26, w: 0.15, h: 0.22 }, // between the time clock (to 179) and the north door (from 194)
   { room: 'lobby', kind: 'shelf', x: 288, y: 0.27, w: 0.3 },
   { room: 'dock', kind: 'clock', x: 1506, y: 0.28, r: 0.07 },
   { room: 'dock', kind: 'peg', x: 1690, y: 0.26, w: 0.4, h: 0.29 },
@@ -821,7 +821,51 @@ function buildClutter(k, kp) {
     }
   }
 
-  // Planning: a flip chart on an easel, turned toward the table (its page is an atlas print)
+  // Test Lab: an island bench with cupboards, a rack of flasks, two laptops, a microscope and a tray of samples
+  {
+    const f = fpOf('planning', 'lab bench');
+    if (f) {
+      const w = f.w * 0.94, d = f.d * 0.5, H = 0.36, cz = f.cz + f.d * 0.04, top = FL + H + 0.024;
+      k.box(f.cx, FL + 0.03, cz, w - 0.16, 0.06, d - 0.16, PAL.steelDk);
+      k.box(f.cx, FL + 0.06 + (H - 0.06) / 2, cz, w - 0.08, H - 0.06, d - 0.08, '#fbf6ec', { r: 0.02 });
+      k.box(f.cx, FL + H + 0.012, cz, w, 0.024, d, '#f6fbf4', { r: 0.01 });
+      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { // cupboard fronts and their handles
+        const x = f.cx + (i - 1.5) * ((w - 0.1) / 4), z = cz + s * (d / 2 - 0.036);
+        k.box(x, FL + 0.2, z, (w - 0.1) / 4 - 0.02, 0.22, 0.012, i % 2 ? '#a9d6c4' : '#ffffff', { r: 0.006 });
+        k.box(x, FL + 0.285, z + s * 0.01, 0.07, 0.01, 0.01, PAL.steelDk);
+      }
+      // glassware along the back: round-bottomed and conical flasks in the lab's colours, a rack of tubes in the middle
+      const rz = cz - d * 0.24, liquid = ['#ff9d8c', '#7fe3b0', '#8fb4ff', '#ffd28a', '#c9a8ff'];
+      for (let i = 0; i < 4; i++) {
+        const x = f.cx + [-0.4, -0.25, 0.25, 0.4][i] * w, c = liquid[i];
+        if (i % 2) k.ball(x, top + 0.058, rz, 0.06, 0.058, 0.06, c, { seg: 20 }); else k.cyl(x, top + 0.05, rz, 0.064, 0.1, c, { top: 0.34, seg: 22 });
+        k.cyl(x, top + 0.13, rz, 0.02, 0.07, '#f4fbff', { seg: 20 });
+        k.cyl(x, top + 0.167, rz, 0.027, 0.012, '#ffffff', { seg: 20 });
+      }
+      k.box(f.cx, top + 0.055, rz, 0.3, 0.014, 0.07, '#e2b98d', { r: 0.004 });
+      k.box(f.cx, top + 0.008, rz, 0.3, 0.016, 0.08, '#e2b98d', { r: 0.004 });
+      for (const o of [-1, 1]) k.box(f.cx + o * 0.146, top + 0.034, rz, 0.012, 0.06, 0.07, '#e2b98d');
+      for (let i = 0; i < 5; i++) { const x = f.cx + (i - 2) * 0.054; k.cyl(x, top + 0.075, rz, 0.017, 0.12, liquid[(i * 2 + 1) % 5], { seg: 16 }); k.cyl(x, top + 0.145, rz, 0.019, 0.022, '#ffffff', { seg: 16 }); }
+      for (const [s, ry, on] of [[-1, 0.22, '#8fe0ab'], [1, -0.2, '#9dbdf2']]) { // laptops, their screens toward the room's south side
+        const x = f.cx + s * w * 0.32, z = cz + d * 0.2, q = new Kit(k.b).at(M(x, top, z, 1, 1, 1, 0, ry, 0));
+        q.box(0, 0.007, 0, 0.23, 0.012, 0.15, '#c9c6d4', { r: 0.004 });
+        q.box(0, 0.0145, 0.012, 0.19, 0.002, 0.075, PAL.steelDk);
+        q.box(0, 0.085, -0.085, 0.23, 0.15, 0.008, '#c9c6d4', { rx: -0.2 });
+        q.box(0, 0.086, -0.0795, 0.21, 0.13, 0.003, '#2b2f45', { rx: -0.2 });
+        for (let j = 0; j < 4; j++) q.box(-0.03 + (j % 2) * 0.012, 0.127 - j * 0.026, -0.0855 + j * 0.0053, 0.12 - (j % 3) * 0.02, 0.01, 0.003, on, { rx: -0.2 });
+      }
+      { // microscope
+        const x = f.cx + 0.02, z = cz + d * 0.22;
+        k.cyl(x, top + 0.01, z, 0.055, 0.02, '#8a86a6', { seg: 18 });
+        k.box(x, top + 0.085, z - 0.036, 0.026, 0.15, 0.026, '#e6e1ec', { r: 0.008 });
+        k.box(x, top + 0.05, z + 0.004, 0.075, 0.01, 0.07, PAL.steelDk);
+        k.cyl(x, top + 0.135, z + 0.006, 0.019, 0.1, '#e6e1ec', { rx: 0.35, seg: 14 });
+        k.cyl(x, top + 0.195, z + 0.028, 0.013, 0.035, PAL.slate, { rx: 0.35, seg: 12 });
+      }
+    }
+  }
+
+  // Test Lab: a flip chart on an easel, turned toward the bench (its page is an atlas print)
   {
     const f = fpOf('planning', 'flip chart');
     if (f) {
@@ -1358,7 +1402,7 @@ export function buildDecor(scene) {
     void wm;
   };
   {
-    // Planning: walnut inlay, a pale parquet square under the round table (alternate 0.5 m squares a shade apart),
+    // Test Lab: walnut inlay, a pale parquet square under the bench (alternate 0.5 m squares a shade apart),
     // and a peach entry runner from the north door toward the table
     inlay('planning', '#4a3428', 1, 22);
     const px0 = 150, px1 = 390, py0 = 852, py1 = 998;
@@ -1428,7 +1472,7 @@ export function buildDecor(scene) {
   art('antenna', 's', 1690, () => A('pWave', 0.3, 0.1, 0.14, { poster: true }));
   // Lobby: a notice board, a framed print, bunting along the back wall, two prints on the front
   art('lobby', 'n', 118, () => A('cork2', 0.29, 0.17, 0.125, { frame: '#8c6f4e' }));
-  art('lobby', 'e', 498, () => A('printSea', 0.29, 0.1, 0.13)); // over the break spot, clear of the Secretary's back
+  art('lobby', 'e', 498, () => A('printSea', 0.29, 0.1, 0.13)); // on the east wall, south of the Secretary's counter
   { const b = wallFrame('lobby', 'n', 128); kC.at(b); bunting(kC, -0.66, 0.62, 0.395, 0.035, 1); kC.at(null); }
   { const b = wallFrame('lobby', 'n', 304); kC.at(b); bunting(kC, -0.36, 0.34, 0.395, 0.03, 3); kC.at(null); }
   art('lobby', 's', 110, () => A('pHands', 0.3, 0.1, 0.14, { poster: true }));
@@ -1512,7 +1556,7 @@ export function buildDecor(scene) {
   // sight), a cord that fades out above, and a warm pool on the floor under it.
   const PEND = [
     ['planning', 245, 905, 'drum'], ['planning', 300, 950, 'drum'], ['workbench', 750, 905, 'dome'], ['workbench', 1050, 905, 'dome'],
-    ['engine', 1560, 880, 'cage'], ['switchboard', 1157, 486, 'cage'], ['switchboard', 1363, 486, 'cage'], ['lobby', FRONT_DESK.x - 5, FRONT_DESK.y - 16, 'none'], // the lobby's light pool is over the front desk
+    ['engine', 1560, 880, 'cage'], ['switchboard', 1157, 486, 'cage'], ['switchboard', 1363, 486, 'cage'], ['lobby', FRONT_DESK.x - 12, FRONT_DESK.y + 22, 'none'], // the lobby's light pool is over the front desk
     ['dock', 1600, 520, 'cage'],
   ];
   const PH = 0.92, shadeCol = { planning: '#e9c9b4', workbench: '#e6c4bc', engine: '#b9d2c6', switchboard: '#bcd6de', lobby: '#ece4d6', pods: '#cfcadb', dock: '#d6dccf' };

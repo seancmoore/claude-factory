@@ -1,7 +1,7 @@
 // 2D "blueprint" renderer for the factory floor: a flat canvas view of the same simulation the 3D view runs, drawn as
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix, census } from './sim.js';
+import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
@@ -35,7 +35,7 @@ const alpha = rgba;
 
 // What the drawing code reads from "the floor": each is a getter onto the focused building's sim (see the end of
 // the class), so the blueprint draws building `focus` exactly the way it drew the only floor before.
-const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'inboxCount', 'stickies', 'truck', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
+const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'inboxCount', 'stickies', 'marks', 'truck', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
 // CSS px at the top of the canvas kept clear for controls drawn over it. 0 since the Blueprint canvas became the
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
@@ -800,10 +800,10 @@ export class Scene2D {
       ctx.quadraticCurveTo((ax + bx) / 2, sw.y + 62 + Math.sin(t + i) * 3, bx, by);
       ctx.stroke();
     });
-    // planning stickies on the cork
+    // Test Lab: three plans on the cork, then the latest results (green passed, red failed)
     const pl = ROOMS.planning;
     for (let i = 0; i < Math.min(16, this.stickies + 3); i++) {
-      const col = ['#fff0a8', '#ffc2d4', '#bfeccf', '#c8dbff'][i % 4];
+      const col = i < 3 ? ['#fff0a8', '#ffc2d4', '#c8dbff'][i] : this.marks[i - 3] ? MARK_COLOR.pass : MARK_COLOR.fail;
       const c = i % 8, x = (c < 4 ? pl.x + 28 : pl.x + 266) + (c % 4) * 38, y = pl.y + 20 + Math.floor(i / 8) * 25;
       ctx.save(); ctx.translate(x + 12, y + 10); ctx.rotate(Math.sin(i * 7.3) * 0.08);
       rr(ctx, -12, -10, 26, 20, 2); ctx.fillStyle = col; ctx.fill(); edge(0.45, 0.9);

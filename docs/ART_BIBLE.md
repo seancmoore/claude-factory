@@ -604,3 +604,6 @@ harder to read, and tests are green.
 - 2026-12-23 visual round 11: section 4d, the town outside. Boxes with drawn windows, blob trees and flat fills were
   replaced by fifteen kinds of buildings, leafy trees and textured, kerbed ground in one baked surface material.
   Because everything outside the factories still read as blocky next to the rounded crew and furnished rooms.
+- 2026-12-23 rooms: the Planning Room is the Test Lab. Its silhouette is an island bench (cream cupboards, a sage top) with a rack of coloured flasks, two
+  laptops and a microscope, in place of the round table and chairs; the whiteboard, flip chart and cork boards stay, and the notes on the cork are
+  results, green or red. Because no real shift had ever used the Planning Room.

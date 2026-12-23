@@ -584,10 +584,10 @@ function furniture(g, T, px, key, night) {
       rr(g, 54, 486, 40, 78, 5); L(0.45, 1.1); g.stroke();
       // ticket dispenser, time clock, bench, coat rack, two plants
       box(101, 470, 149, 496, 6); seg([[111, 489], [139, 489]], 0.6, 1.4); label('Tickets', 125, 461);
-      circ(322, 458, 12, 0.85); seg([[322, 458], [322, 450]], 0.8, 1.3); seg([[322, 458], [328, 461]], 0.8, 1.3);
+      circ(166, 458, 12, 0.85); seg([[166, 458], [166, 450]], 0.8, 1.3); seg([[166, 458], [172, 461]], 0.8, 1.3);
       box(98, 580, 212, 600, 5); for (let x = 112; x < 200; x += 14) seg([[x, 583], [x, 597]], 0.4);
       circ(72, 448, 10, 0.7); for (let i = 0; i < 4; i++) { const a = i * TAU / 4 + 0.4; seg([[72 + Math.cos(a) * 10, 448 + Math.sin(a) * 10], [72 + Math.cos(a) * 15, 448 + Math.sin(a) * 15]], 0.6, 1.3); }
-      plant(g, T, px, 166, 448, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
+      plant(g, T, px, 330, 594, 14, rnd); plant(g, T, px, 74, 590, 14, rnd);
       // The Secretary's front desk (sim.js PROPS 'front desk', laid out like scene3d.js buildFrontDesk): the counter with its
       // transaction ledge and nameplate on the door side, a service bell and a succulent on the ledge, and on her side
       // the monitor, the desk phone, a pen cup, the in-tray of order slips and the lamp
@@ -657,22 +657,20 @@ function furniture(g, T, px, key, night) {
       break;
     }
     case 'planning': {
-      // two planning tables with cork tops along the north wall (stickies are live)
+      // two cork boards along the north wall (the results on them are live)
       for (const x0 of [70, 308]) {
         box(x0, 734, x0 + 162, 794, 5);
         g.fillStyle = ink(T, 0.18);
         for (let i = 0; i < 60; i++) g.fillRect(x0 + 6 + rnd() * 150, 740 + rnd() * 48, 1.5, 1.5);
       }
-      // round table with six chairs
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * TAU + 0.52, cx = 270 + Math.cos(a) * 54, cy = 946 + Math.sin(a) * 36;
-        g.save(); g.translate(cx, cy); g.rotate(a + Math.PI / 2);
-        rr(g, -9, -8, 18, 16, 4); g.fillStyle = fill; g.fill(); L(0.75, 1.2); g.stroke();
-        line(g, [[-8, -9], [8, -9]]); L(0.75, 1.6); g.stroke();
-        g.restore();
+      // lab bench: a rack of flasks down the middle, a laptop at each end, a microscope
+      box(203, 906, 337, 986, 6);
+      seg([[211, 946], [329, 946]], 0.35);
+      for (let i = 0; i < 5; i++) { circ(240 + i * 15, 936, 5, 0.75, ink(T, 0.12 + (i % 2) * 0.14)); circ(240 + i * 15, 936, 1.8, 0.6); }
+      for (const [x, r0] of [[224, -0.12], [312, 0.1]]) {
+        g.save(); g.translate(x, 966); g.rotate(r0); rr(g, -11, -8, 22, 16, 2); L(0.7, 1.1); g.stroke(); line(g, [[-11, -2], [11, -2]]); L(0.45, 0.9); g.stroke(); g.restore();
       }
-      circ(270, 946, 38, 0.9);
-      g.save(); g.translate(262, 940); g.rotate(-0.2); rr(g, -13, -9, 26, 18, 2); L(0.5, 1); g.stroke(); g.restore();
+      circ(268, 966, 7, 0.75); circ(268, 966, 3, 0.7, ink(T, 0.4)); line(g, [[268, 959], [268, 953]]); L(0.75, 1.6); g.stroke();
       // whiteboard on the east wall with its marker tray
       rr(g, 478, 852, 9, 78, 2); g.fillStyle = T.sheet0; g.fill(); L(0.85, 1.3); g.stroke();
       seg([[474, 860], [474, 922]], 0.5);

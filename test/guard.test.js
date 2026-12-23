@@ -172,7 +172,7 @@ async function startServer(t, dataDir) {
   // These tests only run demos, which never start Claude Code: the stub proves it.
   const fake = noClaude(data);
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin },
+    env: { ...process.env, FACTORY_ONLINE_HOST: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';

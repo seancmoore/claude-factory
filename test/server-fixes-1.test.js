@@ -71,7 +71,7 @@ async function startServer(t, env = {}) {
   fs.mkdirSync(ws);
   const port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FAKE_ARGS: path.join(data, 'args.jsonl'), ...env },
+    env: { ...process.env, FACTORY_ONLINE_HOST: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FAKE_ARGS: path.join(data, 'args.jsonl'), ...env },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';

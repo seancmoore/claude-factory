@@ -494,6 +494,9 @@ canvas.av.fmini { width: 26px; height: 26px; }
 .qb:hover { background: var(--wash); color: var(--text); }
 .qb .ic { width: 16px; height: 16px; }
 .qb.main:hover, .qb.main:focus-visible { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.srow .cont { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 10px; font-size: 12.5px; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: none; }
+.srow .cont:hover, .srow .cont:focus-visible { color: var(--on-accent); background: var(--accent); }
+.srow .cont .ic { width: 14px; height: 14px; }
 .qb.del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .srow .more { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
 .srow:hover .more, .srow:focus-within .more { opacity: 1; }

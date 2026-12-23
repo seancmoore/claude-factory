@@ -1,0 +1,181 @@
+'use strict';
+// A night on a laptop: the connection drops, the machine sleeps, the server is restarted. Shifts carry on by themselves.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const net = require('net');
+const { spawn, spawnSync } = require('child_process');
+const O = require('../server/overnight');
+
+const ROOT = path.join(__dirname, '..');
+const IS_WIN = process.platform === 'win32';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a lost connection is told apart from a real failure', () => {
+  for (const s of [
+    "Claude Code couldn't reach Anthropic to load your organization's settings (could not connect).",
+    "Claude Code is still loading your organization's settings.",
+    'API Error: Connection error.', 'API Error: 529 {"type":"overloaded_error"}', 'Unable to connect to API (ECONNREFUSED)', 'getaddrinfo ENOTFOUND api.anthropic.com', 'TypeError: fetch failed',
+  ]) assert.ok(O.isConnectionTrouble(s), s);
+  for (const s of ['', null, 'Invalid API key', 'API Error: 400 bad request', 'No conversation found with session ID: x', 'Reached maximum number of turns', "You've hit your session limit"]) assert.ok(!O.isConnectionTrouble(s), String(s));
+});
+
+test('tries spread out, and the check follows a proxy or gateway', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 9].map((n) => O.retryDelay(n) / 60000), [1, 2, 5, 10, 15, 15]);
+  assert.deepEqual(O.target({}), { host: 'api.anthropic.com', port: 443 });
+  assert.deepEqual(O.target({ HTTPS_PROXY: 'http://proxy.local:8080' }), { host: 'proxy.local', port: 8080 });
+  assert.deepEqual(O.target({ ANTHROPIC_BASE_URL: 'https://gw.local/v1' }), { host: 'gw.local', port: 443 });
+  assert.equal(O.target({ FACTORY_ONLINE_HOST: 'off' }), null);
+});
+
+test('only shifts cut off in the middle of recent work carry on after a restart', () => {
+  const now = 1e12, seen = (j) => j.seen ?? now - 1000;
+  const ok = { id: 'a', status: 'running', sessionId: 's' };
+  const pick = (over, sch = []) => O.cutOff([{ ...ok, ...over }], sch, seen, now).length;
+  assert.equal(pick({}), 1);
+  assert.equal(pick({ sessionId: null, resumeFrom: 's0' }), 1);
+  assert.equal(pick({ status: 'waiting' }), 0, 'it had finished');
+  assert.equal(pick({ status: 'stopped' }), 0);
+  assert.equal(pick({ demo: true }), 0);
+  assert.equal(pick({ autoResume: false }), 0);
+  assert.equal(pick({ sessionId: null }), 0, 'nothing to go back to');
+  assert.equal(pick({ seen: now - 25 * 3600e3 }), 0, 'too long ago');
+  assert.equal(pick({ restarts: O.RESTART_MAX }), 0, 'it keeps going down');
+  assert.equal(pick({}, [{ jobId: 'a' }]), 0, 'already planned');
+});
+
+// A stand-in for Claude Code. It logs its arguments and the line it was sent. While <dir>/offline exists it fails the way
+// Claude Code does without a network: an error result with a made-up session, before any init. <dir>/drop: the first turn
+// opens its session, then loses the connection. <dir>/hang: a turn that never ends.
+const FAKE = `
+const fs = require('fs'), path = require('path');
+const has = (f) => fs.existsSync(path.join(__dirname, f));
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const args = process.argv.slice(2), at = args.indexOf('--resume');
+let buf = '';
+process.stdin.on('data', (d) => {
+  buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
+  const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
+  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ resume: at < 0 ? null : args[at + 1], text }) + '\\n');
+  if (has('offline')) {
+    process.stderr.write("Claude Code couldn't reach Anthropic to load your organization's settings (could not connect).\\n");
+    out({ type: 'result', subtype: 'error_during_execution', is_error: true, session_id: 'made-up', usage: {} });
+    return setTimeout(() => process.exit(1), 50);
+  }
+  out({ type: 'system', subtype: 'init', session_id: 'sess-1', model: 'fake' });
+  if (has('hang')) return;
+  if (has('drop')) { fs.rmSync(path.join(__dirname, 'drop')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: Connection error.', session_id: 'sess-1', usage: {} }); }
+  out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'sess-1', usage: {} });
+});
+process.stdin.on('end', () => process.exit(0));
+`;
+const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+function request(port, method, p, body) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : '';
+    const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { 'x-factory': '1', 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+      let s = ''; res.on('data', (d) => { s += d; }); res.on('end', () => resolve(JSON.parse(s)));
+    });
+    r.on('error', reject); r.end(data);
+  });
+}
+async function rig(t, flags = []) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-night-')), data = path.join(dir, 'data');
+  fs.mkdirSync(data);
+  fs.writeFileSync(path.join(dir, 'fake.js'), FAKE);
+  const bin = path.join(dir, IS_WIN ? 'claude.cmd' : 'claude');
+  fs.writeFileSync(bin, IS_WIN ? '@node "%~dp0fake.js" %*\r\n' : '#!/bin/sh\nexec node "$(dirname "$0")/fake.js" "$@"\n', { mode: 0o755 });
+  const set = (f, on) => (on ? fs.writeFileSync(path.join(dir, f), '') : fs.rmSync(path.join(dir, f), { force: true }));
+  for (const f of flags) set(f, true);
+  const online = await freePort(), port = await freePort();
+  let gate = null, proc = null;
+  const r = {
+    set,
+    saved: () => { try { return fs.readFileSync(path.join(data, 'jobs/index.json'), 'utf8'); } catch { return ''; } },
+    calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
+    state: () => request(port, 'GET', '/api/state'),
+    post: (p, body) => request(port, 'POST', p, { cwd: dir, ...body }),
+    start: () => request(port, 'POST', '/api/jobs', { prompt: 'build it', mode: 'readonly', cwd: dir, delegate: false }),
+    connect: () => new Promise((res) => { gate = net.createServer((s) => s.destroy()); gate.listen(online, '127.0.0.1', res); }),
+    async boot() {
+      let log = '';
+      proc = spawn(process.execPath, [path.join(ROOT, 'server/index.js')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+        env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: `127.0.0.1:${online}`, FACTORY_ONLINE_EVERY_MS: '100', FACTORY_NET_RETRY_MS: '100', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500' } });
+      proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
+      await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
+    },
+    async kill() {
+      const gone = new Promise((res) => proc.once('exit', res));
+      if (IS_WIN) spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else proc.kill('SIGKILL');
+      await gone;
+    },
+    async until(fn, ms = 20000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
+  };
+  t.after(async () => {
+    try { for (const id of (await r.state()).live) await request(port, 'POST', `/api/jobs/${id}/stop`); await wait(300); } catch { /* not up */ }
+    if (proc && proc.exitCode == null) await r.kill();
+    if (gate) gate.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  await r.boot();
+  return r;
+}
+
+test('a shift started without a connection waits for it, then sends the same order', async (t) => {
+  const r = await rig(t, ['offline']);
+  await r.start();
+  const s = await r.until(async () => { const x = await r.state(); return x.schedule.length && x.schedule[0].offline && !x.live.length && x; });
+  assert.equal(s.schedule[0].kind, 'network');
+  assert.equal(s.jobs[0].status, 'done', 'waiting for the network is not a failed shift');
+  assert.equal(s.jobs[0].sessionId, null, 'the made-up session is not kept');
+  await wait(500);
+  assert.equal(r.calls().length, 1, 'no try is spent while offline');
+  r.set('offline', false);
+  await r.connect();
+  await r.until(() => r.calls().length === 2);
+  assert.deepEqual(r.calls()[1], { resume: null, text: 'build it' });
+  await r.until(async () => { const x = await r.state(); return !x.schedule.length && x.jobs[0].status === 'waiting'; });
+});
+
+test('a turn that loses its connection carries on in the same shift', async (t) => {
+  const r = await rig(t, ['drop']);
+  await r.connect();
+  await r.start();
+  await r.until(() => r.calls().length === 2);
+  assert.match(r.calls()[1].text, /connection was lost.*Continue exactly where you left off/);
+  await r.until(async () => { const x = await r.state(); return x.jobs[0].status === 'waiting' && !x.schedule.length && x.jobs[0].netAttempt === 0; });
+  assert.equal((await r.state()).jobs.length, 1);
+});
+
+test('continuing by hand takes the place of a planned resume', async (t) => {
+  const r = await rig(t, ['drop']); // no connection: the resume stays planned
+  await r.start();
+  await r.until(async () => (await r.state()).schedule.length === 1);
+  const id = (await r.state()).jobs[0].id;
+  await r.post(`/api/jobs/${id}/end`);
+  await r.until(async () => !(await r.state()).live.length);
+  assert.equal((await r.state()).schedule.length, 1, 'clocking out keeps it');
+  await r.post('/api/jobs', { prompt: 'go on', mode: 'readonly', delegate: false, resumeSessionId: 'sess-1' });
+  assert.equal((await r.state()).schedule.length, 0);
+});
+
+test('a shift cut off by a restart is picked up once, in its own session', async (t) => {
+  const r = await rig(t, ['hang']);
+  await r.connect();
+  await r.start();
+  await r.until(async () => (await r.state()).jobs[0].sessionId === 'sess-1');
+  await r.until(() => r.saved().includes('"sessionId": "sess-1"')); // the shift list is saved a moment after a change
+  await r.kill();
+  r.set('hang', false);
+  await r.boot();
+  await r.until(() => r.calls().length === 2);
+  assert.equal(r.calls()[1].resume, 'sess-1');
+  assert.match(r.calls()[1].text, /factory was restarted/);
+  const s = await r.until(async () => { const x = await r.state(); return x.jobs[0].status === 'waiting' && x; });
+  assert.equal(s.jobs[1].status, 'interrupted');
+  await wait(400);
+  assert.equal(r.calls().length, 2);
+});

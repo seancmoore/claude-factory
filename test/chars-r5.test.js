@@ -1,7 +1,5 @@
 // Polish round 5 (WS1): characters with faces.
-// - The Secretary's greet turn (axoanim.js animateFrontDesk / deskTurnWant): she faces the street door during a call,
-//   while typing and while a hire walks in; idle, she is turned toward the open side for 65 % or more of the time.
-//   Display only: the turn rides bob.rotation.y / head.rotation.y, never her root.
+// - The Secretary faces the floor's open side with her head straight (23 Dec 2026; the greet turn is gone).
 // - Floor hats (axo3d.js): open crowns are closed from below at floor detail, and FLOOR_HAT keeps the hat narrower
 //   than the head; the tiara is never shrunk into the head.
 // axoanim.js and axo3d.js are ES modules; they load as data: URLs with their imports swapped (see crew-r4.test.js).
@@ -47,68 +45,20 @@ function run(M, P, A, d, t0, t1, each) {
   return out;
 }
 
-test('desk turn: idle, she is turned toward the open side for 65 % or more of the time', async () => {
+test('front desk: the desk faces the open side and her head stays straight: idle, on a call, typing, while hires walk in', async () => {
   const { sim, M } = await load();
-  for (const id of ['frontdesk', 'a', 'Secretary']) {
-    const P = deskParts(sim), A = M.createAnim(id, P), d = desk();
-    const f = run(M, P, A, d, 0, 60);
-    const want = M.deskTurn(P.root.rotation.y);
-    assert.ok(want[0] > 0.5 && want[0] <= M.DESK_TURN_CHEST + 1e-9, `chest turn ${want[0]}`);
-    assert.ok(want[1] > 0.8 && want[1] <= M.DESK_TURN_HEAD + 1e-9, `head turn ${want[1]}`);
-    // turned = chest and head both more than half way to the open side
-    const turned = f.filter((s) => s.yaw > want[0] * 0.5 && s.head > want[1] * 0.4).length / f.length;
-    assert.ok(turned >= 0.65, `turned ${(turned * 100).toFixed(1)} % of idle time (${id})`);
-    // and she glances back at the door now and then (not frozen)
-    assert.ok(turned < 0.97, `never glances back (${id}): ${turned}`);
-    // her root never turns (FRONT_DESK facing data stays)
-    assert.equal(P.root.rotation.y, Math.atan2(sim.FRONT_DESK.face[0] - sim.FRONT_DESK.x, sim.FRONT_DESK.face[1] - sim.FRONT_DESK.y));
-  }
-});
-
-test('desk turn: shoulders to the counter, face to the floor during a call, while typing and while a hire walks in', async () => {
-  const { sim, M } = await load();
-  const EASE = M.DESK_TURN_EASE + 0.1;
-  const P = deskParts(sim), A = M.createAnim('frontdesk', P), d = desk();
-  run(M, P, A, d, 0, 5); // settle idle
-  // polish round 6: the chest keeps DESK_BUSY_TURN[0] of its turn and the head most of its own, so her face reads
-  const [tc, th] = M.deskTurn(P.root.rotation.y);
-  const busy = (s) => s.yaw < tc * 0.85 && s.yaw > tc * 0.35 && s.head > th * 0.5;
-  // a call from t 10 for CALL_TIME
-  const call = run(M, P, A, d, 5, 10 + sim.CALL_TIME, (t, dd) => { if (t >= 10 && !dd.call) dd.call = { at: 10, dur: sim.CALL_TIME }; });
-  for (const s of call) if (s.t >= 10 + EASE) assert.ok(s.yaw < tc * 0.85 && s.yaw > tc * 0.35, `on the call at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
-  d.call = null;
-  run(M, P, A, d, 10 + sim.CALL_TIME, 20);
-  // typing (her own front-desk subagent)
-  d.work = 'sec-1';
-  const typing = run(M, P, A, d, 20, 26);
-  for (const s of typing) if (s.t >= 20 + EASE) assert.ok(busy(s), `typing at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
-  d.work = null; d.typingUntil = 29;
-  const typing2 = run(M, P, A, d, 26, 29);
-  for (const s of typing2) assert.ok(busy(s), `typingUntil at ${s.t.toFixed(2)}`);
-  run(M, P, A, d, 29, 34);
-  // a hire walking in from the street: their card is handed over at t 40
-  d.cards.push({ id: 'w1', at: 40, x: 120, y: 536, color: '#fff', flown: false });
-  const hire = run(M, P, A, d, 34, 40.6);
-  for (const s of hire) if (s.t >= 34 + EASE) assert.ok(busy(s), `hire walking in at ${s.t.toFixed(2)}: yaw ${s.yaw}`);
-  // after it all, she turns back to the floor
-  d.cards.length = 0;
-  const after = run(M, P, A, d, 40.6, 52);
-  assert.ok(after.some((s) => s.yaw > 0.5), 'turns back toward the floor afterwards');
-});
-
-test('desk turn eases (no snap) and the lab never turns', async () => {
-  const { sim, M } = await load();
-  const P = deskParts(sim), A = M.createAnim('frontdesk', P), d = desk();
-  let prev = null, maxStep = 0;
-  run(M, P, A, d, 0, 40, (t, dd) => { dd.work = Math.floor(t / 5) % 2 ? 'x' : null; });
-  for (const s of run(M, P, A, d, 40, 60, (t, dd) => { dd.work = Math.floor(t / 5) % 2 ? 'x' : null; })) {
-    if (prev != null) maxStep = Math.max(maxStep, Math.abs(s.yaw - prev));
-    prev = s.yaw;
-  }
-  assert.ok(maxStep < 0.12, `largest chest step in one frame ${maxStep}`);
-  const L = deskParts(sim), B = M.createAnim('frontdesk', L); B.lab = true;
-  const lab = run(M, L, B, desk(), 0, 20);
-  assert.ok(lab.every((s) => Math.abs(s.yaw) < 1e-9), 'the animation lab keeps her facing');
+  const F = sim.FRONT_DESK, P = deskParts(sim), A = M.createAnim('frontdesk', P), d = desk();
+  assert.ok(Math.abs(P.root.rotation.y) < 1e-9, 'the desk faces straight south');
+  const all = [
+    ...run(M, P, A, d, 0, 60),
+    ...run(M, P, A, d, 60, 70, (t, dd) => { dd.call = { at: 61, dur: sim.CALL_TIME }; }),
+    ...run(M, P, A, d, 70, 90, (t, dd) => { dd.call = null; dd.work = 'sec-1'; }),
+    ...run(M, P, A, d, 90, 100, (t, dd) => { dd.work = null; dd.cards = [{ id: 'w1', at: 95, x: 120, y: 536, color: '#fff', flown: false }]; }),
+  ];
+  const head = Math.max(...all.map((s) => Math.abs(s.head))), chest = Math.max(...all.map((s) => Math.abs(s.yaw)));
+  assert.ok(head < 0.15, `head turned ${head.toFixed(2)} rad`);
+  assert.ok(chest < 0.15, `chest turned ${chest.toFixed(2)} rad`);
+  assert.equal(P.root.rotation.y, Math.atan2(F.face[0] - F.x, F.face[1] - F.y));
 });
 
 test('walk glance period: a back-facing walker glances at least every 2 s', async () => {

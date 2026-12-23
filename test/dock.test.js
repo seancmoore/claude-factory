@@ -18,7 +18,7 @@ test('commands that ship go to the dock, commands that only read or mention it d
   for (const command of yes) for (const name of ['Bash', 'PowerShell']) assert.ok(shipsOut(name, { command }), `${name}: ${command}`);
   for (const command of no) assert.ok(!shipsOut('Bash', { command }), `${command}`);
   assert.equal(stationOf({ name: 'Bash', input: { command: 'git push' }, station: 'engine' }), 'dock');
-  assert.equal(stationOf({ name: 'Bash', input: { command: 'npm test' }, station: 'engine' }), 'engine');
+  assert.equal(stationOf({ name: 'Bash', input: { command: 'npm run build' }, station: 'engine' }), 'engine');
 });
 
 test('sending, publishing and handing over go to the dock, reading a connector does not', async () => {
@@ -30,12 +30,12 @@ test('sending, publishing and handing over go to the dock, reading a connector d
 });
 
 test('the panels and the floor agree on where it happened, for live events and for shifts recorded before', async () => {
-  const { shipsOut } = await loadSim();
+  const { stationOf } = await loadSim();
   const APP = read('public/app.js');
   const src = APP.match(/function placeEvent[\s\S]*?\n/)[0];
-  const place = new Function('shipsOut', `${src}; return placeEvent;`)(shipsOut);
+  const place = new Function('stationOf', `${src}; return placeEvent;`)(stationOf);
   assert.equal(place({ kind: 'worker.tool', name: 'Bash', input: { command: 'git push' }, station: 'engine' }).station, 'dock');
-  assert.equal(place({ kind: 'worker.tool', name: 'Bash', input: { command: 'ls' }, station: 'engine' }).station, 'engine');
+  assert.equal(place({ kind: 'worker.tool', name: 'Bash', input: { command: 'ls' }, station: 'engine' }).station, 'archive');
   assert.equal(place({ kind: 'job.status', status: 'waiting' }).station, undefined);
   assert.match(APP, /function takeEvent\(ev\) \{ return placeEvent\(tidyEvent\(ev\)\); \}/);
   assert.match(APP, /tr\.events = events\.map\(takeEvent\);/);
