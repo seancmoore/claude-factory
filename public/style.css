@@ -51,7 +51,7 @@
   --bg0: #ece5d8; --bg1: #f5f0e7; --panel: #fffcf6; --card: #ffffff; --card-hi: #fffdf9; --term: #f8f4ec;
   --glass: rgba(255, 252, 246, 0.78); --glass-hi: rgba(255, 253, 249, 0.9); --glass-lo: rgba(255, 252, 246, 0.6);
   --well: rgba(120, 95, 60, 0.05);
-  --text: #2f2a26; --soft: #5f5850; --faint: #968d80;
+  --text: #2f2a26; --soft: #5f5850; --faint: #7c7367;
   --lav: #6e62b8; --peach: #e0915e;
   --gold: #b98d2e; --gold-deep: #9c7a26; --gold-glow: rgba(185, 141, 46, 0.22); --on-gold: #fffaf0;
   --accent: #6e62b8; --accent-glow: rgba(110, 98, 184, 0.2); --on-accent: #ffffff; --live: #e0915e;
@@ -363,7 +363,7 @@ button svg.ic { pointer-events: none; }
 .tick { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 88%, transparent); box-shadow: inset 0 0 0 1px var(--ring); font-size: 12px; backdrop-filter: blur(6px); animation: rise .3s ease-out; transition: opacity .6s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tick i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 .tick.fade { opacity: 0; }
-.tooltip { position: absolute; pointer-events: none; padding: 9px 12px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); font-size: 12px; max-width: 280px; z-index: 5; }
+.tooltip { position: absolute; pointer-events: none; padding: 9px 12px; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); font-size: 12px; max-width: 280px; z-index: 5; overflow-wrap: anywhere; }
 .tooltip b { font-size: 13px; }
 .tooltip .muted { display: block; }
 /* idle floor (polish round 2): one slim glass chip bottom-centre over the street strip, never a card over a room.
@@ -489,7 +489,7 @@ body.view-2d .empty { display: none; }
    how-it-works list shows its third line only on tall columns and drops out on short ones. */
 .welcome { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding: 2px 16px 16px; container: welcome / size; }
 .wl-hero {
-  position: relative; flex: 1 1 auto; min-height: 136px; max-height: 186px; display: grid; grid-template-columns: 108px minmax(0, 1fr); column-gap: 10px;
+  position: relative; flex: 1 1 auto; min-height: 136px; max-height: 186px; display: grid; grid-template-columns: 122px minmax(0, 1fr); column-gap: 8px;
   align-items: center; padding: 14px 14px 14px 0; border-radius: 22px; isolation: isolate;
   background:
     radial-gradient(70% 80% at 16% 100%, color-mix(in srgb, var(--peach) 22%, transparent), transparent 72%),
@@ -583,7 +583,7 @@ body.view-2d .empty { display: none; }
 @media (max-width: 1360px) {
   .top { gap: 14px; }
   .stat { padding: 2px 11px; }
-  .stats .stat:nth-child(5) { display: none; }
+  .stats .stat:nth-child(3) { display: none; } /* round 8: the tokens go, the shift time stays */
   .stats .stat:nth-child(6)::before { display: block; }
 }
 @media (max-width: 1100px) {

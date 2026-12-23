@@ -869,3 +869,8 @@ canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="inte
   .top-actions .ghost > svg.ic { display: none; }
   .top-actions .ghost { padding: 8px 13px; }
 }
+
+/* round 8: the hall's selects draw their own chevron, so the label's one (style.css) goes */
+.hall-edit .field:has(> select)::after { content: none; }
+/* round 8: on a short window the summary (the header says it too) makes way for the answer */
+@media (max-height: 860px) { .live-card.over { display: none; } }

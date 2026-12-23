@@ -3688,7 +3688,7 @@ export class Scene3D {
     const it = this.ovItems[this.ovN] || (this.ovItems[this.ovN] = {});
     this.ovN++;
     it.el = el; it.x = x; it.y = y; it.w = w * s; it.h = h * s; it.s = s; it.pri = pri; it.offs = offs;
-    it.force = false; it.instant = false; it.quick = false; it.nub = false; it.dot = null; it.lead = null; it.B = null; it.b = null; it.color = ''; it.emph = false; it.alpha = 1; it.own = null; it.spots = false; it.must = false;
+    it.force = false; it.instant = false; it.quick = false; it.nub = false; it.dot = null; it.lead = null; it.foot = null; it.B = null; it.b = null; it.color = ''; it.emph = false; it.alpha = 1; it.own = null; it.spots = false; it.must = false;
     if (extra) Object.assign(it, extra);
     return it;
   }
@@ -3801,7 +3801,7 @@ export class Scene3D {
         }
         if (dy && it.lead) {
           // a hairline from the chip edge nearest the anchor to the anchor itself
-          const top = dy < 0 ? it.y + dy + it.h : it.lead[1];
+          const top = dy < 0 ? it.y + dy + it.h : it.foot ?? it.lead[1]; // a pill under the feet hangs from them, not across the body
           const bot = dy < 0 ? it.lead[1] : it.y + dy;
           if (bot - top > 1) {
             const L = this.leads[nl] || (this.leads[nl] = this.mkLead());
@@ -4406,6 +4406,8 @@ export class Scene3D {
     if (east) put(r.x + r.w + 24, top, r.y + r.h * 0.6, 0, 0.5);
     put(home, top, back, 0.5, 2);
     for (const k of [0.25, 0.5, 0.75]) put(r.x + r.w * k, 0, r.y + r.h * 0.72, 0.5, 0.5);
+    // Crew Desks is the busiest room and names take its places first (round 8): it may also stand in the corridor in front
+    if (key === 'pods') for (const k of [0.5, 0.2, 0.8, 0.35, 0.65]) put(r.x + r.w * k, 0, front + 26, 0.5, 0);
     return o;
   }
   // Acceptance numbers for the name pills (polish round 4, WS2): every pill on screen with its centre's offset from its
@@ -4507,16 +4509,20 @@ export class Scene3D {
   // Where a name pill may go: on its head first (OFF_TAG), then slid along it or a little higher on a hairline when a
   // neighbour's head or name is in the way (round 7 judges: 5 of 12 workers had no name). The centre never leaves the
   // width of the pill's own head by more than half a pill, so it still reads as that worker's.
-  tagSpots(el, w) {
+  // under: px from home down to just below the feet; three places are there (someone in front of a tight group), before
+  // the ones higher up, which read as somebody else's name in the next room (round 8 judges).
+  tagSpots(el, w, under = 0) {
     if (el.tagW !== w) {
       el.tagW = w;
       const q = Math.round(w * 0.28), f = Math.round(w * 0.42);
-      el.tagO = [...OFF_TAG, [-q, 0], [q, 0], [0, -12], [-q, -9], [q, -9], [0, -19], [-f, -16], [f, -16], [0, -27], [-f, -26], [f, -26], [0, -36]];
+      el.tagO = [...OFF_TAG, [-q, 0], [q, 0], [0, -12], [-q, -9], [q, -9], [0, -19], [0, 0], [-q, 0], [q, 0], [-f, -16], [f, -16], [0, -27]];
     }
-    return el.tagO;
+    const o = el.tagO, u = Math.max(0, Math.round(under));
+    for (let i = o.length - 6; i < o.length - 3; i++) o[i][1] = u; // in place: the layout knows a chip's places by the array
+    return o;
   }
 
-  // Name tags (polish round 2): each worker's chip wants the spot under their feet. Where three or more of those
+  // Name tags (polish round 2): each worker's chip wants the spot under their feet. Where FOLD_MIN or more of those
   // spots pile up on screen (a queue, a group walking the corridor), the chips fold into one group chip like a
   // crowd's (portraits, "Echo, Rook +2"); two that touch are left to the layout, which nudges one down. The selected
   // or hovered worker always keeps their own chip.
@@ -4540,13 +4546,19 @@ export class Scene3D {
     used.clear();
     for (const t of q) t.folded = false;
     for (const g of groups.values()) {
-      if (g.length < 3) continue;
-      for (const t of g) { t.folded = true; setOp(t.v.tag, 0); t.v.tag.lmode = 'none'; t.v.tag.lshown = false; }
+      if (g.length < FOLD_MIN) continue;
       // keep the chip of the group that shares the most members with this one (no new chip for every step)
       let el = null, best = 0;
       for (const [e, ids] of els) { if (used.has(e)) continue; let k = 0; for (const t of g) if (ids.has(t.w.id)) k++; if (k > best) { best = k; el = e; } }
       if (!el) { el = document.createElement('div'); el.className = 'f3-tag crowd fold'; el.style.opacity = '0'; el.style.visibility = 'hidden'; el.lop = '0'; this.overlay.appendChild(el); el.ckey = ''; els.set(el, new Set()); }
       used.add(el); el.goneT = null;
+      // a group chip with no room for FOLD_TRY s hands the names back to its people for FOLD_REST s: never a tight group
+      // with neither (round 8 judges)
+      if (el.restT != null && OV_NOW - el.restT < FOLD_REST) { setOp(el, 0); el.lmode = 'none'; el.lshown = false; continue; }
+      if (el.lmode === 'full' || el.restT != null) { el.wantT = null; el.restT = null; }
+      if (el.wantT == null) el.wantT = OV_NOW;
+      if (el.lmode !== 'full' && OV_NOW - el.wantT > FOLD_TRY) { el.restT = OV_NOW; el.wantT = null; continue; }
+      for (const t of g) { t.folded = true; setOp(t.v.tag, 0); t.v.tag.lmode = 'none'; t.v.tag.lshown = false; }
       const ids = els.get(el); ids.clear(); for (const t of g) ids.add(t.w.id);
       const sorted = g.map((t) => t.w).sort((a, b) => (a.name < b.name ? -1 : 1));
       const key = sorted.map((w) => w.id).join(',');
@@ -4560,11 +4572,11 @@ export class Scene3D {
         lead.forEach((w, i) => { try { paintPortrait(cv[i], { morph: w.morph, hat: w.hat || 'hardhat', status: 'working', size: 16, bare: false }); } catch (e) { /* the dot stays */ } });
       }
       // polish round 4 (WS2): over the group's heads, like the name pills it stands for
-      let x = 0, y = Infinity, al = 0;
-      for (const t of g) { x += t.top[0]; y = Math.min(y, t.top[1]); al = Math.max(al, t.alpha); }
+      let x = 0, y = Infinity, al = 0, low = 0;
+      for (const t of g) { x += t.top[0]; y = Math.min(y, t.top[1]); al = Math.max(al, t.alpha); low = Math.max(low, t.feet[1]); }
       x /= g.length;
       const [w, h] = this.elSize(el);
-      this.ovItem(el, Math.round(x - (w * sc) / 2), Math.round(y - h * sc + TAG_SINK), w, h, sc, TAG_PRI - 100 + g.length, this.tagSpots(el, w * sc), { alpha: al, quick: true, own: ids, lead: [x, y] });
+      this.ovItem(el, Math.round(x - (w * sc) / 2), Math.round(y - h * sc + TAG_SINK), w, h, sc, TAG_PRI - 100 + g.length, this.tagSpots(el, w * sc, low + TAG_UNDER - (y - h * sc + TAG_SINK)), { alpha: al, quick: true, own: ids, lead: [x, y], foot: low });
     }
     for (const [el] of els) {
       if (used.has(el)) continue;
@@ -4578,7 +4590,7 @@ export class Scene3D {
       // A pill on a worker standing still outranks the room labels (TAG_PRI): a label sits on the back wall top, right
       // where the heads of the crew along that wall come up, and it has room to step aside (OFF_LABEL); the pill has
       // nowhere else to go. Walkers' pills come next, over the labels too (round 7: a label has a dozen places, a walker one).
-      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? TAG_PRI + 1e5 : (t.w.state === 'walk' || (t.w.path && t.w.path.length) ? WALK_PRI : TAG_PRI) + (t.v.bShown ? 1 : 0), this.tagSpots(t.v.tag, t.tw * sc), { alpha: t.alpha, quick: true, own: t.w.id, lead: [t.top[0], t.top[1]], force: t.sel, must: t.sel });
+      this.ovItem(t.v.tag, t.x, t.y, t.tw, t.th, sc, t.sel ? TAG_PRI + 1e5 : (t.w.state === 'walk' || (t.w.path && t.w.path.length) ? WALK_PRI : TAG_PRI) + (t.v.bShown ? 1 : 0), this.tagSpots(t.v.tag, t.tw * sc, t.feet[1] + TAG_UNDER - t.y), { alpha: t.alpha, quick: true, own: t.w.id, lead: [t.top[0], t.top[1]], foot: t.feet[1], force: t.sel, must: t.sel });
     }
   }
 
@@ -4646,9 +4658,11 @@ const DESK_MERGE_PX = 28, DESK_SPLIT_R = 0.75; // merge distance (px) and the zo
 // layout nudges [dx, dy] in px, tried in order (the first one is home)
 const OFF_UP = [[0, 0], [-14, 0], [14, 0], [0, -8], [-28, 0], [28, 0], [-14, -8], [14, -8], [0, -16], [-24, -16], [24, -16], [0, -26], [-30, -26], [30, -26]];
 const OFF_DOWN = [[0, 0], [0, 6], [-12, 4], [12, 4], [0, 12], [0, 18]];
-// polish round 4 (WS2): a name pill on its worker's head-top. TAG_SINK px of the pill overlap the hat's crown (it reads
+// polish round 4 (WS2): a name pill on its worker's head-top. TAG_SINK px of the pill overlap the hat's crown (0 since round 8: names lay on hats; it reads
 // as sitting on the head), and its nudges stay within TAG_NUDGE px (6) of that spot
-const TAG_SINK = 3, TAG_NUDGE = 6, TAG_PRI = 1.1e7, WALK_PRI = 1.05e7;
+const FOLD_MIN = 4, FOLD_TRY = 0.6, FOLD_REST = 6; // placeTags(): how many piled-up names fold into one chip, and how long it may look for room
+const TAG_UNDER = 5; // px between the feet and a pill hung under them
+const TAG_SINK = 0, TAG_NUDGE = 6, TAG_PRI = 1.1e7, WALK_PRI = 1.05e7;
 const FACE_LAYER = 30, FACE_MAX = 40; // faceInstances(): the layer the per-worker eye and ink meshes move to, instances per draw
 const HEAD_TOP = 0.24; // head-group units from the head's centre to the top of a hat (the crown is 0.15, a hard hat adds the rest)
 const OFF_TAG = [[0, 0], [0, -TAG_NUDGE], [-TAG_NUDGE, 0], [TAG_NUDGE, 0], [-TAG_NUDGE, -4], [TAG_NUDGE, -4]];

@@ -81,9 +81,10 @@ test('name pill places: the head first, and never further aside than half the pi
   const spots = new Function('OFF_TAG', `return ({${method('tagSpots')}}).tagSpots;`)(OFF_TAG);
   const el = {}, a = spots(el, 60);
   assert.deepEqual(a[0], [0, 0]);
-  for (const [dx, dy] of a) assert.ok(Math.abs(dx) < 30 && dy <= 0 && dy >= -40, `${dx}, ${dy}`);
+  for (const [dx, dy] of a) assert.ok(Math.abs(dx) < 30 && dy <= 0 && dy >= -30, `${dx}, ${dy}`);
   assert.equal(spots(el, 60), a, 'the same list from frame to frame, so a pill keeps its place');
   assert.notEqual(spots(el, 70), a);
+  assert.equal(spots(el, 70, 64.4).filter(([, dy]) => dy === 64).length, 3, 'three places under the feet');
 });
 
 test('an opened building leaves no dither dots: the wall cut ends a full band under the slab', () => {
@@ -104,4 +105,17 @@ test('finished cards stay readable and the log keeps one mask', () => {
   const css = read('panels.css');
   assert.match(css, /\.wcard\.done \{ opacity: 1; \}/);
   assert.equal((css.match(/#log[^{]*\{[^}]*mask-image/g) || []).length, 1);
+});
+
+test('a group chip without room gives the names back, and plates never cover people', () => {
+  const tags = method('placeTags');
+  assert.match(tags, /g\.length < FOLD_MIN/);
+  assert.ok(tags.indexOf('t.folded = true') > tags.indexOf('OV_NOW - el.wantT > FOLD_TRY'), 'names go only once the chip may show');
+  const S2 = read('scene2d.js');
+  assert.ok(S2.indexOf('this.drawStationBadges(ctx);') < S2.indexOf('this.drawWorker(ctx, w);'));
+  assert.doesNotMatch(S2, /drawPlates/);
+});
+
+test('Engine Room glyphs are always a real character', () => {
+  assert.match(read('sim.js'), /GLYPHS\[\(Math\.random\(\) \* GLYPHS\.length\) \| 0\]/);
 });

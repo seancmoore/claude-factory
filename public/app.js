@@ -317,7 +317,8 @@ function shiftDone(ok, how) {
     const ms = st.durationMs || ((st.endAt || Date.now()) - (st.startAt || Date.now()));
     const reports = S.order.filter((id) => S.workers.get(id).status === 'completed').length;
     const sub = [`${reports} ${reports === 1 ? 'report' : 'reports'}`, `${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`].join(' · ');
-    if (ok) { shiftToast(`${how} in ${fmtDur(ms)}`, sub); floorPulse('#e6dcf6', 0.24, 2.2); cue('done'); }
+    // the card at the top of the composer only when the summary card in the log does not say the same (round 8 judges)
+    if (ok) { if ($('liveCard').classList.contains('hidden')) shiftToast(`${how} in ${fmtDur(ms)}`, sub); floorPulse('#e6dcf6', 0.24, 2.2); cue('done'); }
     else { shiftToast(how, sub, true); floorPulse('#f3c0a0', 0.14, 1.8); }
   };
   if (!ok) { show(); return; }
@@ -1128,14 +1129,26 @@ function syncTicker() {
 }
 
 // ---------- tooltip ----------
+// The card belongs to somebody under a resting mouse: when they walk on or clock out it goes with them (round 8 judges).
+let tip = null;
+setInterval(() => {
+  if (!tip) return;
+  const w = S.workers.get(tip.id), b = w && bodyOf(w);
+  if (b && !b.gone && b.state !== 'hidden' && Math.hypot(b.x - tip.x, b.y - tip.y) < 45) return;
+  for (const sc of [scene3d, scene2d]) if (sc && sc.hover === tip.id) sc.hover = null;
+  showTooltip(null);
+}, 400);
 function showTooltip(id, x, y) {
   const tt = $('tooltip');
+  tip = null;
   if (!id) { tt.classList.add('hidden'); return; }
   if (id === 'foreman') {
     tt.innerHTML = `<b>${esc(STAFF.foreman.name)}</b><span class="muted">The Foreman, the main agent. Plans the order, hires workers, writes the final answer. Click to open his panel.</span>`;
   } else {
     const w = S.workers.get(id);
     if (!w) { tt.classList.add('hidden'); return; }
+    const b = bodyOf(w);
+    if (b && !b.gone) tip = { id, x: b.x, y: b.y };
     tt.innerHTML = `<b class="tt-name" style="--c:${w.color}">${esc(w.name)}</b> <span class="muted" style="display:inline">· ${esc(w.hire ? w.title || w.type : w.type)}</span><span class="muted">${esc(w.description)}</span><div style="margin-top:4px;font-family:var(--mono);font-size:11.5px">${esc(activityOf(w))}</div>`;
   }
   tt.classList.remove('hidden');
@@ -1248,6 +1261,7 @@ function renderLiveCard(st) {
   const show = !!S.meta && $('welcome').classList.contains('hidden');
   if (card.classList.contains('hidden') === show) { card.classList.toggle('hidden', !show); if (show) paintAvatars(card.querySelector('.lc-head')); }
   if (!show) return;
+  card.classList.toggle('over', !!S.ended); // a short window gives the finished answer its room (panels.css)
   const n = S.order.length;
   const m = S.meta;
   // "Directing N" is the "N working" right under it: on the floor with their job still open. Never those still outside,
@@ -1255,7 +1269,7 @@ function renderLiveCard(st) {
   const c = crewNow(), wait = waitOf(viewedTrack());
   let title;
   if (S.mode === 'replay') title = n ? `Replaying ${n} ${n === 1 ? 'worker' : 'workers'}` : 'Replaying the shift';
-  else if (S.ended) title = m.status === 'done' ? 'Shift complete' : m.status === 'stopped' ? 'Shift stopped' : 'Shift ended';
+  else if (S.ended) title = m.status === 'done' ? `Shift complete in ${fmtDur(st.durationMs || Math.max(0, (st.endAt || Date.now()) - (st.startAt || Date.now())))}` : m.status === 'stopped' ? 'Shift stopped' : 'Shift ended';
   else if (S.paused) title = 'Paused for the usage limit';
   else if (wait) title = wait.kind === 'busy' ? wait.title : wait.kind === 'error' ? 'Stopped on an error' : 'All done';
   else if (!n && !wait) title = 'Planning the order';
@@ -1449,7 +1463,7 @@ function renderRoster(working, st) {
   const showCost = !S.meta?.demo;
   // a card in its done moment keeps its place until the moment is over (then it folds and moves down)
   const nowMs = performance.now();
-  const rank = (id) => { const w = S.workers.get(id); return w.status === 'working' || (w.fxUntil || 0) > nowMs ? 0 : 1; };
+  const rank = (id) => { const w = S.workers.get(id); return w.status === 'working' || (w.fxUntil || 0) > nowMs ? 0 : BAD_ST.has(w.status) ? 1 : 2; }; // a failed worker comes before the finished ones
   const sorted = [...S.order].sort((a, b) => rank(a) - rank(b) || (rank(a) ? (S.workers.get(b).endT ?? 0) - (S.workers.get(a).endT ?? 0) : 0));
   let prev = null, entering = 0;
   const calm = reduceMotion();

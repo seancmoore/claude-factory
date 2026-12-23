@@ -1427,3 +1427,7 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
 - The terminal lands on the first line of a long answer (`landOnAnswer()`); the next real entry follows the news again. The log's edge fade is one
   mask that is always on (`--ft`, `--fb`): never toggle `mask-image` on it.
 - Done cards are quieter by colour, never by `opacity` on text. At 1366 px and below an open worker's sheet starts under the view buttons.
+- Round 8 (judges 8 and 7.5 again): only FOLD_MIN (4) or more piled-up names fold, and a group chip with no room for FOLD_TRY s gives the names back;
+  `tagSpots(el, w, under)` has three places under the feet; TAG_SINK is 0 (pills stand clear of hats). Rush hour at night: 92 % named. Crew Desks has
+  five more label places in the corridor. Blueprint: people are drawn over room plates and numbers, never under them. The hover card leaves with its
+  worker (`tip`). A failed worker is listed before the finished ones. At 860 px tall or less the summary card hides once the shift has ended.

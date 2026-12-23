@@ -69,6 +69,7 @@
 .floor .overlay3d > .f3-label i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--c, #c9c3b5); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--c, #c9c3b5) 22%, transparent); }
 .floor .overlay3d > .f3-label b { font-size: 12px; font-weight: 600; line-height: 16px; letter-spacing: .005em; }
 .floor .overlay3d > .f3-label span { font-size: 11px; font-weight: 500; color: var(--ov-faint); line-height: 16px; }
+[data-theme="day"] .floor .overlay3d > .f3-label span { color: color-mix(in srgb, var(--ov-soft) 88%, transparent); } /* round 8: 2.5:1 on the pale pill */
 .floor .overlay3d > .f3-label.busy,
 .floor .overlay3d > .f3-label.open { background: var(--ov-glass-hi); box-shadow: inset 0 0 0 1px var(--ov-ring-hi), var(--ov-shadow); }
 .floor .overlay3d > .f3-label .f3-badge {

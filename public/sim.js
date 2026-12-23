@@ -697,6 +697,7 @@ export const STALE_KEEP = 2; // queued tools a worker still plays out when the o
 export const THINK_DESK = 2.2; // seconds of thinking with nothing queued before a worker takes it back to their desk
 const TOOL_CAP = 600; // seconds a tool with no result and nothing queued after it is shown running before giving up
 
+const GLYPHS = '01>$_{}'; // Engine Room sparks
 export class FloorSim {
   constructor(opts = {}) {
     this.opts = opts;
@@ -1156,7 +1157,7 @@ export class FloorSim {
       const r = Math.random();
       if (st === 'workbench' && r < dt * 14) this.particles.push({ x: w.x + w.dir * 16, y: w.y - 14, vx: (Math.random() - 0.5) * 160, vy: -80 - Math.random() * 120, life: 0, max: 0.5, kind: 'spark', color: '#ffd27a' });
       if (st === 'archive' && r < dt * 2.5) this.particles.push({ x: w.x, y: w.y - 30, vx: (Math.random() - 0.5) * 50, vy: -25, life: 0, max: 1.4, kind: 'page', rot: 0, color: '#f4efe2' });
-      if (st === 'engine' && r < dt * 5) this.particles.push({ x: w.x + (Math.random() - 0.5) * 20, y: w.y - 36, vx: 0, vy: -40, life: 0, max: 1, kind: 'glyph', ch: '01>$_{}'[(Math.random() * 8) | 0], color: '#7fe0b0' });
+      if (st === 'engine' && r < dt * 5) this.particles.push({ x: w.x + (Math.random() - 0.5) * 20, y: w.y - 36, vx: 0, vy: -40, life: 0, max: 1, kind: 'glyph', ch: GLYPHS[(Math.random() * GLYPHS.length) | 0], color: '#7fe0b0' });
       if (st === 'antenna' && r < dt * 1.6) this.particles.push({ x: w.x, y: w.y - 40, vx: 0, vy: 0, life: 0, max: 1.2, kind: 'wave', color: '#b59cff' });
       if (st === 'switchboard' && r < dt * 4) this.particles.push({ x: w.x + (Math.random() - 0.5) * 30, y: w.y - 40, vx: (Math.random() - 0.5) * 30, vy: -20, life: 0, max: 0.6, kind: 'dot', color: '#7ad3e8' });
       if (st === 'planning' && r < dt * 1.2) this.stickies = Math.min(18, this.stickies + 1);

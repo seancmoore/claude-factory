@@ -483,13 +483,13 @@ export class Scene2D {
     this.layoutCrew(ents);
     this.drawTrails(ctx, ents);
     ents.sort((a, b) => a.dy - b.dy);
+    // people walk over the drawing: a plate or its number never covers one (round 8 judges)
+    this.drawStationBadges(ctx);
     for (const w of ents) this.drawWorker(ctx, w);
     this.drawForeman(ctx);
     this.drawFrontDesk(ctx);
     this.drawParticles(ctx);
     this.drawPipes(ctx);
-    this.drawPlates(ctx, ents);
-    this.drawStationBadges(ctx);
     const tags = this.drawNameTags(ctx, ents);
     this.drawBubbles(ctx, ents, tags);
     this.drawHandoffs(ctx); // over tokens, tags and bubbles: a hand-off is short-lived and must be seen
@@ -605,6 +605,8 @@ export class Scene2D {
       let rect = this.bubbleRect(ctx, b, w.dx, w.dy, up, k, sel);
       let lift = 0;
       for (const tr of titles) if (hit(rect, tr, 2)) { lift = Math.max(lift, rect[3] - tr[1] + 5); }
+      const mine = tags.find((p) => p.id === w.id); // clear of the speaker's own name too
+      if (mine && hit(rect, mine.r, 1)) lift = Math.max(lift, rect[3] - mine.r[1] + 3);
       if (lift) rect = [rect[0], rect[1] - lift, rect[2], rect[3] - lift];
       const room = w.room2 || roomOf(w.x, w.y);
       let ok = sel;
@@ -618,7 +620,8 @@ export class Scene2D {
       else {
         // collapsed: a small ink-ringed dot above the head
         const dy = w.dy - 40 * this.sk - 7 * k, dr = 8 * k;
-        if (tags.some((p) => hit([w.dx - dr, dy - dr, w.dx + dr, dy + dr], p.r))) continue; // never on a name
+        const dot = [w.dx - dr, dy - dr, w.dx + dr, dy + dr];
+        if (tags.some((p) => hit(dot, p.r)) || staff.some((r) => hit(dot, r)) || bodies.some((p) => p.id !== w.id && hit(dot, p.r, -6))) continue; // never on a name, a nameplate or somebody else
         ctx.globalAlpha = w.alpha;
         ctx.fillStyle = this.T.bubble; ctx.beginPath(); ctx.arc(w.dx, dy, 7.6 * k, 0, 7); ctx.fill();
         ctx.strokeStyle = this.T.bubbleInk; ctx.lineWidth = 1.2 * k; ctx.stroke();
@@ -893,17 +896,6 @@ export class Scene2D {
     }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
-  }
-
-  // Room plates are hanging signs: one that a worker walks or stands under is drawn again over them, so a name is never
-  // covered (the plan underneath has every plate already).
-  drawPlates(ctx, ents) {
-    const T = this.T, r = 22 * this.sk;
-    for (const key in this.titleRects) {
-      const [x0, y0, x1, y1] = this.titleRects[key];
-      if (!ents.some((w) => w.dx > x0 - r && w.dx < x1 + r && w.dy - TOKEN.lift * this.sk > y0 - r && w.dy - TOKEN.lift * this.sk < y1 + r)) continue;
-      this.stamp(ctx, `plate|${key}|${this.themeName}`, x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4, 1, (g) => { g.translate(2 - x0, 2 - y0); roomPlate(g, T, 0.8, key); });
-    }
   }
   // How many people stand in a room, in a round badge at the end of its plate: the count rule (census, sim.js), the same
   // number the 3D floor's room labels and the site plan show.
