@@ -1085,6 +1085,7 @@ export class City {
     const { trees, far } = plant(this.group, this.treeAt, this.farTreeAt, this.bushAt, [...N.hedges, ...this.parkHedges].map(([x, z, L]) => [x, 0.03, z, 0.92, 0, rnd(), L]));
     this.trees = trees;
     this.farTrees = far;
+    for (const m of [...trees, ...far]) m.renderOrder = 1; // behind the walls and roofs that hide them
   }
 
   // ---------- the painted light and shade of the ground (round 11) ----------
@@ -1101,7 +1102,8 @@ export class City {
     this.gndU.uGndBox.value.set(C.x - S, C.y - S, 1 / (2 * S), 1 / (2 * S));
     this.groundMesh = new THREE.Mesh(this.pen.geometry(), this.groundMat);
     this.farGround = new THREE.Mesh(this.penFar.geometry(), this.groundMat);
-    for (const m of [this.groundMesh, this.farGround]) { m.receiveShadow = true; this.group.add(m); }
+    // drawn after everything that stands on it, so no pixel of paving is shaded under a house, a factory or a crown
+    for (const m of [this.groundMesh, this.farGround]) { m.receiveShadow = true; m.renderOrder = 2; this.group.add(m); }
     this.pen = this.penFar = null;
   }
   paintGround() {
@@ -1327,6 +1329,7 @@ export class City {
     this.waterU = { tN: { value: this.ripple }, tA: { value: reflectionTexture(31, 0.85) }, tB: { value: reflectionTexture(48, 0.6) }, uBank: { value: new THREE.Vector4(near - 0.22, far + 0.22, 0, 0) }, uDeep: { value: new THREE.Color() }, uShal: { value: new THREE.Color() }, uZen: { value: new THREE.Color() }, uTime: U.uTime, uSkyC: U.uSkyC, uKeyC: U.uKeyC, uKeyDir: U.uKeyDir, uNight: U.uNight, uHazeC: U.uHazeC, uHazeF: U.uHazeF, uFootD: U.uFootD, uFootW: U.uFootW, uFootC: U.uFootC };
     this.waterMat = new THREE.ShaderMaterial({ uniforms: this.waterU, vertexShader: 'varying vec3 vW; void main() { vW = ( modelMatrix * vec4( position, 1.0 ) ).xyz; gl_Position = projectionMatrix * viewMatrix * vec4( vW, 1.0 ); }', fragmentShader: WATER_FRAG });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(wide, width).rotateX(-Math.PI / 2), this.waterMat);
+    water.renderOrder = 2;
     water.position.set(0, 0.003, mid); // over the street ground (-0.014)
     this.group.add(water);
     const parts = this.street, bx = this.bridgeX;
@@ -1549,12 +1552,12 @@ export class City {
   // are hidden, and every instanced set of the town (houses, trees, lamps and their pools) is compacted to the
   // instances near the lot. setView('block'): everything. Idempotent; scene3d calls it (guarded) on every view change.
   // The quality tier (scene3d.js setTier): Low keeps every colour and shape but skips the surfaces' second texture read
-  // (relief and gloss) and thins the far trees.
+  // (relief and gloss) and draws about half the far trees, Balanced about three in four.
   setTier(t) {
-    const lean = t === 'low';
-    if (lean === !!this.lean) return;
-    this.lean = lean; this.cullPose = null;
-    U.uRelief.value = lean ? 0 : 1;
+    const share = { low: 0.55, balanced: 0.78 }[t] || 1;
+    if (share === (this.farShare || 1)) return;
+    this.farShare = share; this.cullPose = null;
+    U.uRelief.value = t === 'low' ? 0 : 1;
   }
   setView(mode, lotIndex = 0) {
     const floor = mode === 'floor';
@@ -1605,7 +1608,7 @@ export class City {
     const C = this.centre, f = U.uHazeF.value, far = U.uFootD.value + CULL_PAD * 0.5;
     sp.radius = CULL_PAD;
     const keep = (x, z) => (Math.abs(x) < 34 && Math.abs(z - C.y) < 28) || (x * f.x + z * f.y < far && fr.intersectsSphere((sp.center.set(x, 0.6, z), sp)));
-    const thin = this.lean ? (x, z) => Math.abs((x * 7.13 + z * 3.71) % 1) < 0.55 && keep(x, z) : keep; // Low: about half the far trees
+    const share = this.farShare || 1, thin = share < 1 ? (x, z) => Math.abs((x * 7.13 + z * 3.71) % 1) < share && keep(x, z) : keep; // fewer far trees on the lighter tiers (setTier)
     for (const m of [...this.trees, ...this.farTrees, ...this.bldSets, this.poles, this.parked]) if (m) { cullSet(m, this.farTrees.includes(m) ? thin : keep); m.visible = m.count > 0; }
   }
 

@@ -129,3 +129,35 @@ test('the floor view keeps its own, smaller cull', async () => {
   c.setView('block');
   assert.ok(c.farTrees.every((m) => m.visible) && c.farGround.visible);
 });
+
+test('nothing in the town is broken geometry, no tree stands in a house, and both quays have their walk (round 11)', async () => {
+  const { c } = await city();
+  for (const m of [...c.bldSets, ...c.trees, ...c.farTrees, c.groundMesh, c.farGround, c.parked]) assert.ok(m.geometry.attributes.position.array.every(Number.isFinite), m.name || 'a mesh');
+  for (const [x, , z] of [...c.treeAt, ...c.farTreeAt]) for (const h of c.homes.list) {
+    const dx = x - h.x, dz = z - h.z, s = Math.sin(h.ry), k = Math.cos(h.ry);
+    assert.ok(Math.abs(dx * k - dz * s) > h.w / 2 || Math.abs(dx * s + dz * k) > h.d / 2, `a tree inside a house at ${x.toFixed(1)}, ${z.toFixed(1)}`);
+  }
+  // paving at y 0.012 between the water and the road on both banks (it was once lost to a wrong argument, silently)
+  for (const [m, z0, z1] of [[c.groundMesh, c.river.near + 0.1, c.river.near + 0.96], [c.farGround, c.river.far - 1, c.river.far - 0.12]]) {
+    const P = m.geometry.attributes.position.array;
+    let n = 0;
+    for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i]) > 40 && P[i + 2] > z0 - 0.01 && P[i + 2] < z1 + 0.01 && Math.abs(P[i + 1] - 0.012) < 1e-3) n++;
+    assert.ok(n >= 4, `no quay walk between z ${z0.toFixed(1)} and ${z1.toFixed(1)}`);
+  }
+});
+
+test('the lighter tiers thin only the far trees, Low also drops the second texture read, High is whole again (round 11)', async () => {
+  const { THREE, c } = await city(), { U } = await mod('town-mat.js'), n = {};
+  c.setView('floor', 0);
+  c.setView('block');
+  look(THREE, c, 0);
+  for (const t of ['high', 'balanced', 'low', 'high']) {
+    c.setTier(t); c.cullPose = null; c.cullBlock();
+    const far = c.farTrees.reduce((s, m) => s + m.count, 0), town = townCount(c);
+    if (n[t]) assert.deepEqual([far, town], n[t], 'High is whole again');
+    n[t] = [far, town];
+    assert.equal(U.uRelief.value, t === 'low' ? 0 : 1);
+  }
+  assert.ok(n.low[0] < n.balanced[0] && n.balanced[0] < n.high[0], `${n.low[0]} ${n.balanced[0]} ${n.high[0]}`);
+  assert.ok(n.low[1] === n.high[1], 'every house stays');
+});

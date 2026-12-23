@@ -56,7 +56,7 @@ export function townTextures() {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
     t.generateMipmaps = true;
-    t.anisotropy = srgb ? 8 : 4;
+    t.anisotropy = srgb ? 4 : 2;
     t.needsUpdate = true;
     return t;
   };
