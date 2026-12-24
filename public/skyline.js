@@ -7,7 +7,7 @@
 // (polish round 7): a painted model-railway backdrop: a clear blue that pales toward the horizon, a few small fair
 // weather clouds, and three soft ridges of hills with a village and trees along the nearest, each standing in mist (the
 // sky photo it replaces read as a storm front over a row of grey slabs). Round shapes are drawn in metres (texture
-// pixels are about 2:1 on the cylinder). post.js keeps its tilt-shift blur off this sky (it reads SKY.radius / SKY.horizon).
+// pixels are about 2:1 on the cylinder). Round 12: an afterglow night, the moon and its clouds drawn in the shader. post.js keeps its tilt-shift blur off this sky (it reads SKY.radius / SKY.horizon).
 //
 // How the haze is applied: the painting carries a per-pixel haze amount in its alpha channel (0 = clear, 1 = all
 // haze), and the shader mixes toward `uHaze` at the same point of the pipeline as city.js's haze, so the backdrop and
@@ -25,6 +25,9 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 // sees it (like a far haze bank); everything below it is haze.
 // `radius` is filled in by the Skyline constructor (post.js reads it to keep the tilt-shift blur off the sky).
 export const SKY = { height: 96, bottom: -2, horizon: 0.4, radius: 0 }; // round 9: horizon 0.4 m (was 1.6), a lower, calmer edge
+// round 12: the moon hangs over the end of the boulevard, so street, river and moon make one line through the block view:
+// its place as a turn (0..1, the backdrop's u) and in metres above the painted horizon, and its radius in metres
+export const MOON = { u: 0.5075, y: 7.4, r: 1.15 };
 const W = 2048, H = 1024; // one turn of the cylinder (no repeat: a single moon)
 const PXM = H / SKY.height; // pixels per meter, vertical
 const HROW = H - (SKY.horizon - SKY.bottom) * PXM; // canvas row of the horizon
@@ -34,11 +37,13 @@ const rowAt = (m) => HROW - m * PXM; // canvas row m meters above the horizon
 // haze); haze [at the foot, at the top] per layer; lit window tints
 const PALETTES = {
   night: {
-    sky: [['#342a4e', 0], ['#251f40', 4], ['#1b1733', 10], ['#141128', 22], ['#100d21', 45], ['#0d0a1b', 90]], // p8: a shade deeper
-    // p8: glow 0.24 (was 0.3), sky a shade deeper (night panel 35 to 45)
-    glow: [255, 176, 128, 0.24], stars: 22, moon: '#e4dccb',
-    far: '#3a3560', mid: '#2e2a50', near: '#272343', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#b9c6ff'], litChance: [0.12, 0.18, 0.24], // polish round 2: a few more, so the horizon glimmers
-    haze: { far: [0.86, 0.46], mid: [0.76, 0.3], near: [0.66, 0.2], win: 0.15 },
+    // round 12: the last light of the day. The block view shows about 15 m of sky, so the whole story happens in it: an
+    // ember line along the horizon, rose, mauve, then deep blue indigo. The horizon stop is city.js FOOT.night
+    sky: [['#7d4a5e', 0], ['#b0605c', 0.9], ['#8d4d66', 2.4], ['#5a3f70', 4.4], ['#33336a', 7.2], ['#1d2450', 11], ['#121739', 17], ['#0b0f28', 34], ['#080b1e', 90]],
+    glow: [255, 150, 96, 0.2], glowM: 3.2, stars: 0,
+    // three planes of far roofs, each a step darker and bluer toward the viewer, their feet in the rose mist
+    far: '#6f4a6c', mid: '#46365f', near: '#2b2a4e', lit: ['#ffc98a', '#ffd9a8', '#ffb877', '#ffc98a'], litChance: [0.04, 0.09, 0.14],
+    haze: { far: [0.7, 0.2], mid: [0.62, 0.1], near: [0.6, 0.04], win: 0.1 },
     // painted clouds (visual round 8): separate soft cumulus puffs with gaps of clear sky between them, cool lavender
     // on top and a muted peach underside; kept dim (well under 0.5 linear) so neither the glow nor the tilt-shift
     // smears them into a band
@@ -48,7 +53,7 @@ const PALETTES = {
   day: {
     // the horizon stop is city.js FOOT.day, the colour the town's ground dissolves into, so there is no line between them
     sky: [['#d7e4ee', 0], ['#cddfee', 2], ['#b9d5ee', 6], ['#a0c7e9', 12], ['#8abae4', 22], ['#74a9da', 90]],
-    glow: [255, 244, 226, 0.22], stars: 0, moon: null, hazeM: 2.4,
+    glow: [255, 244, 226, 0.22], stars: 0, hazeM: 2.4,
     // ridges: [colour, base m, swing m, haze at the crest, haze at the foot]
     ridges: [['#a9c4dd', 1.9, 0.75, 0.2, 0.9], ['#97b8c8', 1.15, 0.5, 0.12, 0.88], ['#8fb39f', 0.62, 0.26, 0.08, 0.8]],
     leaf: ['#7fa78c', '#8bb093', '#769f88'], walls: ['#efe6d8', '#e9dccb', '#dfe3e4', '#eee2d2'], tiles: ['#c79a8a', '#a9adc0', '#c4a08c', '#b0a3b4'],
@@ -168,33 +173,12 @@ function paint(theme, radius) {
   }
   // texture pixels are not square on the cylinder (a turn is 2048 px around 2 pi r metres, the height 1024 px over 96 m),
   // so round things are drawn in metres: x scaled by PXH, y by PXM (about twice as many pixels per metre)
-  const PXH = W / (2 * Math.PI * radius), ASP = PXM / PXH;
-  if (P.moon) {
-    // low in the north-west sky, so the block view sees it above the far city: a crisp soft-edged disc, a gentle halo
-    // round 10: smaller and crisper (radius 6 px, was 11), placed in the clear gap between the cloud puffs: a small
-    // waxing gibbous with a soft terminator, two faint maria, a tight thin halo; still under the bloom's knee
-    const mx = W * 0.432, my = rowAt(8.1), mr = 6;
-    g.save(); g.translate(mx, my); g.scale(1, ASP);
-    const halo = g.createRadialGradient(0, 0, mr * 0.98, 0, 0, mr * 2.2);
-    halo.addColorStop(0, 'rgba(236,222,204,0.16)'); halo.addColorStop(0.3, 'rgba(226,210,194,0.05)'); halo.addColorStop(1, 'rgba(226,206,190,0)');
-    g.fillStyle = halo; g.fillRect(-mr * 3, -mr * 3, mr * 6, mr * 6);
-    g.beginPath(); g.arc(0, 0, mr, 0, 7); g.clip();
-    const disc = g.createRadialGradient(-mr * 0.35, -mr * 0.3, 0.5, 0, 0, mr);
-    disc.addColorStop(0, '#f2ead9'); disc.addColorStop(0.75, P.moon); disc.addColorStop(1, '#d2c5ae');
-    g.fillStyle = disc; g.fillRect(-mr, -mr, mr * 2, mr * 2);
-    g.fillStyle = 'rgba(196,180,164,0.42)';
-    for (const [dx, dy, r] of [[1.8, -1.3, 1.5], [-1.9, 1.6, 1.15], [0.9, 2.4, 0.8]]) { g.beginPath(); g.arc(dx, dy, r, 0, 7); g.fill(); }
-    // the unlit limb: a soft shadow on the right edge (waxing gibbous)
-    const sh = g.createRadialGradient(-mr * 1.9, 0, mr * 1.9, -mr * 1.9, 0, mr * 2.9);
-    sh.addColorStop(0, 'rgba(58,47,85,0)'); sh.addColorStop(1, 'rgba(58,47,85,0.62)');
-    g.fillStyle = sh; g.fillRect(-mr, -mr, mr * 2, mr * 2);
-    g.restore();
-  }
+  const PXH = W / (2 * Math.PI * radius);
   // warm city glow along the horizon (night peach, day a pale warm haze)
   const [gr, gg, gb, ga] = P.glow;
-  const glow = g.createLinearGradient(0, rowAt(10), 0, HROW);
+  const gm = P.glowM || 10, glow = g.createLinearGradient(0, rowAt(gm), 0, HROW);
   glow.addColorStop(0, `rgba(${gr},${gg},${gb},0)`); glow.addColorStop(0.6, `rgba(${gr},${gg},${gb},${ga * 0.45})`); glow.addColorStop(1, `rgba(${gr},${gg},${gb},${ga})`);
-  g.fillStyle = glow; g.fillRect(0, rowAt(10), W, HROW - rowAt(10));
+  g.fillStyle = glow; g.fillRect(0, rowAt(gm), W, HROW - rowAt(gm));
 
   const pack = () => {
     // merge: rgb from the colour canvas, alpha = 1 - haze; rows flipped so row 0 is the bottom of the cylinder (v = 0)
@@ -315,7 +299,8 @@ export class Skyline {
     this.material = new THREE.MeshBasicMaterial({ fog: false, depthWrite: false });
     // night life drawn in the shader (visual round 7): a field of small stars that twinkle slowly (only where the
     // painted sky is dark, so never over a cloud or the moon) and, every 40 to 90 s, a shooting star
-    this.U = { uT: { value: 0 }, uStars: { value: 1 }, uShoot: { value: new THREE.Vector4(0, 0, 0, 0) }, uStarV: { value: 1 - rowAt(4.5) / H }, uHorV: { value: 1 - HROW / H }, uWisp: { value: 1 } };
+    this.U = { uT: { value: 0 }, uStars: { value: 1 }, uShoot: { value: new THREE.Vector4(0, 0, 0, 0) }, uStarV: { value: 1 - rowAt(4.5) / H }, uHorV: { value: 1 - HROW / H }, uWisp: { value: 1 }, uMoon: { value: new THREE.Vector3(MOON.u * W, MOON.y, MOON.r) } };
+    this.moon = opts.moon || null; // optional { value: Vector2 }: where on the ground plane the moon stands now (the river's moon path)
     this.nextShoot = 30 + Math.random() * 30;
     this.shootT = -1;
     this.material.onBeforeCompile = (sh) => {
@@ -323,7 +308,7 @@ export class Skyline {
       Object.assign(sh.uniforms, this.U);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-uniform vec3 uHaze; uniform float uT; uniform float uStars; uniform vec4 uShoot; uniform float uStarV; uniform float uHorV; uniform float uWisp;
+uniform vec3 uHaze; uniform float uT; uniform float uStars; uniform vec4 uShoot; uniform float uStarV; uniform float uHorV; uniform float uWisp; uniform vec3 uMoon;
 float skyHaze;
 float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
 float skN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( skH( i ), skH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( skH( i + vec2( 0.0, 1.0 ) ), skH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
@@ -332,35 +317,47 @@ float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a 
   skyHaze = 1.0 - diffuseColor.a; diffuseColor.a = 1.0;
   if ( uStars > 0.0 ) {
     vec2 tc = vec2( fract( vMapUv.x ), vMapUv.y ) * vec2( ${W}.0, ${H}.0 ); // u runs past 0..1 on the backdrop
-    float lum0 = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) );
-    float dark = 1.0 - smoothstep( 0.035, 0.09, lum0 );
-    // polish round 2: soft wispy cloud bands, painted here with fbm noise stretched along the horizon (metres: x by the
-    // cylinder's texel width, y above the painted horizon), low contrast, cool lavender above and lit a muted peach
-    // underneath by the town's glow; they drift very slowly and never cover the moon (bright texels) or the skyline
-    float cloudA = 0.0;
-    if ( uWisp > 0.0 ) {
-      float my = ( vMapUv.y - uHorV ) * ${(H / PXM).toFixed(3)};
-      float env = smoothstep( 3.6, 6.5, my ) * ( 1.0 - smoothstep( 13.0, 21.0, my ) );
-      if ( env > 0.0 ) {
-        vec2 q = vec2( tc.x / ${(W / (2 * Math.PI * this.radius)).toFixed(4)} + uT * 0.02, my );
-        float n = skF( vec2( q.x / 9.0, q.y / 1.5 ) + 0.6 * vec2( skF( vec2( q.x / 23.0, q.y / 4.0 ) + 5.2 ), 0.0 ) );
-        float d = smoothstep( 0.46, 0.78, n ) * env;
-        float under = 1.0 - smoothstep( 0.4, 0.7, skF( vec2( q.x / 9.0, ( q.y + 0.9 ) / 1.5 ) + 0.6 * vec2( skF( vec2( q.x / 23.0, ( q.y + 0.9 ) / 4.0 ) + 5.2 ), 0.0 ) ) );
-        vec3 cool = vec3( 0.05, 0.042, 0.1 ), warm = vec3( 0.13, 0.07, 0.075 ); // linear: low contrast against the indigo
-        vec3 cc = mix( cool, warm, clamp( under * 0.75 + ( 1.0 - smoothstep( 4.0, 12.0, my ) ) * 0.45, 0.0, 1.0 ) );
-        cloudA = d * 0.62 * ( 1.0 - smoothstep( 0.22, 0.4, lum0 ) );
-        diffuseColor.rgb = mix( diffuseColor.rgb, cc, cloudA );
-      }
+    float my = ( vMapUv.y - uHorV ) * ${(H / PXM).toFixed(3)}, pxh = ${(W / (2 * Math.PI * this.radius)).toFixed(4)};
+    float open = 1.0 - skyHaze; // 0 on the painted roofs' feet
+    float roofs = 1.0 - smoothstep( 2.6, 3.4, my ); // the painted town stands below this: no cloud, star or moon is drawn on it
+    // the moon: a crisp disc with soft seas and a shaded limb, a tight ring of light and a wide faint one
+    vec2 md = vec2( ( tc.x - uMoon.x ) / pxh, my - uMoon.y );
+    float mr = length( md ) / uMoon.z, ma = 1.0 - smoothstep( 0.97, 1.03, mr );
+    vec3 halo = vec3( 0.62, 0.52, 0.66 ) * ( 0.2 * exp( - max( mr - 1.0, 0.0 ) * 2.6 ) + 0.085 * exp( - max( mr - 1.0, 0.0 ) * 0.62 ) );
+    // round 12: layered clouds, long flat banks at three heights drifting very slowly: cool slate bodies, their undersides
+    // lit coral by the last light (the lower, the more), the bank near the moon rimmed with its silver
+    float cloudA = 0.0, lit = 0.0;
+    if ( uWisp > 0.0 && roofs < 1.0 ) {
+      vec2 q = vec2( tc.x / pxh, my );
+      float warp = skF( vec2( q.x / 21.0, q.y / 3.6 ) + 5.2 );
+      float n = skF( vec2( q.x / 8.0 + warp * 1.1, q.y / 0.95 ) ), n2 = skF( vec2( q.x / 8.0 + warp * 1.1, ( q.y - 0.42 ) / 0.95 ) );
+      float bank = 0.55 * exp( - pow( ( my - 4.6 ) / 0.9, 2.0 ) ) + 0.5 * exp( - pow( ( my - 8.6 ) / 1.3, 2.0 ) ) + 0.42 * exp( - pow( ( my - 13.4 ) / 2.2, 2.0 ) );
+      float d = smoothstep( 0.62, 0.98, n + bank * 0.62 - 0.12 ), d2 = smoothstep( 0.62, 0.98, n2 + bank * 0.62 - 0.12 );
+      lit = clamp( d - d2 * 0.85 + 0.1, 0.0, 1.0 ) * smoothstep( 0.0, 0.35, d ); // the underside: cloud here, less of it just below
+      cloudA = d * ( 1.0 - roofs );
+      float low = 1.0 - smoothstep( 4.0, 13.0, my );
+      vec3 body = mix( vec3( 0.03, 0.036, 0.105 ), vec3( 0.13, 0.062, 0.135 ), low ), ember = mix( vec3( 0.2, 0.1, 0.17 ), vec3( 0.78, 0.24, 0.16 ), low );
+      vec3 cc = mix( body, ember, lit * 0.85 );
+      cc += vec3( 0.5, 0.52, 0.66 ) * lit * exp( - max( mr - 1.0, 0.0 ) * 1.1 ) * 0.5;
+      diffuseColor.rgb = mix( diffuseColor.rgb, cc, cloudA * 0.82 );
     }
-    dark *= 1.0 - cloudA;
-    float above = smoothstep( uStarV, uStarV + 0.03, vMapUv.y ) * ( 1.0 - skyHaze );
-    vec2 cell = floor( tc / 14.0 );
+    diffuseColor.rgb += halo * open * ( 1.0 - 0.6 * cloudA ) * ( 1.0 - roofs );
+    if ( ma > 0.0 ) {
+      vec2 mp = md / uMoon.z;
+      float seas = smoothstep( 0.46, 0.66, skF( mp * 1.5 + vec2( 3.7, 1.9 ) ) ), limb = 0.8 + 0.2 * sqrt( max( 0.0, 1.0 - mr * mr ) );
+      vec3 mc = mix( vec3( 1.0, 0.93, 0.8 ), vec3( 0.66, 0.6, 0.6 ), seas * 0.7 ) * limb;
+      diffuseColor.rgb = mix( diffuseColor.rgb, mc, ma * ( 1.0 - 0.72 * cloudA ) * ( 1.0 - roofs ) );
+    }
+    float dark = smoothstep( 6.0, 11.0, my ) * ( 1.0 - cloudA ) * ( 1.0 - ma ) * smoothstep( 1.4, 3.4, mr );
+    float above = smoothstep( uStarV, uStarV + 0.03, vMapUv.y ) * open;
+    vec2 cell = floor( tc / 13.0 );
     float h = skH( cell );
     float star = 0.0;
-    if ( h > 0.95 ) { // round 10: half as many (was 0.9): sparse
-      vec2 sp = ( cell + 0.2 + 0.6 * vec2( skH( cell + 3.1 ), skH( cell + 7.7 ) ) ) * 14.0;
-      float tw = 0.5 + 0.5 * sin( uT * ( 0.6 + 2.2 * fract( h * 13.0 ) ) + h * 60.0 );
-      star = ( 1.0 - smoothstep( 0.3, 1.5 + 0.6 * fract( h * 7.0 ), length( tc - sp ) ) ) * ( 0.25 + 0.75 * fract( h * 31.0 ) ) * ( 0.35 + 0.65 * tw );
+    if ( h > 0.8 ) {
+      vec2 sp = ( cell + 0.2 + 0.6 * vec2( skH( cell + 3.1 ), skH( cell + 7.7 ) ) ) * 13.0;
+      float tw = 0.5 + 0.5 * sin( uT * ( 0.6 + 2.2 * fract( h * 13.0 ) ) + h * 60.0 ), big = pow( fract( h * 31.0 ), 5.0 );
+      vec2 sd = ( tc - sp ) / vec2( pxh, ${PXM.toFixed(3)} ); // metres: round stars, not tall ones
+      star = ( 1.0 - smoothstep( 0.35, 1.0, length( sd ) / ( 0.06 + 0.07 * big ) ) ) * ( 0.22 + 0.9 * big + 0.2 * fract( h * 17.0 ) ) * ( 0.6 + 0.4 * tw );
     }
     // the shooting star: a short bright head with a fading tail, travelling down and to the left
     float sh = 0.0;
@@ -370,7 +367,7 @@ float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a 
       float tail = 34.0 + 30.0 * uShoot.z;
       sh = step( -1.5, along ) * ( 1.0 - smoothstep( 0.0, tail, along ) ) * ( 1.0 - smoothstep( 0.4, 1.4, across ) ) * uShoot.w;
     }
-    diffuseColor.rgb += vec3( 1.0, 0.95, 0.88 ) * ( star * dark * 0.55 + sh * 0.9 ) * above * uStars;
+    diffuseColor.rgb += vec3( 1.0, 0.95, 0.88 ) * ( star * dark * 0.95 + sh * 0.9 ) * above * uStars;
     // round 10: the far skyline's lit windows twinkle (warm bright texels below the stars' line): each breathes at its
     // own pace, and a few go out and come back on over a minute or so
     float wWarm = smoothstep( 0.1, 0.22, diffuseColor.r - diffuseColor.b ) * smoothstep( 0.3, 0.45, diffuseColor.r ) * ( 1.0 - smoothstep( uStarV - 0.01, uStarV, vMapUv.y ) );
@@ -406,6 +403,11 @@ float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a 
     const camS = cx * f.x + cz * f.z; // how far along the heading the camera stands
     const d = Math.max(this.radius, camS + 12);
     if (this.foot) this.foot.value = d;
+    if (this.moon) { // the painting slides with the heading: the moon's place on the flat right now
+      let da = (MOON.u * 2 * Math.PI - Math.atan2(f.x, f.z)) % (2 * Math.PI);
+      if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
+      this.moon.value.set(f.x * d + f.z * da * d, f.z * d - f.x * da * d);
+    }
     const dist = Math.max(4, d - camS); // camera to the backdrop, along the heading
     const tanV = Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1), tanH = tanV * cam.aspect;
     // wide enough for the view's corners (a camera looking down sees the backdrop further off at its top corners)

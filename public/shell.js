@@ -43,7 +43,7 @@ const PAL = {
     tire: '#22222c', hub: '#cfc6b6', glassDk: '#151827', headlight: '#ffe2b0', tail: '#ff5a4a',
     // round 10 roof dioramas: painted safety walkways (cream, never gold), parapet lights, terracotta pots, two leaf
     // greens and a few blooms, decking
-    signBack: '#7d675a', signBatten: '#a08a76', fanWell: '#1e1d27', fanRing: '#d3c7b2', walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
+    signBack: '#4b4350', steel: '#4a4c63', ember: '#ff9a52', signRim0: '#b3594a', signRim1: '#4f7ba6', signRim2: '#4f9480', neon0: '#ff9d7e', neon1: '#9ad0ff', neon2: '#9af5cb', fanWell: '#1e1d27', fanRing: '#d3c7b2', walk: '#cbbda3', plight: '#ffe4c0', pot: '#8f5d52', potDk: '#6d463f', leaf2: '#5f8f6c', bloom: '#d69aa8', bloomB: '#e3d3a6', deck: '#7a5a46',
   },
   day: {
     plinth: '#c9c0b0', plinthDk: '#ada392', cap: '#f4ede0', capDk: '#dad0bd', frame: '#4f4d5c', mull: '#5d5b69',
@@ -57,7 +57,7 @@ const PAL = {
     awning: '#c47d7a', awningLt: '#f5ede0', lampHead: '#f4ead8', bollard: '#f4ede0',
     truck: '#f6f0e4', truckBox: '#93b6c4', truckDk: '#759aa8', logo: '#fbf6ea', axo: '#f2a8ae', axoDk: '#d98d96', ink: '#4a3c46',
     tire: '#2c2c36', hub: '#e6e0d4', glassDk: '#33384a', headlight: '#fff6e0', tail: '#e0574a',
-    signBack: '#cbab85', signBatten: '#efe3cd', fanWell: '#4b4a58', fanRing: '#f4ede0', walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
+    signBack: '#8a8391', steel: '#7f8398', ember: '#5a4a48', signRim0: '#d9705c', signRim1: '#6da0d0', signRim2: '#63b39a', neon0: '#ffb59c', neon1: '#b8ddff', neon2: '#b4f5d6', fanWell: '#4b4a58', fanRing: '#f4ede0', walk: '#f4ecdc', plight: '#f6efe2', pot: '#c98470', potDk: '#a8695a', leaf2: '#8dba84', bloom: '#e8a6b4', bloomB: '#f3e2b4', deck: '#b78d6a',
   },
 };
 let THEME = 'night';
@@ -155,7 +155,7 @@ const HALFDISC = new THREE.CircleGeometry(1, 14, 0, Math.PI);
 const SMALL_PART = 0.45;
 // Round 11: what each role is made of: a layer of the town's baked surfaces (town-mat.js: brick, boards, render, stone,
 // slate, tiles, planks, flags), laid in metres on every face; roles not listed stay plain paint.
-const SURF = [[/^wall(Dk)?0$/, 'brick'], [/^wall(Dk)?1$/, 'render'], [/^wall(Dk)?2$/, 'board'], [/^plinth/, 'stone'], [/^cap/, 'render'], [/^saw0$/, 'slate'], [/^saw1$/, 'clay'], [/^roof/, 'deck'], [/^(wood|woodDk|deck|signBack|signBatten)$/, 'planks'], [/^walk$/, 'flags'], [/^(leaf|leaf2)$/, 'grass'], [/^(slat|door)$/, 'seam']];
+const SURF = [[/^wall(Dk)?0$/, 'brick'], [/^wall(Dk)?1$/, 'render'], [/^wall(Dk)?2$/, 'board'], [/^plinth/, 'stone'], [/^cap/, 'render'], [/^saw0$/, 'slate'], [/^saw1$/, 'clay'], [/^roof/, 'deck'], [/^(wood|woodDk|deck)$/, 'planks'], [/^walk$/, 'flags'], [/^(leaf|leaf2)$/, 'grass'], [/^(slat|door)$/, 'seam']];
 const surfOf = (role) => { const r = SURF.find(([re]) => re.test(role)); return r ? LAYER[r[1]] : -1; };
 function mergeKit(list, aoFn, lidY = Infinity) {
   let n = 0;
@@ -178,6 +178,7 @@ function mergeKit(list, aoFn, lidY = Infinity) {
     const c = g.attributes.position.count, pa = g.attributes.position.array;
     pos.set(pa, o * 3); const na = g.attributes.normal.array; for (let i = 0; i < c; i++) for (let k = 0; k < 3; k++) nor[(o + i) * 4 + k] = Math.round(na[i * 3 + k] * 127); // four bytes, not twelve
     if (p.glow) glo.fill(p.glow, o, o + c);
+    else if (g.attributes.wash) for (let i = 0; i < c; i++) glo[o + i] = -g.attributes.wash.array[i]; // below 0: lamp light on the surface, not a light
     if (p.pat === 3) pat.fill(3, o, o + c); else lay.fill(surfOf(p.role), o, o + c);
     if (lidY < Infinity) { let lo = Infinity, hi = -Infinity; for (let i = 1; i < c * 3; i += 3) { if (pa[i] < lo) lo = pa[i]; if (pa[i] > hi) hi = pa[i]; } if ((lo + hi) / 2 > lidY) lid.fill(1, o, o + c); }
     const ga = g.attributes.ao, fn = p.ao === false ? null : p.ao || aoFn;
@@ -284,7 +285,8 @@ const float TM[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_MEAN.map((m) => (1 / m
     normal = normalize( normal - ( tT * nm.x + tB * nm.y ) * sc );
   }`);
     if (glow) f = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-  totalEmissiveRadiance += vColor.rgb * vGlow * uGlowI;${pattern ? `
+  totalEmissiveRadiance += vColor.rgb * max( vGlow, 0.0 ) * uGlowI;${pattern ? `
+  totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * max( -vGlow, 0.0 ); // round 12: the roof's own lamps on the roof
   {
     // the street lamps wash the walls from the pavement up at night; slates and paint take a soft gloss from the key light
     vec3 wn = normalize( vSN );
@@ -298,21 +300,30 @@ const float TM[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_MEAN.map((m) => (1 / m
 }
 
 // ---------- sign texture: "FACTORY n" board and the painted roof numeral, one canvas per building ----------
-const SIGN_W = 1024, SIGN_H = 512, BOARD_H = 168;
+// Round 12: a real rooftop billboard. The board strip is as wide and tall as the board itself (BOARD_W x BOARD_M metres);
+// deep enamel in the factory's own colour, cream letters with a tight coloured halo, a neon line inside the frame.
+const SIGN_W = 1024, SIGN_H = 584, BOARD_H = 240;
+const BOARD_W = 9, BOARD_M = (BOARD_W * BOARD_H) / SIGN_W;
+const SIGN_INK = [{ board: '#43181d', edge: '#5e2226', neon: '#ff8d6e' }, { board: '#142c4b', edge: '#1d3f68', neon: '#86c5ff' }, { board: '#12382f', edge: '#1b5145', neon: '#86efc0' }];
 function drawSign(c, n) {
-  const g = c.getContext('2d');
+  const g = c.getContext('2d'), ink = SIGN_INK[(n - 1) % 3];
   g.clearRect(0, 0, SIGN_W, SIGN_H);
   const font = '"Inter Variable", Inter, "Segoe UI", system-ui, sans-serif';
-  // board: rounded dark plum panel, cream inset rule, letter-spaced cream capitals
   const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-  g.fillStyle = '#443f55'; rr(4, 4, SIGN_W - 8, BOARD_H - 8, 34); g.fill();
-  g.fillStyle = '#ece2cf';
-  g.font = `800 132px ${font}`; // polish round 6: fills the board (98 px with a rule round it was a smudge in the block view)
+  const face = g.createLinearGradient(0, 0, 0, BOARD_H);
+  face.addColorStop(0, ink.edge); face.addColorStop(0.5, ink.board); face.addColorStop(1, ink.edge);
+  g.fillStyle = face; g.fillRect(0, 0, SIGN_W, BOARD_H);
+  // the neon line: a soft wide glow under a thin bright tube
+  for (const [w, a] of [[22, 0.16], [12, 0.3], [5, 1]]) { g.globalAlpha = a; g.strokeStyle = ink.neon; g.lineWidth = w; rr(24, 24, SIGN_W - 48, BOARD_H - 48, 26); g.stroke(); }
+  g.globalAlpha = 1;
+  g.font = `800 150px ${font}`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  if ('letterSpacing' in g) g.letterSpacing = '6px';
-  g.shadowColor = 'rgba(236,226,207,0.35)'; g.shadowBlur = 6;
-  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 3, BOARD_H / 2 + 6);
+  if ('letterSpacing' in g) g.letterSpacing = '8px';
+  g.fillStyle = '#fff1dc';
+  g.shadowColor = ink.neon; g.shadowBlur = 13;
+  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 4, BOARD_H / 2 + 8);
   g.shadowBlur = 0;
+  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 4, BOARD_H / 2 + 8); // the clean letter over its halo
   if ('letterSpacing' in g) g.letterSpacing = '0px';
   // roof numeral: big painted stencil digit with soft edges and two stencil bridges, in the left half below the board
   const cx = 256, cy = BOARD_H + (SIGN_H - BOARD_H) / 2;
@@ -338,7 +349,7 @@ function signTexture(n) {
   drawSign(c, n);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   // the canvas may have drawn with a fallback font: redraw once the UI font is ready
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawSign(c, n); t.needsUpdate = true; });
   return t;
@@ -510,16 +521,49 @@ function shellGeometry(d, variant) {
     B(x, rt + 0.18, z, 0.62, 0.05, 0.62, 'metal', 0.02, { metal: true });
     B(x, rt + 0.215, z + 0.22, 0.3, 0.025, 0.04, 'acDk', 0.01, { metal: true });
   };
+  let boardZ = 0;
+  const wash = []; // lamps over the deck: [x, z, reach m, strength]
+  const OCT = new THREE.OctahedronGeometry(1, 0);
   const numeral = (x, z) => signQ.push({ kind: 'num', x, z });
-  const board = (x) => { // FACTORY n board on two posts behind the south parapet, tipped back a little
-    const z = hd - 0.3, y = top + ph + 0.76, tilt = -0.25, w = 6.7, h = 1.1;
-    for (const k of [-1, 1]) B(x + k * (w / 2 - 0.6), top + ph + 0.25, z - 0.08, 0.06, 0.6, 0.06, 'frame', 0);
-    // polish round 7: a timber board (its bare back was a black slab from the north), with two battens and a cream cap rail
-    add(rbox(w + 0.08, h + 0.08, 0.06, 0.03, 1), TM(x, y, z - 0.035, 1, 1, 1, 0, tilt), 'signBack');
-    const back = (u, v, bw, bh, role) => add(new THREE.BoxGeometry(bw, bh, 0.04), TM(x + u, y + v * Math.cos(tilt) + 0.08 * Math.sin(tilt), z - 0.035 - 0.05 * Math.cos(tilt) + v * Math.sin(tilt), 1, 1, 1, 0, tilt), role);
-    for (const v of [-0.3, 0.3]) back(0, v, w - 0.3, 0.09, 'signBatten');
-    for (const u of [-w * 0.36, 0, w * 0.36]) back(u, 0, 0.1, h - 0.1, 'signBatten');
+  // round 12: the billboard. It stands on the north edge of the roof on a lattice you can see, over everything else on the
+  // roof and in front of the park, the street or the river, so from the block camera it never covers its own building.
+  const board = (x, lift = 0.8) => {
+    const w = BOARD_W, h = BOARD_M, tilt = -0.3, z = -hd + 0.62, y = rt + lift + (h / 2) * Math.cos(tilt), zb = z - 0.05;
+    const on = (u, v, out = 0) => [x + u, y + v * Math.cos(tilt) + out * Math.sin(-tilt), z + v * Math.sin(tilt) + out * Math.cos(tilt)]; // a point on the board's own face
+    const bar = (a, b, r, role) => { const dx = b[0] - a[0], dy = b[1] - a[1], dz2 = b[2] - a[2], L = Math.hypot(dx, dy, dz2), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / L, dy / L, dz2 / L)); add(BOX, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, L, r)), role); };
+    // the scaffold: six raking posts, a rail top and bottom, crossed braces between them, back stays, a catwalk
+    const n = 5, back = (u, v) => on(u, v, -0.13), foot = (u) => [x + u, rt, zb + 0.06];
+    for (let k = 0; k <= n; k++) {
+      const u = -w / 2 + 0.35 + (k * (w - 0.7)) / n;
+      bar(foot(u), back(u, h / 2 - 0.06), 0.075, 'steel');
+      bar([x + u, rt, -hd + 0.27], back(u, h * 0.2), 0.045, 'steel');
+      B(x + u, rt + 0.05, zb + 0.06, 0.24, 0.1, 0.24, 'capDk', 0.02);
+      if (k < n) {
+        const u2 = u + (w - 0.7) / n, lo = [x + u, rt + 0.1, zb + 0.05], lo2 = [x + u2, rt + 0.1, zb + 0.05], hi = back(u, -h / 2), hi2 = back(u2, -h / 2);
+        bar(lo, hi2, 0.04, 'steel'); bar(lo2, hi, 0.04, 'steel');
+        bar(back(u, -h / 2), back(u2, h / 2), 0.035, 'steel'); // seen from the north
+      }
+    }
+    for (const v of [-h / 2 + 0.05, h / 2 - 0.1]) bar(back(-w / 2 + 0.2, v), back(w / 2 - 0.2, v), 0.06, 'steel');
+    B(x, rt + lift - 0.16, z + 0.2, w - 0.1, 0.035, 0.36, 'woodDk', 0); // the catwalk below the board, its rail
+    for (let k = 0; k <= 8; k++) bar([x - w / 2 + 0.1 + (k * (w - 0.2)) / 8, rt + lift - 0.16, z + 0.37], [x - w / 2 + 0.1 + (k * (w - 0.2)) / 8, rt + lift + 0.1, z + 0.37], 0.022, 'steel');
+    bar([x - w / 2 + 0.08, rt + lift + 0.1, z + 0.37], [x + w / 2 - 0.08, rt + lift + 0.1, z + 0.37], 0.024, 'steel');
+    // the board: a back plate and a deep rounded frame carrying the bulbs
+    const R = (u, v, bw, bh, dd, out, role, r = 0.03) => { const p = on(u, v, out); add(rbox(bw, bh, dd, r, 1), TM(p[0], p[1], p[2], 1, 1, 1, 0, tilt), role); };
+    R(0, 0, w + 0.1, h + 0.1, 0.07, -0.05, 'signBack');
+    for (const s of [-1, 1]) { R(0, s * (h / 2 + 0.05), w + 0.34, 0.17, 0.17, 0.02, 'signRim' + variant, 0.05); R(s * (w / 2 + 0.05), 0, 0.17, h + 0.1, 0.17, 0.02, 'signRim' + variant, 0.05); }
+    const bulb = (u, v) => { const p = on(u, v, 0.12); add(OCT, TM(p[0], p[1], p[2], 0.05, 0.05, 0.05), 'plight', { glow: 1.7, ao: false }); };
+    const nu = 26, nv = 6;
+    for (let k = 0; k <= nu; k++) for (const s of [-1, 1]) bulb(-w / 2 - 0.05 + (k * (w + 0.1)) / nu, s * (h / 2 + 0.05));
+    for (let k = 1; k < nv; k++) for (const s of [-1, 1]) bulb(s * (w / 2 + 0.05), -h / 2 - 0.05 + (k * (h + 0.1)) / nv);
+    // a crest on the middle of the frame: gear, drop, leaf, one per factory
+    const c = on(0, h / 2 + 0.42, 0);
+    if (variant === 0) { for (let k = 0; k < 4; k++) add(BOX, TM(c[0], c[1], c[2], 0.98, 0.2, 0.09, 0, tilt, (k * Math.PI) / 4), 'signRim0'); add(CYL20, TM(c[0], c[1], c[2], 0.38, 0.12, 0.38, 0, Math.PI / 2 + tilt), 'signRim0'); add(CYL, TM(c[0], c[1] + 0.02, c[2] + 0.06, 0.17, 0.05, 0.17, 0, Math.PI / 2 + tilt), 'neon0', { glow: 1.2, ao: false }); }
+    else if (variant === 1) { add(BALL, TM(c[0], c[1] - 0.05, c[2], 0.33, 0.33, 0.14, 0, tilt), 'signRim1'); add(CONE, TM(c[0], c[1] + 0.32, c[2] - 0.1, 0.24, 0.46, 0.1, 0, tilt), 'signRim1'); add(BALL, TM(c[0], c[1] - 0.06, c[2] + 0.1, 0.17, 0.17, 0.08, 0, tilt), 'neon1', { glow: 1.2, ao: false }); }
+    else { for (const s of [-1, 1]) add(BALL, TM(c[0] + s * 0.24, c[1] + 0.02, c[2], 0.36, 0.17, 0.09, 0, tilt, s * 0.62), 'signRim2'); add(BALL, TM(c[0], c[1] - 0.12, c[2] + 0.06, 0.13, 0.13, 0.08, 0, tilt), 'neon2', { glow: 1.2, ao: false }); }
     signQ.push({ kind: 'board', x, y, z, w, h, tilt });
+    boardZ = z;
+    for (let k = -4; k <= 4; k++) wash.push([x + k * 1.05, z + 1.0, 1.5, 0.5]);
   };
   // status lamp: a toy lighthouse head on a slim mast (cream gallery, glass lantern = the beacon mesh, red-plum cap)
   const mast = (x, z) => {
@@ -600,8 +644,7 @@ function shellGeometry(d, variant) {
     for (const e of [-0.24, 0.24]) add(BOX, TM(x + Math.cos(ry) * e, rt + 0.07, z - Math.sin(ry) * e, 0.04, 0.14, 0.16, ry), 'frame');
   };
   // a string of little warm bulbs, sagging between two points
-  const OCT = new THREE.OctahedronGeometry(1, 0);
-  const bulbs = (a, b, n, sag = 0.1) => { for (let k = 0; k <= n; k++) { const t = k / n; add(OCT, TM(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t, 0.028, 0.034, 0.028), 'plight', { glow: 1.1, ao: false }); } };
+  const bulbs = (a, b, n, sag = 0.1) => { for (let k = 0; k < 4; k++) { const t = (k + 0.5) / 4; wash.push([a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t, 1.3, 0.5]); } for (let k = 0; k <= n; k++) { const t = k / n; add(OCT, TM(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t, 0.028, 0.034, 0.028), 'plight', { glow: 1.1, ao: false }); } };
   // parapet lights: little warm lamps along the cream cap all round the roof, so at night each roof is outlined
   const parapetLights = () => {
     const y = top + ph + 0.09;
@@ -642,23 +685,28 @@ function shellGeometry(d, variant) {
       if (i < 4) B(xc, rt + 0.03, zs + 0.06, L - 0.1, 0.05, 0.14, roofDk, 0.02);
     }
     // chimney: square brick base, round tapering shaft, cream band near the top, dark crown
-    const cx = -7.3, cz = -3.7, ch = 4.6;
-    ringAt(cx, cz, 1.0, 1.0, 0.5, 0.45);
-    B(cx, rt + 0.3, cz, 1.0, 0.6, 1.0, wallDk, 0.06, { pat: 1 });
-    B(cx, rt + 0.62, cz, 1.08, 0.08, 1.08, 'cap', 0.03);
-    add(new THREE.CylinderGeometry(0.3, 0.4, ch, 18, 4), TM(cx, rt + 0.6 + ch / 2, cz), wall, { pat: 1 });
-    add(CYL20, TM(cx, rt + 0.6 + ch * 0.84, cz, 0.35, 0.2, 0.35), 'cap');
-    add(CYL20, TM(cx, rt + 0.6 + ch * 0.76, cz, 0.34, 0.06, 0.34), 'capDk');
-    add(CYL20, TM(cx, rt + 0.6 + ch + 0.09, cz, 0.37, 0.18, 0.37), wallDk);
-    add(CYL20, TM(cx, rt + 0.6 + ch + 0.18, cz, 0.27, 0.01, 0.27), 'frame');
+    // round 12: a tall pair, the smaller one leaning on the big one's shoulder; cream band, corbelled crown, a hot mouth
+    const cx = -7.35, cz = -3.75, ch = 5.7;
+    const stack = (x, z, h, r) => {
+      const b = r * 2.5, y1 = rt + 0.6;
+      ringAt(x, z, b, b, 0.5, 0.45);
+      B(x, rt + 0.3, z, b, 0.6, b, wallDk, 0.06, { pat: 1 });
+      B(x, y1 + 0.02, z, b + 0.08, 0.08, b + 0.08, 'cap', 0.03);
+      add(new THREE.CylinderGeometry(r * 0.76, r, h, 20, 5), TM(x, y1 + h / 2, z), wall, { pat: 1 });
+      add(CYL20, TM(x, y1 + h * 0.8, z, r * 0.86, h * 0.09, r * 0.86), 'cap');
+      add(CYL20, TM(x, y1 + h * 0.72, z, r * 0.88, 0.07, r * 0.88), 'capDk');
+      for (const [k, q] of [[0, 0.9], [0.09, 1], [0.18, 0.94]]) add(CYL20, TM(x, y1 + h + k, z, r * q, 0.1, r * q), k === 0.09 ? wall : wallDk);
+      add(CYL20, TM(x, y1 + h + 0.235, z, r * 0.7, 0.012, r * 0.7), 'ember', { glow: 0.9, ao: false });
+      return y1 + h + 0.26;
+    };
+    const smokeY = stack(cx, cz, ch, 0.52), smokeY2 = stack(-5.85, -4.35, 3.9, 0.36);
     numeral(-6.7, 0.7);
     hatch(-7.2, 3.6);
     for (const x of [-2.4, 5.8]) ac(x, 4.25);
     for (const x of [0.4, 3.3]) vent(x, 4.3);
-    vent(-5.4, -4.4, 1.2);
     board(2.0);
     mastAt = mast(-hw + 0.85, hd - 0.95); // south-west corner, clear of the chimney from every block camera
-    emit.push([cx, rt + 0.6 + ch + 0.2, cz, 18, 0, 1], [0.4, rt + 0.36, 4.3, 4, 1, 0.6], [3.3, rt + 0.36, 4.3, 4, 1, 0.6], [-5.4, rt + 0.42, -4.4, 5, 1, 0.75]);
+    emit.push([cx, smokeY, cz, 18, 0, 1.25], [-5.85, smokeY2, -4.35, 9, 0, 0.8], [0.4, rt + 0.36, 4.3, 4, 1, 0.6], [3.3, rt + 0.36, 4.3, 4, 1, 0.6]);
     // round 10: a rooftop garden between the chimney and the numeral (a deck, a raised bed, pots, a bench under a
     // string of bulbs), pots at the east end of the south walk, and cream walkways from the hatch along the south
     // edge and up the west side of the sawtooth
@@ -702,20 +750,22 @@ function shellGeometry(d, variant) {
       }
     }
     // water tower: four timber legs with braces, a platform, a slatted tank with hoops, a conical cap
-    const tx = 6.3, tz = -2.6, lh = 1.7, tr = 0.66, tH = 1.05;
-    ringAt(tx, tz, 1.3, 1.3, 0.5, 0.5);
+    const tx = 6.35, tz = -2.5, lh = 2.05, tr = 0.95, tH = 1.45, lg = 0.68; // round 12: a real tower, half as big again
+    ringAt(tx, tz, 1.8, 1.8, 0.5, 0.5);
     for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      add(CYL8, TM(tx + a * 0.48, rt + lh / 2, tz + b * 0.48, 0.045, lh, 0.045), 'woodDk');
-      B(tx + a * 0.48, rt + 0.05, tz + b * 0.48, 0.14, 0.1, 0.14, 'capDk', 0.02);
+      add(CYL8, TM(tx + a * lg, rt + lh / 2, tz + b * lg, 0.06, lh, 0.06), 'woodDk');
+      B(tx + a * lg, rt + 0.05, tz + b * lg, 0.2, 0.1, 0.2, 'capDk', 0.02);
     }
-    for (const [ax, az, ry] of [[0, -0.48, 0], [0, 0.48, 0], [-0.48, 0, Math.PI / 2], [0.48, 0, Math.PI / 2]]) {
-      for (const yb of [0.3, 0.95]) { add(BOX, TM(tx + ax, rt + lh * yb * 0.62 + 0.2, tz + az, 1.05, 0.035, 0.035, ry, 0, 0.7), 'woodDk'); add(BOX, TM(tx + ax, rt + lh * yb * 0.62 + 0.2, tz + az, 1.05, 0.035, 0.035, ry, 0, -0.7), 'woodDk'); }
+    for (const [ax, az, ry] of [[0, -lg, 0], [0, lg, 0], [-lg, 0, Math.PI / 2], [lg, 0, Math.PI / 2]]) {
+      for (const yb of [0.3, 0.95]) { add(BOX, TM(tx + ax, rt + lh * yb * 0.62 + 0.2, tz + az, 1.6, 0.04, 0.04, ry, 0, 0.6), 'woodDk'); add(BOX, TM(tx + ax, rt + lh * yb * 0.62 + 0.2, tz + az, 1.6, 0.04, 0.04, ry, 0, -0.6), 'woodDk'); }
     }
-    add(CYL20, TM(tx, rt + lh + 0.03, tz, 0.72, 0.06, 0.72), 'woodDk');
+    add(CYL20, TM(tx, rt + lh + 0.03, tz, tr + 0.24, 0.07, tr + 0.24), 'woodDk');
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * TAU; add(OCT, TM(tx + Math.cos(a) * (tr + 0.25), rt + lh - 0.02, tz + Math.sin(a) * (tr + 0.25), 0.045, 0.05, 0.045), 'plight', { glow: 1.3, ao: false }); }
+    for (let k = 0; k < 4; k++) wash.push([tx, tz + 0.6, 2.2, 0.35]);
     add(new THREE.CylinderGeometry(tr, tr + 0.03, tH, 22, 2), TM(tx, rt + lh + 0.06 + tH / 2, tz), 'wood', { pat: 2 });
     for (const k of [0.15, 0.5, 0.85]) add(CYL20, TM(tx, rt + lh + 0.06 + tH * k, tz, tr + 0.025, 0.03, tr + 0.025), 'frame');
-    add(CONE, TM(tx, rt + lh + 0.06 + tH + 0.27, tz, tr + 0.12, 0.54, tr + 0.12), roofDk);
-    add(BALL, TM(tx, rt + lh + 0.06 + tH + 0.58, tz, 0.05, 0.05, 0.05), 'cap');
+    add(CONE, TM(tx, rt + lh + 0.06 + tH + 0.27, tz, tr + 0.16, 0.66, tr + 0.16), saw);
+    add(BALL, TM(tx, rt + lh + 0.06 + tH + 0.64, tz, 0.09, 0.09, 0.09), 'cap');
     for (const k of [-1, 1]) add(BOX, TM(tx + k * 0.12, rt + (lh + tH) / 2, tz + tr + 0.05, 0.025, lh + tH, 0.025), 'frame'); // ladder
     for (let k = 1; k < 12; k++) add(BOX, TM(tx, rt + (k * (lh + tH)) / 12, tz + tr + 0.05, 0.24, 0.018, 0.018), 'frame');
     // two square roof lanterns on the south side
@@ -777,7 +827,8 @@ function shellGeometry(d, variant) {
       B(xc, rt + 0.06, vz, L + 0.1, 0.1, 0.3, roofDk, 0.03, { metal: true });
     }
     // greenhouse: cream frame, pitched glass roof, glass walls
-    const gx = 6.6, gz = -2.9, gw = 2.6, gd = 1.7, gh = 0.62, gr = 0.38;
+    const gx = 6.45, gz = -3.1, gw = 3.9, gd = 2.4, gh = 0.95, gr = 0.72; // round 12: half as big again, the lantern of this roof
+    wash.push([gx - 1, gz + 1.7, 1.9, 0.8], [gx + 1, gz + 1.7, 1.9, 0.8], [gx - 2.6, gz, 1.6, 0.7]);
     ringAt(gx, gz, gw, gd, 0.5, 0.35);
     B(gx, rt + 0.06, gz, gw + 0.08, 0.12, gd + 0.08, 'capDk', 0.03);
     const g0 = rt + 0.12, g1 = g0 + gh, x0 = gx - gw / 2, x1 = gx + gw / 2, z0 = gz - gd / 2, z1 = gz + gd / 2;
@@ -786,15 +837,14 @@ function shellGeometry(d, variant) {
     glassQuad([[x0, g0, z0], [x0, g0, z1], [x0, g1, z1], [x0, g1, z0]], 2);
     glassQuad([[x0, g1, z1], [x1, g1, z1], [x1, g1 + gr, gz], [x0, g1 + gr, gz]], 2);
     glassQuad([[x1, g1, z0], [x0, g1, z0], [x0, g1 + gr, gz], [x1, g1 + gr, gz]], 2);
-    for (let k = 0; k <= 5; k++) {
-      const x = x0 + (k * gw) / 5;
+    for (let k = 0; k <= 7; k++) {
+      const x = x0 + (k * gw) / 7;
       for (const z of [z0, z1]) B(x, (g0 + g1) / 2, z, 0.04, gh, 0.04, 'cap', 0);
       for (const s of [-1, 1]) add(BOX, TM(x, g1 + gr / 2, gz + (s * gd) / 4, 0.04, 0.04, Math.hypot(gd / 2, gr), 0, s * Math.atan2(gr, gd / 2)), 'cap');
     }
     for (const y of [g1]) for (const z of [z0, z1]) B(gx, y, z, gw, 0.04, 0.04, 'cap', 0);
     B(gx, g1 + gr, gz, gw + 0.04, 0.05, 0.05, 'cap', 0);
     for (const k of [-1, 1]) B(x0 + 0.01, (g0 + g1) / 2, gz + (k * gd) / 4, 0.04, gh, 0.04, 'cap', 0);
-    for (let k = 0; k < 5; k++) add(BALL_S, TM(x0 + 0.3 + k * 0.5, g0 + 0.16, z1 - 0.22, 0.2, 0.16, 0.18), 'leaf'); // plants show through the glass by day
     // solar strip: tilted dark panels on low frames, facing south
     for (let k = 0; k < 8; k++) { // round 10: two rows (was one)
       const x = 5.0 + (k % 4) * 0.95, z = k < 4 ? 3.9 : 3.02;
@@ -806,13 +856,11 @@ function shellGeometry(d, variant) {
     numeral(6.2, 0.6);
     hatch(4.0, 2.2);
     for (const z of [-1.3, 2.0]) vent(8.2, z);
-    ac(4.6, -4.4);
     board(-2.6);
     mastAt = mast(hw - 0.9, hd - 1.2);
     // round 10: potted seedlings set out along the greenhouse's south side, a bench, and cream walkways down the
     // east ends of the vaults and across to the greenhouse door
-    for (const [x, z, s, b] of [[5.55, -1.72, 0.8, 1], [6.05, -1.7, 0.75, 0], [6.55, -1.74, 0.85, 2], [7.05, -1.7, 0.75, 1], [7.55, -1.72, 0.8, 0]]) pot(x, z, s, b);
-    bench(4.9, -2.9, -Math.PI / 2);
+    for (const [x, z, s, b] of [[5.0, -1.6, 0.8, 1], [5.6, -1.62, 0.75, 0], [6.2, -1.6, 0.85, 2], [6.8, -1.62, 0.75, 1], [7.4, -1.6, 0.8, 0]]) pot(x, z, s, b);
     walkway(3.45, -4.9, 3.45, 4.9);
     walkway(3.65, -1.2, 7.9, -1.2);
     emit.push([8.2, rt + 0.36, -1.3, 7, 1, 0.8], [8.2, rt + 0.36, 2.0, 7, 1, 0.8], [gx, g1 + gr + 0.05, gz, 7, 1, 0.7], [xc, rt + vh + 0.1, 0, 5, 1, 0.6]);
@@ -830,7 +878,7 @@ function shellGeometry(d, variant) {
     const deck = new THREE.PlaneGeometry(2 * ix, 2 * iz, nx, nz);
     deck.rotateX(-Math.PI / 2);
     deck.translate(0, rt, 0);
-    const Pa = deck.attributes.position, ao = new Float32Array(Pa.count);
+    const Pa = deck.attributes.position, ao = new Float32Array(Pa.count), wa = new Float32Array(Pa.count);
     for (let i = 0; i < Pa.count; i++) {
       const x = Pa.getX(i), z = Pa.getZ(i);
       let k = 0.58 + 0.42 * smooth(0, 0.6, Math.min(ix - Math.abs(x), iz - Math.abs(z)));
@@ -839,7 +887,11 @@ function shellGeometry(d, variant) {
         k = Math.min(k, dark + (1 - dark) * smooth(0, band, Math.hypot(dx, dz2)));
       }
       ao[i] = k;
+      let l = 0.55 * Math.pow(1 - smooth(0, 1.5, Math.min(ix - Math.abs(x), iz - Math.abs(z))), 1.5); // the parapet lamps
+      for (const [lx, lz2, r, s] of wash) l += s * Math.pow(Math.max(0, 1 - Math.hypot(x - lx, z - lz2) / r), 1.6);
+      wa[i] = Math.min(1.5, l) * (0.35 + 0.65 * k);
     }
+    deck.setAttribute('wash', new THREE.BufferAttribute(wa, 1));
     deck.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
     deck.deleteAttribute('uv');
     add(deck, new THREE.Matrix4(), roof, { pat: variant === 1 ? 5 : 4 }); // polish round 2: building 2's deck is gravel
@@ -886,8 +938,9 @@ function shellGeometry(d, variant) {
   B(-hw - 0.2, 0.06, lz, 0.4, 0.04, lw + 0.2, 'capDk', 0.015); // step
 
   // ----- windows: plain triangles, coloured per shell -----
-  let nv = 0;
-  for (const w of wins) nv += w.tris.length;
+  wins.sort((a, b) => (a.kind ? 1 : 0) - (b.kind ? 1 : 0)); // wall glass first, then roof glass: two meshes share one buffer
+  let nv = 0, wallVerts = 0;
+  for (const w of wins) { nv += w.tris.length; if (!w.kind) wallVerts += w.tris.length; }
   // per vertex: position, gy (0 at the sill, 1 at the head), aWin (window seed, u across the glass, kind) and aLid
   // (roof glass lifts off with the lid; wall glass dissolves with the walls)
   const pos = new Float32Array(nv * 3), gy = new Float32Array(nv), win = new Float32Array(nv * 3), wlid = new Float32Array(nv), start = [], count = [];
@@ -957,7 +1010,7 @@ function shellGeometry(d, variant) {
   const rnd = mulberry(4242 + variant);
   const geo = {
     body: mergeKit(body, aoFn, top + 0.005), metal: mergeKit(metal, aoFn, top + 0.005),
-    winPos: new THREE.BufferAttribute(pos, 3), winAttr: new THREE.BufferAttribute(win, 3), winLid: new THREE.BufferAttribute(wlid, 1), winGYA: new THREE.BufferAttribute(gy, 1), winVerts: nv, winGY: gy, winStart: start, winLen: count, winCount: wins.length, sky: wins.map((w) => w.kind),
+    winPos: new THREE.BufferAttribute(pos, 3), winAttr: new THREE.BufferAttribute(win, 3), winLid: new THREE.BufferAttribute(wlid, 1), winGYA: new THREE.BufferAttribute(gy, 1), winVerts: nv, wallVerts, boardZ, winGY: gy, winStart: start, winLen: count, winCount: wins.length, sky: wins.map((w) => w.kind),
     order: wins.map(() => rnd()), shade: wins.map(() => 0.8 + rnd() * 0.3),
     sign: signGeo, pool: poolGeo, drop: shadeGeo, truck: truckGeometry(), mast: mastAt, height: top + 0.6,
     emit, top, rt, parapet: top + ph + 0.07, hw, hd,
@@ -1073,7 +1126,7 @@ class FxLayer {
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = order;
-    this.mesh.userData.noCast = true;
+    this.mesh.userData.noCast = this.mesh.userData.live = true;
     parent.add(this.mesh);
     this.n = n;
   }
@@ -1144,12 +1197,21 @@ export class Shell {
     this.winCol = new THREE.BufferAttribute(new Float32Array(g.winVerts * 3), 3);
     wg.setAttribute('color', this.winCol);
     this.winMat = this.windowMaterial();
+    wg.setDrawRange(0, g.wallVerts);
     this.windows = new THREE.Mesh(wg, this.winMat);
+    this.windows.userData.live = true; // flicker and passing silhouettes run in the shader
+    // round 12: roof glass is its own mesh, a still one: you look through it into a lit hall (glassMaterial)
+    const rg = new THREE.BufferGeometry();
+    for (const k of ['position', 'aWin', 'aGY', 'aLid', 'color']) rg.setAttribute(k, wg.attributes[k]);
+    rg.setDrawRange(g.wallVerts, g.winVerts - g.wallVerts);
+    this.glassMat = this.glassMaterial();
+    this.glass = new THREE.Mesh(rg, this.glassMat);
     // the beacon: the lantern glass of the toy lighthouse on the mast (status colour, self-lit)
     this.beaconMat = new THREE.MeshBasicMaterial({ color: STATUS_COLORS.free, transparent: true });
     this.beacon = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), this.beaconMat);
     this.beacon.position.set(g.mast[0], g.mast[1], g.mast[2]);
     this.beacon.scale.set(0.14, 0.17, 0.14);
+    this.beacon.userData.live = true;
     this.signTex = signTexture(this.variant + 1);
     this.signMat = new THREE.MeshLambertMaterial({ map: this.signTex, emissiveMap: this.signTex, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.sign = new THREE.Mesh(g.sign, this.signMat);
@@ -1162,7 +1224,7 @@ export class Shell {
     this.pool.visible = false;
     this.shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.shade = new THREE.Mesh(g.drop, this.shadeMat);
-    this.lid.add(this.body, this.metal, this.windows, this.pool, this.shade);
+    this.lid.add(this.body, this.metal, this.windows, this.glass, this.pool, this.shade);
     // level of detail (round 9): under about FAR_PX on screen the small roof clutter is skipped (see setDetail);
     // decided per render from the camera, so no caller has to do anything
     this.detail = 'full'; this.detailPin = null;
@@ -1171,6 +1233,7 @@ export class Shell {
     this.poolBase = 0.2; this.shadeBase = 0.36;
     this.truck = new THREE.Mesh(g.truck, Shell.truckMat || (Shell.truckMat = shellMat(new THREE.MeshLambertMaterial({ vertexColors: true }), { pattern: false })));
     this.truck.position.set(dims.truckX, 0, dims.truckZ);
+    this.truck.userData.live = true;
     this.group.add(this.truck);
     this.night = true;
     this.status = 'free';
@@ -1226,6 +1289,73 @@ export class Shell {
     return m;
   }
 
+  // Round 12: the roof glass. Each pixel follows its view ray down into the building through four flat layers (roof
+  // trusses, hanging lamps, machine tops with the crew's heads between them, the floor in its pools of light), so the
+  // hall behind the glass has real depth and parallax for the price of one small draw. The vertex colour is the light in
+  // the hall (setActivity). kind 2 is the greenhouse: planting beds under long grow lamps.
+  glassMaterial() {
+    const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const GU = (this.GU = { uNight: this.WU.uNight, uRt: { value: this.g.rt }, uCrew: this.WU.uCrew, uSkyR: TU.uSkyR });
+    m.customProgramCacheKey = () => 'shellglass';
+    m.onBeforeCompile = (sh) => {
+      lidPatch(sh, this.LU, false);
+      Object.assign(sh.uniforms, GU);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 aWin; varying float vKind; varying vec3 vLP; varying vec3 vRay;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vKind = aWin.z; vLP = position; vRay = ( modelMatrix * vec4( position, 1.0 ) ).xyz - cameraPosition;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+uniform float uNight; uniform float uRt; uniform float uCrew; uniform vec3 uSkyR; varying float vKind; varying vec3 vLP; varying vec3 vRay;
+float gH( vec2 p ) { p = fract( p * vec2( 0.1031, 0.1130 ) ); p += dot( p, p.yx + 33.33 ); return fract( ( p.x + p.y ) * p.x * 43.7 ); }
+float gBox( vec2 p, vec2 h, float r, float aa ) { vec2 q = abs( p ) - h + r; return 1.0 - smoothstep( -aa, aa, length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) - r ); }
+float gPool( vec2 p ) { vec2 q = ( fract( p / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2( 2.17, 1.9 ); return exp( - dot( q, q ) * 1.5 ); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec3 rd = normalize( vRay ), L = diffuseColor.rgb, col; float dn = max( - rd.y, 0.12 );
+    vec3 nn = normalize( cross( dFdx( vRay ), dFdy( vRay ) ) ); float fr = pow( 1.0 - abs( dot( nn, rd ) ), 4.0 );
+    float aa = max( length( fwidth( vLP ) ), 0.004 );
+    if ( vKind < 1.5 ) {
+      float tT = max( vLP.y - uRt + 0.1, 0.0 ) / dn, tL = max( vLP.y - uRt + 0.42, 0.05 ) / dn, tM = max( vLP.y - uRt + 1.0, 0.1 ) / dn, tF = max( vLP.y - uRt + 1.78, 0.2 ) / dn;
+      vec2 pT = ( vLP + rd * tT ).xz, pL = ( vLP + rd * tL ).xz, pM = ( vLP + rd * tM ).xz, pF = ( vLP + rd * tF ).xz;
+      // the floor: warm boards in pools of light, a pale aisle down the middle of every bay
+      float pool = gPool( pF ), aisle = 1.0 - smoothstep( 0.2 - aa, 0.2 + aa, abs( fract( pF.y / 1.9 ) - 0.5 ) * 1.9 );
+      col = mix( vec3( 0.25, 0.155, 0.095 ), vec3( 0.46, 0.33, 0.21 ), aisle ) * ( 0.32 + 1.5 * pool );
+      // machines and benches
+      vec2 cs = vec2( 1.55, 1.9 ), id = floor( pM / cs ), q = ( fract( pM / cs ) - 0.5 ) * cs; float h = gH( id + 3.1 );
+      vec2 hs = vec2( 0.34 + 0.28 * fract( h * 7.0 ), 0.2 + 0.22 * fract( h * 13.0 ) ); q -= vec2( ( fract( h * 31.0 ) - 0.5 ) * 0.4, 0.3 );
+      float mk = gBox( q, hs, 0.08, aa ) * step( 0.16, h );
+      vec3 mc = h < 0.4 ? vec3( 0.12, 0.24, 0.25 ) : h < 0.64 ? vec3( 0.42, 0.17, 0.11 ) : h < 0.84 ? vec3( 0.46, 0.35, 0.23 ) : vec3( 0.2, 0.25, 0.15 );
+      col *= 1.0 - 0.55 * gBox( q + vec2( -0.12, -0.16 ), hs, 0.12, 0.16 );
+      col = mix( col, mc * ( 0.42 + 1.5 * gPool( pM ) ) * ( 0.8 + 0.4 * smoothstep( hs.y - 0.12, hs.y - 0.05, q.y ) ), mk );
+      // the crew: soft pastel heads in the aisles
+      vec2 cc = vec2( 1.7, 1.9 ), ci = floor( pM / cc ), cq = ( fract( pM / cc ) - 0.5 ) * cc; float ch = gH( ci + 17.7 );
+      float cr = ( 1.0 - smoothstep( 0.13 - aa, 0.13 + aa, length( cq - vec2( ( ch - 0.5 ) * 0.9, -0.28 ) ) ) ) * step( ch, uCrew * 0.75 );
+      col = mix( col, mix( vec3( 0.95, 0.5, 0.5 ), vec3( 0.55, 0.65, 0.95 ), fract( ch * 9.0 ) ) * ( 0.5 + 0.8 * gPool( pM ) ), cr );
+      // hanging lamps: a hot shade and the air glowing round it
+      vec2 lq = ( fract( pL / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2( 2.17, 1.9 ); float ld = length( lq );
+      col = col * L * 1.55 + L * ( 0.22 * exp( - ld * 3.2 ) + 2.1 * ( 1.0 - smoothstep( 0.13 - aa, 0.13 + aa, ld ) ) ) + L * vec3( 0.075, 0.05, 0.035 );
+      // roof trusses against the light
+      float bar = max( 1.0 - smoothstep( 0.035, 0.035 + aa * 1.5, abs( fract( pT.x / 2.17 ) - 0.5 ) * 2.17 ), 1.0 - smoothstep( 0.03, 0.03 + aa * 1.5, abs( fract( pT.y / 0.79 ) - 0.5 ) * 0.79 ) );
+      col *= 1.0 - 0.6 * bar * smoothstep( 0.0, 0.3, tT );
+    } else {
+      float t1 = max( vLP.y - uRt - 0.5, 0.02 ) / dn, t2 = max( vLP.y - uRt - 0.16, 0.05 ) / dn; vec3 h1 = vLP + rd * t1, h2 = vLP + rd * t2;
+      vec2 lc = floor( h1.xz / 0.27 ), lf = fract( h1.xz / 0.27 ) - 0.5; float lh = gH( lc ), rows = smoothstep( 0.12, 0.2, abs( fract( h1.x / 0.78 ) - 0.5 ) );
+      vec3 leaf = mix( vec3( 0.07, 0.2, 0.06 ), vec3( 0.32, 0.5, 0.13 ), lh ) * ( 0.7 + 0.9 * ( 1.0 - smoothstep( 0.1, 0.5, length( lf ) ) ) );
+      if ( lh > 0.86 ) leaf = vec3( 0.85, 0.32, 0.3 );
+      col = mix( vec3( 0.2, 0.13, 0.08 ), leaf, rows ) * L * 1.25;
+      vec3 up = vLP + rd * 0.35; float tube = 1.0 - smoothstep( 0.05, 0.05 + aa * 2.0, abs( fract( up.z / 0.8 ) - 0.5 ) * 0.8 );
+      col += L * ( 0.12 + 0.75 * tube * smoothstep( uRt + 0.75, uRt + 1.05, vLP.y ) );
+    }
+    // the pane itself: a breath of sky at night; by day the sky lies on it and the hall shows through as a warm shade
+    float sheen = 0.5 + 0.5 * sin( vLP.x * 0.9 + vLP.z * 0.7 );
+    vec3 night = col + uSkyR * ( 0.05 + 0.5 * fr );
+    vec3 sky = mix( vec3( 0.34, 0.5, 0.66 ), vec3( 0.82, 0.9, 0.96 ), 0.25 + 0.5 * sheen * sheen + 0.4 * fr );
+    diffuseColor.rgb = mix( mix( col * 0.75, sky, 0.5 + 0.35 * fr ), night, uNight );
+  }`);
+    };
+    return m;
+  }
+
   setTheme(night) {
     this.night = night;
     THEME = night ? 'night' : 'day';
@@ -1233,10 +1363,10 @@ export class Shell {
     paintRoles(this.g.body);
     paintRoles(this.g.metal);
     paintRoles(this.g.truck);
-    this.signMat.emissiveIntensity = night ? 0.62 : 0;
+    this.signMat.emissiveIntensity = night ? 1.0 : 0.12;
     // polish round 7: matter sheet metal in the sun (from the east the barrel vaults glared to pure white)
     this.metalMat.roughness = night ? 0.42 : 0.7; this.metalMat.metalness = night ? 0.25 : 0.08;
-    this.signMat.color.setScalar(night ? 1 : 1.7); // polish round 7: by day a mid plum board, not a black one
+    this.signMat.color.setScalar(night ? 0.5 : 1.5);
     this.poolBase = night ? 0.2 : 0;
     this.shadeBase = night ? 0.36 : 0.42;
     this.WU.uNight.value = night ? 1 : 0;
@@ -1287,18 +1417,11 @@ export class Shell {
     for (let i = 0; i < g.winCount; i++) {
       const on = g.order[i] < frac, kind = g.sky[i];
       if (kind) {
-        // clerestory and greenhouse glass: a low warm glow at night, much brighter and warmer with the crew. Round 10:
-        // the roof glass of an idle building keeps a faint warm glow (night light), and the greenhouse's grow lamps
-        // stay on all night, a green-warm lantern on the roof
-        // p8: idle roof glass a little warmer (0.3, was 0.14), greenhouse 0.66 (was 0.5)
-        const k = idle ? (kind === 2 ? 0.66 : 0.3) : Math.min(1, (kind === 2 ? 0.55 : 0.3) + frac * 0.9);
-        if (this.night) {
-          c.set('#3a3040').lerp(c2.set(kind === 2 ? '#d9e6a2' : '#ffc98a'), k).lerp(c2.set('#ffa94d'), warm * (kind === 2 ? 0.25 : 0.45)).multiplyScalar((0.85 + g.shade[i] * 0.2) * (idle ? 1 : 1 + warm * 0.35));
-          bot.copy(c); top.copy(c).multiplyScalar(0.78);
-        } else {
-          c.set(kind === 2 ? '#cfe3cf' : '#b9cadb').lerp(c2.set('#f6dfae'), crew > 0 ? 0.3 + warm * 0.3 : 0);
-          bot.copy(c).multiplyScalar(0.9); top.copy(c).lerp(c2.set('#ffffff'), 0.35);
-        }
+        // the light in the hall behind roof glass (round 12): a night light in an idle building, a warm lit hall with a
+        // crew; the greenhouse's grow lamps stay on all night. By day the lamps are on too, seen under the sky's shine
+        const k = idle ? (kind === 2 ? 0.55 : 0.36) : Math.min(1.12, (kind === 2 ? 0.7 : 0.55) + frac * 0.65);
+        c.set(kind === 2 ? '#ffe9b4' : '#ffb978').lerp(c2.set('#ffa95e'), warm * 0.5).multiplyScalar(k * (this.night ? 1 : 0.8));
+        bot.copy(c); top.copy(c);
       } else if (this.night) {
         if (on) { c.set('#ffc98a').lerp(c2.set('#ffa94d'), warm * (0.5 + g.order[i] * 0.4)).multiplyScalar(g.shade[i]); bot.copy(c); top.copy(c).lerp(c2.set('#ffe6c2'), 0.25); }
         else { bot.set(idle ? '#1f2238' : '#262a42'); top.set(idle ? '#2c3150' : '#363c5c'); }
@@ -1349,7 +1472,7 @@ export class Shell {
       this.roofA = open <= 0 ? 1 : roofA;
       this.LU.uCut.value = open <= 0 ? 99 : g.top + 0.55 - (g.top + 1.1) * smooth(0.05, 0.85, open); // ends a full dither band under the slab: at 0.75 dots stayed on the corridors
       this.lid.visible = k > 0.01;
-      this.signMat.opacity = this.lidVis(g.hd - 0.3);
+      this.signMat.opacity = this.lidVis(g.boardZ);
       this.beaconMat.opacity = this.lidVis(g.mast[2]);
       this.poolMat.opacity = this.poolBase * k;
       this.shadeMat.opacity = this.shadeBase * k * k;

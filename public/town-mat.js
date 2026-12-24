@@ -30,6 +30,10 @@ export const U = {
   // key light's direction (sun or moon) for the soft gloss, and the light and shade painted on the ground
   uTCol: { value: null }, uTDat: { value: null }, uAlb: { value: new THREE.Color(1, 1, 1) }, uRelief: { value: 1 }, uHard: { value: 0 },
   uNight: { value: 1 }, uLitFrac: { value: 0.38 }, uStreetL: { value: new THREE.Color('#ffb870') }, uKeyDir: { value: new THREE.Vector3(-0.56, 0.75, 0.35).normalize() }, uKeyC: { value: new THREE.Color('#a9b3ec') }, uSkyC: { value: new THREE.Color('#8e9ad8') },
+  // round 12: three planes at night. uFore: how much of its light the town in front of the block loses (block view only: a
+  // dark frame for the lit middle, its own lamps and windows stay), uWet: rain still standing on the streets, uSkyR: what
+  // the puddles mirror
+  uFore: { value: 0 }, uWet: { value: 0 }, uSkyR: { value: new THREE.Color('#5d4a72') },
 };
 
 export const LAYER = { render: 0, brick: 1, board: 2, stone: 3, clay: 4, slate: 5, seam: 6, deck: 7, asphalt: 8, flags: 9, setts: 10, grass: 11, path: 12, planks: 13, spr: 14, shop: 15 };
@@ -104,7 +108,7 @@ float townFoot( vec2 p ) {
   float r = length( vec2( d.x * uHazeF.y - d.y * uHazeF.x, max( dot( d, uHazeF ), 0.0 ) ) );
   return max( a, smoothstep( ${EDGE[0].toFixed(1)}, ${EDGE[1].toFixed(1)}, r ) );
 }`;
-export const HAZE_PARS = `uniform float uHazeMax; uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL; uniform vec2 uHazeF; uniform float uFogK;
+export const HAZE_PARS = `uniform float uHazeMax; uniform vec3 uHaze; uniform vec2 uHazeC; uniform vec2 uHazeR; uniform vec2 uHazeB; uniform vec2 uHazeL; uniform vec2 uHazeF; uniform float uFogK; uniform float uFore;
 ${FOOT_GLSL}`;
 // The distance is measured from the block centre, but the half toward the camera counts for less (uHazeF is the
 // camera's heading on the ground): the town in front of the block is the photo's soft foreground, not more fog.
@@ -119,6 +123,7 @@ export const hazeFrag = (range) => `#ifdef USE_FOG
   {
     vec2 hzD = vHzW.xz - uHazeC;
     float hzA = dot( hzD, uHazeF ), hzL = hzD.x * uHazeF.y - hzD.y * uHazeF.x;
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, totalEmissiveRadiance, uFore * smoothstep( 13.5, 25.0, - hzA ) );
     float hzK = smoothstep( uHaze${range}.x, uHaze${range}.y, length( vec2( hzL * ${HAZE_LAT.toFixed(2)}, hzA < 0.0 ? hzA * 0.4 : hzA ) ) );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, hzK * uHazeMax );
     float hzT = townFoot( vHzW.xz );
@@ -136,6 +141,11 @@ export const HAZE_VERT = `vec4 hzw = vec4( transformed, 1.0 );
   vHzW = hzw.xyz;
   float hzS = smoothstep( 0.0, 4.5, uFootD - dot( hzw.xz, uHazeF ) );
   if ( hzS < 1.0 && hzw.y > 0.0 ) { hzw.y *= hzS; gl_Position = projectionMatrix * viewMatrix * hzw; }`;
+
+// Where rain still stands on a street: long soft patches from two octaves of smooth noise (0 dry .. 1 standing water).
+export const WET_GLSL = `float wetH( vec2 p ) { p = fract( p * vec2( 0.1031, 0.1130 ) ); p += dot( p, p.yx + 33.33 ); return fract( ( p.x + p.y ) * p.x * 43.7 ); }
+float wetN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( wetH( i ), wetH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( wetH( i + vec2( 0.0, 1.0 ) ), wetH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
+float wetPuddle( vec2 p ) { return smoothstep( 0.5, 0.72, wetN( p * 0.62 + 7.3 ) * 0.62 + wetN( p * 1.9 + 1.7 ) * 0.38 ); }`;
 
 // ---------- the surface material ----------
 // inst: instanced buildings (their tints and layers come per instance). ground: flat ground (world-space tiling, the
@@ -173,11 +183,12 @@ const float TS[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_M.map((m) => (1 / m).t
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 precision highp sampler2DArray;
 varying vec3 vHzW; varying vec2 vTUv; varying vec3 vTint; varying float vAo; varying float vWin; flat varying float vLay;
-uniform sampler2DArray uTCol; uniform sampler2DArray uTDat; uniform vec3 uAlb; uniform float uRelief; uniform float uNight; uniform float uLitFrac; uniform vec3 uStreetL; uniform vec3 uKeyDir; uniform vec3 uKeyC; uniform vec3 uSkyC; uniform float uTime; uniform float uGlowI;
+uniform sampler2DArray uTCol; uniform sampler2DArray uTDat; uniform vec3 uAlb; uniform float uRelief; uniform float uNight; uniform float uLitFrac; uniform vec3 uStreetL; uniform vec3 uKeyDir; uniform vec3 uKeyC; uniform vec3 uSkyC; uniform float uTime; uniform float uWet; uniform vec3 uSkyR; uniform float uGlowI;
 ${ground ? 'uniform sampler2D uGndMap; uniform sampler2D uGndGlow; uniform vec4 uGndBox; uniform float uGndGlowI;' : ''}
 ${HAZE_PARS}
 const float TM[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_MEAN.map((m) => (1 / m).toFixed(4)).join(', ')} );
-float twH( float x ) { return fract( sin( x * 127.1 ) * 43758.5453 ); }`)
+float twH( float x ) { return fract( sin( x * 127.1 ) * 43758.5453 ); }
+${ground ? `${WET_GLSL}` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   vec4 tC = texture( uTCol, vec3( vTUv, vLay ) );
   vec4 tD = vec4( 0.5, 0.5, 0.15, 1.0 );
@@ -206,7 +217,13 @@ float twH( float x ) { return fract( sin( x * 127.1 ) * 43758.5453 ); }`)
   vec3 gM = gR * mix( vec3( 1.0 ), vec3( 1.0, 1.03, 1.22 ), clamp( ( 0.5 - gR ) * 4.6, 0.0, 1.0 ) );
   float gIn = step( 0.0, gUv.x ) * step( gUv.x, 1.0 ) * step( 0.0, gUv.y ) * step( gUv.y, 1.0 );
   diffuseColor.rgb *= mix( vec3( 1.0 ), gM * 2.0, gIn );
-  vec3 gGlow = vec3( 1.0, 0.552, 0.231 ) * pow( texture2D( uGndGlow, gUv ).r, 2.2 ) * uGndGlowI * gIn;` : ''}`)
+  vec3 gGlow = vec3( 1.0, 0.552, 0.231 ) * pow( texture2D( uGndGlow, gUv ).r, 2.2 ) * uGndGlowI * gIn;
+  // after the rain: asphalt and setts go dark and take a sheen; where water stands (long soft puddles) they mirror the sky
+  float wPud = 0.0;
+  if ( uWet > 0.0 && ( abs( vLay - 8.0 ) < 0.5 || abs( vLay - 10.0 ) < 0.5 || abs( vLay - 9.0 ) < 0.5 ) ) {
+    wPud = wetPuddle( vHzW.xz ) * uWet * ( abs( vLay - 8.0 ) < 0.5 ? 1.0 : 0.4 );
+    diffuseColor.rgb *= 1.0 - 0.3 * uWet - 0.3 * wPud;
+  }` : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( uRelief > 0.0 ) {
     float rk = ${ground ? '0.55 * ' : ''}uRelief * ( 1.0 - smoothstep( 0.02, 0.09, max( length( dFdx( vTUv ) ), length( dFdy( vTUv ) ) ) ) ); // far away the relief is under a pixel
@@ -227,7 +244,8 @@ float twH( float x ) { return fract( sin( x * 127.1 ) * 43758.5453 ); }`)
     // a soft sheen from the sun or the moon (glazed tiles, slates, wet stone), and the sky in dark glass
     float nh = max( dot( wNv, normalize( uKeyDir + vD ) ), 0.0 );
     totalEmissiveRadiance += uKeyC * ( pow( nh, 22.0 ) * tGloss * 0.34 + pow( nh, 60.0 ) * tGlass * 0.6 ) * vAo;
-    ${ground ? 'totalEmissiveRadiance += gGlow * ( diffuseColor.rgb * 5.0 + ( 0.02 + 0.13 * tGloss ) );' : `// street lamps wash the lower walls at night, warmest at the pavement
+    ${ground ? `totalEmissiveRadiance += gGlow * ( diffuseColor.rgb * 5.0 + ( 0.02 + 0.13 * tGloss + 0.2 * wPud ) );
+    if ( uWet > 0.0 ) totalEmissiveRadiance += uSkyR * ( 0.035 * uWet + 0.24 * wPud ) * ( 0.75 + 0.5 * tGloss );` : `// street lamps wash the lower walls at night, warmest at the pavement
     totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 2.1 ) * ( 1.0 - 0.7 * abs( wNv.y ) ) * 0.6;`}
   }`)
       .replace('#include <fog_fragment>', hazeFrag(range));
@@ -294,8 +312,9 @@ const DAY_KEY = new THREE.Vector3(-9.5, 12.8, 6).normalize();
 export function townTheme(mode) {
   const n = mode !== 'day';
   U.uNight.value = n ? 1 : 0;
-  U.uAlb.value.setRGB(...(n ? [0.56, 0.55, 0.68] : [0.98, 0.97, 0.95]));
+  U.uAlb.value.setRGB(...(n ? [0.5, 0.54, 0.64] : [0.98, 0.97, 0.95])); // round 12: blue-teal in the dark, not violet
+  U.uWet.value = n ? 1 : 0;
   U.uKeyDir.value.copy(DAY_KEY);
   U.uKeyC.value.set(n ? '#a9b3ec' : '#fff1d6').multiplyScalar(n ? 0.36 : 0.86);
-  U.uSkyC.value.set(n ? '#6f7fc4' : '#bcd6ee');
+  U.uSkyC.value.set(n ? '#6078b4' : '#bcd6ee');
 }
