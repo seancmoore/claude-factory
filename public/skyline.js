@@ -85,6 +85,8 @@ function paintClouds(g, P, pxh) {
   // (sizes are skewed small and the gaps uneven, so they never line up like a frieze)
   for (let k = 0; k < 11; k++) { const q = rnd(); list.push([((k + rnd() * 0.95) / 11) * turn, 4.0 + rnd() * 3.2, 2.6 + q * q * 6.5, 0.7 + q * 0.75, 0.62 + 0.25 * q]); }
   for (let k = 0; k < 9; k++) { const q = rnd(); list.push([((k + rnd() * 0.9) / 9) * turn, 7.6 + rnd() * 5.4, 5.5 + q * 8.5, 1.5 + q * 1.5, 0.96]); }
+  // round 12: a third tier, the big ones: summer cumulus standing in the mist behind the hills
+  for (let k = 0; k < 9; k++) { const q = rnd(); list.push([((k + rnd() * 0.8) / 9) * turn, 1.5 + rnd() * 0.7, 7 + q * 8, 1.3 + q * 1.3, 0.8]); }
   for (const [cx, base, w, h, alpha] of list) {
     // a low run of overlapping balls, and a heap of two or three bigger ones off its middle
     const balls = [], n = Math.round((w / h) * 1.7) + 2, off = (rnd() - 0.5) * 0.3;
@@ -311,6 +313,20 @@ export class Skyline {
 uniform vec3 uHaze; uniform float uT; uniform float uStars; uniform vec4 uShoot; uniform float uStarV; uniform float uHorV; uniform float uWisp; uniform vec3 uMoon;
 float skyHaze;
 float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+// round 12: a striped balloon over the hills by day, where the moon hangs at night. p: from its middle, in radii (y up);
+// returns colour and cover
+vec4 skBalloon( vec2 p, vec3 a, vec3 b ) {
+  if ( abs( p.x ) > 1.2 || p.y > 1.2 || p.y < -2.1 ) return vec4( 0.0 );
+  float aa = max( fwidth( p.y ), 0.004 ), w = p.y > -0.25 ? sqrt( max( 0.0, 1.0 - p.y * p.y ) ) : 0.2 + 0.768 * sin( clamp( ( p.y + 1.4 ) / 1.15, 0.0, 1.0 ) * 1.5708 );
+  float env = ( 1.0 - smoothstep( -aa, aa, abs( p.x ) - w ) ) * smoothstep( -1.4 - aa, -1.4 + aa, p.y );
+  float u = asin( clamp( p.x / max( w, 0.05 ), -1.0, 1.0 ) ), st = smoothstep( -0.25, 0.25, sin( u * 5.0 + 0.9 ) );
+  vec3 c = mix( a, b, st ); c = mix( c, b * vec3( 1.02, 1.0, 0.96 ), 1.0 - smoothstep( 0.1, 0.1 + aa, abs( p.y - 0.02 ) ) );
+  vec3 n = vec3( p.x, p.y, sqrt( max( 0.0, 1.0 - min( 1.0, dot( p, p ) ) ) ) );
+  c *= 0.58 + 0.56 * clamp( dot( n, vec3( -0.5, 0.55, 0.67 ) ), 0.0, 1.0 );
+  float bk = ( 1.0 - smoothstep( 0.17 - aa, 0.17 + aa, abs( p.x ) ) ) * ( 1.0 - smoothstep( 0.13 - aa, 0.13 + aa, abs( p.y + 1.82 ) ) );
+  float rope = ( 1.0 - smoothstep( 0.012, 0.012 + aa, abs( abs( p.x ) - 0.17 - 0.03 * ( p.y + 1.7 ) / 0.3 ) ) ) * step( -1.7, p.y ) * step( p.y, -1.4 ) * 0.7;
+  return vec4( mix( vec3( 0.2, 0.11, 0.06 ), c, env ), max( env, max( bk, rope ) ) );
+}
 float skN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( skH( i ), skH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( skH( i + vec2( 0.0, 1.0 ) ), skH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
 float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a += w * skN( p ); p = p * 2.03 + vec2( 17.1, 3.7 ); w *= 0.5; } return a; }`)
         .replace('#include <map_fragment>', `#include <map_fragment>
@@ -377,6 +393,12 @@ float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a 
       if ( wh > 0.9 ) tw *= smoothstep( -0.2, 0.2, sin( uT * ( 0.05 + 0.06 * wh ) + wh * 30.0 ) );
       diffuseColor.rgb *= mix( 1.0, tw * 1.2, wWarm );
     }
+  } else {
+    vec2 bp = vec2( ( fract( vMapUv.x ) * ${W}.0 - uMoon.x ) / ${(W / (2 * Math.PI * this.radius)).toFixed(4)}, ( vMapUv.y - uHorV ) * ${(H / PXM).toFixed(3)} );
+    vec4 bl = skBalloon( ( bp - vec2( -1.0, 6.9 ) ) / 1.35, vec3( 0.74, 0.16, 0.1 ), vec3( 0.93, 0.8, 0.6 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, bl.rgb, bl.a );
+    bl = skBalloon( ( bp - vec2( 17.5, 5.4 ) ) / 0.62, vec3( 0.1, 0.27, 0.5 ), vec3( 0.93, 0.86, 0.72 ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, bl.rgb, bl.a * 0.92 );
   }`)
         .replace('#include <fog_fragment>', `#include <fog_fragment>
   gl_FragColor = vec4( mix( gl_FragColor.rgb, uHaze, skyHaze ), 1.0 );`);

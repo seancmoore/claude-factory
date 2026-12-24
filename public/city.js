@@ -964,6 +964,7 @@ export class City {
         for (let x = cx - 34; x < cx + 34; x += 1.3 + rnd() * 1.5) { const w2 = rnd() < 0.5, z = (w2 ? P.walk2(x) : P.walk(x)) + (rnd() < 0.5 ? -0.44 : 0.44); if (!ell(x, z, 0.35)) P.beds.push([x, z, 0.26 + rnd() * 0.24, (rnd() * 3) | 0]); }
         for (let x = cx - 58, k = 0; x < cx + 58; x += 4.8, k++) { N.pools.push([x, P.walk2(x) + (k % 2 ? 0.3 : -0.3), 1.5]); N.pools.push([x + 2, P.walk(x + 2) + (k % 2 ? 0.3 : -0.3), 1.5]); }
         this.festoon(Array.from({ length: 8 }, (_, k) => { const x = 2.4 + k * 2.2; return [x, P.walk(x) + (k % 2 ? 1 : -1) * 0.8]; }));
+        for (let x = 3; x < 18; x += 1.5) N.pools.push([x, P.walk(x), 1.3]); // the walk lies in the light of its bulbs
         for (const [x, dz, r] of [[6.2, 3.7, 0.3], [11.4, 4.2, -0.25], [15.2, 3.4, 0.5]]) {
           const z = P.z0 + dz, c = Math.cos(r), q = Math.sin(r), at = (u, v) => [x + u * c + v * q, z - u * q + v * c];
           for (let k = 0; k < 4; k++) { const [a, b] = at(-0.33 + k * 0.22, 0); this.street.push([BOX, TM(a, 0.045, b, 0.22, 0.02, 0.66, r), k % 2 ? 'flowerC' : 'playA']); }
@@ -1174,7 +1175,7 @@ export class City {
         for (const [x, z, r, c] of PK.beds) {
           disc(p, x, z, r + 0.06, r * 0.45 + 0.05, 0.06, 'soil', 10);
           p.blob(x, 0.06, z, r * 0.95, 0.1, r * 0.42, { layer: LAYER.grass, tone: [0.2, 0.36, 0.12] }, 6);
-          if (Math.abs(x - C.x) < 24) for (let q = 0; q < 6; q++) { const a = q * 2.4, d = Math.sqrt((q + 0.5) / 6); this.street.push([OCT6, TM(x + Math.cos(a) * d * r * 0.85, 0.155 - d * 0.05, z + Math.sin(a) * d * r * 0.36, 0.042, 0.034, 0.042), ['flowerA', 'flowerB', 'flowerC'][(c + (q % 3 === 0)) % 3]]); }
+          if (Math.abs(x - C.x) < 24) for (let q = 0; q < 6; q++) { const a = q * 2.4, d = Math.sqrt((q + 0.5) / 6); this.street.push([OCT6, TM(x + Math.cos(a) * d * r * 0.85, 0.2 - d * 0.07, z + Math.sin(a) * d * r * 0.4, 0.062, 0.05, 0.062), ['flowerA', 'flowerB', 'flowerC'][(c + (q % 3 === 0)) % 3]]); }
         }
         continue;
       }
