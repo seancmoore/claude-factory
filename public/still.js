@@ -328,7 +328,8 @@ export class Still {
   // last picture worthless (theme, tier, size); view: which part of the world is shown; near: small things that light the
   // scene. paced: the window draws half the frames, so there is room for more samples in each.
   update(dt, rest, look, view, near, paced) {
-    const now = (this.now = performance.now() / 1000), c = this.camera;
+    const was = this.now, now = (this.now = performance.now() / 1000), c = this.camera;
+    if (was) dt = Math.min(0.25, now - was); // the clock's own time: the caller's is capped, and a fade must not drag on a slow machine
     if (!this.on) { if (this.phase !== 'off' || this.n) this.free(); return; }
     this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 4);
     c.updateMatrixWorld();
