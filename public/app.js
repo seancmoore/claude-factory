@@ -1218,7 +1218,7 @@ let layout = null; // layout.js: which panels are open and how much of the windo
 function markDirty() {
   if (dirty) return;
   dirty = true;
-  requestAnimationFrame(() => { dirty = false; prof.time('panels', renderPanels); if (layout) layout.sync(); });
+  requestAnimationFrame(() => { dirty = false; prof.time('panels', renderPanels); renderSigns(); if (layout) layout.sync(); });
 }
 
 function renderPanels() {
@@ -1603,6 +1603,22 @@ function renderRail() {
   if (!more) { more = document.createElement('button'); more.type = 'button'; more.className = 'more'; more.title = 'Open the crew list'; }
   if (more.textContent !== '+' + n) more.textContent = '+' + n;
   if (box.lastElementChild !== more) box.append(more);
+}
+
+// Over the town, a factory with a shift says who is in it and how it stands (the bottom row of its sign, scene3d.js).
+function renderSigns() {
+  if (!S.block || !scene3d || view !== '3d') return;
+  for (let b = 0; b < BUILDINGS; b++) {
+    const info = buildingInfo(b);
+    let html = '';
+    if (info.status !== 'free') {
+      const ws = [...bodiesIn(b).values()].filter(onTheFloor), more = ws.length - 5, w = info.wait;
+      const word = w && w.kind !== 'busy' ? w.word : info.status === 'running' ? (ws.length ? `${ws.length} on the floor` : 'Starting') : info.status === 'failed' ? 'Failed' : 'Done';
+      html = `<span>${ws.slice(0, 5).map((x) => `<canvas class="av" data-morph="${esc(x.morph)}" data-hat="${esc(x.hat || 'hardhat')}"></canvas>`).join('')}</span>${more > 0 ? `<small>+${more}</small>` : ''}<strong>${esc(word)}</strong>`;
+    }
+    const el = scene3d.setSign(b, html);
+    if (el) paintAvatars(el);
+  }
 }
 
 // The empty Crew panel (polish round 2): the three sleepers dozing on a soft rug, small z marks drifting up (CSS),
@@ -2896,17 +2912,17 @@ function flashMsg(t) { const m = document.querySelector('.hall-msg'); if (m) { m
 function renderCrewTab(body) {
   const C = S.crew;
   if (hall.hireId && hall.hireId !== '__new' && !C.hires.some((h) => h.id === hall.hireId)) hall.hireId = null;
+  if (!hall.hireId && C.hires.length) hall.hireId = C.hires[0].id; // the stage always has somebody in the light
   const editing = hall.hireId === '__new' ? hall.draft : hall.hireId ? (hall.draft && hall.draft.__for === hall.hireId ? hall.draft : (hall.draft = { ...clone(C.hires.find((h) => h.id === hall.hireId)), __for: hall.hireId })) : null;
   const inFactories = (id) => C.profiles.filter((p) => p.crew.includes(id)).map((p) => p.name);
   body.innerHTML = `
-    <div class="hall-split">
-      <div class="hall-list crew-list">
-        ${C.hires.map((h) => `<button class="hl-item ${h.id === hall.hireId ? 'on' : ''}" data-h="${esc(h.id)}"><canvas class="av pick" data-morph="${esc(h.color)}" data-hat="${esc(h.hat)}"></canvas><span><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires} ${h.stats.hires === 1 ? 'time' : 'times'}` : ''}</small></span></button>`).join('')}
-        <button class="hl-item add" data-h="__new"><span class="ic">${icon('plus')}</span><span><b>New worker</b><small>Give them a name and a style</small></span></button>
-        <button class="hl-item add ask" data-ask="worker"><span class="ic">${icon('sparkle')}</span><span><b>Ask the Foreman to build one</b><small>Describe the job, he designs the worker</small></span></button>
-      </div>
-      <div class="hall-edit">${editing ? hireEditor(editing, inFactories(editing.id)) : crewIntro()}</div>
-    </div>`;
+    <div class="stage" role="group" aria-label="Saved crew">
+      ${C.hires.map((h) => `<button class="st-w hl-item ${h.id === hall.hireId ? 'on' : ''}" data-h="${esc(h.id)}"${h.id === hall.hireId ? ' aria-current="true"' : ''}><canvas class="av stg" data-bare="1" data-face="happy" data-morph="${esc(h.id === hall.hireId ? editing.color : h.color)}" data-hat="${esc(h.id === hall.hireId ? editing.hat : h.hat)}"></canvas><b>${esc(h.name)}</b><small>${esc(h.title || h.id)}</small></button>`).join('')}
+      ${hall.hireId === '__new' ? `<button class="st-w hl-item on" data-h="__new" aria-current="true"><canvas class="av stg" data-bare="1" data-face="happy" data-morph="${esc(editing.color)}" data-hat="${esc(editing.hat)}"></canvas><b>${esc(editing.name || 'New worker')}</b><small>${esc(editing.title || 'No role yet')}</small></button>` : `<button class="st-w st-new hl-item" data-h="__new"><span class="st-plus">${icon('plus')}</span><b>New worker</b><small>Name, look and style</small></button>`}
+    </div>
+    <div class="hall-edit he">${editing ? hireEditor(editing, inFactories(editing.id)) : crewIntro()}</div>`;
+  const on = body.querySelector('.st-w.on');
+  if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
   body.querySelectorAll('.hl-item[data-h], .yc-item[data-h]').forEach((b) => (b.onclick = () => {
     if (hall.dirty && !confirmDiscard('row')) return;
     hall.warned = false;
@@ -2950,32 +2966,36 @@ function hireEditor(h, factories) {
   const morphs = Object.keys(MORPHS);
   const isNew = hall.hireId === '__new';
   return `
-    ${heroCard(h.color, h.hat, `<span class="hero-kicker">${isNew ? 'New hire' : 'Saved worker'}${h.stats && h.stats.hires ? ` · hired ${h.stats.hires} ${h.stats.hires === 1 ? 'time' : 'times'}` : ''}</span>
-        <div class="hero-name">${esc(h.name || 'New worker')}</div><div class="hero-role">${esc(h.title || 'No role yet')}</div>
-        <div class="field"><span>Color</span><div class="swatches">${morphs.map((m) => `<button class="sw ${h.color === m ? 'on' : ''}" data-m="${m}" title="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
-        <div class="field"><span>Hat</span><div class="chips">${Object.entries(HAT_LABEL).map(([k, v]) => `<button class="chipb ${h.hat === k ? 'on' : ''}" data-hat="${k}">${v}</button>`).join('')}</div></div>`, 'hePreview')}
-    <div class="frow"><label class="field grow"><span>Name</span><input id="heName" value="${esc(h.name)}" maxlength="30"></label><label class="field grow"><span>Role</span><input id="heTitle" value="${esc(h.title)}" maxlength="60" placeholder="e.g. Stingy shopper"></label></div>
-    <label class="field"><span>Hire them for <em class="muted">The Foreman reads this to decide when to rehire</em></span><textarea id="heWhen" rows="2" placeholder="e.g. Finding the lowest real price for something.">${esc(h.when)}</textarea></label>
-    <label class="field"><span>Working style <em class="muted">Their personality and rules</em></span><textarea id="heStyle" rows="5" placeholder="e.g. You are extremely frugal. Always check coupon codes and refurbished options. Report the price with shipping and tax.">${esc(h.style)}</textarea></label>
-    <div class="frow">
-      <label class="field"><span>Tools</span><select id="heTools">${Object.entries(TOOLSET_LABEL).map(([k, v]) => `<option value="${k}" ${h.tools === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="field"><span>Model</span><select id="heModel" ${forcedModel() ? 'disabled' : ''}>${Object.entries(MODEL_LABEL).map(([k, v]) => `<option value="${k}" ${h.model === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${forcedModelHint()}</label>
-      <label class="field" style="width:170px"><span>Worker id</span><input id="heId" value="${esc(h.id)}" ${isNew ? '' : 'disabled'} spellcheck="false" title="Used as the subagent type. Lowercase letters, numbers and dashes."></label>
-    </div>
+    ${isNew ? `<div class="he-tpl"><span>Start from</span>${TEMPLATES.map((t, i) => `<button class="chipb" data-tpl="${i}">${esc(t.name)}<small>${esc(t.title)}</small></button>`).join('')}</div>` : ''}
+    <div class="he-grid"><div class="he-col">
+      <div class="frow"><label class="field grow"><span>Name</span><input id="heName" value="${esc(h.name)}" maxlength="30"></label><label class="field grow"><span>Role</span><input id="heTitle" value="${esc(h.title)}" maxlength="60" placeholder="e.g. Stingy shopper"></label></div>
+      <label class="field"><span>Hire them for <em class="muted">The Foreman reads this to decide when to rehire</em></span><textarea id="heWhen" rows="2" placeholder="e.g. Finding the lowest real price for something.">${esc(h.when)}</textarea></label>
+      <label class="field"><span>Working style <em class="muted">Their personality and rules</em></span><textarea id="heStyle" rows="5" placeholder="e.g. You are extremely frugal. Always check coupon codes and refurbished options. Report the price with shipping and tax.">${esc(h.style)}</textarea></label>
+    </div><div class="he-col">
+      <div class="frow">
+        <label class="field grow"><span>Tools</span><select id="heTools">${Object.entries(TOOLSET_LABEL).map(([k, v]) => `<option value="${k}" ${h.tools === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="field grow"><span>Model</span><select id="heModel" ${forcedModel() ? 'disabled' : ''}>${Object.entries(MODEL_LABEL).map(([k, v]) => `<option value="${k}" ${h.model === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${forcedModelHint()}</label>
+      </div>
+      <div class="field"><span>Color</span><div class="swatches">${morphs.map((m) => `<button class="sw ${h.color === m ? 'on' : ''}" data-m="${m}" title="${m}" aria-label="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
+      <div class="field"><span>Hat</span><div class="chips">${Object.entries(HAT_LABEL).map(([k, v]) => `<button class="chipb ${h.hat === k ? 'on' : ''}" data-hat="${k}">${v}</button>`).join('')}</div></div>
+      <label class="field he-id"><span>Worker id</span><input id="heId" value="${esc(h.id)}" ${isNew ? '' : 'disabled'} spellcheck="false" title="Used as the subagent type. Lowercase letters, numbers and dashes."></label>
+    </div></div>
     <div class="muted tiny">${isNew ? 'Not on any factory yet. You can add them right after saving.' : factories.length ? 'On: ' + factories.map(esc).join(', ') : 'Not on any factory yet. Add them in the Factories tab.'}${h.stats && h.stats.hires ? ` · Hired ${h.stats.hires} time${h.stats.hires === 1 ? "" : "s"} across ${h.stats.shifts} shift${h.stats.shifts === 1 ? "" : "s"}` : ''}</div>
     <div class="hall-actions">
+      <button class="ghost" data-ask="worker">${icon('sparkle')}<span>Ask the Foreman to build one</span></button>
       ${isNew ? '' : `<button class="quiet-del" id="heDel">${icon('trash')}<span>Let go</span></button>`}
       <span class="spacer"></span>
       <span class="hall-msg" id="heMsg"></span>
       ${isNew && opt.profile.value !== 'auto' ? `<label class="toggle small"><input type="checkbox" id="heAddTo" checked><span>Add to ${esc((S.crew.profiles.find((p) => p.id === opt.profile.value) || {}).name || 'current factory')}</span></label>` : ''}
-      <button class="primary" id="heSave">${isNew ? 'Hire' : 'Save'}</button>
+      <button class="primary" id="heSave">${isNew ? 'Hire' : `Save ${esc(h.name)}`}</button>
     </div>`;
 }
 function bindHireEditor(h) {
   const isNew = hall.hireId === '__new';
-  const repaint = () => setHero(h.color, h.hat);
-  const card = document.querySelector('#hallBody .hero-card');
-  const showName = () => { card.querySelector('.hero-name').textContent = h.name.trim() || 'New worker'; card.querySelector('.hero-role').textContent = h.title.trim() || 'No role yet'; };
+  // the one in the light on the stage is the preview
+  const card = document.querySelector('#hallBody .st-w.on');
+  const repaint = () => { const c = card.querySelector('canvas'); c.dataset.morph = h.color; c.dataset.hat = h.hat; paintAvatars(card); };
+  const showName = () => { card.querySelector('b').textContent = h.name.trim() || 'New worker'; card.querySelector('small').textContent = h.title.trim() || 'No role yet'; };
   const mark = markHallDirty;
   $('heName').oninput = () => { h.name = $('heName').value; showName(); if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify($('heTitle').value || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };
   $('heTitle').oninput = () => { h.title = $('heTitle').value; showName(); if (isNew && !$('heId').dataset.touched) { $('heId').value = uniqueId(slugify(h.title || h.name), new Set(S.crew.hires.map((x) => x.id))); h.id = $('heId').value; } mark(); };

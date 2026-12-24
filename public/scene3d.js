@@ -2030,7 +2030,7 @@ export class Scene3D {
       const el = document.createElement('div');
       el.className = 'f3-label shell';
       el.style.display = 'none';
-      el.innerHTML = `<i></i><b></b><span></span><em class="f3-badge hidden"></em><button type="button" class="nm-pen">${ICON('pencil')}</button>`;
+      el.innerHTML = `<i></i><b></b><span></span><em class="f3-badge hidden"></em><button type="button" class="nm-pen">${ICON('pencil')}</button><div class="sg hidden"></div>`;
       el.querySelector('b').textContent = factoryName(i);
       const pen = el.querySelector('.nm-pen');
       pen.title = `Rename ${factoryName(i)}`;
@@ -2038,7 +2038,7 @@ export class Scene3D {
       // the sign is a way in, like the building under it (its pencil is its own button)
       el.onclick = (e) => { if (!e.target.closest('.nm-pen')) this.opts.onBuilding && this.opts.onBuilding(i); };
       ov.appendChild(el);
-      return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), key: '', on: false, open: false };
+      return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), more: el.querySelector('.sg'), key: '', on: false, open: false };
     });
     this.mergeEls = new Map(); // merged bubbles (3+ in one room saying the same thing), key -> element
     this.leads = []; // pool of hairline leaders from a nudged chip back to its anchor
@@ -3968,6 +3968,15 @@ export class Scene3D {
       const [w, h] = this.elSize(E.el);
       this.ovItem(E.el, Math.round(p[0] - (w * scale) / 2), Math.round(p[1] - (h + 9) * scale), w, h, scale, open ? 6e6 : 2e6, OFF_SHELL, { lead: [p[0], p[1]] });
     });
+  }
+  // The bottom row of a sign (faces and one word on the shift): app.js writes it, this file only measures and places it.
+  setSign(i, html) {
+    const E = this.shellEls && this.shellEls[i];
+    if (!E || E.moreHtml === html) return null;
+    E.moreHtml = html; E.more.innerHTML = html;
+    E.more.classList.toggle('hidden', !html); E.el.classList.toggle('big', !!html);
+    E.el.mk = (E.el.mk | 0) + 1;
+    return E.more;
   }
   // Take the open floor's labels, tags and bubbles off the screen while it is not drawn.
   hideFloorOverlay() {
