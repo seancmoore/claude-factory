@@ -1054,11 +1054,9 @@ export function buildDecor(scene) {
     ['#include <opaque_fragment>', 'if ( vFlag > 0.5 ) outgoingLight = diffuseColor.rgb;\n#include <opaque_fragment>'],
   ]);
 
-  // Take each room's lamp like everything else on the floor. scene3d.js patches every material in the world with its
-  // room light (roomLit) before merging; when decor is built after that pass (or from the console), borrow the same
-  // shader patch from a floor material that already has it.
-  const lit = Object.values(scene.roomMats || {}).find((m) => m && m.userData && m.userData.roomLit);
-  if (lit) for (const m of [printMat, paintMat, matMat, wallMat, clutterMat]) { if (m.userData.roomLit) continue; m.onBeforeCompile = lit.onBeforeCompile; m.customProgramCacheKey = lit.customProgramCacheKey; m.userData.roomLit = true; m.needsUpdate = true; }
+  // The baked room light comes from scene3d.js: its roomLit pass runs over the whole world right after this. Never borrow
+  // the hook of a floor material here (visual round 12): that hook also multiplies by the room's floor tint, which is
+  // what had turned every wall, rug and print in a room into a muddy version of its floor.
   // Polish round 3 (WS4): the outside window panes (aFlag 1) draw with the prints: their own colour, a stronger
   // glow from the atlas window cell, their own roughness and metalness (each theme's winOut)
   const winU = { uWinCol: { value: new THREE.Color(th0.winOut[0]) }, uWinE: { value: th0.winOut[1] }, uWinRM: { value: new THREE.Vector2(th0.winOut[2], th0.winOut[3]) } };
@@ -1244,9 +1242,9 @@ export function buildDecor(scene) {
   persian(900, 196, 3.7, 1.86, '#b8747a', '#8a525c', '#efcfb2', 0.4);
   for (const x of [1392, 1668]) persian(x, 206, 1.16, 1.36, '#b9a4c4', '#8d78a8', '#efd9e4', 0.1);
   {
-    // runners: rose wool with a dark selvedge and a pale line, lane arrows woven in (keep right: eastbound walks the
+    // runners: quiet mulberry wool, tone on tone (crew, tags and labels read against it), sparse lane arrows woven in (keep right: eastbound walks the
     // south lane, southbound the west lane)
-    const RUN = '#a4636a', EDGE = '#6a4152', PALE = '#e0c1a4', AG = arrowGeo(), top = MY - FLOOR_TOP + AISLE_TOP;
+    const RUN = '#8f6675', EDGE = '#614a62', PALE = '#b98f8d', AG = arrowGeo(), top = MY - FLOOR_TOP + AISLE_TOP;
     const strip = (x, y, w, d, c, dy, r) => mats.add(roundSlab(w, d, r, 0.001), M(X(x), AISLE_TOP + 0.0016 + dy, Z(y)), c, 1, fabUV);
     const run = (x, y, w, d) => { strip(x, y, w, d, EDGE, 0, 0.05); strip(x, y, w - 0.07, d - 0.07, PALE, 0.0007, 0.03); strip(x, y, w - 0.095, d - 0.095, RUN, 0.0014, 0.02); };
     const arrow = (x, y, a) => mats.add(AG, M(X(x), AISLE_TOP + 0.0016 + 0.0032, Z(y), 0.8, 1, 0.8, 0, a, 0), PALE, 1, fabUV);
@@ -1254,8 +1252,8 @@ export function buildDecor(scene) {
     run(W / 2, UA, 17.0, 0.6); run(W / 2, LA, 17.0, 0.66);
     for (const cx of CORRIDORS) { const len = (LA - UA) * S - 0.63 - 0.1; run(cx, (UA + LA) / 2 - 1.5, 0.42, len); }
     const lozenge = (x, y) => { for (const [q, c, dy] of [[0.1, PALE, 0.0032], [0.07, EDGE, 0.0037]]) mats.add(GEO.flat, M(X(x), AISLE_TOP + 0.0016 + dy, Z(y), q, 1, q, 0, Math.PI / 4, 0), c, 1, fabUV); };
-    for (const ay of [UA, LA]) for (let i = 0, x = 90; x < W - 80; i++, x += 45) { if (i % 4 === 2) { arrow(x, ay + 15, 0); arrow(x, ay - 15, Math.PI); } else lozenge(x, ay); }
-    for (const cx of CORRIDORS) for (const [k, y] of [468, 495, 522, 549, 576].entries()) { if (k % 2) { arrow(cx - 11, y, -Math.PI / 2); arrow(cx + 11, y, Math.PI / 2); } else lozenge(cx, y); }
+    for (const ay of [UA, LA]) for (let i = 0, x = 90; x < W - 80; i++, x += 90) { if (i % 4 === 2) { arrow(x, ay + 15, 0); arrow(x, ay - 15, Math.PI); } else lozenge(x, ay); }
+    for (const cx of CORRIDORS) for (const [k, y] of [468, 522, 576].entries()) { if (k % 2) { arrow(cx - 11, y, -Math.PI / 2); arrow(cx + 11, y, Math.PI / 2); } else lozenge(cx, y); }
   }
   ovalRug(1530, 155, 0.62, 0.62, [[1, '#cdb9e4'], [0.95, '#8d78a8'], [0.8, '#b9a4c4']]);
   // --- painted working floor over the laid tiles (setdress.js roomFloors()): warning bands, drains, work mats

@@ -97,7 +97,7 @@ const heroPhi = (aspect) => Math.max(0.66, Math.min(0.74, 0.66 + (aspect - 1) * 
 const fitCrop = () => 0;
 const FIT_LABEL_K = 0;
 const CREW_K = 1.5; // floor crew display scale on top of axoanim's FLOOR_SCALE (polish round 3: 1.08 on a cropped fit; round 4: 1.46, the whole-slab fit is about 30 % further off)
-const COLLAR = { night: '#cfc6d8', day: '#e9e2d4' }; // pneumatic tube joints (buildPipes)
+const COLLAR = { night: '#96706a', day: '#bb8f78' }; // the pneumatic runs: dull copper pipe laid along the floor (buildPipes)
 // close-up camera (closeTilt): the tilt from vertical reached CLOSE_ZOOM x closer than the fit (0.87 rad = 50 degrees
 // from vertical, 40 degrees above the floor)
 const CLOSE_PHI = 0.87, CLOSE_ZOOM = 2.3, CLOSE_MIN = 0.42;
@@ -440,6 +440,32 @@ function glowTex() {
   return glowT;
 }
 
+// What the office windows look out on (visual round 12): a painted flat in the town's own shapes. At night a warm horizon
+// under an indigo sky, a low moon and rounded roofs with a few lit panes; by day the same town, pale and hazy.
+function officeWindow(day) {
+  const map = canvasTex(768, 282, (g, w, h) => {
+    const sky = g.createLinearGradient(0, 0, 0, h);
+    for (const [o, c] of day ? [[0, '#8fbce0'], [0.7, '#d5e6ee'], [1, '#f2ead9']] : [[0, '#1c1a42'], [0.5, '#4a3a70'], [0.82, '#b56f78'], [1, '#e8a27a']]) sky.addColorStop(o, c);
+    g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    const r = mulberry(11);
+    if (!day) { g.fillStyle = 'rgba(255,244,224,.8)'; for (let i = 0; i < 26; i++) { g.beginPath(); g.arc(r() * w, r() * h * 0.42, 0.8 + r() * 1.1, 0, 7); g.fill(); } }
+    g.fillStyle = day ? 'rgba(255,255,255,.85)' : '#ffe9c4';
+    if (day) for (const [x, y, k] of [[180, 62, 1], [520, 44, 0.8]]) for (const [dx, q] of [[-34, 15], [-8, 24], [22, 19], [44, 12]]) { g.beginPath(); g.ellipse(x + dx * k, y - q * k * 0.3, q * k * 1.5, q * k, 0, 0, 7); g.fill(); }
+    else { g.beginPath(); g.arc(590, 66, 25, 0, 7); g.fill(); }
+    const rows = day ? [['#b3c9d6', 118], ['#94acc0', 84], ['#76899f', 50]] : [['#7a5680', 118], ['#4d3b68', 84], ['#2a2348', 50]];
+    rows.forEach(([c, top], n) => {
+      for (let x = -20 - n * 17; x < w; ) {
+        const bw = 44 + r() * 46, bh = top + r() * 52, y = h - bh, kind = Math.floor(r() * 3);
+        g.fillStyle = c; g.beginPath();
+        if (kind === 0) { g.moveTo(x, h); g.lineTo(x, y + 16); g.lineTo(x + bw / 2, y - 8); g.lineTo(x + bw, y + 16); g.lineTo(x + bw, h); } else g.roundRect(x, y, bw, bh + 20, kind === 1 ? 8 : [bw / 2, bw / 2, 0, 0]);
+        g.fill();
+        for (let wy = y + 26; wy < h - 10; wy += 20) for (let wx = x + 9; wx < x + bw - 13; wx += 17) if (r() < (day ? 0.5 : 0.34)) { g.fillStyle = day ? 'rgba(255,255,255,.28)' : ['#ffcf8a', '#ffb870', '#ffe3b0'][Math.floor(r() * 3)]; g.globalAlpha = day ? 1 : 0.45 + n * 0.25; g.beginPath(); g.roundRect(wx, wy, 8, 11, 2.5); g.fill(); g.globalAlpha = 1; }
+        x += bw + 2 + r() * 7;
+      }
+    });
+  });
+  return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', roughness: 0.4 });
+}
 function mulberry(seed) {
   return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
@@ -1174,11 +1200,9 @@ export class Scene3D {
   }
   buildOfficeWindows(r) {
     // windows on the back wall: the city at night
-    const win = new THREE.MeshStandardMaterial({ color: '#1b2238', emissive: '#ffcf7a', emissiveIntensity: 1, emissiveMap: canvasTex(512, 128, (g, w, h) => {
-      g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-      const rnd = mulberry(7);
-      for (let i = 0; i < 26; i++) { const bx = i * 20, bh = 40 + rnd() * 80; g.fillStyle = '#111'; g.fillRect(bx, h - bh, 18, bh); for (let y = h - bh + 6; y < h - 6; y += 10) for (let x = bx + 3; x < bx + 15; x += 6) if (rnd() < 0.45) { g.fillStyle = `rgba(255,${200 + rnd() * 50},${120 + rnd() * 60},${0.5 + rnd() * 0.5})`; g.fillRect(x, y, 3, 4); } }
-    }) });
+    const win = officeWindow(false), day = officeWindow(true);
+    win.userData.scenes = [win.map, day.map];
+    day.dispose();
     this.windowMat = win;
     for (const wx of [700, 900, 1100]) {
       const m = this.B(1.5, 0.55, 0.02, win, wx, r.y + 10, 0.55, { cast: false });
@@ -2285,7 +2309,8 @@ export class Scene3D {
     this.poolRest = new THREE.Color(T.poolRest);
     if (this.post) this.post.setLook(T.post);
     this.shadowDirty = 3;
-    if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = night ? T.windowI : 0; this.windowMat.color.set(night ? '#1b2238' : '#a9c6de'); } // polish round 6: daylight, not a night town, behind the glass by day
+    if (this.windowMat && this.windowMat.userData.scenes) { const m = this.windowMat; m.map = m.emissiveMap = m.userData.scenes[night ? 0 : 1]; m.color.set(night ? '#4a4a60' : '#b9b9b9'); m.emissive.set('#ffffff'); m.emissiveIntensity = night ? 0.95 : 0.35; }
+    else if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = night ? T.windowI : 0; this.windowMat.color.set(night ? '#1b2238' : '#a9c6de'); } // polish round 6: daylight, not a night town, behind the glass by day
     if (this.city) this.city.setTheme(this.themeName);
     if (this.shells) for (const sh of this.shells) sh.setTheme(night);
     if (this.imats) this.imats.sync(T);

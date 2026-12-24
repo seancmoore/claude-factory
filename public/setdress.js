@@ -92,7 +92,7 @@ const GLOW = { warm: '#ffc27a', amber: '#ff9d4a', cream: '#ffe2b4', teal: '#6ff5
 const fp = (room, name, i = 0) => { const p = PROPS.filter((q) => q.room === room && q.name === name && q.view !== '2d')[i]; return p && { x: X((p.x0 + p.x1) / 2), z: Z((p.y0 + p.y1) / 2), x0: X(p.x0), x1: X(p.x1), z0: Z(p.y0), z1: Z(p.y1), w: (p.x1 - p.x0) * S, d: (p.y1 - p.y0) * S }; };
 
 // ---------- floors ----------
-const HALL_C = { a: ['#7c6a7c', '#dccbb7'], b: ['#665668', '#cab4a0'], dot: ['#bfa18e', '#8f6c62'], band: ['#4a3c52', '#94786d'], line: ['#d8c1a6', '#f8eeda'] };
+const HALL_C = { a: ['#7c6a7c', '#dccbb7'], b: ['#665668', '#cab4a0'], dot: ['#94808c', '#b0917f'], band: ['#4f4157', '#a98d7f'], line: ['#b59f9a', '#f4e8d4'] };
 
 function hallFloor(t) {
   const y = HALL, P = 30, q = Math.SQRT1_2, r = rand(5);
@@ -149,6 +149,15 @@ function roomFloors(t) {
   // the test chamber stands on a target
   t.disc(X(270), Y + 0.0006, Z(888), 0.98, ['#9b6451', '#c98363'], { seg: 56 });
   ring(270, 888, 0.98, 0.05, ['#edd5b6', '#fff3e0'], 0.0012); ring(270, 888, 0.8, 0.13, ['#579791', '#6fb9b1'], 0.0012); ring(270, 888, 0.56, 0.05, ['#edd5b6', '#fff3e0'], 0.0012);
+  // three try-out pads, each on its own cable from the chamber, and a long tape measure along the front
+  for (const [i, [px, pz]] of [[112, 824], [428, 824], [112, 908]].entries()) {
+    const cx = X(px), cz = Z(pz + 4);
+    ring(px, pz + 4, 0.37, 0.035, ['#edd5b6', '#fff3e0'], 0.0012); t.disc(cx, Y + 0.0006, cz, 0.335, [['#5c8f8a', '#7cc0b8'], ['#a2604f', '#d58c6e'], ['#6b6391', '#a79ccc']][i], { seg: 40 });
+    ring(px, pz + 4, 0.27, 0.014, ['#edd5b6', '#fff3e0'], 0.0012);
+    const s = px < 270 ? -1 : 1, ax = X(270) + s * 0.99, az = Z(888) + (i === 2 ? 0.12 : -0.2);
+    t.tube([[ax, Y, az], [(ax * 2 + cx) / 3, Y, az - 0.13], [(ax + cx * 2) / 3 , Y, cz + 0.12], [cx - s * 0.37, Y, cz]], 0.011, ['#33293f', '#54465c'], { seg: 26, rad: 5 });
+  }
+  { const z = 994; t.flat(X(270), Y + 0.0008, Z(z), 3.6, 0.075, ['#d9bd94', '#f3dcb4']); for (let i = 0; i <= 36; i++) t.flat(X(90 + i * 10), Y + 0.0014, Z(z) - (i % 5 ? 0.024 : 0.014), 0.007, i % 5 ? 0.022 : 0.044, ['#4f3a3f', '#6b4c46']); }
   // painted loading marks at the dock door
   { const x = 1724, d = (x0, z0, w, h, c, ry) => t.flat(X(x0), Y + 0.0006, Z(z0), w, h, c, { ry }); for (let z = 470; z < 600; z += 13) d(x, z, 0.3, 0.05, ['#e2ceb0', '#fff3df'], -0.6); }
 }
@@ -159,7 +168,7 @@ function lantern(p, g, b, x, wallY) { // a paper lantern on an iron hook on the 
   p.box(px, 0.405, z + 0.02, 0.012, 0.012, 0.06, C.iron, { r: 0 });
   g.lathe(px, y - 0.045, z + 0.045, [[0.018, 0], [0.041, 0.014], [0.05, 0.045], [0.041, 0.078], [0.018, 0.092]], GLOW.warm, { seg: 14, k: 1.35 });
   for (const yy of [y - 0.05, y + 0.044]) p.cyl(px, yy, z + 0.045, 0.021, 0.008, C.ink, { seg: 10 });
-  b.halo(px, 0.3, z + 0.052, 0.3, 0.24, '#ffb46a', 0.5);
+  b.halo(px, 0.3, z + 0.052, 0.2, 0.17, '#ffb46a', 0.5); b.halo(px, 0.25, z + 0.004, 0.72, 0.34, '#ff9f5a', 0.34);
 }
 const parcel = (p, x, y, z, w, h, d, ry = 0, c = C.card) => { p.box(x, y + h / 2, z, w, h, d, c, { r: 0.01, ry }); p.box(x, y + h + 0.001, z, w * 0.99, 0.003, 0.03, C.tape, { ry, r: 0 }); };
 function pot(p, x, y, z, s, c, kind, seed = 3) {
@@ -307,6 +316,38 @@ function engine(p, g, b) {
   p.lathe(X(1346), FL, Z(812), [[0, 0], [0.05, 0], [0.075, 0.1], [0.066, 0.1], [0, 0.075]], C.iron, { seg: 16 });
 }
 
+function office(p) { // the three tall windows: posts, glazing bars, and drapes drawn back on a rail
+  const z = Z(ROOMS.office.y + 10);
+  for (const wx of [700, 900, 1100]) {
+    const x = X(wx);
+    for (const s of [-1, 1]) {
+      p.box(x + s * 0.755, 0.835, z, 0.045, 0.62, 0.06, ['#c9b9ac', '#fbf3e6'], { r: 0.012 }); p.box(x + s * 0.25, 0.835, z + 0.014, 0.016, 0.52, 0.016, ['#c9b9ac', '#fbf3e6'], { r: 0 });
+      for (let i = 0; i < 4; i++) { const q = i / 3; p.cyl(x + s * (0.72 - i * 0.05), 0.575, z + 0.042, 0.034 - q * 0.005, 0.55 , i % 2 ? '#a9606c' : '#b9707a', { seg: 9, top: 0.94 }); }
+      p.torus(x + s * 0.645, 0.76, z + 0.045, 0.082, 0.011, C.woodLt, { rx: Math.PI / 2, seg: 14 });
+      p.ball(x + s * 0.83, 1.145, z + 0.045, 0.026, C.woodDk, { seg: 10 });
+    }
+    p.box(x, 0.94, z + 0.014, 1.48, 0.016, 0.016, ['#c9b9ac', '#fbf3e6'], { r: 0 });
+    p.cyl(x, 1.145, z + 0.045, 0.012, 1.66, C.woodDk, { mid: 1, rz: Math.PI / 2, seg: 8 });
+  }
+}
+
+function corks(p) { // what the lab has pinned up: plans, photos, a red thread; the crew's green and pink notes land over it
+  const z = Z(ROOMS.planning.y + 15.4), r = rand(31), pins = [];
+  for (const [i, wx] of [[0, 150], [1, 390]]) {
+    const at = [[-0.55, 0.98, 0.3, 0.22, 0], [-0.12, 1.0, 0.24, 0.17, 1], [0.24, 0.98, 0.2, 0.24, 2], [0.56, 0.99, 0.24, 0.18, 0], [-0.6, 0.62, 0.17, 0.21, 2], [-0.28, 0.6, 0.22, 0.16, 1], [0.1, 0.63, 0.26, 0.2, 0], [0.5, 0.62, 0.19, 0.2, 2]];
+    for (const [dx, y, w, h, k] of i ? at.map((q) => [-q[0], q[1], q[2], q[3], (q[4] + 1) % 3]) : at) {
+      const x = X(wx) + dx, a = (r() - 0.5) * 0.16;
+      p.box(x, y, z, w, h, 0.004, ['#5f86b4', '#f1e6d2', '#e9c9b2'][k], { r: 0, rz: a });
+      const c = ['#d9e6f2', '#8a7688', '#7d5f6a'][k];
+      if (k === 0) { p.torus(x - w * 0.18, y, z + 0.004, h * 0.26, 0.004, c, { rx: 0, seg: 16 }); for (let j = 0; j < 3; j++) p.box(x + w * 0.22, y + (j - 1) * h * 0.22, z + 0.003, w * 0.3, 0.007, 0.002, c, { r: 0, rz: a }); }
+      if (k === 1) for (let j = 0; j < 4; j++) p.box(x - w * 0.05 * (j % 2), y + (1.5 - j) * h * 0.2, z + 0.003, w * (0.7 - (j % 3) * 0.12), 0.009, 0.002, c, { r: 0, rz: a });
+      if (k === 2) { p.box(x, y + h * 0.06, z + 0.003, w * 0.84, h * 0.66, 0.002, '#4b7c7c', { r: 0, rz: a }); p.ball(x, y - h * 0.02, z + 0.004, [w * 0.2, h * 0.17, 0.003], '#ec8e62', { seg: 12 }); p.ball(x + w * 0.1, y + h * 0.15, z + 0.005, [w * 0.11, w * 0.11, 0.003], '#ec8e62', { seg: 10 }); }
+      p.ball(x, y + h / 2 - 0.018, z + 0.008, 0.011, '#c8503b', { seg: 8 }); pins.push([x, y + h / 2 - 0.018, z + 0.01, i]);
+    }
+  }
+  for (const i of [0, 1]) { const q = pins.filter((v) => v[3] === i), o = [0, 5, 2, 7]; for (let j = 0; j < 3; j++) p.tube([q[o[j]].slice(0, 3), [(q[o[j]][0] + q[o[j + 1]][0]) / 2, (q[o[j]][1] + q[o[j + 1]][1]) / 2 - 0.03, z + 0.012], q[o[j + 1]].slice(0, 3)], 0.004, '#c8503b', { seg: 6, rad: 4 }); }
+}
+
 function pods(p, g) { // a string of bulbs swags along the back wall
   const z = Z(436), y0 = 0.6;
   for (const [a, e, n] of [[430, 690, 4], [770, 1030, 4]]) {
@@ -384,7 +425,7 @@ function stool(p, x, z, c) { p.lathe(x, HALL + 0.24, z, [[0, 0], [0.08, 0], [0.0
 export function buildSet(scene) {
   const world = scene.world, tiles = new Pen(), props = new Pen({ ao: true }), glow = new Pen(), beam = new Pen(), glass = new Pen();
   hallFloor(tiles); roomFloors(tiles);
-  archive(props, glow, beam); radio(props, glow, beam); switchboard(props, glow); dock(props, glow); lab(props, glow, beam, glass); assembly(props, glow, beam); engine(props, glow, beam); pods(props, glow);
+  archive(props, glow, beam); radio(props, glow, beam); switchboard(props, glow); dock(props, glow); lab(props, glow, beam, glass); assembly(props, glow, beam); engine(props, glow, beam); pods(props, glow); office(props); corks(props);
   alcoves(props, glow, beam);
   for (const [x, y] of LANTERNS) lantern(props, glow, beam, x, y);
 
