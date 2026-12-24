@@ -448,9 +448,9 @@ void main() {
   // the moon's path: a column of broken silver from the far wall to the near one, under wherever the moon hangs now
   if ( uNight > 0.0 ) {
     vec2 md = normalize( uMoonP - cameraPosition.xz ), pw = w - cameraPosition.xz;
-    float off = abs( pw.x * md.y - pw.y * md.x + rp.x * 0.5 ), wide = 0.75 + 0.85 * ( 1.0 - fv );
+    float off = abs( pw.x * md.y - pw.y * md.x + rp.x * 0.5 ), wide = 0.9 + 1.3 * ( 1.0 - fv );
     float col1 = exp( - off * off / ( wide * wide ) ), sp = smoothstep( 0.1, 0.42, b.x + c.y * 0.9 + a.y * 0.5 );
-    col += vec3( 0.86, 0.8, 0.84 ) * col1 * ( 0.1 + 0.95 * sp ) * uNight;
+    col += vec3( 0.95, 0.84, 0.8 ) * col1 * ( 0.16 + 1.5 * sp ) * uNight;
   }
   // glints: the key light caught on the small ripples
   float g = max( dot( normalize( vec3( ( rp.x + c.y ) * 1.4, 1.0, ( rp.y + c.x ) * 1.4 ) ), normalize( V + uKeyDir ) ), 0.0 );
@@ -946,14 +946,14 @@ export class City {
         // that frame the picture. World x, because the block camera looks at x 0.75.
         const Z1 = P.z1, ell = (x, z, m) => P.ponds.some(([px, pz, a, b]) => ((x - px) / (a + m)) ** 2 + ((z - pz) / (b + m)) ** 2 < 1);
         P.walk2 = (x) => P.z0 + 5.9 + 0.7 * Math.sin((x - cx) * 0.31 + 2.1) + 0.2 * Math.sin((x - cx) * 0.83);
-        P.ponds.push([-8.6, P.z0 + 4.15, 4.3, 1.02], [-37, P.z0 + 4.1, 3.4, 0.9], [38, P.z0 + 4.1, 3.6, 0.9]);
+        P.ponds.push([-3.6, P.z0 + 3.55, 3.3, 0.82], [-37, P.z0 + 4.1, 3.4, 0.9], [38, P.z0 + 4.1, 3.6, 0.9]);
         P.market = { x0: 2.2, x1: 20.6, z: (x) => P.walk(x) };
         const inMarket = (x, z, m = 0) => x > P.market.x0 - 1.2 - m && x < P.market.x1 + 1.2 + m && Math.abs(z - P.walk(x)) < 1.75 + m;
         const tree = (list, x, z, s) => { if (z > P.z0 + 0.25 && Math.abs(z - P.walk(x)) > 0.45 + 0.1 * s && Math.abs(z - P.walk2(x)) > 0.4 + 0.1 * s && !ell(x, z, 0.3) && !inMarket(x, z) && hz(x, z) < 0.97) list.push([x, 0.004, z, s, rnd(), rnd()]); };
         // the two corner groups, tallest at the outside, stepping down to the open middle
-        for (const [x, dz, s] of [[-24.5, 0.6, 3.0], [-21.4, 1.5, 3.5], [-18.6, 0.4, 2.7], [-16.4, 1.7, 2.9], [-13.4, 0.5, 2.0], [16.6, 0.5, 2.1], [18.9, 1.4, 2.9], [21.4, 0.3, 2.8], [23.6, 1.3, 3.5], [26.6, 0.2, 3.0]]) this.treeAt.push([x, 0.004, Z1 - 0.9 + dz * 0.5, s, rnd(), rnd()]);
+        for (const [x, dz, s] of [[-24.5, 3.9, 3.0], [-21.4, 4.6, 3.5], [-18.6, 3.8, 2.7], [-15.4, 4.7, 3.1], [-12.2, 4.3, 2.5], [-9.6, 5.0, 2.9], [21.9, 4.2, 2.9], [24.4, 3.6, 3.4], [27.2, 4.4, 3.2]]) this.treeAt.push([x, 0.004, P.z0 + dz, s, rnd(), rnd()]);
         // willows and shrubs round the lake, groves elsewhere
-        for (const [x, dz, s] of [[-13.6, 3.3, 1.5], [-12.3, 2.75, 1.15], [-4.0, 3.2, 1.35], [-3.0, 4.6, 1.1], [-10.9, 5.35, 0.9], [-6.2, 5.4, 0.85]]) tree(this.treeAt, x, P.z0 + dz, s);
+        for (const [x, dz, s] of [[-7.6, 3.2, 1.6], [-6.7, 2.7, 1.1], [0.5, 3.6, 1.4], [1.0, 4.4, 1.0], [-5.6, 4.7, 0.9], [-1.4, 4.8, 0.85]]) tree(this.treeAt, x, P.z0 + dz, s);
         for (let x = cx - 58; x < cx + 58; x += 1.7 + rnd() * 2.6) {
           const n = 1 + ((rnd() * 3) | 0), back = rnd() < 0.45, zc = back ? P.z0 + 0.75 : P.walk2(x) + (rnd() < 0.5 ? -1 : 1) * (0.85 + rnd() * 0.6), s0 = 0.8 + rnd() * 0.75;
           for (let i = 0; i < n; i++) tree(Math.abs(x) < 26 ? this.treeAt : this.farTreeAtNear, x + (rnd() - 0.5) * 1.6, zc + (rnd() - 0.5) * 0.7, s0 * (0.75 + rnd() * 0.45));
@@ -1036,7 +1036,7 @@ export class City {
     const M = P.market, parts = this.street, OCT = new THREE.OctahedronGeometry(1, 0), N = this.nearTown;
     for (const side of [-1, 1]) for (let x = M.x0 + (side > 0 ? 0.9 : 0), k = 0; x < M.x1; x += 1.85, k++) {
       this.homes.add('stall', x, M.z(x) + side * 0.95, side < 0 ? 0 : Math.PI, rnd, { s: 1.5, y: 0.028, scheme: (k * 5 + (side > 0 ? 2 : 0)) % 12, hero: true });
-      N.pools.push([x, M.z(x) + side * 0.35, 1.45]);
+      N.pools.push([x, M.z(x) + side * 0.35, 0.95]);
       parts.push([BALL6, TM(x, 0.6, M.z(x) + side * 0.7, 0.05, 0.055, 0.05), 'lampHead', 1.5]);
     }
     const posts = [];
@@ -1058,6 +1058,7 @@ export class City {
   // lit window, a lattice jib reaching over a barge of crates, bulbs along its back.
   quayCrane(x, boats) {
     const parts = this.street, near = this.river.near, zc = near + 0.5, OCT = new THREE.OctahedronGeometry(1, 0);
+    const first = parts.length, firstB = boats.length;
     const bar = (a, b, r, role, to = parts) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); to.push([BOX, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, L, r)), role]); };
     const W = 0.8, D = 0.4, H = 2.1, top = 0.34;
     for (const s of [-1, 1]) for (const e of [-1, 1]) {
@@ -1083,7 +1084,11 @@ export class City {
     const bx = tip[0] + 0.5, bz = near - 1.35;
     boats.push([slab(4.4, 0.95, 0.24, 0.3, 0.05, 4, 2), TM(bx, -0.05, bz), 'tugHull'], [rbox(0.6, 0.42, 0.6, 0.06, 1), TM(bx + 1.7, 0.36, bz), 'tugCab'], [BOX, TM(bx + 1.7, 0.42, bz + 0.306, 0.36, 0.13, 0.01), 'boatWin', 1.3], [rbox(0.7, 0.05, 0.7, 0.02, 1), TM(bx + 1.7, 0.59, bz), 'boatRoof']);
     for (const [u, w, r, h2] of [[-1.7, -0.18, 'playA', 0], [-1.7, 0.2, 'playB', 0], [-1.12, 0, 'playC', 0], [-1.65, 0, 'boatWood', 1], [0.35, -0.16, 'playB', 0], [0.4, 0.22, 'boatWood', 0], [0.95, 0, 'playA', 0], [0.7, 0, 'playC', 1]]) boats.push([rbox(0.5, 0.32, 0.35, 0.03, 1), TM(bx + u, 0.36 + h2 * 0.33, bz + w), r]);
-    return [bx, bz, 4.4];
+    // built at a handy size, then half as big again about its own feet
+    const K = 1.4, grow = new THREE.Matrix4().makeTranslation(x, 0.02, zc).multiply(new THREE.Matrix4().makeScale(K, K, 1.15)).multiply(new THREE.Matrix4().makeTranslation(-x, -0.02, -zc));
+    for (let i = first; i < parts.length; i++) parts[i][1].premultiply(grow);
+    for (let i = firstB; i < boats.length; i++) boats[i][1].premultiply(new THREE.Matrix4().makeTranslation((tip[0] - x) * (K - 1), 0, 0));
+    return [bx + (tip[0] - x) * (K - 1), bz, 4.4];
   }
 
   // The near town's pads (round 11): between the streets of its grid each plot is a raised pad with a kerb, a flagged
@@ -1222,6 +1227,8 @@ export class City {
       e.globalCompositeOperation = 'lighter';
       const [pr, pg, pb] = PAL.night.farPool, pool = (x, z, rx, rz, a, ang = 0) => { e.save(); e.translate(x, z); e.rotate(ang); e.scale(1, rz / rx); const gr = e.createRadialGradient(0, 0, 0, 0, 0, rx); gr.addColorStop(0, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(0.35, `rgba(${pr},${pg},${pb},${a * 0.55})`); gr.addColorStop(1, `rgba(${pr},${pg},${pb},0)`); e.fillStyle = gr; e.fillRect(-rx, -rx, 2 * rx, 2 * rx); e.restore(); };
       for (const [x, z, , , noPool, k = 1, dir = 0] of this.lampAt) if (!noPool) pool(x, z, 1.7 * Math.sqrt(k), 1.25 * Math.sqrt(k), 0.72 * (k < 1 ? 0.85 : 1), dir ? Math.PI / 2 : 0);
+      // round 12: light falling out of the factories' windows on their pavements, a pool to every other window
+      for (const l of this.lots) { for (let x = l.x0 + 1.2; x < l.x1 - 0.8; x += 2.4) { pool(x, l.z1 + 0.55, 1.15, 0.7, 0.5); pool(x, l.z0 - 0.45, 1.1, 0.6, 0.36); } for (let z = l.z0 + 1.4; z < l.z1 - 1; z += 2.4) { pool(l.x0 - 0.5, z, 0.7, 1.1, 0.36); pool(l.x1 + 0.5, z, 0.7, 1.1, 0.36); } }
       for (const [x, z, k, along = 0] of N.pools) pool(x, z, 1.25 * k, 0.9 * k, 0.6, along ? Math.PI / 2 : 0);
       for (const [x, z, k, , ang] of F.pools) pool(x, z, 1.35 * k, 0.95 * k, 0.6, ang || 0);
       for (const h of this.homes.list) { const c = Math.cos(h.ry), s = Math.sin(h.ry), q = h.d / 2 + 0.22; if (h.shop) pool(h.x + s * q, h.z + c * q, h.w * 0.6, 0.55, 0.8, -h.ry); else if ((h.seed * 7) % 1 < 0.4) pool(h.x + s * q, h.z + c * q, 0.45, 0.35, 0.42, -h.ry); }
@@ -1503,7 +1510,7 @@ export class City {
     for (const s of [-1, 1]) boats.push([BOX, TM(cx2 - 0.15, 0.29, cz2 + s * 0.192, 0.4, 0.07, 0.01), 'boatWin', 1.2]);
     boats.push([CYL6, TM(cx2 + 0.15, 0.75, cz2, 0.014, 1.0, 0.014), 'iron']);
     bulbs([[cx2 - 0.72, 0.18, cz2], [cx2 + 0.15, 1.24, cz2], [cx2 + 0.74, 0.18, cz2]], 14);
-    const barge = this.quayCrane(2.9, boats);
+    const barge = this.quayCrane(1.7, boats);
     this.boats = this.vc(boats);
     this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6], barge]; // ripple rings round the moored boats (decals)
     // a little ferry crossing the river: a cream hull, a cabin with a lit window band, a wheelhouse and string lights
@@ -1610,7 +1617,7 @@ export class City {
     // finishing pass: by day the haze never quite swallows the far bank's back streets, which meet the backdrop's
     // painted town (skyline.js carries its nearest row below the horizon), so no flat band of haze lies between them
     U.uHazeMax.value = night ? 0.62 : 0.24; // polish round 7: only the aerial tint; the melt at the horizon is townFoot's
-    U.uHaze.value.set(AIR[THEME]); U.uFootC.value.set(FOOT[THEME]); U.uFootW.value = night ? 11 : 8;
+    U.uHaze.value.set(AIR[THEME]); U.uFootC.value.set(FOOT[THEME]); U.uFootW.value = night ? 11 : 6;
     this.paintGround();
     U.uHazeR.value.copy(U.uHazeB.value);
     const W = this.waterU;
@@ -1703,7 +1710,7 @@ export class City {
     const t = this.time;
     // polish round 3: by day the floor view's distance fog takes only half (the far corner of the panel was washed
     // toward white); at night it stays whole, the dusk eats the town
-    U.uFore.value = this.night ? 0.62 * (1 - U.uFogK.value) : 0;
+    U.uFore.value = this.night ? 0.5 * (1 - U.uFogK.value) : 0;
     U.uFogK.value += ((this.view === 'floor' ? (this.night ? 1 : 0.5) : 0) - U.uFogK.value) * Math.min(1, dt * 2);
     this.liftStreets();
     const C = this.cabs, o = this.cabO, touched = this.touched || (this.touched = new Set());

@@ -27,7 +27,7 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 export const SKY = { height: 96, bottom: -2, horizon: 0.4, radius: 0 }; // round 9: horizon 0.4 m (was 1.6), a lower, calmer edge
 // round 12: the moon hangs over the end of the boulevard, so street, river and moon make one line through the block view:
 // its place as a turn (0..1, the backdrop's u) and in metres above the painted horizon, and its radius in metres
-export const MOON = { u: 0.5075, y: 7.4, r: 1.15 };
+export const MOON = { u: 0.5475, y: 6.5, r: 1.3 };
 const W = 2048, H = 1024; // one turn of the cylinder (no repeat: a single moon)
 const PXM = H / SKY.height; // pixels per meter, vertical
 const HROW = H - (SKY.horizon - SKY.bottom) * PXM; // canvas row of the horizon

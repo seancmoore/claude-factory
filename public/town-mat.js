@@ -33,7 +33,7 @@ export const U = {
   // round 12: three planes at night. uFore: how much of its light the town in front of the block loses (block view only: a
   // dark frame for the lit middle, its own lamps and windows stay), uWet: rain still standing on the streets, uSkyR: what
   // the puddles mirror
-  uFore: { value: 0 }, uWet: { value: 0 }, uSkyR: { value: new THREE.Color('#5d4a72') },
+  uFore: { value: 0 }, uWet: { value: 0 }, uSkyR: { value: new THREE.Color('#47517f') },
 };
 
 export const LAYER = { render: 0, brick: 1, board: 2, stone: 3, clay: 4, slate: 5, seam: 6, deck: 7, asphalt: 8, flags: 9, setts: 10, grass: 11, path: 12, planks: 13, spr: 14, shop: 15 };
@@ -123,7 +123,7 @@ export const hazeFrag = (range) => `#ifdef USE_FOG
   {
     vec2 hzD = vHzW.xz - uHazeC;
     float hzA = dot( hzD, uHazeF ), hzL = hzD.x * uHazeF.y - hzD.y * uHazeF.x;
-    gl_FragColor.rgb = mix( gl_FragColor.rgb, totalEmissiveRadiance, uFore * smoothstep( 13.5, 25.0, - hzA ) );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, totalEmissiveRadiance, uFore * smoothstep( 14.0, 27.0, - hzA ) );
     float hzK = smoothstep( uHaze${range}.x, uHaze${range}.y, length( vec2( hzL * ${HAZE_LAT.toFixed(2)}, hzA < 0.0 ? hzA * 0.4 : hzA ) ) );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, uHaze, hzK * uHazeMax );
     float hzT = townFoot( vHzW.xz );
@@ -219,10 +219,16 @@ ${ground ? `${WET_GLSL}` : ''}`)
   diffuseColor.rgb *= mix( vec3( 1.0 ), gM * 2.0, gIn );
   vec3 gGlow = vec3( 1.0, 0.552, 0.231 ) * pow( texture2D( uGndGlow, gUv ).r, 2.2 ) * uGndGlowI * gIn;
   // after the rain: asphalt and setts go dark and take a sheen; where water stands (long soft puddles) they mirror the sky
-  float wPud = 0.0;
+  float wPud = 0.0; vec3 wMir = vec3( 0.0 );
   if ( uWet > 0.0 && ( abs( vLay - 8.0 ) < 0.5 || abs( vLay - 10.0 ) < 0.5 || abs( vLay - 9.0 ) < 0.5 ) ) {
-    wPud = wetPuddle( vHzW.xz ) * uWet * ( abs( vLay - 8.0 ) < 0.5 ? 1.0 : 0.4 );
-    diffuseColor.rgb *= 1.0 - 0.3 * uWet - 0.3 * wPud;
+    float wK = abs( vLay - 8.0 ) < 0.5 ? 1.0 : 0.45;
+    wPud = wetPuddle( vHzW.xz ) * uWet * wK;
+    diffuseColor.rgb *= 1.0 - 0.32 * uWet - 0.3 * wPud;
+    // every lamp mirrored: its image stands on the wet ground between the lamp and the viewer, drawn out long and shaken
+    // by the grain of the asphalt, so the pools are read again a few steps further from the camera, cores only
+    vec2 wS = vec2( wetN( vHzW.xz * vec2( 3.1, 9.0 ) ) - 0.5, 0.0 ) * 0.3; float wR = 0.0;
+    for ( int k = 0; k < 4; k++ ) { float s = 0.55 + float( k ) * 0.62; wR += pow( texture2D( uGndGlow, gUv + ( uHazeF * s + wS * s ) * uGndBox.zw ).r, 5.0 ) * ( 1.0 - 0.2 * float( k ) ); }
+    wMir = vec3( 1.0, 0.6, 0.29 ) * wR * uGndGlowI * gIn * wK * uWet * ( 0.14 + 0.5 * wPud );
   }` : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( uRelief > 0.0 ) {
@@ -245,7 +251,7 @@ ${ground ? `${WET_GLSL}` : ''}`)
     float nh = max( dot( wNv, normalize( uKeyDir + vD ) ), 0.0 );
     totalEmissiveRadiance += uKeyC * ( pow( nh, 22.0 ) * tGloss * 0.34 + pow( nh, 60.0 ) * tGlass * 0.6 ) * vAo;
     ${ground ? `totalEmissiveRadiance += gGlow * ( diffuseColor.rgb * 5.0 + ( 0.02 + 0.13 * tGloss + 0.2 * wPud ) );
-    if ( uWet > 0.0 ) totalEmissiveRadiance += uSkyR * ( 0.035 * uWet + 0.24 * wPud ) * ( 0.75 + 0.5 * tGloss );` : `// street lamps wash the lower walls at night, warmest at the pavement
+    if ( uWet > 0.0 ) totalEmissiveRadiance += uSkyR * ( 0.03 * uWet + 0.2 * wPud ) * ( 0.75 + 0.5 * tGloss ) + wMir;` : `// street lamps wash the lower walls at night, warmest at the pavement
     totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 2.1 ) * ( 1.0 - 0.7 * abs( wNv.y ) ) * 0.6;`}
   }`)
       .replace('#include <fog_fragment>', hazeFrag(range));

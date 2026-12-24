@@ -329,7 +329,7 @@ function drawSign(c, n) {
   const cx = 256, cy = BOARD_H + (SIGN_H - BOARD_H) / 2;
   g.save();
   g.filter = 'blur(2px)';
-  g.fillStyle = 'rgba(236,226,207,0.82)';
+  g.fillStyle = 'rgba(236,226,207,0.5)';
   g.font = `900 300px ${font}`;
   g.fillText(String(n), cx, cy + 14);
   g.restore();
@@ -1283,6 +1283,13 @@ export class Shell {
       float gl = min( length( vec2( ( abs( q.x ) - 0.22 ) / 0.06, ( q.y - 0.42 - bob ) / 0.05 ) ), length( vec2( ( abs( q.x ) - 0.2 ) / 0.06, ( q.y - 0.33 - bob ) / 0.04 ) ) );
       sil = ( 1.0 - smoothstep( 0.8, 1.0, min( min( body, head ), gl ) ) ) * on * lit;
     }
+    // round 12: a lit window is a room, not a card: hot under the ceiling lamp, amber down the wall, a dark bench or a
+    // row of shelves along the foot, never the same twice
+    float lampX = 0.5 + 0.3 * ( fract( h * 17.0 ) - 0.5 ), gx = ( vWin.y - lampX ) * 1.1, gy = vGY - 0.9;
+    vec3 room = mix( vec3( 0.86, 0.5, 0.25 ), vec3( 1.42, 1.2, 0.92 ), exp( - ( gx * gx * 3.0 + gy * gy * 2.2 ) ) );
+    float shelf = step( vGY, 0.2 + 0.16 * fract( h * 5.3 + floor( vWin.y * 4.0 + h * 9.0 ) * 0.37 ) );
+    room *= 1.0 - 0.5 * shelf;
+    diffuseColor.rgb *= mix( vec3( 1.0 ), room, lit * step( vWin.z, 0.5 ) );
     diffuseColor.rgb *= fl * ( 1.0 - 0.7 * sil );
   }`);
     };
@@ -1363,7 +1370,7 @@ float gPool( vec2 p ) { vec2 q = ( fract( p / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2
     paintRoles(this.g.body);
     paintRoles(this.g.metal);
     paintRoles(this.g.truck);
-    this.signMat.emissiveIntensity = night ? 1.0 : 0.12;
+    this.signMat.emissiveIntensity = night ? 0.88 : 0.12;
     // polish round 7: matter sheet metal in the sun (from the east the barrel vaults glared to pure white)
     this.metalMat.roughness = night ? 0.42 : 0.7; this.metalMat.metalness = night ? 0.25 : 0.08;
     this.signMat.color.setScalar(night ? 0.5 : 1.5);
@@ -1419,7 +1426,7 @@ float gPool( vec2 p ) { vec2 q = ( fract( p / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2
       if (kind) {
         // the light in the hall behind roof glass (round 12): a night light in an idle building, a warm lit hall with a
         // crew; the greenhouse's grow lamps stay on all night. By day the lamps are on too, seen under the sky's shine
-        const k = idle ? (kind === 2 ? 0.55 : 0.36) : Math.min(1.12, (kind === 2 ? 0.7 : 0.55) + frac * 0.65);
+        const k = idle ? (kind === 2 ? 0.42 : 0.36) : Math.min(1.12, (kind === 2 ? 0.5 : 0.55) + frac * 0.65);
         c.set(kind === 2 ? '#ffe9b4' : '#ffb978').lerp(c2.set('#ffa95e'), warm * 0.5).multiplyScalar(k * (this.night ? 1 : 0.8));
         bot.copy(c); top.copy(c);
       } else if (this.night) {

@@ -193,6 +193,7 @@ const THEMES = {
     window: '#cfe6ff', windowI: 0.35, exposure: 0.97, fogNear: 36, fogFar: 95, contact: 0.32,
     tone: THREE.NeutralToneMapping,
     post: { bloom: [0.22, 0.4, 1.7], lift: 0.0, warm: 0.3, ao: 1.0, sat: 1.0, contrast: 1.04, vignette: 0.12 },
+    blockPost: { lift: 0.0, contrast: 1.12, exposure: 1.05 }, // round 12: a clear morning after the rain over the town
   },
 };
 // Poly Haven CC0 skies (see public/assets/env/LICENSE.txt), tone mapped to small jpgs, used only as soft fill and
