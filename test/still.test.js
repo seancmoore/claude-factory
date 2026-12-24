@@ -93,3 +93,76 @@ test('samples: the first is the exact picture, the rest spread evenly and the sk
   }
   assert.ok(Math.abs(sx / 40) < 0.08 && Math.abs(sy / 40) < 0.08, 'no side of the sky is favoured');
 });
+
+// the picture's life, with a renderer that draws nothing
+async function life(o = {}) {
+  const THREE = await load('vendor/three.module.js'), { Still, STILL } = await load('still.js');
+  const scene = new THREE.Scene(), floor = new THREE.Group(), sun = new THREE.DirectionalLight(), camera = new THREE.PerspectiveCamera(40, 1.6, 0.1, 200);
+  sun.castShadow = true; sun.position.set(-9, 12, 6); scene.add(sun, sun.target, floor); camera.position.set(0, 8, 8); camera.lookAt(0, 0, 0);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial()), tree = new THREE.Mesh(box.geometry, box.material);
+  floor.add(box); scene.add(tree);
+  let target = null, draws = 0;
+  const r = { extensions: { has: () => o.float !== false }, autoClear: true, shadowMap: { enabled: true, needsUpdate: false }, getRenderTarget: () => target, setRenderTarget: (t) => { target = t; }, clear() {}, render() { draws++; if (o.onRender) o.onRender(); }, getClearColor: (c) => c, getClearAlpha: () => 1, setClearColor() {}, properties: { get: () => ({}) } };
+  const lamps = { pos: Array.from({ length: 10 }, (_, i) => new THREE.Vector4(0, 1, 0, i ? 0 : 5)), rect: Array.from({ length: 10 }, (_, i) => new THREE.Vector4(0, 0, i ? -1 : 2, i ? -1 : 2)), color: new THREE.Color('#ffc98a'), level: () => 4 };
+  const st = new Still(r, scene, camera, { sun, floor, lamps, focus: () => 11, town: () => [tree] });
+  st.setSize(64, 40);
+  const real = performance.now; let t = 1000;
+  const frame = (n = 1, a = {}) => { performance.now = () => t; try { for (let i = 0; i < n; i++) { t += 16; scene.updateMatrixWorld(true); st.update(0.016, a.rest !== false, a.look || 'night', a.view || 'floor', a.near || '', false); if (st.showing) st.show(st.sA); } } finally { performance.now = real; } };
+  return { THREE, STILL, st, r, sun, box, tree, camera, lamps, frame, draws: () => draws };
+}
+
+test('at rest the picture is taken, faded in and finished; then nothing more is sampled', async () => {
+  const { STILL, st, frame, r, sun, tree, lamps, camera } = await life();
+  const P = camera.projectionMatrix.clone(), at = sun.position.clone(), M = {};
+  sun.shadow.map = M; sun.shadow.needsUpdate = true;
+  frame(10); assert.strictEqual(st.phase, 'off');
+  frame(200); assert.strictEqual(st.phase, 'up'); assert.ok(st.done); assert.strictEqual(st.n, STILL.samples); assert.strictEqual(st.cover, 1);
+  assert.strictEqual(sun.shadow.map, M, 'the normal shadow map is never touched'); assert.ok(sun.shadow.needsUpdate, 'and its own redraw is still due');
+  assert.ok(sun.position.equals(at) && camera.projectionMatrix.equals(P) && !tree.castShadow);
+  assert.strictEqual(lamps.pos[0].w, 5); assert.ok(Math.abs(st.gain[0] - 5 / 4) < 1e-6, 'the room follows its lamp');
+  st.beats = 1; // the early retake after a new view is not what this looks at
+  let n = 0; const step = st.step; st.step = function () { n++; return step.call(this); };
+  frame(100); assert.strictEqual(n, 0);
+  assert.strictEqual(r.autoClear, true);
+});
+
+test('a change takes the picture again behind the old one; the frame never falls back to the normal path', async () => {
+  const { st, frame, box } = await life();
+  frame(210); st.beats = 1; box.position.y = 1; frame();
+  assert.ok(st.phase === 'again' || st.dirty);
+  let low = 1; for (let i = 0; i < 250; i++) { frame(); low = Math.min(low, st.cover); }
+  assert.strictEqual(low, 1); assert.ok(st.done); assert.ok(!(box.layers.mask & LIVE));
+});
+
+test('a moving camera leaves the picture with a short memory of it, a new theme without one', async () => {
+  const { st, frame, camera } = await life();
+  frame(210); camera.position.x += 0.1; camera.updateMatrixWorld(); frame();
+  assert.strictEqual(st.phase, 'off'); assert.strictEqual(st.leaveK, 1);
+  frame(5); assert.ok(st.leaveK < 0.9); frame(14); assert.strictEqual(st.leaveK, 0);
+  frame(210); assert.strictEqual(st.phase, 'up'); frame(1, { look: 'day' }); assert.strictEqual(st.phase, 'off'); assert.strictEqual(st.leaveK, 0);
+  frame(210, { look: 'day' }); assert.strictEqual(st.phase, 'up');
+  st.setSize(80, 50); assert.strictEqual(st.phase, 'off');
+});
+
+test('switched off or left alone it gives its memory back, and a machine without float pictures is refused', async () => {
+  const { STILL, st, frame, sun } = await life();
+  let gone = 0; for (const t of st.targets()) t.addEventListener('dispose', () => gone++);
+  frame(210); st.beats = 1; frame(200 + Math.ceil(STILL.keep / 0.016)); assert.ok(gone >= 4, 'the working targets after a while'); assert.ok(st.phase === 'up' && st.lean);
+  gone = 0; st.on = false; frame(); assert.strictEqual(gone, st.targets().length); assert.strictEqual(st.phase, 'off');
+  assert.ok(sun.shadow.camera.layers.mask & 1);
+  await assert.rejects(() => life({ float: false }), /float/);
+});
+
+test('whatever a draw throws, the camera, the sun and the lamps are put back', async () => {
+  let bad = false; const { st, frame, sun, tree, camera, lamps } = await life({ onRender: () => { if (bad) throw new Error('lost'); } });
+  frame(25); const P = camera.projectionMatrix.clone(), at = sun.position.clone(); bad = true;
+  assert.throws(() => frame()); assert.throws(() => st.step());
+  assert.ok(camera.projectionMatrix.equals(P) && sun.position.equals(at) && !tree.castShadow && lamps.pos[0].w === 5);
+  assert.strictEqual(lamps.color.getHexString(), 'ffc98a');
+});
+
+test('the crew list is sorted into rooms, and who stands outside them throws no lamp shadow', async () => {
+  const { st } = await life();
+  st.setCrew([{ x: 5, z: 0, r: 0.1, h: 0.6 }, { x: 1, z: 1, r: 0.1, h: 0.6 }, { x: -1, z: 0, r: 0.1, h: 0.6 }]);
+  assert.strictEqual(st.crewN, 2); assert.deepStrictEqual(st.crewAt[0].toArray(), [0, 2]); assert.strictEqual(st.crew[0].x, 1);
+});

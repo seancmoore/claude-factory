@@ -1,6 +1,7 @@
 // The kept picture ("still"), 2026-12-24. The factory is a diorama: at rest only the crew, a few machines, water, cars
 // and smoke move, yet the whole town used to be lit and drawn again for every frame. Now, once the camera rests, the
 // parts that stand still are drawn STILL.samples times with everything that is normally faked moved a little each time:
+//   - the camera across a small lens, held on the point it looks at (real depth of field, like a photo of a model);
 //   - the pixel grid by a sub-pixel (perfect edges, no MSAA, no FXAA);
 //   - the sun across a small disc (its shadow gets a real soft edge);
 //   - every room lamp inside its shade, with a shadow map of its room (furniture, shelves and walls throw soft lamp
@@ -39,6 +40,8 @@ export const STILL = {
   lamp: 0.8, // strength of the lamp shadows (the rest stands for light bounced off the walls)
   lampGain: 1.16, // lamp light given back for what the shadows take, so a room keeps its level
   skyGain: 1.1,
+  lens: 0.045, // m, the lens' radius: what stands well before or behind the point the camera looks at goes softly out of focus
+  town: 1.9, // on the open floor the samples' shadow map reaches this much further than the normal one, and the town casts too
   crew: 0.62, // strength of the crew's own lamp shadows
   beat: [3, 90], // s after a picture is finished it is taken once more: soon after a new view (fog and light still ease in then), then rarely (whatever the watch could not see)
   keep: 4, // s after the last sample its working memory is given back
@@ -57,6 +60,7 @@ const WIDE = 1.3; // pixels the sub-pixel offset covers
 const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 export const jitter = (n) => ({
   px: n ? (halton(n, 2) - 0.5) * WIDE : 0, py: n ? (halton(n, 3) - 0.5) * WIDE : 0, // sample 0 is the exact picture: its depth is the kept one
+  lens: n ? disc(halton(n, 5), halton(n, 2)) : [0, 0],
   sun: disc(halton(n + 1, 5), halton(n + 1, 7)), lamp: [halton(n + 1, 2) - 0.5, halton(n + 1, 3) - 0.5, halton(n + 1, 5) - 0.5],
   sky: dome(halton(n + 1, 2), halton(n + 1, 3)),
 });
@@ -160,12 +164,13 @@ export class Watch {
 }
 
 export class Still {
-  // o: { sun, floor, lamps: { pos: Vector4[], rect: Vector4[], color: Color, level() } }
+  // o.town(): what stands round the open floor and may cast in the samples (null in the block view), o.focus(): m from
+  // the camera to the point it looks at. o: { sun, floor, lamps: { pos: Vector4[], rect: Vector4[], color: Color, level() } }
   constructor(renderer, scene, camera, o) {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('no float pictures on this machine');
     this.r = renderer; this.scene = scene; this.camera = camera; this.o = o;
     this.watch = new Watch();
-    this.on = true; this.size = [0, 0]; this.beatT = this.beats = this.idleT = 0; this.cool = STILL.cool[0]; this.openT = this.now = 0; this.lean = true;
+    this.on = true; this.size = [0, 0]; this.beatT = this.beats = this.idleT = 0; this.cool = STILL.cool[0]; this.openT = this.now = this.viewT = 0; this.lean = true;
     const half = (depth) => { const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: depth }); if (depth) { t.depthTexture = new THREE.DepthTexture(1, 1); t.depthTexture.type = THREE.UnsignedIntType; } return t; };
     this.sA = half(true); this.sB = half(true); // one sample: all light but the lamps; all light
     this.accA = half(false); this.accL = half(false);
@@ -284,7 +289,7 @@ export class Still {
     scene.add(this.sheet);
     this.quad = new FullScreenQuad(this.addM);
     o.sun.shadow.camera.layers.mask = 1 | (1 << L_STILL) | (1 << L_LIVE); // the normal shadow map holds everything that casts, whichever layers a frame draws
-    this.saveP = new THREE.Matrix4(); this.saveI = new THREE.Matrix4(); this.invVP = new THREE.Matrix4();
+    this.saveP = new THREE.Matrix4(); this.saveI = new THREE.Matrix4(); this.saveW = new THREE.Matrix4(); this.saveV = new THREE.Matrix4(); this.invVP = new THREE.Matrix4();
     this.v = new THREE.Vector3(); this.v2 = new THREE.Vector3(); this.v3 = new THREE.Vector3();
     this.reset();
   }
@@ -317,7 +322,7 @@ export class Still {
   update(dt, rest, look, view, near, paced) {
     const now = (this.now = performance.now() / 1000), c = this.camera;
     if (!this.on) { if (this.phase !== 'off' || this.n) this.free(); return; }
-    this.watch.scan(this.scene, this.o.floor, now, this.restT > 1.2);
+    this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 3);
     c.updateMatrixWorld();
     this.leaveK = Math.max(0, this.leaveK - dt / STILL.leave);
     let moved = false;
@@ -327,6 +332,7 @@ export class Still {
     if (!rest || moved || cut || view !== this.view) {
       if (this.phase !== 'off' && !cut) this.part();
       if (cut) this.leaveK = 0;
+      if (cut || view !== this.view) this.viewT = now;
       for (let i = 0; i < 16; i++) { last[i] = e[i]; last[16 + i] = p[i]; }
       this.look = look; this.view = view; this.near = near; this.beats = 0;
       this.reset(); return;
@@ -385,25 +391,43 @@ export class Still {
   step() {
     const r = this.r, j = jitter(this.n), k = 1 / (this.n + 1), c = this.camera, s = this.o.sun, sh = s.shadow, sm = r.shadowMap;
     const auto = r.autoClear, prev = r.getRenderTarget(), mask = c.layers.mask, bg = this.scene.background;
-    const map = sh.map, due = sh.needsUpdate, due2 = sm.needsUpdate, casts = sh.camera.layers.mask, at = s.position.clone();
+    const sc = sh.camera, frame = [sc.left, sc.right, sc.top, sc.bottom, sc.near, sc.far], bias = sh.normalBias, px = sh.mapSize.x, town = this.o.town ? this.o.town() : null, lent = [];
+    const map = sh.map, due = sh.needsUpdate, due2 = sm.needsUpdate, casts = sc.layers.mask, at = s.position.clone();
     this.shadowM.copy(sh.matrix); sh.matrix.copy(this.mapM); sh.map = this.map; sh.needsUpdate = false;
     this.lean = false; r.autoClear = true;
     this.jitterCam(j);
+    if (town && sm.enabled) {
+      // the same light from further off, over a wider piece of town
+      const k = STILL.town, t = s.target.position;
+      for (const m of town) if (m && !m.castShadow) { m.castShadow = true; lent.push(m); }
+      sc.left *= k; sc.right *= k; sc.top *= k; sc.bottom *= k; sc.far = sc.far * k + 10; sc.updateProjectionMatrix();
+      s.position.sub(t).multiplyScalar(k).add(t); s.updateMatrixWorld();
+      sh.mapSize.setScalar(2048); sh.normalBias = 0.03;
+    }
     try {
       if (this.stage === 0) { this.sampleA(j, k); this.stage = this.o.floor.visible ? 1 : 2; }
       else if (this.stage === 1) { this.sampleLamps(j, k); this.stage = 2; }
       else { this.sampleSky(j, k); this.stage = 0; this.n++; }
     } finally {
       this.map = sh.map; this.mapM.copy(sh.matrix); sh.map = map; sh.matrix.copy(this.shadowM); sh.needsUpdate = due; sm.needsUpdate = due2;
-      sh.camera.layers.mask = casts; s.position.copy(at); s.updateMatrixWorld();
-      c.projectionMatrix.copy(this.saveP); c.projectionMatrixInverse.copy(this.saveI);
+      sc.layers.mask = casts; s.position.copy(at); s.updateMatrixWorld();
+      [sc.left, sc.right, sc.top, sc.bottom, sc.near, sc.far] = frame; sc.updateProjectionMatrix(); sh.mapSize.setScalar(px); sh.normalBias = bias;
+      for (const m of lent) m.castShadow = false;
+      c.projectionMatrix.copy(this.saveP); c.projectionMatrixInverse.copy(this.saveI); c.matrixWorld.copy(this.saveW); c.matrixWorldInverse.copy(this.saveV); c.matrixWorldAutoUpdate = true;
       c.layers.mask = mask; r.autoClear = auto; this.scene.background = bg; this.scene.overrideMaterial = null; r.setRenderTarget(prev);
     }
   }
   jitterCam(j) {
     const c = this.camera, P = c.projectionMatrix;
-    this.saveP.copy(P); this.saveI.copy(c.projectionMatrixInverse);
+    this.saveP.copy(P); this.saveI.copy(c.projectionMatrixInverse); this.saveW.copy(c.matrixWorld); this.saveV.copy(c.matrixWorldInverse);
     P.elements[8] += (2 * j.px) / this.size[0]; P.elements[9] += (2 * j.py) / this.size[1];
+    const f = this.o.focus ? this.o.focus() : 0; // m to what is sharp
+    if (f > 0 && STILL.lens > 0) {
+      const a = j.lens[0] * STILL.lens, b = j.lens[1] * STILL.lens, W = c.matrixWorld.elements;
+      for (let i = 0; i < 3; i++) W[12 + i] += W[i] * a + W[4 + i] * b;
+      c.matrixWorldInverse.copy(c.matrixWorld).invert(); c.matrixWorldAutoUpdate = false; // three.js would put it back from the camera's position
+      P.elements[8] -= (P.elements[0] * a) / f; P.elements[9] -= (P.elements[5] * b) / f;
+    }
     c.projectionMatrixInverse.copy(P).invert();
     this.invVP.multiplyMatrices(c.matrixWorld, c.projectionMatrixInverse);
   }

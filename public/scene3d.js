@@ -2333,7 +2333,9 @@ export class Scene3D {
   setupStill() {
     if (!this.post || this.post.still || this.stillFailed || !this.roomLamps || /[?&]still=0(&|$)/.test(location.search)) return;
     try {
-      const st = new Still(this.renderer, this.scene, this.camera, { sun: this.sun, floor: this.floor, lamps: { pos: RL.uRLPos.value, rect: RL.uRLRect.value, color: RL.uRLColor.value, level: () => this.T.lampI } });
+      const st = new Still(this.renderer, this.scene, this.camera, { sun: this.sun, floor: this.floor, lamps: { pos: RL.uRLPos.value, rect: RL.uRLRect.value, color: RL.uRLColor.value, level: () => this.T.lampI },
+        focus: () => this.cam.r,
+        town: () => (this.blockView || !this.city ? null : [...(this.city.trees || []), ...(this.city.bldSets || []), this.city.poles, this.city.nearBlocks, this.city.nearRoofs, ...this.shells.flatMap((sh, i) => (i === this.shown ? [] : [sh.body, sh.metal, sh.roof]))].filter((m) => m && m.isMesh && !m.userData.noCast)) });
       this.post.still = st;
       this.post.setSize(...this.post.css);
       // these change inside their shaders only: the wall caps glow with their room's work, the lamp shades swing
@@ -2404,13 +2406,14 @@ export class Scene3D {
         }
       }
     }
-    // Auto judges the normal path only: with a kept picture (still.js) a resting frame says nothing about the machine,
-    // its samples are extra work, and a paced window is slow on purpose
-    if (!this.auto || this.paced || (this.post && this.post.still && (this.post.still.n > 0 || this.post.still.showing))) return;
+    // Auto: frames that take samples for the kept picture (still.js) do extra work, and a paced window is slow on purpose:
+    // neither counts. A finished picture is so cheap that it never argues for a step up, but if even that is slow, down
+    const st = this.post && this.post.still, kept = !!st && st.done;
+    if (!this.auto || this.paced || (st && !kept && (st.n > 0 || st.showing))) return;
     a.ema = a.ema ? a.ema + (dt - a.ema) * 0.08 : dt;
     if (a.hold > 0) { a.hold -= dt; return; }
     const fps = 1 / a.ema, k = TIER_ORDER.indexOf(this.quality);
-    a.up = fps > AUTO.upFps ? a.up + dt : 0;
+    a.up = fps > AUTO.upFps && !kept ? a.up + dt : 0;
     a.down = fps < AUTO.downFps ? a.down + dt : 0;
     // never oscillate: one step up per session at most, and none after a step down
     if (a.up >= AUTO.upAfter && !a.steppedUp && !a.steppedDown && k < TIER_ORDER.length - 1) {
