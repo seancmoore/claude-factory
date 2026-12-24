@@ -465,7 +465,7 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
 .shift-list { gap: 2px; padding: 0 .875rem 1.125rem; }
 .sl-day {
   position: sticky; top: 0; z-index: 2; padding: .75rem .625rem .375rem; font-size: .7813rem; font-weight: 650; color: var(--soft);
-  background: linear-gradient(180deg, var(--panel) 78%, color-mix(in srgb, var(--panel) 0%, transparent));
+  background: linear-gradient(180deg, rgb(var(--s0)) 78%, rgb(var(--s0) / 0));
 }
 .sl-empty { padding: 2.25rem 1.25rem; text-align: center; color: var(--faint); font-size: .8125rem; }
 .srow { gap: .875rem; padding: .625rem .625rem .625rem .75rem; border-radius: 1rem; background: none; box-shadow: none; cursor: pointer; transition: background .15s; }
