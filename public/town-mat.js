@@ -228,7 +228,7 @@ ${ground ? `${WET_GLSL}` : ''}`)
     // by the grain of the asphalt, so the pools are read again a few steps further from the camera, cores only
     vec2 wS = vec2( wetN( vHzW.xz * vec2( 3.1, 9.0 ) ) - 0.5, 0.0 ) * 0.3; float wR = 0.0;
     for ( int k = 0; k < 4; k++ ) { float s = 0.55 + float( k ) * 0.62; wR += pow( texture2D( uGndGlow, gUv + ( uHazeF * s + wS * s ) * uGndBox.zw ).r, 5.0 ) * ( 1.0 - 0.2 * float( k ) ); }
-    wMir = vec3( 1.0, 0.6, 0.29 ) * wR * uGndGlowI * gIn * wK * uWet * ( 0.14 + 0.5 * wPud );
+    wMir = vec3( 1.0, 0.6, 0.29 ) * wR * uGndGlowI * gIn * wK * uWet * ( 0.4 + 1.1 * wPud );
   }` : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   if ( uRelief > 0.0 ) {

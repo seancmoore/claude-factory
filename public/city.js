@@ -48,7 +48,7 @@ export const PAL = {
     cab: '#c9a55c', van: '#7f93a6', carPaint: '#d0cac0', cabDark: '#2a2934', headlight: '#ffe2b0', tail: '#ff5a4a',
     carTints: ['#8e5f5c', '#5f7187', '#7d8a78', '#b7b0a6'],
     tugHull: '#6a3f3d', tugCab: '#d8cfc0', boatWood: '#8a6248', houseboat: '#5f7183', boatRoof: '#46445a', boatWin: '#ffcf96',
-    tire: '#22222c', craneA: '#b4543f', craneB: '#d8cbb4',
+    tire: '#22222c', stallLit: '#ffb06a', craneA: '#b4543f', craneB: '#d8cbb4',
     ferry: '#e4ddd0', ferryDeck: '#b9876b',
     // round 10: far-bank chimneys, festoon bulbs (warm white, peach, pale blue; never the UI gold), the far ground's
     // street lamp light (pool, core)
@@ -73,7 +73,7 @@ export const PAL = {
     cab: '#dcbc6e', van: '#9fb2c2', carPaint: '#f1ede6', cabDark: '#3a3946', headlight: '#fff6e0', tail: '#e0574a',
     carTints: ['#c98a84', '#8ea4bd', '#a9b79e', '#ece6dc'],
     tugHull: '#9a5a55', tugCab: '#f3ede2', boatWood: '#b98d68', houseboat: '#8ea4b8', boatRoof: '#7d7a8c', boatWin: '#f6e6c4',
-    tire: '#2c2c36', craneA: '#dc6a4e', craneB: '#f4ead6',
+    tire: '#2c2c36', stallLit: '#f3d9b0', craneA: '#dc6a4e', craneB: '#f4ead6',
     ferry: '#f6f1e6', ferryDeck: '#d9a07e',
     bandRoof: '#c48a78', bandTrim: '#f4ede0', bandPost: '#f8f2e6', sand: '#e6d6b8', playA: '#d59aa2', playB: '#93acc8', playC: '#a3bf98',
     yard: '#b9cba0', awnA: '#c98a8c', awnB: '#88a6a3', awnC: '#a59bb8', farLeaf: '#84af79',
@@ -448,9 +448,9 @@ void main() {
   // the moon's path: a column of broken silver from the far wall to the near one, under wherever the moon hangs now
   if ( uNight > 0.0 ) {
     vec2 md = normalize( uMoonP - cameraPosition.xz ), pw = w - cameraPosition.xz;
-    float off = abs( pw.x * md.y - pw.y * md.x + rp.x * 0.5 ), wide = 0.9 + 1.3 * ( 1.0 - fv );
-    float col1 = exp( - off * off / ( wide * wide ) ), sp = smoothstep( 0.1, 0.42, b.x + c.y * 0.9 + a.y * 0.5 );
-    col += vec3( 0.95, 0.84, 0.8 ) * col1 * ( 0.16 + 1.5 * sp ) * uNight;
+    float off = abs( pw.x * md.y - pw.y * md.x + rp.x * 0.5 ), wide = 0.6 + 0.8 * ( 1.0 - fv );
+    float col1 = exp( - off * off / ( wide * wide ) ), sp = smoothstep( 0.12, 0.3, b.x + c.y * 0.9 + a.y * 0.5 );
+    col += vec3( 0.95, 0.84, 0.8 ) * col1 * ( 0.07 + 1.7 * sp ) * uNight;
   }
   // glints: the key light caught on the small ripples
   float g = max( dot( normalize( vec3( ( rp.x + c.y ) * 1.4, 1.0, ( rp.y + c.x ) * 1.4 ) ), normalize( V + uKeyDir ) ), 0.0 );
@@ -947,11 +947,11 @@ export class City {
         const Z1 = P.z1, ell = (x, z, m) => P.ponds.some(([px, pz, a, b]) => ((x - px) / (a + m)) ** 2 + ((z - pz) / (b + m)) ** 2 < 1);
         P.walk2 = (x) => P.z0 + 5.9 + 0.7 * Math.sin((x - cx) * 0.31 + 2.1) + 0.2 * Math.sin((x - cx) * 0.83);
         P.ponds.push([-3.6, P.z0 + 3.55, 3.3, 0.82], [-37, P.z0 + 4.1, 3.4, 0.9], [38, P.z0 + 4.1, 3.6, 0.9]);
-        P.market = { x0: 2.2, x1: 20.6, z: (x) => P.walk(x) };
+        P.market = { x0: 2.2, x1: 17.4, z: (x) => P.walk(x) };
         const inMarket = (x, z, m = 0) => x > P.market.x0 - 1.2 - m && x < P.market.x1 + 1.2 + m && Math.abs(z - P.walk(x)) < 1.75 + m;
         const tree = (list, x, z, s) => { if (z > P.z0 + 0.25 && Math.abs(z - P.walk(x)) > 0.45 + 0.1 * s && Math.abs(z - P.walk2(x)) > 0.4 + 0.1 * s && !ell(x, z, 0.3) && !inMarket(x, z) && hz(x, z) < 0.97) list.push([x, 0.004, z, s, rnd(), rnd()]); };
         // the two corner groups, tallest at the outside, stepping down to the open middle
-        for (const [x, dz, s] of [[-24.5, 3.9, 3.0], [-21.4, 4.6, 3.5], [-18.6, 3.8, 2.7], [-15.4, 4.7, 3.1], [-12.2, 4.3, 2.5], [-9.6, 5.0, 2.9], [21.9, 4.2, 2.9], [24.4, 3.6, 3.4], [27.2, 4.4, 3.2]]) this.treeAt.push([x, 0.004, P.z0 + dz, s, rnd(), rnd()]);
+        for (const [x, dz, s] of [[-24.5, 3.9, 3.0], [-21.4, 4.6, 3.5], [-18.6, 3.8, 2.7], [-15.4, 4.7, 3.1], [-12.2, 4.3, 2.5], [-9.6, 5.0, 2.9], [19.0, 4.5, 2.5], [21.2, 3.9, 3.3], [23.8, 4.7, 3.0], [26.6, 3.8, 3.2]]) this.treeAt.push([x, 0.004, P.z0 + dz, s, rnd(), rnd()]);
         // willows and shrubs round the lake, groves elsewhere
         for (const [x, dz, s] of [[-7.6, 3.2, 1.6], [-6.7, 2.7, 1.1], [0.5, 3.6, 1.4], [1.0, 4.4, 1.0], [-5.6, 4.7, 0.9], [-1.4, 4.8, 0.85]]) tree(this.treeAt, x, P.z0 + dz, s);
         for (let x = cx - 58; x < cx + 58; x += 1.7 + rnd() * 2.6) {
@@ -1036,8 +1036,9 @@ export class City {
     const M = P.market, parts = this.street, OCT = new THREE.OctahedronGeometry(1, 0), N = this.nearTown;
     for (const side of [-1, 1]) for (let x = M.x0 + (side > 0 ? 0.9 : 0), k = 0; x < M.x1; x += 1.85, k++) {
       this.homes.add('stall', x, M.z(x) + side * 0.95, side < 0 ? 0 : Math.PI, rnd, { s: 1.5, y: 0.028, scheme: (k * 5 + (side > 0 ? 2 : 0)) % 12, hero: true });
-      N.pools.push([x, M.z(x) + side * 0.35, 0.95]);
-      parts.push([BALL6, TM(x, 0.6, M.z(x) + side * 0.7, 0.05, 0.055, 0.05), 'lampHead', 1.5]);
+      N.pools.push([x, M.z(x) + side * 0.35, 1.2]);
+      // the lit stall: a warm back wall over the goods, seen from the walk, and its lantern
+      parts.push([BOX, TM(x, 0.5, M.z(x) + side * 1.02, 0.82, 0.3, 0.02), 'stallLit', 0.8], [BALL6, TM(x, 0.66, M.z(x) + side * 0.62, 0.05, 0.055, 0.05), 'lampHead', 1.6]);
     }
     const posts = [];
     for (let x = M.x0 - 0.9, k = 0; x <= M.x1 + 1; x += 2.35, k++) posts.push([x, M.z(x) + (k % 2 ? 1 : -1) * 1.45]);
@@ -1198,6 +1199,8 @@ export class City {
     for (let i = 0; i < 260; i++) { const x = x0 + rnd() * w, z = z0 + rnd() * w, r = 1.5 + rnd() * 5, l = rnd() < 0.5, gr = g.createRadialGradient(x, z, 0, x, z, r); gr.addColorStop(0, l ? 'rgba(255,248,232,0.09)' : 'rgba(20,20,45,0.1)'); gr.addColorStop(1, l ? 'rgba(255,248,232,0)' : 'rgba(20,20,45,0)'); g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r); }
     // mown stripes in the parks and the garden
     for (const p of [...this.parks, ...(N.park ? [{ x0, x1: x0 + w, z0: N.park.z0, z1: N.park.z1 }] : [])]) for (let x = p.x0 + 0.2, k = 0; x < p.x1 - 0.2; x += 0.55, k++) { g.fillStyle = k % 2 ? 'rgba(255,255,235,0.075)' : 'rgba(0,20,0,0.06)'; g.fillRect(x, p.z0 + 0.2, 0.55, p.z1 - p.z0 - 0.4); }
+    // still water in the garden: no mowing on it, one long pale reflection of the sky
+    for (const [x, z, a, b] of N.park ? N.park.ponds : []) { g.fillStyle = '#7c7c7c'; g.beginPath(); g.ellipse(x, z, a, b, 0, 0, TAU); g.fill(); for (const [u, v, l] of [[-0.2, -0.45, 0.6], [0.15, -0.1, 0.75], [-0.1, 0.3, 0.5]]) { g.fillStyle = 'rgba(255,255,255,0.2)'; g.beginPath(); g.ellipse(x + u * a, z + v * b, a * l, b * 0.09, 0, 0, TAU); g.fill(); } }
     // the shade along both kerbs of the ring road and the lane, and tyre-worn lanes
     const lane = (x, z, a, b) => { g.fillStyle = 'rgba(255,250,240,0.05)'; for (const o of [-0.42, -0.2, 0.2, 0.42]) (a ? g.fillRect(x, z + o - 0.05, a, 0.1) : g.fillRect(x + o - 0.05, z, 0.1, b)); }, R = this.ring;
     lane(R.x0, R.z0, R.x1 - R.x0); lane(R.x0, R.z1, R.x1 - R.x0); lane(R.x0, R.z0, 0, R.z1 - R.z0); lane(R.x1, R.z0, 0, R.z1 - R.z0);

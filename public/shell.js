@@ -1346,9 +1346,10 @@ float gPool( vec2 p ) { vec2 q = ( fract( p / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2
       col *= 1.0 - 0.6 * bar * smoothstep( 0.0, 0.3, tT );
     } else {
       float t1 = max( vLP.y - uRt - 0.5, 0.02 ) / dn, t2 = max( vLP.y - uRt - 0.16, 0.05 ) / dn; vec3 h1 = vLP + rd * t1, h2 = vLP + rd * t2;
-      vec2 lc = floor( h1.xz / 0.27 ), lf = fract( h1.xz / 0.27 ) - 0.5; float lh = gH( lc ), rows = smoothstep( 0.12, 0.2, abs( fract( h1.x / 0.78 ) - 0.5 ) );
-      vec3 leaf = mix( vec3( 0.07, 0.2, 0.06 ), vec3( 0.32, 0.5, 0.13 ), lh ) * ( 0.7 + 0.9 * ( 1.0 - smoothstep( 0.1, 0.5, length( lf ) ) ) );
-      if ( lh > 0.86 ) leaf = vec3( 0.85, 0.32, 0.3 );
+      vec2 lp = h1.xz * 3.1, li = floor( lp ), lf = fract( lp ); lf = lf * lf * ( 3.0 - 2.0 * lf );
+      float lh = mix( mix( gH( li ), gH( li + vec2( 1.0, 0.0 ) ), lf.x ), mix( gH( li + vec2( 0.0, 1.0 ) ), gH( li + vec2( 1.0, 1.0 ) ), lf.x ), lf.y ), rows = smoothstep( 0.1, 0.22, abs( fract( h1.x / 0.78 ) - 0.5 ) );
+      vec3 leaf = mix( vec3( 0.04, 0.15, 0.05 ), vec3( 0.3, 0.46, 0.12 ), smoothstep( 0.25, 0.75, lh ) );
+      if ( gH( floor( h1.xz * 7.0 ) + 5.0 ) > 0.93 ) leaf = vec3( 0.85, 0.32, 0.3 );
       col = mix( vec3( 0.2, 0.13, 0.08 ), leaf, rows ) * L * 1.25;
       vec3 up = vLP + rd * 0.35; float tube = 1.0 - smoothstep( 0.05, 0.05 + aa * 2.0, abs( fract( up.z / 0.8 ) - 0.5 ) * 0.8 );
       col += L * ( 0.12 + 0.75 * tube * smoothstep( uRt + 0.75, uRt + 1.05, vLP.y ) );
