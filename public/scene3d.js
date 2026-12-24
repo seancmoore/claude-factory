@@ -544,7 +544,8 @@ export class Scene3D {
       // a window nobody is in (the factory on the second screen while the work goes on elsewhere) draws 30 frames a
       // second: the crew still moves well and the graphics chip rests half the time
       this.paced = !document.hasFocus();
-      if (this.paced && now - this.last < 1000 / 30 - 5) { requestAnimationFrame(loop); return; }
+      // (24 ms: every second frame of a 60 or 75 Hz screen, every fourth of a 144 Hz one, so the steps stay even)
+      if (this.paced && now - this.last < 24) { requestAnimationFrame(loop); return; }
       // never negative: after a long task the first frame's timestamp can lie before the moment `last` was taken
       const realDt = (now - this.last) / 1000;
       const rawDt = Math.max(0, Math.min(0.05, realDt));
@@ -557,12 +558,14 @@ export class Scene3D {
         this.updateCamera(rawDt);
         // the perf check gets the real frame time: a stall (shader compile, a hidden tab coming back) is skipped there
         if (this.active) { this.render(rawDt); this.watchPerf(realDt); }
+        else this.post?.still?.rest(); // the blueprint is up: the kept picture's memory goes back
       }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
     // a hidden tab is not a slow machine: restart the frame-time windows when it comes back
-    document.addEventListener('visibilitychange', () => { this.dyn.hold = 1; this.autoState.hold = AUTO.grace; });
+    // (and the kept picture is taken afresh then: a hidden tab holds none of its memory)
+    document.addEventListener('visibilitychange', () => { this.dyn.hold = 1; this.autoState.hold = AUTO.grace; if (document.hidden) this.post?.still?.rest(); });
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
     watchPixelRatio(() => this.resize()); // a move to a screen with another scale does not change the panel's size
     // After a lost and restored GL context three.js re-uploads geometry and textures, but the environment map
@@ -573,6 +576,7 @@ export class Scene3D {
       this.scene.environment = studioEnvironment(this.renderer, undefined, undefined, this.pmrem);
       if (old && old.dispose) old.dispose();
       this.city?.restoreContext?.();
+      this.post?.still?.free();
       this.shadowDirty = 3;
     });
   }
@@ -2327,22 +2331,42 @@ export class Scene3D {
   }
   // The kept picture (still.js) belongs to the post stack; ?still=0 or factory.scene3d.stillOff turns it off.
   setupStill() {
-    if (!this.post || this.post.still || !this.roomLamps) return;
+    if (!this.post || this.post.still || this.stillFailed || !this.roomLamps || /[?&]still=0(&|$)/.test(location.search)) return;
     try {
       const st = new Still(this.renderer, this.scene, this.camera, { sun: this.sun, floor: this.floor, lamps: { pos: RL.uRLPos.value, rect: RL.uRLRect.value, color: RL.uRLColor.value, level: () => this.T.lampI } });
       this.post.still = st;
       this.post.setSize(...this.post.css);
+      // these change inside their shaders only: the wall caps glow with their room's work, the lamp shades swing
+      this.capMaterial().userData.live = true;
+      this.floor.traverse((o) => { const m = o.material; if (m && m.customProgramCacheKey && /\|sway/.test(m.customProgramCacheKey())) m.userData.live = true; });
     } catch (e) { console.warn('kept picture unavailable', e); }
   }
+  // Once a frame, before drawing. Whatever goes wrong in there, the normal path goes on without it.
   updateStill(rawDt) {
     const st = this.post && this.post.still;
     if (!st) return;
-    st.on = !this.stillOff;
-    const lids = this.lift.every((v) => v === 0 || v === 1), rest = lids && !this.cam.flight && !this.arrival && !this.dragging && !this.camMovingUser && !(this.shadowDirty > 0 && !st.n);
-    const fog = this.scene.fog, env = this.scene.environment;
-    if (st.n && this.shadowDirty > 0) { this.shadowDirty = 0; st.soften(); }
-    st.update(rawDt, rest, `${this.blockView}|${this.shown}|${this.focus}|${this.themeName}|${this.quality}|${this.renderScale}`, `${env && env.uuid}|${fog.near.toFixed(1)}|${fog.far.toFixed(1)}|${this.hoverBuilding}|${this.city.stillKey ? this.city.stillKey() : ''}`);
-    if (st.dirtyShadow && !st.showing && !st.n) { st.dirtyShadow = false; this.shadowDirty = Math.max(this.shadowDirty, 1); }
+    try {
+      st.on = !this.stillOff;
+      const fog = this.scene.fog, env = this.scene.environment;
+      const rest = this.lift.every((v) => v === 0 || v === 1) && !this.cam.flight && !this.arrival && !this.dragging && !this.camMovingUser;
+      if (this.sun.shadow.needsUpdate) st.mark(); // something that casts has changed
+      const list = this.stillCrew || (this.stillCrew = []);
+      list.length = 0;
+      if (this.floor.visible) {
+        const put = (P) => { if (P && P.root.visible && P.root.parent === this.floor) { const p = P.root.position; list.push({ x: this.ox + p.x, z: this.oz + p.z, r: 0.15 * this.charScale, h: 0.62 * this.charScale }); } };
+        for (const w of this.workers.values()) { const v = !w.gone && w.state !== 'hidden' && this.vis.get(w.id); if (v) put(v.parts); }
+        put(this.foremanParts); put(this.deskParts);
+      }
+      st.setCrew(list);
+      st.update(rawDt, rest, `${this.themeName}|${this.quality}|${this.renderScale}`, `${this.blockView}|${this.shown}|${this.focus}`, `${env && env.uuid}|${fog.near.toFixed(1)}|${fog.far.toFixed(1)}|${this.hoverBuilding}`, this.paced);
+      if (!this.stillChecked && st.phase === 'up') { this.stillChecked = true; if (st.broken) throw new Error('a shader did not link'); }
+    } catch (e) { this.dropStill(e); }
+  }
+  dropStill(e) {
+    console.warn('kept picture off, the normal path draws', e);
+    this.stillFailed = true;
+    const st = this.post && this.post.still;
+    if (st) { this.post.still = null; try { st.dispose(); } catch { /* the context may be gone */ } }
   }
   // Every drawn frame: dynamic resolution (High and Balanced), then Auto's tier steps. Frame times over 0.25 s are
   // stalls (a screenshot, a hidden tab, a shader compile), not a slow machine, and restart both windows.
@@ -2359,7 +2383,8 @@ export class Scene3D {
       // polish round 1: a still camera is the frame people read, so it always draws at 100 % (back within
       // DYN.settle s of the camera coming to rest); only a moving camera trades sharpness for pace: 85 % after
       // DYN.downAfter s over DYN.slowMs, 72 % only after DYN.deepAfter s under 24 fps (DYN.deepMs)
-      if (!moving && d.rest >= DYN.settle && d.i !== rest) {
+      // (with the kept picture at once: it is taken at the size the camera rests at)
+      if (!moving && d.rest >= (this.post.still && this.post.still.on ? 0.15 : DYN.settle) && d.i !== rest) {
         d.i = rest; d.slow = d.deep = d.fast = 0; d.hold = 0.75; d.ema = 0; d.byMove = false;
         this.renderScale = RENDER_SCALES[rest];
         this.post.setScale(this.renderScale);
@@ -2381,7 +2406,7 @@ export class Scene3D {
     }
     // Auto judges the normal path only: with a kept picture (still.js) a resting frame says nothing about the machine,
     // its samples are extra work, and a paced window is slow on purpose
-    if (!this.auto || this.paced || (this.post && this.post.still && this.post.still.n > 0)) return;
+    if (!this.auto || this.paced || (this.post && this.post.still && (this.post.still.n > 0 || this.post.still.showing))) return;
     a.ema = a.ema ? a.ema + (dt - a.ema) * 0.08 : dt;
     if (a.hold > 0) { a.hold -= dt; return; }
     const fps = 1 / a.ema, k = TIER_ORDER.indexOf(this.quality);
@@ -3086,7 +3111,7 @@ export class Scene3D {
     this.renderer.info.reset();
     this.updateStill(rawDt);
     if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
-    if (this.post) this.post.render(); else this.renderer.render(this.scene, this.camera);
+    if (this.post) { try { this.post.render(); } catch (e) { if (!this.post.still) throw e; this.dropStill(e); } } else this.renderer.render(this.scene, this.camera);
     this.renderOverlay();
   }
 

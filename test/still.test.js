@@ -15,12 +15,12 @@ async function setup() {
   const w = new Watch();
   let t = 0;
   const frame = () => { scene.updateMatrixWorld(true); return w.scan(scene, floor, (t += 0.016)); };
-  return { THREE, scene, mesh, frame };
+  return { THREE, scene, mesh, frame, w, land: () => { w.landed = w.frame; }, wait: (s) => { t += s; } };
 }
 
 test('a thing that keeps moving becomes live, a thing that stands still stays in the picture', async () => {
-  const { mesh, frame } = await setup(), a = mesh(), b = mesh();
-  frame();
+  const { mesh, frame, land } = await setup(), a = mesh(), b = mesh();
+  frame(); land();
   for (let i = 0; i < 5; i++) { a.position.x += 0.1; frame(); }
   assert.ok(a.layers.mask & LIVE); assert.ok(!(a.layers.mask & STILL));
   assert.ok(b.layers.mask & STILL); assert.ok(!(b.layers.mask & LIVE));
@@ -29,12 +29,39 @@ test('a thing that keeps moving becomes live, a thing that stands still stays in
 });
 
 test('one change only refreshes the picture', async () => {
-  const { mesh, frame } = await setup(), a = mesh();
-  frame(); assert.strictEqual(frame(), 0);
+  const { mesh, frame, land, w } = await setup(), a = mesh();
+  frame(); land(); assert.strictEqual(frame(), 0);
   a.position.y = 2;
-  assert.ok(frame() > 0); assert.strictEqual(frame(), 0);
+  assert.ok(frame() > 0); assert.ok(w.moved > 0, 'its old self has to leave the picture'); assert.strictEqual(frame(), 0);
+  assert.ok(a.layers.mask & STILL); assert.ok(a.layers.mask & LIVE, 'drawn on top until the new picture is up');
+  land(); frame(); assert.ok(!(a.layers.mask & LIVE));
+  a.material.emissiveIntensity = 0.5;
+  assert.ok(frame() > 0); assert.strictEqual(w.moved, 0, 'a new colour leaves no ghost'); assert.ok(a.layers.mask & LIVE);
+});
+
+test('what is hidden, also by a parent, or taken away is noticed, and so is its return', async () => {
+  const { THREE, scene, mesh, frame, w } = await setup(), g = new THREE.Group(), a = mesh(), b = mesh();
+  scene.add(g); g.add(a);
+  frame(); assert.strictEqual(frame(), 0);
+  g.visible = false; assert.ok(frame() > 0); assert.ok(w.moved > 0); assert.strictEqual(frame(), 0);
+  g.visible = true; assert.ok(frame() > 0); assert.strictEqual(frame(), 0);
+  b.removeFromParent(); assert.ok(frame() > 0); assert.strictEqual(frame(), 0);
+});
+
+test('a live thing that keeps still goes back into the picture, later each time', async () => {
+  const { mesh, frame, wait } = await setup(), a = mesh();
+  const shake = () => { for (let i = 0; i < 5; i++) { a.position.x += 0.1; frame(); } };
+  frame(); shake(); assert.ok(!(a.layers.mask & STILL));
+  wait(4); frame(); assert.ok(!(a.layers.mask & STILL));
+  wait(2); assert.ok(frame() > 0); assert.ok(a.layers.mask & STILL);
+  shake(); wait(6); frame(); assert.ok(!(a.layers.mask & STILL), 'the second time it takes longer');
+  wait(10); frame(); assert.ok(a.layers.mask & STILL);
+});
+
+test('while the scene eases into a new state nothing is taken for alive', async () => {
+  const { scene, mesh, w } = await setup(), a = mesh();
+  for (let i = 0; i < 20; i++) { a.material.opacity = 1 - i / 40; scene.updateMatrixWorld(true); w.scan(scene, null, i * 0.05, false); }
   assert.ok(a.layers.mask & STILL);
-  a.visible = false; assert.ok(frame() >= 0);
 });
 
 test('a glowing screen that flickers is live through its material', async () => {
