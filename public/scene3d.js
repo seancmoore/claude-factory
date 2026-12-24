@@ -2587,7 +2587,7 @@ export class Scene3D {
       // fit that cropped the outer rooms)
       this.hero.lo = this.hero.hi = this.hero.d = this.hero.v = this.hero.goal = 0;
     }
-    this.flyTo(pose, snap);
+    this.flyTo(pose, snap || REDUCED_MOTION);
     this.cam.fitted = true;
     this.followMode = false;
   }
@@ -2635,7 +2635,7 @@ export class Scene3D {
     c.t.target.copy(pose.target);
     c.vr = c.vth = c.vph = 0; (c.vt || (c.vt = new THREE.Vector3())).set(0, 0, 0);
     if (snap === 'retarget' && c.flight) return; // updateCamera lerps toward c.t live
-    if (snap || REDUCED_MOTION) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
+    if (snap) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
     c.theta = pose.theta + Math.atan2(Math.sin(c.theta - pose.theta), Math.cos(c.theta - pose.theta)); // turn the short way round
     const dist = c.target.distanceTo(pose.target);
     const far = dist * 0.02 + Math.abs(Math.log(c.r / pose.r)) * 0.3;
