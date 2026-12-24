@@ -477,6 +477,12 @@ Four choices in the Hiring hall Settings (a segmented control, sprite icons, sav
   the canvas resolution, chosen from a smoothed frame time (over 20 ms for 2 s steps down, under 12 ms for 5 s steps
   up); the grade pass upsamples at full resolution and dithers on real screen pixels. The canvas and the HTML overlay
   never change size. The P readout shows the tier and scale ("Balanced · 85 %").
+- The kept picture (`public/still.js`, High and Balanced): a resting camera shows an average of 32 exposures of
+  everything that stands still, with the moving things drawn on top. Still geometry costs nothing per frame at rest, but
+  it still costs while the camera moves, so the budgets below stand. What moves by itself is its own small mesh.
+- At rest shadows are soft and real: moonlight, sky light and every room lamp, for furniture, walls, trees and houses;
+  the crew throws a soft lamp shadow besides its contact shadow. Lamp light keeps the colour of the floor it falls on:
+  no pool may burn out to white, and no haze is laid over a room.
 - The block view skips AO (the shells carry baked shading and drop shadows; at that distance AO only added passes).
 - Culling: the city is told its view (`setView('floor', lot)` / `setView('block')`, also during long camera flights so
   nothing pops); closed shells whose box (walls, mast, truck run) leaves the frustum are hidden; every instanced mesh
@@ -607,3 +613,6 @@ harder to read, and tests are green.
 - 2026-12-23 rooms: the Planning Room is the Test Lab. Its silhouette is an island bench (cream cupboards, a sage top) with a rack of coloured flasks, two
   laptops and a microscope, in place of the round table and chairs; the whiteboard, flip chart and cork boards stay, and the notes on the cork are
   results, green or red. Because no real shift had ever used the Planning Room.
+- 2026-12-24 the kept picture (section 9a): a resting view is an average of many exposures with true soft shadows, clean
+  edges and a little lens blur, and each frame draws only what moves. Because most of the town was lit and drawn again
+  for every frame although nothing in it moved. A haze under the lamps was tried and dropped: it burned the pools white.
