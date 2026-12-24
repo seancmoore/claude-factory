@@ -32,6 +32,7 @@ export const STILL = {
   lamp: 0.8, // strength of the lamp shadows (the rest stands for light bounced off the walls)
   lampGain: 1.16, // lamp light given back for what the shadows take, so a room keeps its level
   skyGain: 1.1,
+  air: 0.05, // how much lamp light the air in a room catches (soft shafts under the shades, cut by furniture)
   beat: 25, // s between quiet refreshes of a finished picture (whatever the watch could not see)
 };
 const LIVE_HITS = 3, LIVE_WIN = 4;
@@ -156,29 +157,41 @@ export class Still {
     this.zM = mat('uniform sampler2D tDepth; out vec4 o; void main() { o = vec4(texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).x); }', { tDepth: v(null) });
     // lamp light of this sample (all light less all light without lamps) times what the room's lamp can see
     this.lampAddM = mat(`precision highp sampler2D; uniform sampler2D tA; uniform sampler2D tB; uniform sampler2D tLamp; uniform float uK; uniform float uN; uniform float uAmt;
-      uniform mat4 uLM[${ROOMS}]; uniform vec4 uRect[${ROOMS}]; uniform vec2 uNF; in vec2 vUv; out vec4 o; ${WORLD} ${DITHER} ${PACK}
+      uniform mat4 uLM[${ROOMS}]; uniform vec4 uRect[${ROOMS}]; uniform vec2 uNF; uniform vec4 uPos[${ROOMS}]; uniform vec3 uCol; uniform vec3 uCam; uniform float uAir; in vec2 vUv; out vec4 o; ${WORLD} ${DITHER} ${PACK}
       float lin(float d) { return uNF.x * uNF.y / (uNF.y - d * (uNF.y - uNF.x)); }
+      // x: does the lamp of p's room see p (1 or 0; 1 where its map does not reach), y: which room, -1 outside
+      vec2 lampSees(vec3 p) {
+        for (int i = 0; i < ${ROOMS}; i++) {
+          vec2 e = abs(p.xz - uRect[i].xy) - uRect[i].zw;
+          if (max(e.x, e.y) > 0.06) continue;
+          vec4 s = uLM[i] * vec4(p, 1.0);
+          if (s.w <= uNF.x) return vec2(1.0, float(i));
+          vec2 t = s.xy / s.w * 0.5 + 0.5;
+          if (min(t.x, t.y) < 0.004 || max(t.x, t.y) > 0.996) return vec2(1.0, float(i));
+          t = (t + vec2(float(i % ${COLS}), float(i / ${COLS}))) / vec2(${COLS}.0, ${ROWS}.0);
+          return vec2(lin(texture(tLamp, t).x) < s.w - 0.012 ? 0.0 : 1.0, float(i));
+        }
+        return vec2(1.0, -1.0);
+      }
       void main() {
         ivec2 q = ivec2(gl_FragCoord.xy);
         vec3 c = clamp(texelFetch(tB, q, 0).rgb - texelFetch(tA, q, 0).rgb, vec3(0.0), vec3(60.0));
-        float see = 1.0;
-        if (c.r + c.g + c.b > 1e-4) {
-          vec3 p = worldAt(vUv);
-          p += normalAt(vUv, p) * 0.012;
-          for (int i = 0; i < ${ROOMS}; i++) {
-            vec2 e = abs(p.xz - uRect[i].xy) - uRect[i].zw;
-            if (max(e.x, e.y) > 0.06) continue;
-            vec4 s = uLM[i] * vec4(p, 1.0);
-            if (s.w <= uNF.x) break;
-            vec2 t = s.xy / s.w * 0.5 + 0.5;
-            if (min(t.x, t.y) < 0.004 || max(t.x, t.y) > 0.996) break;
-            t = (t + vec2(float(i % ${COLS}), float(i / ${COLS}))) / vec2(${COLS}.0, ${ROWS}.0);
-            see = lin(texture(tLamp, t).x) < s.w - 0.012 ? 0.0 : 1.0;
-            break;
+        vec3 p = worldAt(vUv);
+        float see = c.r + c.g + c.b > 1e-4 ? lampSees(p + normalAt(vUv, p) * 0.012).x : 1.0;
+        c *= mix(1.0, see, uAmt);
+        // one point of the view ray inside the room's air a sample, another each time: lit if the lamp sees it
+        vec3 d = p - uCam;
+        if (uAir > 0.0 && d.y < 0.0 && p.y < 1.2) {
+          float t0 = clamp((1.2 - uCam.y) / d.y, 0.0, 1.0);
+          vec3 q3 = uCam + d * mix(t0, 1.0, fract(dith(gl_FragCoord.xy, 0.0) + 0.5 + uN * 0.618034));
+          vec2 s = lampSees(q3);
+          if (s.y >= 0.0) {
+            vec3 l = uPos[int(s.y)].xyz - q3;
+            c += s.x * step(0.0, l.y) * uAir * length(d) * (1.0 - t0) * uPos[int(s.y)].w * uCol / (0.25 + dot(l, l));
           }
         }
-        o = vec4(pack(c * mix(1.0, see, uAmt)) * (1.0 + dith(gl_FragCoord.xy, uN) / 700.0), uK);
-      }`, { tA: v(null), tB: v(null), tLamp: v(this.lampRT.depthTexture), tDepth: v(null), uInv: v(new THREE.Matrix4()), uLM: v(this.lampM), uRect: v(o.lamps.rect), uNF: v(new THREE.Vector2(0.1, 3)), uK: v(1), uN: v(0), uAmt: v(1) }, AVG);
+        o = vec4(pack(c) * (1.0 + dith(gl_FragCoord.xy, uN) / 700.0), uK);
+      }`, { tA: v(null), tB: v(null), tLamp: v(this.lampRT.depthTexture), tDepth: v(null), uInv: v(new THREE.Matrix4()), uLM: v(this.lampM), uRect: v(o.lamps.rect), uPos: v(o.lamps.pos), uCol: v(new THREE.Color()), uCam: v(new THREE.Vector3()), uAir: v(0), uNF: v(new THREE.Vector2(0.1, 3)), uK: v(1), uN: v(0), uAmt: v(1) }, AVG);
     // sky: r = seen x facing, g = facing (their ratio is the share of the dome this point sees)
     this.skyM = mat(`precision highp sampler2D; precision highp sampler2DShadow; uniform sampler2DShadow tSky; uniform mat4 uSM; uniform vec3 uDir; uniform float uK; uniform float uBias; in vec2 vUv; out vec4 o; ${WORLD}
       void main() {
@@ -331,11 +344,12 @@ export class Still {
       r.setRenderTarget(this.lampRT); r.render(this.scene, cam);
     }
     this.scene.overrideMaterial = null;
-    for (let i = 0; i < ROOMS; i++) L.pos[i].w = seen[i];
     const u = this.lampAddM.uniforms;
+    u.uCol.value.copy(L.color); u.uCam.value.setFromMatrixPosition(this.camera.matrixWorld); u.uAir.value = STILL.air;
     u.tA.value = this.sA.texture; u.tB.value = this.sB.texture; u.tDepth.value = this.sA.depthTexture; u.uInv.value.copy(this.invVP); u.uNF.value.set(near, far);
     u.uK.value = k; u.uN.value = this.n; u.uAmt.value = STILL.lamp;
     this.draw(this.lampAddM, this.accL);
+    for (let i = 0; i < ROOMS; i++) L.pos[i].w = seen[i];
   }
   sampleSky(j, k) {
     const s = this.o.sun, sh = s.shadow, u = this.skyM.uniforms, r = this.r;
