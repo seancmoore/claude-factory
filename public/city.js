@@ -973,6 +973,7 @@ export class City {
           const [a, b] = at(0.05, 0); this.street.push([rbox(0.17, 0.1, 0.12, 0.02, 1), TM(a, 0.1, b, 1, 1, 1, r), 'boatWood']);
         }
         for (const [x, dz, r] of [[-4.6, 3.35, 0.3], [-2.4, 3.8, -0.5]]) this.street.push([slab(0.72, 0.3, 0.12, 0.13, 0.03, 3, 1), TM(x, 0.07, P.z0 + dz, 1, 1, 1, r), 'boatWood'], [BOX, TM(x, 0.2, P.z0 + dz, 0.07, 0.02, 0.26, r), 'tugCab'], [CYL6C, TM(x + 0.12, 0.27, P.z0 + dz, 0.05, 0.14, 0.05), x < -3 ? 'playA' : 'playB'], [BALL6, TM(x + 0.12, 0.39, P.z0 + dz, 0.045, 0.05, 0.045), 'flowerC']);
+        { const [lx, lz, a, b] = P.ponds[0]; for (let k = 0; k < 16; k++) { const t = (k / 16) * TAU, x = lx + Math.cos(t) * (a + 0.22), z = lz + Math.sin(t) * (b + 0.2); this.street.push([CYL6C, TM(x, 0.12, z, 0.025, 0.16, 0.025), 'iron'], [BALL6, TM(x, 0.24, z, 0.07, 0.08, 0.07), 'lampHead', 1.7]); N.pools.push([x, z, 0.75]); } }
         this.marketStreet();
         return;
       }
@@ -1268,7 +1269,7 @@ export class City {
     // mown stripes in the parks and the garden
     for (const p of [...this.parks, ...(N.park ? [{ x0, x1: x0 + w, z0: N.park.z0, z1: N.park.z1 }] : [])]) for (let x = p.x0 + 0.2, k = 0; x < p.x1 - 0.2; x += 0.55, k++) { g.fillStyle = k % 2 ? 'rgba(255,255,235,0.075)' : 'rgba(0,20,0,0.06)'; g.fillRect(x, p.z0 + 0.2, 0.55, p.z1 - p.z0 - 0.4); }
     // still water in the garden: no mowing on it, one long pale reflection of the sky
-    for (const [x, z, a, b] of N.park ? N.park.ponds : []) { g.fillStyle = '#7c7c7c'; g.beginPath(); g.ellipse(x, z, a, b, 0, 0, TAU); g.fill(); for (const [u, v, l] of [[-0.2, -0.45, 0.6], [0.15, -0.1, 0.75], [-0.1, 0.3, 0.5]]) { g.fillStyle = 'rgba(255,255,255,0.2)'; g.beginPath(); g.ellipse(x + u * a, z + v * b, a * l, b * 0.09, 0, 0, TAU); g.fill(); } }
+    for (const [x, z, a, b] of N.park ? N.park.ponds : []) { g.fillStyle = night ? '#dcdcdc' : '#7c7c7c'; g.beginPath(); g.ellipse(x, z, a, b, 0, 0, TAU); g.fill(); for (const [u, v, l] of [[-0.2, -0.45, 0.6], [0.15, -0.1, 0.75], [-0.1, 0.3, 0.5]]) { g.fillStyle = 'rgba(255,255,255,0.2)'; g.beginPath(); g.ellipse(x + u * a, z + v * b, a * l, b * 0.09, 0, 0, TAU); g.fill(); } }
     // the shade along both kerbs of the ring road and the lane, and tyre-worn lanes
     const lane = (x, z, a, b) => { g.fillStyle = 'rgba(255,250,240,0.05)'; for (const o of [-0.42, -0.2, 0.2, 0.42]) (a ? g.fillRect(x, z + o - 0.05, a, 0.1) : g.fillRect(x + o - 0.05, z, 0.1, b)); }, R = this.ring;
     lane(R.x0, R.z0, R.x1 - R.x0); lane(R.x0, R.z1, R.x1 - R.x0); lane(R.x0, R.z0, 0, R.z1 - R.z0); lane(R.x1, R.z0, 0, R.z1 - R.z0);
@@ -1799,7 +1800,7 @@ export class City {
     const t = this.time;
     // polish round 3: by day the floor view's distance fog takes only half (the far corner of the panel was washed
     // toward white); at night it stays whole, the dusk eats the town
-    U.uFore.value = this.night ? 0.3 * (1 - U.uFogK.value) : 0;
+    U.uFore.value = this.night ? 0.1 * (1 - U.uFogK.value) : 0;
     U.uFogK.value += ((this.view === 'floor' ? (this.night ? 1 : 0.5) : 0) - U.uFogK.value) * Math.min(1, dt * 2);
     this.liftStreets();
     const C = this.cabs, o = this.cabO, touched = this.touched || (this.touched = new Set());
