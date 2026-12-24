@@ -16,7 +16,8 @@
 // pinned up, a texture that arrived) is drawn on top at once and the picture is taken again behind the old one, which
 // stays up until the new one is good enough to fade in: no ghost of the old state is left in it.
 // Things that only change inside a shader (uTime) say so themselves with `userData.live = true` on the mesh, one of its
-// parents or its material.
+// parents or its material. `material.userData.over = true` is for a still thing that only changes its colour in the shader:
+// it stays in the picture and is drawn on top as well, so its edges and its neighbours fit.
 // Room lamps breathe and brighten with work: their light is kept in a picture of its own (accL), and each frame
 // multiplies it by the room's present lamp level, so the rooms stay alive inside the kept picture. The crew's own lamp
 // shadows are worked out per pixel on that light (two soft balls a figure against its room's lamp).
@@ -38,8 +39,8 @@ export const STILL = {
   lampR: 0.13, // m a room lamp's bulb wanders in its shade
   sky: 0.85, // strength of the sky dome's shadow on everything but lamp light
   lamp: 0.8, // strength of the lamp shadows (the rest stands for light bounced off the walls)
-  lampGain: 1.16, // lamp light given back for what the shadows take, so a room keeps its level
-  skyGain: 1.1,
+  lampGain: 1.07, // lamp light given back for what the shadows take, so a room keeps its level
+  skyGain: 1.05,
   lens: 0.045, // m, the lens' radius: what stands well before or behind the point the camera looks at goes softly out of focus
   town: 1.9, // on the open floor the samples' shadow map reaches this much further than the normal one, and the town casts too
   crew: 0.62, // strength of the crew's own lamp shadows
@@ -113,13 +114,13 @@ export class Watch {
   }
   sort(o, flag, inFloor) {
     let s = this.m.get(o);
-    if (!s) this.m.set(o, (s = { e: new Float32Array(16), v: NaN, f: -9, in: false, pend: -1, hits: 0, t0: 0, last: 0, calm: CALM, live: false }));
+    if (!s) this.m.set(o, (s = { e: new Float32Array(16), v: NaN, pv: 0, skip: 0, f: -9, in: false, pend: -1, hits: 0, t0: 0, last: 0, calm: CALM, live: false }));
     const T = o.material, ms = flag ? null : this.mat(T), before = s.in && s.f === this.frame - 1;
     const L = flag || o.isPoints || o.isSprite || o.isSkinnedMesh || (ms && ms.live) || this.look(o, s, before);
     s.f = this.frame; s.in = !L;
     if (L) { if (before) { this.left++; this.changed++; this.moved++; } }
     else { this.still++; if (!before) this.came++; }
-    const clear = !!(T && T.transparent), top = !L && !clear && (s.pend > this.landed || (ms && ms.pend > this.landed));
+    const clear = !!(T && T.transparent), top = !L && !clear && ((T && T.userData.over) || s.pend > this.landed || (ms && ms.pend > this.landed));
     const cast = !L && inFloor && o.castShadow && !clear;
     o.layers.mask = (o.layers.mask & ~((1 << L_STILL) | (1 << L_LIVE) | (1 << L_CAST))) | (L || top ? 1 << L_LIVE : 0) | (L ? 0 : 1 << L_STILL) | (cast ? 1 << L_CAST : 0);
   }
@@ -136,7 +137,7 @@ export class Watch {
     const sig = (m.opacity ?? 1) * 3.1 + (m.emissiveIntensity ?? 0) * 7.7 + (c ? c.r * 11.3 + c.g * 13.7 + c.b * 17.1 : 0) + (e ? e.r * 19.9 + e.g * 23.3 + e.b * 29.7 : 0)
       + (em ? em.offset.x * 31.1 + em.offset.y * 37.3 + em.version : 0) + (mp ? mp.offset.x * 41.9 + mp.offset.y * 43.7 + mp.version * 3 + mp.id : 0) + m.version * 101;
     if (s.sig === null) s.sig = sig;
-    else if (Math.abs(sig - s.sig) > 1e-5) { s.sig = sig; this.hit(s); }
+    else if (Math.abs(sig - s.sig) > 3e-3) { s.sig = sig; this.hit(s); }
     else this.rest(s);
     return s;
   }
@@ -151,7 +152,14 @@ export class Watch {
   rest(s) { if (s.live && !s.flag && this.now - s.last > s.calm) { s.live = false; s.calm = Math.min(600, s.calm * 3); s.pend = this.frame; this.changed++; } }
   look(o, s, before) {
     const e = o.matrixWorld.elements, g = o.geometry, P = g && g.attributes;
-    const v = (o.instanceMatrix ? o.instanceMatrix.version + (o.instanceColor ? o.instanceColor.version * 3 : 0) + o.count * 7 : 0) + (P && P.position ? P.position.version * 5 + (P.color ? P.color.version * 11 : 0) : 0) + (g ? g.id * 13 + (g.drawRange.count === Infinity ? 0 : g.drawRange.count) : 0);
+    if (P && P.position && P.position.version !== s.pv) {
+      // a few vertices of a big mesh rewritten (the wall clocks' hands, once a second): the next regular picture has them
+      const A = P.position, R = A.updateRanges; let n = 0;
+      for (const x of R || []) n += x.count;
+      if (n && n < A.array.length * 0.05 && s.f >= 0) s.skip += A.version - s.pv;
+      s.pv = A.version;
+    }
+    const v = (o.instanceMatrix ? o.instanceMatrix.version + (o.instanceColor ? o.instanceColor.version * 3 : 0) + o.count * 7 : 0) + (P && P.position ? (P.position.version - s.skip) * 5 + (P.color ? P.color.version * 11 : 0) : 0) + (g ? g.id * 13 + (g.drawRange.count === Infinity ? 0 : g.drawRange.count) : 0);
     const fresh = s.f < 0, back = !s.live && !before; // back: hidden until now
     let d = s.v !== v;
     if (!d) for (let i = 0; i < 16; i++) if (Math.abs(s.e[i] - e[i]) > 1e-4) { d = true; break; }
@@ -322,7 +330,7 @@ export class Still {
   update(dt, rest, look, view, near, paced) {
     const now = (this.now = performance.now() / 1000), c = this.camera;
     if (!this.on) { if (this.phase !== 'off' || this.n) this.free(); return; }
-    this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 3);
+    this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 4);
     c.updateMatrixWorld();
     this.leaveK = Math.max(0, this.leaveK - dt / STILL.leave);
     let moved = false;
@@ -348,12 +356,14 @@ export class Still {
     else if (this.dirty && this.phase !== 'up' && this.n < STILL.first && now - this.openT < 1.5) this.begin();
     if (this.phase === 'up') {
       if (this.n >= STILL.samples) { this.beatT += dt; if (this.beatT > STILL.beat[Math.min(this.beats, 1)]) { this.beats++; this.dirty = true; } } else this.beatT = 0;
-      if (this.dirty && now - this.openT > (this.urgent ? Math.min(1.2, this.cool) : this.cool)) this.again();
+      if (this.dirty && now - this.openT > (this.urgent ? Math.min(3, this.cool) : this.cool)) this.again();
     }
     if ((this.phase === 'off' || this.phase === 'again') && this.n >= STILL.first) { this.phase = 'in'; if (!this.kept) this.watch.landed = this.from; }
     if (this.phase === 'in') { this.mix = Math.min(1, this.mix + dt / STILL.fade); if (this.mix >= 1) { this.phase = 'up'; this.kept = true; this.watch.landed = this.from; } }
-    // one part of a sample a frame, two where the frames are quick
-    for (let i = this.phase !== 'off' && (dt < 0.02 || (paced && dt < 0.037)) ? 2 : 1; i > 0 && this.n < STILL.samples; i--) this.step();
+    // one part of a sample a frame, two where the frames are quick; every second frame while change follows on change (the
+    // picture will hardly be finished before the next one)
+    const quick = dt < 0.02 || (paced && dt < 0.037), row = this.cool > 1.5 && w.frame % 2;
+    for (let i = this.phase === 'off' ? 1 : quick ? 2 : row ? 0 : 1; i > 0 && this.n < STILL.samples; i--) this.step();
     if (this.n < STILL.samples) this.idleT = 0; else if ((this.idleT += dt) > STILL.keep && !this.lean) this.slim();
   }
   // the camera moves: the last picture stays a moment as a memory the first normal frames fade out of (post.js)

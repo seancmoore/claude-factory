@@ -2339,7 +2339,7 @@ export class Scene3D {
       this.post.still = st;
       this.post.setSize(...this.post.css);
       // these change inside their shaders only: the wall caps glow with their room's work, the lamp shades swing
-      this.capMaterial().userData.live = true;
+      this.capMaterial().userData.over = true;
       this.floor.traverse((o) => { const m = o.material; if (m && m.customProgramCacheKey && /\|sway/.test(m.customProgramCacheKey())) m.userData.live = true; });
     } catch (e) { console.warn('kept picture unavailable', e); }
   }

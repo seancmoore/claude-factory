@@ -166,3 +166,17 @@ test('the crew list is sorted into rooms, and who stands outside them throws no 
   st.setCrew([{ x: 5, z: 0, r: 0.1, h: 0.6 }, { x: 1, z: 1, r: 0.1, h: 0.6 }, { x: -1, z: 0, r: 0.1, h: 0.6 }]);
   assert.strictEqual(st.crewN, 2); assert.deepStrictEqual(st.crewAt[0].toArray(), [0, 2]); assert.strictEqual(st.crew[0].x, 1);
 });
+
+test('a clock hand in a big mesh does not make the mesh live, a wave through all of it does', async () => {
+  const { THREE, mesh, frame } = await setup(), a = mesh({ geometry: new THREE.PlaneGeometry(1, 1, 20, 20) }), P = a.geometry.attributes.position;
+  frame(); frame();
+  for (let i = 0; i < 6; i++) { P.clearUpdateRanges(); P.addUpdateRange(0, 12); P.needsUpdate = true; assert.strictEqual(frame(), 0); }
+  for (let i = 0; i < 6; i++) { P.clearUpdateRanges(); P.needsUpdate = true; frame(); }
+  assert.ok(!(a.layers.mask & STILL));
+});
+
+test('userData.over: in the picture and on top of it', async () => {
+  const { mesh, frame, land } = await setup(), a = mesh();
+  a.material.userData.over = true; frame(); land(); frame();
+  assert.ok((a.layers.mask & STILL) && (a.layers.mask & LIVE));
+});
