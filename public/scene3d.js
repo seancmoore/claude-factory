@@ -177,7 +177,7 @@ const THEMES = {
     fog: '#262046', ground: '#24222f', base: '#2a2236', aisle: '#5c5066', floorGlow: '#3e2e24', edgeLine: '#f3e9d6', edgeA: 0.1, line: '#e2bd6a', floorBase: '#d9cbb8', roomTint: 0.27,
     wall: '#7d7594', wallTop: '#aba2bd', capTint: 0.5, furniture: '#7a7390', furnitureHi: '#918aa6', screen: '#0b0d16', metal: '#9a9cb4', wood: '#9a6e4b',
     hemiSky: '#8e9ad8', hemiGround: '#17142a', hemi: 0.5, env: 0.36, sun: '#a9b3ec', sunI: 1.1,
-    lampI: 4.2, hall: 1, fill: 0.9, sunIn: 0.6, crew: 0.2, pool: 0.05, poolRest: '#ffc98a', bulb: 3.2, shade: 1.1,
+    lampI: 4.5, hall: 0.95, fill: 0.8, sunIn: 0.6, crew: 0.2, pool: 0.05, poolRest: '#ffc98a', bulb: 3.2, shade: 1.1,
     window: '#ffcf7a', windowI: 1.6, exposure: 1.02, fogNear: 30, fogFar: 82, contact: 0.62,
     tone: THREE.AgXToneMapping,
     // polish round 2: crisp night (Townscaper at night): a small indigo lift, an S-curve about a low pivot, less and
@@ -192,7 +192,7 @@ const THEMES = {
     fog: '#aebfd2', ground: '#c8bfae', base: '#d6ccba', aisle: '#e4dccc', floorGlow: '#000000', edgeLine: '#fffaf0', edgeA: 0.1, line: '#b8902f', floorBase: '#e6dccb', roomTint: 0.22,
     wall: '#e2d3c0', wallTop: '#f4e9d8', capTint: 0.38, furniture: '#cfc4b0', furnitureHi: '#ddd3c1', screen: '#2a2d3a', metal: '#b4b8c8', wood: '#b88d63',
     hemiSky: '#e4ecf8', hemiGround: '#b9ad96', hemi: 0.7, env: 0.34, sun: '#fff1d6', sunI: 2.7,
-    lampI: 0.75, hall: 1, fill: 1.05, sunIn: 1, crew: 0.1, pool: 0.02, poolRest: '#fff1cf', bulb: 0.8, shade: 0.35,
+    lampI: 0.85, hall: 1, fill: 1.3, sunIn: 1, crew: 0.1, pool: 0.02, poolRest: '#fff1cf', bulb: 0.8, shade: 0.35,
     window: '#cfe6ff', windowI: 0.35, exposure: 0.97, fogNear: 36, fogFar: 95, contact: 0.32,
     tone: THREE.NeutralToneMapping,
     post: { bloom: [0.22, 0.4, 1.7], lift: 0.0, warm: 0.3, ao: 1.0, sat: 1.0, contrast: 1.04, vignette: 0.12 },
@@ -455,11 +455,11 @@ function officeWindow(day) {
     const rows = day ? [['#b3c9d6', 118], ['#94acc0', 84], ['#76899f', 50]] : [['#7a5680', 118], ['#4d3b68', 84], ['#2a2348', 50]];
     rows.forEach(([c, top], n) => {
       for (let x = -20 - n * 17; x < w; ) {
-        const bw = 44 + r() * 46, bh = top + r() * 52, y = h - bh, kind = Math.floor(r() * 3);
+        const bw = 84 + r() * 70, bh = top + r() * 52, y = h - bh, kind = Math.floor(r() * 3);
         g.fillStyle = c; g.beginPath();
-        if (kind === 0) { g.moveTo(x, h); g.lineTo(x, y + 16); g.lineTo(x + bw / 2, y - 8); g.lineTo(x + bw, y + 16); g.lineTo(x + bw, h); } else g.roundRect(x, y, bw, bh + 20, kind === 1 ? 8 : [bw / 2, bw / 2, 0, 0]);
+        if (kind === 0) { g.moveTo(x, h); g.lineTo(x, y + 16); g.lineTo(x + bw / 2, y - 6); g.lineTo(x + bw, y + 16); g.lineTo(x + bw, h); } else g.roundRect(x, y, bw, bh + 20, kind === 1 ? 8 : [bw / 2, bw / 2, 0, 0]);
         g.fill();
-        for (let wy = y + 26; wy < h - 10; wy += 20) for (let wx = x + 9; wx < x + bw - 13; wx += 17) if (r() < (day ? 0.5 : 0.34)) { g.fillStyle = day ? 'rgba(255,255,255,.28)' : ['#ffcf8a', '#ffb870', '#ffe3b0'][Math.floor(r() * 3)]; g.globalAlpha = day ? 1 : 0.45 + n * 0.25; g.beginPath(); g.roundRect(wx, wy, 8, 11, 2.5); g.fill(); g.globalAlpha = 1; }
+        for (let wy = y + 30; wy < h - 14; wy += 34) for (let wx = x + 14; wx < x + bw - 22; wx += 27) if (r() < (day ? 0.4 : 0.32)) { g.fillStyle = day ? 'rgba(255,255,255,.28)' : ['#ffcf8a', '#ffb870', '#ffe3b0'][Math.floor(r() * 3)]; g.globalAlpha = day ? 1 : 0.45 + n * 0.25; g.beginPath(); g.roundRect(wx, wy, 13, 18, 4); g.fill(); g.globalAlpha = 1; }
         x += bw + 2 + r() * 7;
       }
     });

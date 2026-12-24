@@ -607,3 +607,7 @@ harder to read, and tests are green.
 - 2026-12-23 rooms: the Planning Room is the Test Lab. Its silhouette is an island bench (cream cupboards, a sage top) with a rack of coloured flasks, two
   laptops and a microscope, in place of the round table and chairs; the whiteboard, flip chart and cork boards stay, and the notes on the cork are
   results, green or red. Because no real shift had ever used the Planning Room.
+- 2026-12-24 visual round 12: the inside of the factory is a film set. Each room has one colour, one hero object and its own lamps, and its corners are
+  allowed to go dark; light falls out through the doors onto the corridor. Corridor tiles and runners stay tone on tone and lower in contrast than any
+  crew, tag or label; checked floors keep their two tiles close in value. By day walls and rugs are washed toward cream. Lantern light is amber, props are
+  never gold. Because every room had the same even light and the corridors were flat brown.

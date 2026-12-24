@@ -8,7 +8,8 @@
 
 import * as THREE from './vendor/three.module.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
-import { W, H, ROOMS, PROPS, doorOf } from './sim.js';
+import { W, H, UA, LA, CORRIDORS, ROOMS, PROPS, doorOf } from './sim.js';
+import { assetMaps } from './textures.js';
 import { LOOK, LANTERNS } from './roomlook.js';
 
 const S = 0.01, X = (x) => (x - W / 2) * S, Z = (y) => (y - H / 2) * S;
@@ -52,7 +53,7 @@ class Pen {
   disc(x, y, z, r, c, o = {}) { return this.add(discG(o.seg || 32), M(x, y, z, r, r, 1, o.rx ?? -Math.PI / 2, o.ry || 0, 0), c, o.k, o.a); }
   face(x, y, z, w, h, c, o = {}) { return this.add(FACE, M(x, y, z, w, h, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
   // a soft round glow (for the beam pen): brightest in its middle, gone at its rim; rx/ry its half sizes, turn about y
-  halo(x, y, z, rx, ry, c, k = 1, o = {}) { const co = Math.cos(o.ry || 0), si = Math.sin(o.ry || 0); return this.add(once('halo', () => new THREE.RingGeometry(0.001, 1, 16, 3)), M(x, y, z, rx, ry, 1, o.rx || 0, o.ry || 0, 0), c, k, (vx, vy, vz) => { const u = o.rx ? Math.hypot((vx - x) / rx, (vz - z) / ry) : Math.hypot(((vx - x) * co - (vz - z) * si) / rx, (vy - y) / ry); return Math.max(0, 1 - u) ** 2; }); }
+  halo(x, y, z, rx, ry, c, k = 1, o = {}) { const co = Math.cos(o.ry || 0), si = Math.sin(o.ry || 0); return this.add(once('halo' + (o.lo ? 1 : 0), () => new THREE.RingGeometry(0.001, 1, o.lo ? 12 : 16, o.lo ? 2 : 3)), M(x, y, z, rx, ry, 1, o.rx || 0, o.ry || 0, 0), c, k, (vx, vy, vz) => { const u = o.rx ? Math.hypot((vx - x) / rx, (vz - z) / ry) : Math.hypot(((vx - x) * co - (vz - z) * si) / rx, (vy - y) / ry); return Math.max(0, 1 - u) ** 2; }); }
   // -> a mesh with position, normal, uv (metres) and colour; mesh.userData.day / .night are its two colour sets
   mesh(material) {
     let n = 0;
@@ -124,6 +125,41 @@ function hallFloor(t) {
   frame(-11, -11, W + 11, H + 11, -1, { w: [[474, 576]], e: [[462, 604]] });
 }
 
+// A painted walkway arrow lying on the floor, pointing +x: a short shaft into a broad head, every corner rounded
+// (visual round 9). About 0.2 m long, 0.15 m wide.
+let arrowG = null;
+function arrowGeo() {
+  if (arrowG) return arrowG;
+  const s = new THREE.Shape(), r = 0.012;
+  const pts = [[-0.11, -0.024], [-0.005, -0.024], [-0.005, -0.072], [0.09, 0], [-0.005, 0.072], [-0.005, 0.024], [-0.11, 0.024]];
+  // rounded polygon: cut each corner by r and bend through it
+  const n = pts.length, P = pts.map(([x, y]) => new THREE.Vector2(x, y));
+  for (let i = 0; i < n; i++) {
+    const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n];
+    const ka = Math.min(r, a.distanceTo(b) / 2), kc = Math.min(r, c.distanceTo(b) / 2);
+    const p0 = b.clone().add(a.clone().sub(b).setLength(ka)), p1 = b.clone().add(c.clone().sub(b).setLength(kc));
+    if (i === 0) s.moveTo(p0.x, p0.y); else s.lineTo(p0.x, p0.y);
+    s.quadraticCurveTo(b.x, b.y, p1.x, p1.y);
+  }
+  s.closePath();
+  arrowG = new THREE.ShapeGeometry(s, 3).rotateX(-Math.PI / 2); // shape y becomes -z; the arrow lies face up
+  return arrowG;
+}
+// The corridors' runners: quiet mulberry wool, tone on tone, so crew, tags and labels read against it. A few lane arrows
+// are woven in (keep right: eastbound walks the south lane, southbound the west lane).
+const RUN = { field: ['#93666f', '#d9b1a8'], edge: ['#634a5f', '#b08688'], pale: ['#b98f86', '#f3dfca'] };
+function runners(t) {
+  const slab = (w, d, r) => { const s = new THREE.Shape(), a = w / 2, b = d / 2; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b); return new THREE.ShapeGeometry(s, 4).rotateX(-Math.PI / 2); };
+  const Y = HALL + 0.0026;
+  const run = (x, y, w, d) => [[0, RUN.edge, 0.06], [0.07, RUN.pale, 0.04], [0.095, RUN.field, 0.03]].forEach(([cut, c, r], i) => t.add(slab(w - cut, d - cut, r), M(X(x), Y + i * 0.0007, Z(y)), c));
+  run(W / 2, UA, 17.0, 0.6); run(W / 2, LA, 17.0, 0.66);
+  for (const cx of CORRIDORS) run(cx, (UA + LA) / 2 - 1.5, 0.42, (LA - UA) * S - 0.73);
+  const top = Y + 0.0022, arrow = (x, y, a) => t.add(arrowGeo(), M(X(x), top, Z(y), 0.8, 1, 0.8, 0, a, 0), RUN.pale);
+  const lozenge = (x, y) => { t.flat(X(x), top, Z(y), 0.1, 0.1, RUN.pale, { ry: Math.PI / 4 }); t.flat(X(x), top + 0.0006, Z(y), 0.07, 0.07, RUN.edge, { ry: Math.PI / 4 }); };
+  for (const ay of [UA, LA]) for (let i = 0, x = 90; x < W - 80; i++, x += 90) { if (i % 4 === 2) { arrow(x, ay + 15, 0); arrow(x, ay - 15, Math.PI); } else lozenge(x, ay); }
+  for (const cx of CORRIDORS) for (const [k, y] of [468, 522, 576].entries()) { if (k % 2) { arrow(cx - 11, y, -Math.PI / 2); arrow(cx + 11, y, Math.PI / 2); } else lozenge(cx, y); }
+}
+
 function roomFloors(t) {
   const Y = FL + 0.0007;
   const checker = (key, size, a, b, inset = 9) => {
@@ -132,16 +168,16 @@ function roomFloors(t) {
   };
   const ring = (x, z, R, w, c, dy = 0) => t.add(once(`ring${R},${w}`, () => new THREE.RingGeometry(R - w, R, 56).rotateX(-Math.PI / 2)), M(X(x), Y + dy, Z(z)), c);
   const border = (key, off, w, c, dy = 0.0004) => { const o = ROOMS[key], a = o.x + off, b = o.x + o.w - off, p = o.y + off, u = o.y + o.h - off; for (const z of [p, u]) t.flat(X((a + b) / 2), Y + dy, Z(z), (b - a + w) * S, w * S, c); for (const x of [a, b]) t.flat(X(x), Y + dy, Z((p + u) / 2), w * S, (u - p) * S, c); };
-  checker('engine', 36, ['#a9c0b0', '#cfe0d3'], ['#5d8874', '#86ad98']);
+  checker('engine', 36, ['#a9c0b0', '#dcebdf'], ['#73998a', '#a9cbb9']);
   border('engine', 17, 16, ['#3e5348', '#3d6b57']); border('engine', 27, 2.4, ['#d6cdb0', '#f4eed4'], 0.0008);
-  checker('workbench', 40, ['#d3b8a6', '#efd3c0'], ['#a8736a', '#d29a88']);
+  checker('workbench', 40, ['#d0b6a6', '#f4dece'], ['#b08579', '#dfb3a1']);
   border('workbench', 17, 16, ['#6a4244', '#8d4a42']); border('workbench', 27, 2.4, ['#dfc2a6', '#fbeedc'], 0.0008);
   checker('switchboard', 30, ['#9cbfc2', '#c4dedd'], ['#5e93a0', '#8fbdc2']);
   border('switchboard', 15, 12, ['#3b5860', '#3f7e8b']); border('switchboard', 23, 2, ['#cedad3', '#f2f6ee'], 0.0008);
-  checker('antenna', 34, ['#8f82b4', '#c3b8dc'], ['#6c5f94', '#a093c4']);
-  border('antenna', 17, 16, ['#453b5e', '#5a4c96']); border('antenna', 27, 2.4, ['#cbb8e1', '#f1eafc'], 0.0008);
+  checker('antenna', 34, ['#a59ab8', '#ddd4e8'], ['#867a9f', '#c0b4d3']);
+  border('antenna', 17, 16, ['#50466a', '#8a7bab']); border('antenna', 27, 2.4, ['#cbb8e1', '#f1eafc'], 0.0008);
   // the dish stands in rings of its own waves
-  for (const [R, w, c] of [[1.12, 0.05, ['#c8a1ef', '#7d64c8']], [0.94, 0.05, ['#ab8ae3', '#8f78d4']], [0.76, 0.05, ['#e097c9', '#b770b8']]]) ring(1530, 155, R, w, c, 0.0012);
+  for (const [R, w, c] of [[1.12, 0.05, ['#c8a1ef', '#a48fd0']], [0.94, 0.05, ['#ab8ae3', '#b3a0da']], [0.76, 0.05, ['#e097c9', '#d193c4']]]) ring(1530, 155, R, w, c, 0.0012);
   border('archive', 17, 14, ['#4c403c', '#6d4a38']); border('archive', 26, 2, ['#c8a079', '#efd3ae'], 0.0006);
   border('planning', 17, 14, ['#7d5243', '#a9674c']); border('planning', 26, 2, ['#ebcaa8', '#fff0dc'], 0.0006);
   border('dock', 15, 10, ['#715748', '#94694c']);
@@ -149,15 +185,14 @@ function roomFloors(t) {
   // the test chamber stands on a target
   t.disc(X(270), Y + 0.0006, Z(888), 0.98, ['#9b6451', '#c98363'], { seg: 56 });
   ring(270, 888, 0.98, 0.05, ['#edd5b6', '#fff3e0'], 0.0012); ring(270, 888, 0.8, 0.13, ['#579791', '#6fb9b1'], 0.0012); ring(270, 888, 0.56, 0.05, ['#edd5b6', '#fff3e0'], 0.0012);
-  // three try-out pads, each on its own cable from the chamber, and a long tape measure along the front
+  // three try-out pads, each on its own cable from the chamber
   for (const [i, [px, pz]] of [[112, 824], [428, 824], [112, 908]].entries()) {
     const cx = X(px), cz = Z(pz + 4);
     ring(px, pz + 4, 0.37, 0.035, ['#edd5b6', '#fff3e0'], 0.0012); t.disc(cx, Y + 0.0006, cz, 0.335, [['#5c8f8a', '#7cc0b8'], ['#a2604f', '#d58c6e'], ['#6b6391', '#a79ccc']][i], { seg: 40 });
     ring(px, pz + 4, 0.27, 0.014, ['#edd5b6', '#fff3e0'], 0.0012);
     const s = px < 270 ? -1 : 1, ax = X(270) + s * 0.99, az = Z(888) + (i === 2 ? 0.12 : -0.2);
-    t.tube([[ax, Y, az], [(ax * 2 + cx) / 3, Y, az - 0.13], [(ax + cx * 2) / 3 , Y, cz + 0.12], [cx - s * 0.37, Y, cz]], 0.011, ['#33293f', '#54465c'], { seg: 26, rad: 5 });
+    const P = [[ax, az], [ax + (cx - ax) * 0.3, az + (i === 2 ? 0.1 : -0.1)], [ax + (cx - ax) * 0.55, cz + (i === 2 ? 0.14 : 0.1)], [cx - s * 0.37, cz]]; t.tube(P.map(([a, b]) => [a, Y + 0.009, b]), 0.012, ['#33293f', '#54465c'], { seg: 30, rad: 6 });
   }
-  { const z = 994; t.flat(X(270), Y + 0.0008, Z(z), 3.6, 0.075, ['#d9bd94', '#f3dcb4']); for (let i = 0; i <= 36; i++) t.flat(X(90 + i * 10), Y + 0.0014, Z(z) - (i % 5 ? 0.024 : 0.014), 0.007, i % 5 ? 0.022 : 0.044, ['#4f3a3f', '#6b4c46']); }
   // painted loading marks at the dock door
   { const x = 1724, d = (x0, z0, w, h, c, ry) => t.flat(X(x0), Y + 0.0006, Z(z0), w, h, c, { ry }); for (let z = 470; z < 600; z += 13) d(x, z, 0.3, 0.05, ['#e2ceb0', '#fff3df'], -0.6); }
 }
@@ -168,7 +203,7 @@ function lantern(p, g, b, x, wallY) { // a paper lantern on an iron hook on the 
   p.box(px, 0.405, z + 0.02, 0.012, 0.012, 0.06, C.iron, { r: 0 });
   g.lathe(px, y - 0.045, z + 0.045, [[0.018, 0], [0.041, 0.014], [0.05, 0.045], [0.041, 0.078], [0.018, 0.092]], GLOW.warm, { seg: 14, k: 1.35 });
   for (const yy of [y - 0.05, y + 0.044]) p.cyl(px, yy, z + 0.045, 0.021, 0.008, C.ink, { seg: 10 });
-  b.halo(px, 0.3, z + 0.052, 0.2, 0.17, '#ffb46a', 0.5); b.halo(px, 0.25, z + 0.004, 0.72, 0.34, '#ff9f5a', 0.34);
+  b.halo(px, 0.3, z + 0.052, 0.2, 0.17, '#ffb46a', 0.5, { lo: 1 }); b.halo(px, 0.25, z + 0.004, 0.72, 0.34, '#ff9f5a', 0.22, { lo: 1 });
 }
 const parcel = (p, x, y, z, w, h, d, ry = 0, c = C.card) => { p.box(x, y + h / 2, z, w, h, d, c, { r: 0.01, ry }); p.box(x, y + h + 0.001, z, w * 0.99, 0.003, 0.03, C.tape, { ry, r: 0 }); };
 function pot(p, x, y, z, s, c, kind, seed = 3) {
@@ -321,18 +356,18 @@ function office(p) { // the three tall windows: posts, glazing bars, and drapes 
   for (const wx of [700, 900, 1100]) {
     const x = X(wx);
     for (const s of [-1, 1]) {
-      p.box(x + s * 0.755, 0.835, z, 0.045, 0.62, 0.06, ['#c9b9ac', '#fbf3e6'], { r: 0.012 }); p.box(x + s * 0.25, 0.835, z + 0.014, 0.016, 0.52, 0.016, ['#c9b9ac', '#fbf3e6'], { r: 0 });
+      p.box(x + s * 0.755, 0.835, z, 0.045, 0.62, 0.06, ['#c9b9ac', '#fbf3e6'], { r: 0.012 });
       for (let i = 0; i < 4; i++) { const q = i / 3; p.cyl(x + s * (0.72 - i * 0.05), 0.575, z + 0.042, 0.034 - q * 0.005, 0.55 , i % 2 ? '#a9606c' : '#b9707a', { seg: 9, top: 0.94 }); }
       p.torus(x + s * 0.645, 0.76, z + 0.045, 0.082, 0.011, C.woodLt, { rx: Math.PI / 2, seg: 14 });
       p.ball(x + s * 0.83, 1.145, z + 0.045, 0.026, C.woodDk, { seg: 10 });
     }
-    p.box(x, 0.94, z + 0.014, 1.48, 0.016, 0.016, ['#c9b9ac', '#fbf3e6'], { r: 0 });
+    p.box(x, 0.835, z + 0.014, 0.018, 0.52, 0.016, ['#c9b9ac', '#fbf3e6'], { r: 0 }); p.box(x, 0.94, z + 0.014, 1.48, 0.016, 0.016, ['#c9b9ac', '#fbf3e6'], { r: 0 });
     p.cyl(x, 1.145, z + 0.045, 0.012, 1.66, C.woodDk, { mid: 1, rz: Math.PI / 2, seg: 8 });
   }
 }
 
 function corks(p) { // what the lab has pinned up: plans, photos, a red thread; the crew's green and pink notes land over it
-  const z = Z(ROOMS.planning.y + 15.4), r = rand(31), pins = [];
+  const z = Z(ROOMS.planning.y + 16.1), r = rand(31), pins = [];
   for (const [i, wx] of [[0, 150], [1, 390]]) {
     const at = [[-0.55, 0.98, 0.3, 0.22, 0], [-0.12, 1.0, 0.24, 0.17, 1], [0.24, 0.98, 0.2, 0.24, 2], [0.56, 0.99, 0.24, 0.18, 0], [-0.6, 0.62, 0.17, 0.21, 2], [-0.28, 0.6, 0.22, 0.16, 1], [0.1, 0.63, 0.26, 0.2, 0], [0.5, 0.62, 0.19, 0.2, 2]];
     for (const [dx, y, w, h, k] of i ? at.map((q) => [-q[0], q[1], q[2], q[3], (q[4] + 1) % 3]) : at) {
@@ -342,7 +377,7 @@ function corks(p) { // what the lab has pinned up: plans, photos, a red thread; 
       if (k === 0) { p.torus(x - w * 0.18, y, z + 0.004, h * 0.26, 0.004, c, { rx: 0, seg: 16 }); for (let j = 0; j < 3; j++) p.box(x + w * 0.22, y + (j - 1) * h * 0.22, z + 0.003, w * 0.3, 0.007, 0.002, c, { r: 0, rz: a }); }
       if (k === 1) for (let j = 0; j < 4; j++) p.box(x - w * 0.05 * (j % 2), y + (1.5 - j) * h * 0.2, z + 0.003, w * (0.7 - (j % 3) * 0.12), 0.009, 0.002, c, { r: 0, rz: a });
       if (k === 2) { p.box(x, y + h * 0.06, z + 0.003, w * 0.84, h * 0.66, 0.002, '#4b7c7c', { r: 0, rz: a }); p.ball(x, y - h * 0.02, z + 0.004, [w * 0.2, h * 0.17, 0.003], '#ec8e62', { seg: 12 }); p.ball(x + w * 0.1, y + h * 0.15, z + 0.005, [w * 0.11, w * 0.11, 0.003], '#ec8e62', { seg: 10 }); }
-      p.ball(x, y + h / 2 - 0.018, z + 0.008, 0.011, '#c8503b', { seg: 8 }); pins.push([x, y + h / 2 - 0.018, z + 0.01, i]);
+      p.box(x, y + h / 2 - 0.018, z + 0.008, 0.017, 0.017, 0.012, '#c8503b', { r: 0 }); pins.push([x, y + h / 2 - 0.018, z + 0.01, i]);
     }
   }
   for (const i of [0, 1]) { const q = pins.filter((v) => v[3] === i), o = [0, 5, 2, 7]; for (let j = 0; j < 3; j++) p.tube([q[o[j]].slice(0, 3), [(q[o[j]][0] + q[o[j + 1]][0]) / 2, (q[o[j]][1] + q[o[j + 1]][1]) / 2 - 0.03, z + 0.012], q[o[j + 1]].slice(0, 3)], 0.004, '#c8503b', { seg: 6, rad: 4 }); }
@@ -355,7 +390,7 @@ function pods(p, g) { // a string of bulbs swags along the back wall
     for (let i = 0; i < n; i++) {
       const x0 = a + ((e - a) * i) / n, x1 = a + ((e - a) * (i + 1)) / n, at = (u) => [X(x0 + (x1 - x0) * u), y0 - Math.sin(u * Math.PI) * 0.09, z];
       p.tube([at(0), at(0.25), at(0.5), at(0.75), at(1)], 0.0035, C.ink, { seg: 8, rad: 3 });
-      for (let k = 0; k < 4; k++) { const q = at((k + 0.5) / 4); g.ball(q[0], q[1] - 0.02, q[2], [0.0135, 0.018, 0.0135], [GLOW.amber, GLOW.cream, GLOW.pink, GLOW.cyan][(k + i) % 4], { k: 1.8, seg: 8 }); }
+      for (let k = 0; k < 4; k++) { const q = at((k + 0.5) / 4); g.ball(q[0], q[1] - 0.02, q[2], [0.0135, 0.018, 0.0135], [GLOW.amber, GLOW.cream, GLOW.pink, GLOW.cyan][(k + i) % 4], { k: 1.8, seg: 6 }); }
     }
   }
 }
@@ -423,8 +458,8 @@ function stool(p, x, z, c) { p.lathe(x, HALL + 0.24, z, [[0, 0], [0.08, 0], [0.0
 // scene: the Floor3D scene object (scene3d.js), after decor. Adds its meshes to scene.world before the room light is
 // patched in, so they take it like everything else.
 export function buildSet(scene) {
-  const world = scene.world, tiles = new Pen(), props = new Pen({ ao: true }), glow = new Pen(), beam = new Pen(), glass = new Pen();
-  hallFloor(tiles); roomFloors(tiles);
+  const world = scene.world, tiles = new Pen(), props = new Pen({ ao: true }), glow = new Pen(), beam = new Pen(), glass = new Pen(), wool = new Pen();
+  hallFloor(tiles); runners(wool); roomFloors(tiles);
   archive(props, glow, beam); radio(props, glow, beam); switchboard(props, glow); dock(props, glow); lab(props, glow, beam, glass); assembly(props, glow, beam); engine(props, glow, beam); pods(props, glow); office(props); corks(props);
   alcoves(props, glow, beam);
   for (const [x, y] of LANTERNS) lantern(props, glow, beam, x, y);
@@ -434,9 +469,10 @@ export function buildSet(scene) {
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.16, roughness: 0.12, depthWrite: false, side: THREE.DoubleSide });
+  const fab = assetMaps('fabric', 3), woolMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: fab.map || null, normalMap: fab.normalMap || null, roughnessMap: fab.roughnessMap || null });
   const all = [];
   const put = (pen, mat, o = {}) => { const m = pen.mesh(mat); if (!m) return null; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.renderOrder = o.order || 0; m.userData.dyn = true; world.add(m); all.push(m); return m; };
-  put(tiles, tileMat); put(props, propMat, { cast: true }); put(glow, glowMat, { receive: false }); put(beam, beamMat, { receive: false, order: 3 }); put(glass, glassMat, { receive: false, order: 4 });
+  put(tiles, tileMat); put(wool, woolMat); put(props, propMat, { cast: true }); put(glow, glowMat, { receive: false }); put(beam, beamMat, { receive: false, order: 3 }); put(glass, glassMat, { receive: false, order: 4 });
 
   // what moves by itself: the globe and the chamber's scanning ring (userData.live: post.js accumulates still frames)
   const live = [];

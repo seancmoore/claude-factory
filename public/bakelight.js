@@ -54,7 +54,7 @@ export function bakeLight() {
       }
     }
   });
-  const ambs = keys.map((k) => lin(LOOK[k].amb).map((v) => v * 0.22 + 0.05));
+  const ambs = keys.map((k) => lin(LOOK[k].amb).map((v) => v * 0.18 + 0.035));
   for (let k = 0; k < N; k++) {
     const o = owner[k];
     if (o === -2) continue;

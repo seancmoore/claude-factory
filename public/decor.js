@@ -22,7 +22,7 @@
 // The printed things (plaques, prints, clock faces, pegboard, corkboard, notice) share ONE canvas atlas.
 
 import * as THREE from './vendor/three.module.js';
-import { ROOMS, STATIONS, W, H, UA, LA, CORRIDORS, SLOTS, OVERFLOW, DESK_AISLE_Y, DESKS, PROPS, FRONT_DESK, doorOf, mix } from './sim.js';
+import { ROOMS, STATIONS, W, H, DESK_AISLE_Y, DESKS, PROPS, FRONT_DESK, doorOf, mix } from './sim.js';
 import { LOOK } from './roomlook.js';
 import { assetMaps } from './textures.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
@@ -574,26 +574,6 @@ function roundSlab(w, d, r, t) {
   g.translate(0, t, 0);
   slabCache.set(key, g);
   return g;
-}
-// A painted walkway arrow lying on the floor, pointing +x: a short shaft into a broad head, every corner rounded
-// (visual round 9; the lane marks are soft cream paint, not road strokes). About 0.2 m long, 0.15 m wide.
-let arrowG = null;
-function arrowGeo() {
-  if (arrowG) return arrowG;
-  const s = new THREE.Shape(), r = 0.012;
-  const pts = [[-0.11, -0.024], [-0.005, -0.024], [-0.005, -0.072], [0.09, 0], [-0.005, 0.072], [-0.005, 0.024], [-0.11, 0.024]];
-  // rounded polygon: cut each corner by r and bend through it
-  const n = pts.length, P = pts.map(([x, y]) => new THREE.Vector2(x, y));
-  for (let i = 0; i < n; i++) {
-    const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n];
-    const ka = Math.min(r, a.distanceTo(b) / 2), kc = Math.min(r, c.distanceTo(b) / 2);
-    const p0 = b.clone().add(a.clone().sub(b).setLength(ka)), p1 = b.clone().add(c.clone().sub(b).setLength(kc));
-    if (i === 0) s.moveTo(p0.x, p0.y); else s.lineTo(p0.x, p0.y);
-    s.quadraticCurveTo(b.x, b.y, p1.x, p1.y);
-  }
-  s.closePath();
-  arrowG = new THREE.ShapeGeometry(s, 3).rotateX(-Math.PI / 2); // shape y becomes -z; the arrow lies face up
-  return arrowG;
 }
 // Plaque: an enamel tile with rounded corners, a little bevel, front face mapped to its atlas cell.
 function plaqueGeo() {
@@ -1230,7 +1210,7 @@ export function buildDecor(scene) {
     }
   }
   rug(198, 527, 2.62, 0.52, '#c6b6a8', '#8f7f8f', { band: '#ead9c4', r: 0.12 });
-  // visual round 12: one bordered carpet per room in its own colour, and long runners down the corridors
+  // visual round 12: one bordered carpet per room in its own colour (the corridors' runners are setdress.js)
   const persian = (x, y, w, d, field, border, line, r, medal) => { // border, pale line, field, a row of lozenges
     rug(x, y, w, d, field, border, { r, band: line });
     const top = MY + MT / 2 + 0.0037, n = Math.max(1, Math.round((w - 0.5) / 0.34));
@@ -1239,22 +1219,8 @@ export function buildDecor(scene) {
     for (const s of [-1, 1]) for (let i = 0; i < m; i++) if (i % 2) mats.add(GEO.flat, M(X(x) + (i + 0.5 - m / 2) * 0.07, MY + 0.0006 - MT / 2 + 0.0012 + 0.0005, Z(y) + s * (d / 2 - 0.018), 0.035, 1, 0.012), line, 1, fabUV);
   };
   persian(270, 226, 2.5, 1.02, '#9aaad0', '#6c7cab', '#f0dcbe', 0.14, ['#f0dcbe', '#c47e70']);
-  persian(900, 196, 3.7, 1.86, '#b8747a', '#8a525c', '#efcfb2', 0.4);
+  persian(900, 196, 3.7, 1.86, '#b57a80', '#8a5862', '#efcfb2', 0.4);
   for (const x of [1392, 1668]) persian(x, 206, 1.16, 1.36, '#b9a4c4', '#8d78a8', '#efd9e4', 0.1);
-  {
-    // runners: quiet mulberry wool, tone on tone (crew, tags and labels read against it), sparse lane arrows woven in (keep right: eastbound walks the
-    // south lane, southbound the west lane)
-    const RUN = '#8f6675', EDGE = '#614a62', PALE = '#b98f8d', AG = arrowGeo(), top = MY - FLOOR_TOP + AISLE_TOP;
-    const strip = (x, y, w, d, c, dy, r) => mats.add(roundSlab(w, d, r, 0.001), M(X(x), AISLE_TOP + 0.0016 + dy, Z(y)), c, 1, fabUV);
-    const run = (x, y, w, d) => { strip(x, y, w, d, EDGE, 0, 0.05); strip(x, y, w - 0.07, d - 0.07, PALE, 0.0007, 0.03); strip(x, y, w - 0.095, d - 0.095, RUN, 0.0014, 0.02); };
-    const arrow = (x, y, a) => mats.add(AG, M(X(x), AISLE_TOP + 0.0016 + 0.0032, Z(y), 0.8, 1, 0.8, 0, a, 0), PALE, 1, fabUV);
-    void top;
-    run(W / 2, UA, 17.0, 0.6); run(W / 2, LA, 17.0, 0.66);
-    for (const cx of CORRIDORS) { const len = (LA - UA) * S - 0.63 - 0.1; run(cx, (UA + LA) / 2 - 1.5, 0.42, len); }
-    const lozenge = (x, y) => { for (const [q, c, dy] of [[0.1, PALE, 0.0032], [0.07, EDGE, 0.0037]]) mats.add(GEO.flat, M(X(x), AISLE_TOP + 0.0016 + dy, Z(y), q, 1, q, 0, Math.PI / 4, 0), c, 1, fabUV); };
-    for (const ay of [UA, LA]) for (let i = 0, x = 90; x < W - 80; i++, x += 90) { if (i % 4 === 2) { arrow(x, ay + 15, 0); arrow(x, ay - 15, Math.PI); } else lozenge(x, ay); }
-    for (const cx of CORRIDORS) for (const [k, y] of [468, 522, 576].entries()) { if (k % 2) { arrow(cx - 11, y, -Math.PI / 2); arrow(cx + 11, y, Math.PI / 2); } else lozenge(cx, y); }
-  }
   ovalRug(1530, 155, 0.62, 0.62, [[1, '#cdb9e4'], [0.95, '#8d78a8'], [0.8, '#b9a4c4']]);
   // --- painted working floor over the laid tiles (setdress.js roomFloors()): warning bands, drains, work mats
   const hazard = (x0, x1, y, depth, a = 0.95) => { // a band of 45 degree stripes, x0..x1 along x at row y (px)
@@ -1365,7 +1331,7 @@ export function buildDecor(scene) {
     for (const s of [-1, 1]) { k.box(s * (WIN_W / 2 + bar / 2), WIN_Y, mid, bar, WIN_H + bar * 2, WT + 0.012, fc); k.box(0, WIN_Y + s * (WIN_H / 2 + bar / 2), mid, WIN_W, bar, WT + 0.012, fc); }
     k.box(0, WIN_Y, mid, 0.009, WIN_H, WT + 0.006, fc); k.box(0, WIN_Y, mid, WIN_W, 0.009, WT + 0.006, fc);
     k.box(0, WIN_Y - WIN_H / 2 - bar - 0.004, mid, WIN_W + 0.06, 0.012, WT + 0.05, '#e4dccd', { r: 0.004 }); // sills
-    prints.flag = 1; prints.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, 0.0032, WIN_W, WIN_H, 1)), null, 1, intoCell('winOut')); prints.flag = 0;
+    prints.flag = 1; prints.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, 0.0055, WIN_W, WIN_H, 1)), null, 1, intoCell('winOut')); prints.flag = 0;
     prints.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, -WT - 0.003, WIN_W, WIN_H, 1, 0, Math.PI, 0)), null, 1, intoCell('winIn'));
   };
   for (const x of [125, 190, 350, 415]) windowAt('planning', 's', x);
@@ -1419,7 +1385,7 @@ export function buildDecor(scene) {
   const plaques = put(prints.mesh(printMat, { flags: true }), { receive: true });
   const wallMesh = put(wallp.mesh(wallMat, { colors: true }));
   const decalMesh = put(decals.mesh(paintMat, { colors: true, alpha: true }), { order: 1 });
-  put(mats.mesh(matMat, { colors: true }));
+  const matsMesh = put(mats.mesh(matMat, { colors: true }));
   clutter.parts.push(...frames.parts); frames.parts = []; // frames (prints, clocks, shelves, windows) draw with the clutter
   // the clock hands are the last boxes of the clutter mesh: setHands() rewrites their positions and normals once a
   // second (a small upload range), their colour is the ink over the clutter colour (themeRuns)
@@ -1447,6 +1413,10 @@ export function buildDecor(scene) {
     paintRun(lampMesh, lips0 + rim0, lips0 + rim1, tmpC.set(th.rim).multiplyScalar(1.6));
     paintRun(clutterMesh, hand0, hand1, over(tmpC.set(th.ink), tmpD.set(th.clutter)));
   };
+  // By day paper, panelling and wool are the same colours washed toward cream, or the shaded walls read as dark slabs
+  const washed = [[wallMesh, 0.34], [matsMesh, 0.26]].filter(([m]) => m).map(([m, k]) => ({ m, k, night: m.geometry.attributes.color.array.slice() }));
+  const wash = (day) => { const c = tmpC.set('#fff1dc'); for (const { m, k, night } of washed) { const a = m.geometry.attributes.color, o = a.array, q = day ? k : 0; for (let i = 0; i < o.length; i += 3) { o[i] = night[i] + (c.r - night[i]) * q; o[i + 1] = night[i + 1] + (c.g - night[i + 1]) * q; o[i + 2] = night[i + 2] + (c.b - night[i + 2]) * q; } a.needsUpdate = true; } };
+  wash(scene.themeName === 'day');
   themeRuns(th0);
   // clock hands: unit box vertices (non-indexed, as Batch stores them) moved by each hand's matrix
   const boxG = GEO.box.index ? GEO.box.toNonIndexed() : GEO.box;
@@ -1493,6 +1463,7 @@ export function buildDecor(scene) {
       paint(th);
       printMat.emissiveIntensity = th.emissive;
       wallMat.color.set(th.wainscot);
+      wash(name === 'day');
       themeRuns(th);
       paintMat.opacity = th.paint;
       paintMat.color.set(th.paintMul);
