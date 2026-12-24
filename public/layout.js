@@ -7,7 +7,7 @@
 //   body[data-where]  town | floor
 // app.js calls sync() after every repaint; nothing here runs per frame.
 const $ = (id) => document.getElementById(id);
-const B = document.body, H = document.documentElement;
+const B = globalThis.document?.body, H = globalThis.document?.documentElement; // (no page in the tests)
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rem = () => parseFloat(getComputedStyle(H).fontSize) || 16;
 const SPRING = 'linear(0, .009, .037 2.1%, .15 4.6%, .55 11.4%, .72 14.9%, .855 18.8%, .953 23.4%, 1.012 28.9%, 1.034 33.2%, 1.039 38.6%, 1.012 56%, 1.002 68%, 1)';
