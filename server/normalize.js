@@ -4,6 +4,9 @@
 // Raw shapes (verified against claude 2.1.296, see CLAUDE.md):
 //   system/init, system/thinking_tokens, system/task_started|task_progress|task_updated|task_notification,
 //   assistant {message.content[text|thinking|tool_use], parent_tool_use_id, agent_id}
+//   A helper woken with SendMessage (claude 2.1.354): a new task_started with the helper's old task_id, whose tool_use_id
+//   is the SendMessage call. Its own lines keep the parent_tool_use_id of the Agent call that first hired it, which may be
+//   in an earlier shift; agent_id is always its task_id. So a helper is known by its task_id, never by the waking call.
 //   user {message.content[tool_result|text], parent_tool_use_id}
 //   rate_limit_event, result
 
@@ -123,8 +126,8 @@ function compactInput(input) {
 
 class Normalizer {
   constructor() {
-    this.workers = new Map(); // tool_use_id -> { id, taskId, done }
-    this.taskToWorker = new Map(); // task_id -> tool_use_id
+    this.workers = new Map(); // worker id (the hiring Agent call, or the task_id of a helper from an earlier shift) -> { id, taskId, done }
+    this.taskToWorker = new Map(); // task_id -> worker id
     this.toolOwner = new Map(); // tool_use_id (non-agent) -> worker id or null (foreman)
     this.sessionId = null;
     this.seenUsage = new Map(); // message id -> highest usage seen so far
@@ -149,16 +152,24 @@ class Normalizer {
     return false;
   }
 
-  ownerOf(parentToolUseId) {
-    return parentToolUseId && this.workers.has(parentToolUseId) ? parentToolUseId : null;
+  // Whose line is this? By the hiring call, else by the helper's own id (agent_id is its task_id).
+  ownerOf(m) {
+    if (!m.parent_tool_use_id) return null;
+    if (this.workers.has(m.parent_tool_use_id)) return m.parent_tool_use_id;
+    return this.taskToWorker.get(m.agent_id) || null;
   }
 
-  // Is this task_started about a subagent? Newer CLIs say so in task_type; older ones send no task_type, and
-  // then anything whose tool_use_id we already saw as a plain (non-Agent) tool call is not one.
+  // The worker a task_* line is about: by task_id first, because a woken helper's tool_use_id is the waking call's.
+  workerOfTask(m) {
+    const wid = this.taskToWorker.get(m.task_id) || m.tool_use_id;
+    return wid && this.workers.has(wid) ? wid : null;
+  }
+
+  // Is this task_started about a subagent? Newer CLIs say so in task_type, also when a plain tool call (SendMessage)
+  // woke it. Older ones send no task_type: then anything whose tool_use_id we saw as a plain tool call is not one.
   isAgentTask(m) {
-    if (this.toolOwner.has(m.tool_use_id)) return false;
     if (m.task_type) return m.task_type === 'local_agent' || m.task_type === 'remote_agent';
-    return true;
+    return !this.toolOwner.has(m.tool_use_id);
   }
 
   feed(m) {
@@ -178,16 +189,26 @@ class Normalizer {
           push('foreman.thinking', { tokens: m.estimated_tokens });
           break;
         case 'task_started': {
-          const wid = m.tool_use_id;
+          let wid = this.workerOfTask(m) || m.tool_use_id;
           if (!wid) break;
           const w = this.workers.get(wid);
           // Shells, monitors and MCP tasks get task_started too (task_type local_bash, mcp_task, ...). Their
           // tool_use_id is a plain tool call, not a worker: leave them alone.
           if (!w && !this.isAgentTask(m)) break;
+          // Woken by a plain tool call, and hired before this shift began: known by its own id, the call keeps its own.
+          const woken = !w && this.toolOwner.has(wid);
+          if (woken) wid = m.task_id;
           this.taskToWorker.set(m.task_id, wid);
           if (w) {
             w.taskId = m.task_id;
             if (m.is_backgrounded) w.background = true;
+            if (w.done) {
+              w.done = false;
+              push('worker.reopened', {
+                workerId: wid, taskId: m.task_id, type: m.subagent_type || 'agent', description: m.description || 'Worker', prompt: m.prompt || '', background: !!w.background,
+              });
+              break;
+            }
             push('worker.started', { workerId: wid, taskId: m.task_id, background: !!m.is_backgrounded, depth: m.spawn_depth || 1 });
           } else {
             // task_started without a visible tool_use (e.g. nested): register it now
@@ -197,13 +218,14 @@ class Normalizer {
             push('worker.spawn', {
               workerId: wid, taskId: m.task_id, type: m.subagent_type || 'agent', description: m.description || 'Worker',
               prompt: m.prompt || '', background: !!m.is_backgrounded, depth: m.spawn_depth || (parentWorker ? 2 : 1), parentWorker,
+              ...(woken ? { woken: true } : {}),
             });
           }
           break;
         }
         case 'task_progress': {
-          const wid = m.tool_use_id || this.taskToWorker.get(m.task_id);
-          if (!wid || !this.workers.has(wid)) break;
+          const wid = this.workerOfTask(m);
+          if (!wid) break;
           push('worker.progress', {
             workerId: wid, activity: m.description || '', lastTool: m.last_tool_name || null,
             tokens: m.usage?.total_tokens ?? null, toolUses: m.usage?.tool_uses ?? null, durationMs: m.usage?.duration_ms ?? null,
@@ -219,7 +241,7 @@ class Normalizer {
           break;
         }
         case 'task_notification': {
-          const wid = m.tool_use_id || this.taskToWorker.get(m.task_id);
+          const wid = this.workerOfTask(m);
           const w = wid && this.workers.get(wid);
           if (!w || w.done) break;
           w.done = true;
@@ -242,7 +264,7 @@ class Normalizer {
     }
 
     if (m.type === 'assistant') {
-      const owner = this.ownerOf(m.parent_tool_use_id);
+      const owner = this.ownerOf(m);
       for (const c of m.message?.content || []) {
         if (c.type === 'text' && c.text?.trim()) {
           push(owner ? 'worker.text' : 'foreman.text', { workerId: owner, text: c.text });
@@ -308,7 +330,7 @@ class Normalizer {
     }
 
     if (m.type === 'user') {
-      const owner = this.ownerOf(m.parent_tool_use_id);
+      const owner = this.ownerOf(m);
       const content = Array.isArray(m.message?.content) ? m.message.content : [];
       for (const c of content) {
         if (c.type !== 'tool_result') continue;

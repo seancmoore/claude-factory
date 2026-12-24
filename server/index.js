@@ -231,7 +231,7 @@ function tally(run, ev) {
   switch (ev.kind) {
     case 'worker.spawn': {
       meta.workers = (meta.workers || 0) + 1;
-      const h = !meta.demo && crew.hires.find((x) => x.id === ev.type);
+      const h = !meta.demo && !ev.woken && crew.hires.find((x) => x.id === ev.type); // woken: hired before, not again
       if (h) {
         h.stats.hires++;
         h.stats.lastAt = Date.now();

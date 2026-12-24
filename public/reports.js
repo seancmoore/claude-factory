@@ -1,7 +1,7 @@
 // Reports sheet: every answer the crew gave, kept after the shift has closed, with a box to pick the work back up
 // (header button "Reports", key A). Rules live in reports-data.js. Like the other add-ons it never imports app.js: it
 // reads window.factory (the shift list, openShift, pickUpShift) and /api/jobs/:id/events.
-import { groupReports, answersOf, firstLine, firstSeen, isNew, pruneSeen, matches } from './reports-data.js';
+import { groupReports, answersOf, progressOf, firstLine, firstSeen, isNew, pruneSeen, matches } from './reports-data.js';
 import { fmtClock12 } from './attention-rules.js';
 import { md, esc } from './md.js';
 
@@ -29,7 +29,7 @@ const STATE = { // word, icon, tone
 const ACCESS = { readonly: 'read only', edits: 'read + edit files', full: 'full access' };
 
 const st = {
-  reports: [], seen: null, key: null, q: '', from: null, busy: '', // busy: the shifts still at work, as text, to notice a change
+  reports: [], seen: null, key: null, q: '', from: null, busy: '', said: '', // busy: the shifts still at work, as text, to notice a change
   answers: new Map(), // shift id -> { turns, list, error }
   more: new Map(), // report key -> how many of its shifts are shown
   drafts: new Map(), sending: false, note: '', shown: '',
@@ -77,6 +77,8 @@ const STYLE = `
 .rep-ask.cut span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .rep-ask button { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
 .rep-ans { background: var(--card); border-radius: 22px; padding: 18px 22px 16px; box-shadow: inset 0 0 0 1px var(--ring-hi); }
+.rep-now { margin-bottom: 18px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--live) 45%, transparent); }
+.rep-wait { margin-top: 0; }
 .rep-ans.bad { background: color-mix(in srgb, var(--bad) 7%, var(--card)); }
 .rep-ans > header { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--faint); margin-bottom: 10px; }
 .rep-ans > header b { color: var(--soft); font-weight: 650; }
@@ -184,8 +186,15 @@ function refresh() {
   st.seen ||= {};
   return true;
 }
+// The Foreman's latest words in a shift that is still working, straight from the events this page already has.
+const progress = (r) => (r.state === 'working' ? progressOf(app()?.tracks?.get(r.id)?.events, r.jobs.find((j) => j.id === r.id)) : null);
+const progressSig = () => st.reports.filter((r) => r.live).map((r) => progress(r)?.at || 0).join();
 function tick() {
-  if (document.hidden || !refresh()) return;
+  if (document.hidden) return;
+  if (!refresh()) {
+    if (isOpen() && progressSig() !== st.said) { paintList(); paintBody(); }
+    return;
+  }
   if (isOpen()) { const r = current(); if (r) read(r); paint(); load(r); } else paintCount();
 }
 // The one on screen counts as read once it is over.
@@ -258,13 +267,15 @@ function paintCount() {
   $('btnReports').setAttribute('aria-label', n ? `Reports, ${n} new` : 'Reports');
   $('repRead').classList.toggle('hidden', !n);
 }
+const lineOf = (r) => firstLine(progress(r)?.text) || r.preview;
 function paintList() {
+  st.said = progressSig();
   const rows = st.reports.filter((r) => matches(r, st.q));
   let day = '', html = '';
   for (const r of rows) {
     const d = r.live ? 'On the floor now' : dayLabel(r.at);
     if (d !== day) { day = d; html += `<div class="rep-day">${esc(d)}</div>`; }
-    html += `<button type="button" class="rep-row${r.key === st.key ? ' on' : ''}${isNew(r, st.seen) ? ' new' : ''}" data-key="${esc(r.key)}"${r.key === st.key ? ' aria-current="true"' : ''}><b>${esc(r.title)}</b>${r.preview ? `<p>${esc(r.preview)}</p>` : ''}<small>${pill(r)}${r.live ? '' : `<span>${esc(fmtClock12(r.at))}</span>`}</small></button>`;
+    html += `<button type="button" class="rep-row${r.key === st.key ? ' on' : ''}${isNew(r, st.seen) ? ' new' : ''}" data-key="${esc(r.key)}"${r.key === st.key ? ' aria-current="true"' : ''}><b>${esc(r.title)}</b>${lineOf(r) ? `<p>${esc(lineOf(r))}</p>` : ''}<small>${pill(r)}${r.live ? '' : `<span>${esc(fmtClock12(r.at))}</span>`}</small></button>`;
   }
   setHTML($('repList'), html || `<div class="rep-none"><span>${st.reports.length ? 'Nothing matches that search.' : 'No reports yet.'}</span></div>`);
 }
@@ -289,11 +300,14 @@ function paintBody() {
     setHTML(el, '<div class="rep-none"><b>No reports yet</b><span>When a shift answers, the answer lands here and stays, even after the shift has closed. Demo shifts are not kept as reports.</span></div>');
     return;
   }
-  const list = shownAnswers(r), shown = st.more.get(r.key) || 1;
+  const now = progress(r);
+  const list = shownAnswers(r).filter((a) => !(a.partial && r.live)), shown = st.more.get(r.key) || 1;
   const loading = !r.jobs.slice(0, shown).every((j) => st.answers.has(j.id));
   const err = r.jobs.slice(0, shown).map((j) => st.answers.get(j.id)?.error).find(Boolean);
   let html = err ? `<p class="rep-err">${esc(err)}</p>` : '';
-  if (!list.length) {
+  if (now) html += `<article class="rep-ans rep-now"><header><b>Latest update from the Foreman</b><span>${esc(when(now.at))}</span></header><div class="mdx">${md(now.text)}</div></article>`;
+  if (!list.length && now) html += '<p class="rep-ask rep-wait">No answer yet. It shows up here as soon as it lands.</p>';
+  else if (!list.length) {
     html += loading ? '<div class="rep-none"><span>Opening the report…</span></div>' : err ? '' : `<div class="rep-none"><b>${r.live ? 'No answer yet' : 'No answer in this one'}</b><span>${r.live ? 'The crew is still on it. The answer shows up here as soon as it lands.' : 'It ended before the Foreman answered. You can pick it back up below.'}</span></div>`;
   } else {
     const [a, ...old] = list;

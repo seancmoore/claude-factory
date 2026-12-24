@@ -80,6 +80,18 @@ export function matches(r, q) {
   return q.split(/\s+/).every((w) => hay.includes(w));
 }
 
+// What the Foreman said last in the turn that is still going: { at, text }, or null once it has been answered.
+export function progressOf(events, meta = {}) {
+  for (let i = (events || []).length - 1; i >= 0; i--) {
+    const ev = events[i];
+    if (ev.kind === 'job.result') return null;
+    if (ev.kind !== 'foreman.text') continue;
+    const text = stripSaves(ev.text);
+    if (text) return { at: (meta.createdAt || 0) + (ev.t || 0), text };
+  }
+  return null;
+}
+
 // One shift's answers, oldest first: { at, order, auto, text, error }. order is what was asked since the last answer
 // (null: the crew came back on its own, a background worker had finished). Limit notices and empty turns are not answers.
 // A shift that was cut off before any answer gives its last words, marked partial.

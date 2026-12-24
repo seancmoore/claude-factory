@@ -48,9 +48,14 @@ export function buildMarks(events, { names } = {}) {
         if (descr.has(ev.workerId)) break;
         descr.set(ev.workerId, ev.description);
         if (ev.background) background.add(ev.workerId);
-        add(ev, 'hire', 'Hired ' + who(ev.workerId), ev.workerId);
+        add(ev, 'hire', ev.woken ? who(ev.workerId) + ' is back at work' : 'Hired ' + who(ev.workerId), ev.workerId);
         break;
       case 'worker.backgrounded': background.add(ev.workerId); break;
+      case 'worker.reopened': // called back with a message: their next finish is a new report
+        background.add(ev.workerId);
+        reported.delete(ev.workerId);
+        add(ev, 'hire', who(ev.workerId) + ' is back at work', ev.workerId);
+        break;
       case 'worker.handback':
         reported.add(ev.workerId);
         add(ev, 'report', who(ev.workerId) + ' reported', ev.workerId);

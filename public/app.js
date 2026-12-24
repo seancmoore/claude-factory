@@ -181,6 +181,8 @@ const crewList = () => S.order.map((id) => S.workers.get(id)).filter((w) => !isD
 const crewNow = () => tallyCrew(crewList().map((w) => ({ status: w.status, body: bodyOf(w) })));
 // What a worker is doing, in words: their last step, or before the first one whatever their figure shows.
 const activityOf = (w) => (w.status === 'working' && w.activity === 'Clocking in' && !isDesk(w) ? firstSteps(bodyOf(w)) : isDesk(w) && w.activity === 'Clocking in' ? 'Writing the brief' : w.activity || '');
+// A step on the Crew card. A command comes with a line that says what it is for; that reads better than the command.
+const stepWords = (ev) => ((ev.name === 'Bash' || ev.name === 'PowerShell') && typeof ev.input?.description === 'string' && clip(ev.input.description, 90)) || ev.summary;
 let view = store.get('view', '3d');
 // View switch: body.view-2d turns the floor panel into a drafting table (style.css). A switch after boot also
 // cross-fades: .vx-to2d / .vx-to3d on #floor keep the outgoing canvas on screen for 260 ms while it fades out and
@@ -431,7 +433,7 @@ function note(tr, ev) {
     case 'job.background': tr.commands = ev.commands || 0; tr.bgAt = ev.t ?? tr.lastT; break; // commands still running behind the answer
     case 'job.paused': tr.paused = ev.resumeAt; break;
     case 'job.resumeCancelled': tr.paused = null; break;
-    case 'worker.spawn': identify(tr, ev); tr.working.add(ev.workerId); break;
+    case 'worker.spawn': case 'worker.reopened': identify(tr, ev); tr.working.add(ev.workerId); break;
     case 'worker.done': tr.working.delete(ev.workerId); break;
     // the Shift log row counts tool calls live (the server's job summary only refreshes on a reload); by id, so a
     // rebuilt history never counts one twice
@@ -454,9 +456,9 @@ function feed(tr, ev) {
     case 'foreman.text': floor(b, 'foremanText', ev.text); break;
     case 'foreman.tool': floor(b, 'foremanTool', ev.summary, ev.station); break;
     case 'foreman.toolResult': floor(b, 'foremanToolResult', ev.isError); break;
-    case 'worker.spawn': {
+    case 'worker.spawn': case 'worker.reopened': {
       const id = identify(tr, ev);
-      floor(b, 'spawn', { id: ev.workerId, name: id.name, color: id.color, morph: id.morph, hat: id.hat, hire: id.hire, type: ev.type, description: ev.description, parentWorker: ev.parentWorker });
+      floor(b, ev.kind === 'worker.spawn' ? 'spawn' : 'reopen', { id: ev.workerId, name: id.name, color: id.color, morph: id.morph, hat: id.hat, hire: id.hire, type: ev.type, description: ev.description, parentWorker: ev.parentWorker });
       break;
     }
     case 'worker.tool': floor(b, 'tool', ev.workerId, ev); break;
@@ -492,7 +494,7 @@ function takeEvent(ev) { return placeEvent(tidyEvent(ev)); }
 // One event of a tracked shift, live: bookkeeping, floor, and the panels if it is the viewed shift.
 function deliver(tr, ev) {
   takeEvent(ev);
-  if (ev.kind === 'job.created' || ev.kind === 'worker.spawn') lastHiring = performance.now(); // see afterHiring()
+  if (ev.kind === 'job.created' || ev.kind === 'worker.spawn' || ev.kind === 'worker.reopened') lastHiring = performance.now(); // see afterHiring()
   if (ev.seq) tr.lastSeq = ev.seq;
   tr.events.push(ev);
   note(tr, ev);
@@ -819,13 +821,27 @@ function panelApply(tr, ev) {
         id: ev.workerId, name: id.name, color: id.color, morph: id.morph, hat: id.hat, title: id.title, hire: !!hire, type: ev.type, description: ev.description, prompt: ev.prompt, background: ev.background,
         parent: ev.parentWorker, status: 'working', activity: 'Clocking in', tools: [], notes: [], report: '', summary: '',
         tokens: 0, toolUses: 0, startT: ev.t, endT: null, byStation: {}, model: ev.model, usage: [], quiet: !!S.instant,
+        says: '', restMs: 0, woken: !!ev.woken, // woken: hired in an earlier shift, called back with a message
       };
       S.workers.set(w.id, w);
       S.order.push(w.id);
       const parent = w.parent && S.workers.get(w.parent);
       logHire(w, parent, hire);
       if (!w.parent) S.foreman.items.push({ kind: 'hire', workerId: w.id, t: ev.t });
-      ticker(`${hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
+      ticker(`${w.woken ? 'Back at work:' : hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
+      cue('hire');
+      break;
+    }
+    // A finished worker was sent a message and works again: the same card opens again, nobody new is hired.
+    case 'worker.reopened': {
+      const w = S.workers.get(ev.workerId);
+      if (!w) break;
+      endThinking();
+      S.chipRow = null;
+      if (w.endT != null) w.restMs += Math.max(0, ev.t - w.endT);
+      Object.assign(w, { status: 'working', endT: null, activity: 'Back at work', actIcon: null, says: '', doneFx: false, fxUntil: 0, woken: true });
+      logHire(w, null, w.hire ? { title: w.title } : null);
+      ticker(`Back at work: ${w.name}`, w.color);
       cue('hire');
       break;
     }
@@ -842,7 +858,7 @@ function panelApply(tr, ev) {
     case 'worker.progress': {
       const w = S.workers.get(ev.workerId);
       if (!w) break;
-      if (ev.activity) w.activity = ev.activity;
+      if (ev.activity && !w.tools.some((t) => t.kind === 'tool')) w.activity = ev.activity; // their own steps say it better
       if (ev.tokens != null) w.tokens = ev.tokens;
       if (ev.toolUses != null) w.toolUses = ev.toolUses;
       break;
@@ -860,7 +876,7 @@ function panelApply(tr, ev) {
       st.byStation[ev.station] = (st.byStation[ev.station] || 0) + 1;
       w.byStation[ev.station] = (w.byStation[ev.station] || 0) + 1;
       w.tools.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
-      w.activity = ev.summary;
+      w.activity = stepWords(ev);
       w.actIcon = toolIcon(ev.name, ev.station);
       ticker(`${w.name} · ${ev.summary}`, w.color);
       stationCue(ev.station);
@@ -878,6 +894,7 @@ function panelApply(tr, ev) {
       const w = S.workers.get(ev.workerId);
       if (!w) break;
       w.tools.push({ kind: 'note', text: ev.text, t: ev.t });
+      w.says = clip(plainText(ev.text), 220);
       break;
     }
     case 'worker.done': {
@@ -1052,7 +1069,7 @@ function logSys(text) { return logEntry('sys', esc(text)); }
 const STACK_MAX = 6;
 function logHire(w, parent, hire) {
   const desk = isDesk(w); // the Secretary is staff, not a hire: she gets a line of her own and is never counted
-  const by = desk ? 'desk' : parent ? parent.id : 'foreman';
+  const by = desk ? 'desk' : w.woken ? 'woken' : parent ? parent.id : 'foreman';
   const log = $('log');
   let g = S.hireGroup;
   if (!g || g.by !== by || !g.el.isConnected || log.lastElementChild !== g.el) {
@@ -1086,10 +1103,10 @@ function logHire(w, parent, hire) {
   const title = g.el.querySelector('.hg-title'), sub = g.el.querySelector('.hg-sub');
   g.el.classList.toggle('many', n > 1);
   if (n === 1) {
-    title.textContent = desk ? `${w.name} writes the brief` : `${g.parent ? who + ' hired' : hire ? 'Rehired' : 'Hired'} ${w.name}`;
+    title.textContent = desk ? `${w.name} writes the brief` : w.woken ? `${w.name} is back at work` : `${g.parent ? who + ' hired' : hire ? 'Rehired' : 'Hired'} ${w.name}`;
     sub.textContent = `${role} · ${w.description}`;
   } else {
-    title.textContent = `${who} hired ${n} workers`;
+    title.textContent = by === 'woken' ? `${n} workers are back at work` : `${who} hired ${n} workers`;
     sub.textContent = n <= 3 ? g.names.slice(0, -1).join(', ') + ' and ' + g.names[n - 1] : `${g.names.slice(0, 2).join(', ')} and ${n - 2} more`;
   }
 }
@@ -1510,6 +1527,7 @@ function renderRoster(working, st) {
     const actIc = w.actIcon || (act === 'Reading the brief' || act === 'Writing the brief' ? 'clipboard' : w.activity === 'Clocking in' ? 'arrow-right' : 'sparkle');
     const body = `<div class="task">${esc(w.description)}</div>
         <div class="now">${icon(actIc)}<span>${esc(act)}</span></div>
+        ${w.says && w.status === 'working' ? `<div class="says" title="${esc(w.says)}">${esc(w.says)}</div>` : ''}
         ${mini ? `<div class="mini">${mini}</div>` : ''}
         <div class="meta"><span>${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}</span>${w.tokens ? `<span>${fmtNum(w.tokens)} tokens</span>` : ''}${cost != null ? `<span title="Estimated share of the shift cost">${(S.ended || st.cost != null) && !st.costTail ? '' : '≈'}$${cost.toFixed(cost < 0.1 ? 3 : 2)}</span>` : ''}<span class="el"></span></div>`;
     if (setHTML(c.bodyEl, body)) { c.timeEl = c.bodyEl.querySelector('.el'); c.time = null; }
@@ -1759,9 +1777,9 @@ $('liveTabs').addEventListener('click', (e) => {
 
 function sumWorkerTokens() { let n = 0; for (const w of S.workers.values()) n += w.tokens || 0; return n; }
 function elapsed(w) {
-  if (S.mode === 'replay') { const end = w.endT ?? S.replay?.head ?? w.startT; return fmtDur(end - w.startT); }
+  if (S.mode === 'replay') { const end = w.endT ?? S.replay?.head ?? w.startT; return fmtDur(end - w.startT - w.restMs); }
   const end = w.endT ?? (Date.now() - st().startAt);
-  return fmtDur(end - w.startT);
+  return fmtDur(end - w.startT - w.restMs); // without the time between a report and being called back
 }
 
 // ---------- worker detail ----------
