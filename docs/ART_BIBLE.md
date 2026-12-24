@@ -246,7 +246,8 @@ The block view is composed like the first frame of an animated film, in three pl
   roof glass, light falling out of the windows. Nothing outside may be brighter than they are.
 - **Near.** Streets are ribbons of lamp light between dark blocks, so the plan of the town reads at night. The park market
   is the small story. The garden at the bottom edge is only a frame: big crowns, a lake, a few strings of bulbs, because
-  the tilt-shift blurs it. Never put detail there that has to be read.
+  the tilt-shift blurs it. Never put detail there that has to be read. At night it still needs one bright shape, or the
+  strip turns to mud: the lake holds the sky and has a ring of lanterns.
 - **Day is after the rain.** Pale dry asphalt, clear blue, crisp shadows. No lamp glows by day.
 - **Bulbs are warm white**, one in five peach or pale blue. Never the interface gold.
 

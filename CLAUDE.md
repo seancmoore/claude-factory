@@ -1512,7 +1512,8 @@ Replaces the box town. Older notes about `blocks`, `nearBlocks`, `nearRoofs`, `l
 - `city.js`: `WATER_FRAG` reads one ripple tile three ways, `lightsTexture(rows)` holds every lamp's streak on the water (repainted per theme).
   `quayCrane()`, `marketStreet()` (the park south of Building 1, `parks[1]`), `festoon(posts)`, `bigWheel()` / `turnWheel(t)` on `far.fair`, a lot of the
   first row. `paintGround()` paints main streets as ribbons of lamp light (`glow()`) under the pools; wet asphalt mirrors them (`uWet`, night only).
-- `U.uFore`: at night the town in front of the block loses that share of its reflected light, its own lamps stay (block view only).
+- `U.uFore`: at night the town in front of the block loses that share of its reflected light, its own lamps stay (block view only). Keep it near 0.1: at 0.5
+  the bottom strip of the picture was mud.
 - `userData.live = true` marks what moves by itself (wall windows, beacon, truck, smoke, water, cars, boats, ferry, wheel, walkers); everything else must
   stand still, because the resting picture is kept.
 - Tests: `test/outside-r12.test.js`.
