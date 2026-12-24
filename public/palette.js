@@ -163,8 +163,9 @@ function buildCommands() {
     for (const b of document.querySelectorAll('#bldgBar [data-b]')) {
       if (!usable(b)) continue;
       const i = +b.dataset.b;
-      const name = clip(b.querySelector('span')?.textContent || '', 44);
-      add('Go to', `Building ${i + 1}: ${name}`, () => document.querySelector(`#bldgBar [data-b="${i}"]`)?.click());
+      const name = b.querySelector('b')?.textContent || `Factory ${i + 1}`;
+      add('Go to', `${name}: ${clip(b.querySelector('span')?.textContent || '', 44)}`, () => document.querySelector(`#bldgBar [data-b="${i}"]`)?.click(), { keywords: `building factory ${i + 1}` });
+      if (f.rename) add('Go to', `Rename ${name}`, () => f.rename(i), { keywords: `name building factory ${i + 1} billboard sign` });
     }
     const blk = document.querySelector('#bldgBar [data-block]');
     if (usable(blk)) add('Go to', 'Whole block', () => document.querySelector('#bldgBar [data-block]')?.click(), { hint: 'B', keywords: 'zoom out city' });

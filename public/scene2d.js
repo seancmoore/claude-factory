@@ -1,6 +1,7 @@
 // 2D "blueprint" renderer for the factory floor: a flat canvas view of the same simulation the 3D view runs, drawn as
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
+import { factoryName } from './names.js';
 import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
@@ -131,6 +132,7 @@ export class Scene2D {
   }
   // The block as a site plan; click a building to open it.
   showBlock() { this.blockView = true; this.hover = null; this.followMode = false; }
+  setNames() { this.invalidate(); } // the title block names the building; the site plan's plates are drawn every frame
   setBuildingInfo(i, info) { if (this.info[i]) this.info[i] = { ...this.info[i], ...info }; }
 
   update(dt) {
@@ -241,6 +243,8 @@ export class Scene2D {
     const cells = SITE.lots.map((l, i) => ({ i, x: ox + (l.x - SITE.shell.w / 2) * z, y: oy + (l.z - SITE.shell.d / 2) * z, w: SITE.shell.w * z, h: SITE.shell.d * z }));
     return { paper, z, ox, oy, cells, tb };
   }
+  // The pencil on a site plan plate under a point (-1: none).
+  pickPen(sx, sy) { return this.blockView ? (this.plates || []).findIndex((p) => p && Math.hypot(sx - p.penX, sy - p.penY) < 13) : -1; }
   pickBuilding(sx, sy) {
     for (const c of this.siteLayout().cells) if (sx >= c.x - 6 && sx <= c.x + c.w + 6 && sy >= c.y - 40 && sy <= c.y + c.h + 40) return c.i;
     return -1;
@@ -266,7 +270,8 @@ export class Scene2D {
       const r = cv.getBoundingClientRect();
       if (this.blockView) {
         this.hoverB = this.pickBuilding(e.clientX - r.left, e.clientY - r.top);
-        cv.style.cursor = this.hoverB >= 0 ? 'pointer' : 'default';
+        this.hoverPen = this.pickPen(e.clientX - r.left, e.clientY - r.top);
+        cv.style.cursor = this.hoverB >= 0 || this.hoverPen >= 0 ? 'pointer' : 'default';
         if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; }
         return;
       }
@@ -289,12 +294,14 @@ export class Scene2D {
     cv.addEventListener('pointerup', (e) => {
       const r = cv.getBoundingClientRect();
       if (drag && !drag.moved) {
-        if (this.blockView) { const b = this.pickBuilding(e.clientX - r.left, e.clientY - r.top); if (b >= 0 && this.opts.onBuilding) this.opts.onBuilding(b); }
+        const pen = this.pickPen(e.clientX - r.left, e.clientY - r.top);
+        if (pen >= 0 && this.opts.onRename) this.opts.onRename(pen, () => { const o = cv.getBoundingClientRect(), p = this.plates[pen]; return new DOMRect(o.left + p.x, o.top + p.y, p.w, p.h); });
+        else if (this.blockView) { const b = this.pickBuilding(e.clientX - r.left, e.clientY - r.top); if (b >= 0 && this.opts.onBuilding) this.opts.onBuilding(b); }
         else { const id = this.pick(e.clientX - r.left, e.clientY - r.top); this.opts.onPick && this.opts.onPick(id); }
       }
       drag = null;
     });
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverB = -1; this.opts.onHover && this.opts.onHover(null); });
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverB = this.hoverPen = -1; this.opts.onHover && this.opts.onHover(null); });
     cv.addEventListener('dblclick', () => { if (!this.blockView) this.fit(); });
   }
 
@@ -310,8 +317,8 @@ export class Scene2D {
     const tbx = Math.min(this.paper.x + this.paper.w - 40, SHEET.x1 - 10) - TITLE_BLOCK.w;
     const tby = Math.max(SHEET.planBot + 22, this.paper.y + this.paper.h - TITLE_BLOCK.h - 40); // on the bottom edge of the paper
     drawTitleBlock(g, T, px, tbx, tby, {
-      title: `Building ${this.focus + 1} of ${this.sims.length}, Floor plan`,
-      subtitle: 'Ten rooms, one Foreman',
+      title: factoryName(this.focus),
+      subtitle: 'Floor plan: ten rooms, one Foreman',
       note: 'North up. Dimensions in metres.',
       sheet: `A-0${this.focus + 1}`, date: dateText(), scale: '1:100', unit: 100, unitM: 1,
     });
@@ -437,15 +444,17 @@ export class Scene2D {
       // building (below for building 3). Two lines give the shift's name the plate's full width.
       const below = c.i === 2;
       const ph = 50, py = below ? c.y + c.h + 12 : c.y - 12 - ph;
-      const name = `Building ${c.i + 1}`, gap = 9, left = 40;
+      const name = factoryName(c.i), gap = 9, left = 40, pen = 24;
       ctx.font = '600 14px ' + FONT;
       const nw = ctx.measureText(name).width;
       ctx.font = '500 13px ' + FONT;
-      const count = n ? `${n} on the floor${moving ? `, ${moving} walking` : ''}` : 'nobody on the floor';
+      let count = n ? `${n} on the floor${moving ? `, ${moving} walking` : ''}` : 'nobody on the floor';
       let title = info.status === 'free' ? 'Free' : info.title || '';
-      const roomFor = c.w + 20 - left - nw - gap - 16;
+      let roomFor = c.w + 20 - left - nw - gap - 16 - pen;
+      // a long name takes the first line for itself: what the building is doing joins the count below
+      if (roomFor < 60 && title) { count = `${clipText(title, 20)}, ${count}`; title = ''; roomFor = 0; }
       while (title.length > 1 && ctx.measureText(title).width > roomFor) title = title.slice(0, -2).trimEnd() + '…';
-      const pw = left + Math.max(nw + gap + ctx.measureText(title).width, ctx.measureText(count).width) + 16;
+      const pw = left + Math.max(nw + gap + ctx.measureText(title).width + pen, ctx.measureText(count).width) + 16;
       const px0 = c.x + (c.w - pw) / 2;
       ctx.fillStyle = T.plate; rr(ctx, px0, py, pw, ph, 13); ctx.fill();
       ctx.strokeStyle = on ? alpha(acc, 0.85) : ink(T, 0.35); ctx.lineWidth = 1; ctx.stroke();
@@ -460,6 +469,12 @@ export class Scene2D {
       ctx.font = '600 14px ' + FONT; ctx.fillStyle = ink(T, 0.95); ctx.fillText(name, px0 + left, y1);
       ctx.font = '500 13px ' + FONT; ctx.fillStyle = info.status === 'free' ? ink(T, 0.5) : ink(T, 0.8); ctx.fillText(title, px0 + left + nw + gap, y1);
       ctx.fillStyle = ink(T, 0.6); ctx.fillText(count, px0 + left, y2);
+      // the rename pencil at the end of the first line
+      const P = (this.plates || (this.plates = []))[c.i] = { x: px0, y: py, w: pw, h: ph, penX: px0 + pw - 20, penY: y1 - 1 };
+      ctx.save(); ctx.translate(P.penX, P.penY); ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = ink(T, this.hoverPen === c.i ? 1 : 0.5); ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(-2.2, -6.5); ctx.lineTo(2.2, -6.5); ctx.lineTo(2.2, 3.5); ctx.lineTo(0, 7); ctx.lineTo(-2.2, 3.5); ctx.closePath(); ctx.moveTo(-2.2, -3.8); ctx.lineTo(2.2, -3.8); ctx.stroke();
+      ctx.restore();
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }
   }

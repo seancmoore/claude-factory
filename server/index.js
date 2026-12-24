@@ -16,6 +16,7 @@ const crewLib = require('./crew');
 const { buildTranscript, listWorkers } = require('./transcript');
 const { parseReset } = require('./limits');
 const overnight = require('./overnight');
+const namesLib = require('./names');
 const { buildMarkdown } = require('./export');
 const guardLib = require('./guard');
 const staffLib = require('./staff');
@@ -114,6 +115,7 @@ let jobs = readJSON(INDEX, []);
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
 config.staff = staffLib.normalizeStaff(config.staff); // the Foreman's and the Secretary's names and looks (Staff tab)
+config.factories = namesLib.normalizeFactories(config.factories); // the three buildings (their names, see names.js)
 // One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
 const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !/^-/.test(String(m)) ? String(m) : '');
 config.crewModel = cleanModel(config.crewModel);
@@ -951,7 +953,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      res.write(`data: ${JSON.stringify({ type: 'hello', ...publicState() })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'hello', ...publicState(), factories: namesLib.publicFactories(config.factories) })}\n\n`);
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;
@@ -960,7 +962,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         ...publicState(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
         settings: publicSettings(),
-        staff: config.staff, staffDefaults: staffLib.STAFF_DEFAULTS,
+        staff: config.staff, staffDefaults: staffLib.STAFF_DEFAULTS, factories: namesLib.publicFactories(config.factories),
         options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, staffHats: staffLib.STAFF_HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
         platform: process.platform,
       });
@@ -1083,6 +1085,17 @@ const server = http.createServer(async (req, res) => {
         saveConfig();
         broadcast({ type: 'staff', staff: config.staff });
         return send(res, 200, { staff: config.staff });
+      }
+      // Name a building: 0, 1 or 2, { name }. An empty name goes back to the default.
+      if ((m = p.match(/^\/api\/factories\/([0-2])$/)) && req.method === 'PUT') {
+        const body = await readBody(req);
+        if (typeof body.name !== 'string') return send(res, 400, { error: 'Name must be text' });
+        const i = Number(m[1]);
+        config.factories[i].name = namesLib.cleanName(body.name, i);
+        saveConfig();
+        const factories = namesLib.publicFactories(config.factories);
+        broadcast({ type: 'factories', factories });
+        return send(res, 200, { factories });
       }
       // Change a live shift's limits (raise them after a warning, say). Warnings re-arm for raised limits.
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/guard$/)) && req.method === 'PUT') {

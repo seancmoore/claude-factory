@@ -23,6 +23,7 @@
 // with screen size (fwidth), so they read close up and never shimmer from the block camera.
 
 import * as THREE from './vendor/three.module.js';
+import { factoryName, signLayout } from './names.js';
 import { U as TU, LAYER, LAYERS, LAYER_M, LAYER_MEAN, townTextures } from './town-mat.js';
 
 export const STATUS_COLORS = { free: '#5d6684', running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
@@ -297,9 +298,9 @@ const float TM[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_MEAN.map((m) => (1 / m
   return mat;
 }
 
-// ---------- sign texture: "FACTORY n" board and the painted roof numeral, one canvas per building ----------
+// ---------- sign texture: the name board ("FACTORY n" until the owner names it) and the painted roof numeral, one canvas per building ----------
 const SIGN_W = 1024, SIGN_H = 512, BOARD_H = 168;
-function drawSign(c, n) {
+function drawSign(c, n, name) {
   const g = c.getContext('2d');
   g.clearRect(0, 0, SIGN_W, SIGN_H);
   const font = '"Inter Variable", Inter, "Segoe UI", system-ui, sans-serif';
@@ -307,11 +308,13 @@ function drawSign(c, n) {
   const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
   g.fillStyle = '#443f55'; rr(4, 4, SIGN_W - 8, BOARD_H - 8, 34); g.fill();
   g.fillStyle = '#ece2cf';
-  g.font = `800 132px ${font}`; // polish round 6: fills the board (98 px with a rule round it was a smudge in the block view)
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  if ('letterSpacing' in g) g.letterSpacing = '6px';
+  const face = (size) => { g.font = `800 ${size}px ${font}`; if ('letterSpacing' in g) g.letterSpacing = `${size / 22}px`; };
+  // polish round 6: 132 px fills the board (98 px with a rule round it was a smudge in the block view); a long name shrinks
+  const { lines, size } = signLayout(name.toUpperCase(), (t, s) => { face(s); return g.measureText(t).width; }, { maxW: SIGN_W - 88 });
+  face(size);
   g.shadowColor = 'rgba(236,226,207,0.35)'; g.shadowBlur = 6;
-  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 3, BOARD_H / 2 + 6);
+  lines.forEach((t, k) => g.fillText(t, SIGN_W / 2 + size / 44, BOARD_H / 2 + size / 22 + (k - (lines.length - 1) / 2) * size * 1.04));
   g.shadowBlur = 0;
   if ('letterSpacing' in g) g.letterSpacing = '0px';
   // roof numeral: big painted stencil digit with soft edges and two stencil bridges, in the left half below the board
@@ -331,18 +334,20 @@ function drawSign(c, n) {
   // a painted ring around it
   g.save(); g.filter = 'blur(1.5px)'; g.strokeStyle = 'rgba(236,226,207,0.5)'; g.lineWidth = 9; g.beginPath(); g.arc(cx, cy, 158, 0, TAU); g.stroke(); g.restore();
 }
-function signTexture(n) {
+function signTexture(n, i) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = SIGN_W; c.height = SIGN_H;
-  drawSign(c, n);
+  drawSign(c, n, factoryName(i));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   // the canvas may have drawn with a fallback font: redraw once the UI font is ready
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawSign(c, n); t.needsUpdate = true; });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => redrawSign(t, n, i));
   return t;
 }
+// Same canvas, same texture: a new name only uploads the picture again.
+function redrawSign(t, n, i) { drawSign(t.image, n, factoryName(i)); t.needsUpdate = true; }
 let poolTex = null;
 function poolTexture() {
   if (poolTex || typeof document === 'undefined') return poolTex;
@@ -1150,7 +1155,7 @@ export class Shell {
     this.beacon = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), this.beaconMat);
     this.beacon.position.set(g.mast[0], g.mast[1], g.mast[2]);
     this.beacon.scale.set(0.14, 0.17, 0.14);
-    this.signTex = signTexture(this.variant + 1);
+    this.signTex = signTexture(this.variant + 1, this.variant);
     this.signMat = new THREE.MeshLambertMaterial({ map: this.signTex, emissiveMap: this.signTex, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.sign = new THREE.Mesh(g.sign, this.signMat);
     this.roof.add(this.beacon, this.sign);
@@ -1245,6 +1250,8 @@ export class Shell {
     this.open = -1; // re-apply the fade with the new bases
     this.setActivity(this.crew || 0, this.busy);
   }
+  // The owner renamed this building (names.js).
+  updateName() { if (this.signTex) redrawSign(this.signTex, this.variant + 1, this.variant); }
   setStatus(status) {
     const s = STATUS_COLORS[status] ? status : 'free';
     if (s === 'done' && this.status !== 'done' && this.status !== 'free') this.dingT = typeof performance !== 'undefined' ? performance.now() / 1000 : 0;

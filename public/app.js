@@ -5,6 +5,7 @@ import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
+import { factoryName, setFactories, openRename } from './names.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -123,6 +124,7 @@ const sceneOpts = {
   onHover: (id, x, y) => showTooltip(viewedBuilding() === S.focus ? id : null, x, y),
   onGone: () => markDirty(),
   onBuilding: (b) => openBuilding(b),
+  onRename: (b, at, back) => renameBuilding(b, at, back),
   onBlock: () => showBlock(),
   // Auto stepped a tier (up at most once a session, then only down): say so once per step, and keep Settings in sync
   onQuality: (q) => {
@@ -584,7 +586,7 @@ function moveIn(moves) {
     tr.b = m.building;
     if (tr.attaching) clearFloor(tr.b); else rebuild(tr); // a load in flight rebuilds when it lands
     if (viewed(tr)) focusBuilding(tr.b);
-    else ticker(`Building ${tr.b + 1} is free: “${clip(titleOf(tr), 40)}” moved in`, '#e2bd6a');
+    else ticker(`${factoryName(tr.b)} is free: “${clip(titleOf(tr), 40)}” moved in`, '#e2bd6a');
   }
   syncBuildings();
   markDirty();
@@ -1392,20 +1394,25 @@ function renderBuildings() {
   const vb = viewedBuilding();
   const now = performance.now();
   let html = '';
+  const held = document.activeElement?.closest?.('#bldgBar button'); // a rebuilt bar gives the keyboard focus back
   for (let b = 0; b < BUILDINGS; b++) {
+    const name = factoryName(b);
     const info = buildingInfo(b), free = info.status === 'free';
     const seen = chipSeen[b] || (chipSeen[b] = { status: info.status, rip: 0 });
     if (seen.status !== info.status) { if (!S.instant && !reduceMotion()) seen.rip = now + 900; seen.status = info.status; }
     const rip = seen.rip > now ? ' rip' : '';
     const w = info.wait, done = !!w && w.kind !== 'busy';
-    const tip = free ? `Building ${b + 1} is free. Click to start a new shift here.` : `Building ${b + 1}: ${info.title}${info.replay ? ' (replay)' : ''}${w ? `. ${w.title}. ${w.closes}.` : ''}`;
+    const tip = free ? `${name} is free. Click to start a new shift here.` : `${name}: ${info.title}${info.replay ? ' (replay)' : ''}${w ? `. ${w.title}. ${w.closes}.` : ''}`;
     // a finished shift says so where a busy one shows its crew; people still on their way out keep the number
     const n = free ? 0 : onFloor(b), count = `<em title="On the floor">${n}</em>`;
-    html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}${done ? ' fin ' + w.kind : ''}${rip}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}">${done && w.kind === 'finished' ? CHECK_SVG : ''}</i><b>${b + 1}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : done ? `${n ? count : ''}<em class="fin-w">${esc(w.kind === 'error' ? 'Error' : w.word)}</em>` : count}</button>`;
+    html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}${done ? ' fin ' + w.kind : ''}${rip}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}">${done && w.kind === 'finished' ? CHECK_SVG : ''}</i><b>${esc(name)}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : done ? `${n ? count : ''}<em class="fin-w">${esc(w.kind === 'error' ? 'Error' : w.word)}</em>` : count}</button><button class="nm-pen" data-pen="${b}" title="${esc(`Rename ${name}`)}">${icon('pencil')}</button>`;
   }
   html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="Zoom out to the whole block (B)">Block</button>`;
   // a rebuilt chip restarts its CSS animation: put each breathing dot back on the shared 2.4 s clock
-  if (setHTML($('bldgBar'), html)) for (const i of $('bldgBar').querySelectorAll('.bc > i.running')) i.style.animationDelay = `-${(now % 2400) / 1000}s`;
+  if (setHTML($('bldgBar'), html)) {
+    for (const i of $('bldgBar').querySelectorAll('.bc > i.running')) i.style.animationDelay = `-${(now % 2400) / 1000}s`;
+    if (held) for (const k of ['b', 'pen', 'block']) if (held.dataset[k] != null) $('bldgBar').querySelector(`[data-${k}="${held.dataset[k]}"]`)?.focus();
+  }
   // A viewed shift without a building: say why the floor is not showing it.
   const tr = viewedTrack();
   let note = '';
@@ -1414,13 +1421,32 @@ function renderBuildings() {
   const box = $('floorNote');
   if (setHTML(box, note)) box.classList.toggle('hidden', !note);
 }
+let tabClick = { b: null, at: -1e9 };
 $('bldgBar').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.pen != null) { renameBuilding(+b.dataset.pen, null, e.detail ? null : () => $('bldgBar').querySelector(`[data-pen="${b.dataset.pen}"]`)); return; }
   if (b.dataset.block != null) { if (S.block) focusBuilding(S.focus); else showBlock(); }
   else openBuilding(+b.dataset.b);
+  // a double click names the building. Counted here: the first click rebuilds the tab, so "dblclick" is not a sure thing
+  const again = e.detail > 0 && tabClick.b === b.dataset.b && e.timeStamp - tabClick.at < 450;
+  tabClick = { b: b.dataset.b, at: again || !e.detail ? -1e9 : e.timeStamp };
+  if (again && b.dataset.b != null) { renameBuilding(+b.dataset.b); return; }
   if (e.detail > 0) b.blur(); // the chips are rebuilt anyway; a mouse click leaves no focus ring
 });
+// Name a building: the editor (names.js) opens over its tab, or over the label or plate whose pencil was pressed.
+function renameBuilding(b, at, back) {
+  openRename(b, {
+    at: at || (() => $('bldgBar').querySelector(`[data-b="${b}"]`)?.getBoundingClientRect()), back,
+    save: (name) => api(`/api/factories/${b}`, { method: 'PUT', body: JSON.stringify({ name }) }).then((r) => applyNames(r.factories))
+      .catch((e) => ticker(`Could not save the name: ${/not found/i.test(e.message) ? 'restart Claude Factory first, it was updated' : e.message}`, '#ff8a80')),
+  });
+}
+function applyNames(factories) {
+  if (!setFactories(factories)) return;
+  views.call('setNames');
+  renderBuildings(); renderLiveTabs(); renderStatus();
+}
 // Crews walk in and out between events, so the chip counts get their own slow tick.
 setInterval(() => { if (!document.hidden) { renderBuildings(); renderLiveTabs(); } }, 500);
 
@@ -1640,9 +1666,9 @@ function renderStatus() {
   else if (realOpen) $('liveHint').innerHTML = `Messages go straight to the running foreman${m.status === 'running' ? ' (it reads them when the current turn ends)' : ''}. For a separate shift alongside it, click a <b>free building</b> or press <b>New shift</b>.`;
   else if (target != null) {
     const others = [...tracks.values()].filter((t) => !t.ended && !t.replay).length;
-    $('liveHint').innerHTML = `<b>Building ${target + 1} is free.</b> Your order starts a new shift here${others ? `, alongside the ${others === 1 ? 'one' : others} already running` : ''}.`;
-    if (cls === 'idle') pill.querySelector('b').textContent = `Building ${target + 1} is free`;
-    if (!S.armedDemo) $('btnSend').textContent = `Start shift in building ${target + 1}`;
+    $('liveHint').innerHTML = `<b>${esc(factoryName(target))} is free.</b> Your order starts a new shift here${others ? `, alongside the ${others === 1 ? 'one' : others} already running` : ''}.`;
+    if (cls === 'idle') pill.querySelector('b').textContent = `${factoryName(target)} is free`;
+    if (!S.armedDemo) $('btnSend').textContent = `Start shift in ${factoryName(target)}`;
   }
   // A real shift that is over can be carried on, also one opened from the Shift log (after a restart that is the only way back)
   const canResume = m && (S.mode === 'replay' || S.ended) && canContinue(m);
@@ -1748,7 +1774,7 @@ function renderLiveTabs() {
     const on = id === S.viewing && S.mode === 'live';
     const tr = tracks.get(id), b = tr ? tr.b : -1; // no track yet: the page just loaded and has not seated it
     const wait = waitOf(tr), done = !!wait && wait.kind !== 'busy';
-    return `<button class="lt ${on ? 'on' : ''}${done ? ' fin' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · building ' + (b + 1) : tr ? ' · waiting for a building' : ''}${wait ? `. ${esc(wait.title)}. ${esc(wait.closes)}.` : ''}"><i class="${done ? 'waiting' : 'running'}">${done && wait.kind === 'finished' ? CHECK_SVG : ''}</i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${done ? esc(wait.word) : b >= 0 ? b + 1 : tr ? 'no building yet' : ''}</em></button>`;
+    return `<button class="lt ${on ? 'on' : ''}${done ? ' fin' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · ' + esc(factoryName(b)) : tr ? ' · waiting for a building' : ''}${wait ? `. ${esc(wait.title)}. ${esc(wait.closes)}.` : ''}"><i class="${done ? 'waiting' : 'running'}">${done && wait.kind === 'finished' ? CHECK_SVG : ''}</i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${done ? esc(wait.word) : b >= 0 ? esc(clip(factoryName(b), 14)) : tr ? 'no building yet' : ''}</em></button>`;
   }).join(''));
 }
 $('liveTabs').addEventListener('click', (e) => {
@@ -1994,6 +2020,7 @@ function connect() {
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
     if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); refreshHall(); }
+    if (msg.type === 'factories' || (msg.type === 'hello' && msg.factories)) applyNames(msg.factories);
     if (msg.type === 'staff') { applyStaff(msg.staff); refreshHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
@@ -2010,7 +2037,7 @@ function onLiveEvent(ev) {
       || (S.mode === 'idle' && S.target != null && !mine) // the owner picked a free building and is writing an order
       || (!mine && $('prompt').value.trim() !== ''); // the owner is writing an order: it must not turn into a follow-up to this shift
     if (!busyElsewhere) viewShift(ev.job);
-    else ticker(`New shift started${tr.b >= 0 ? ' in building ' + (tr.b + 1) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
+    else ticker(`New shift started${tr.b >= 0 ? ' in ' + factoryName(tr.b) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
   if (ev.kind === 'job.end') S.live.delete(ev.job);
   if (!tr && S.live.has(ev.job)) tr = openTrack(ev.job); // a running shift this page had not heard of: load it
@@ -3184,7 +3211,7 @@ function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 
 
 // Handy for poking at the floor from the browser console.
 const shiftBusy = (id) => waitOf(tracks.get(id))?.kind === 'busy';
-window.factory = { S, tracks, block, openShift: (id) => startReplay(id, true), pickUpShift, shiftBusy, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
+window.factory = { S, tracks, block, openShift: (id) => startReplay(id, true), pickUpShift, rename: (b) => renameBuilding(b), shiftBusy, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
 
 // ---------- boot ----------
 // Sheet close buttons and the shift search get the sprite icons (kept if the page already has them).
@@ -3308,6 +3335,7 @@ function veilAfterFirstFrame() {
     S.jobs = nameShifts(s.jobs); S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
     applyStaff(s.staff);
+    applyNames(s.factories);
     paintCrewModel();
     renderProfiles();
     opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;

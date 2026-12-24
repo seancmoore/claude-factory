@@ -1512,3 +1512,17 @@ Replaces the box town. Older notes about `blocks`, `nearBlocks`, `nearRoofs`, `l
   while there are any, up to `BG_QUIET_MS` (45 min, `FACTORY_BG_QUIET_MS`) of silence. Before this a Foreman ran 25 minute sleeps to hold his shift
   open; `foremanPrompt()` now says there is no need.
 - Tests: `test/reports.test.js`, `test/idle-background.test.js`, `test/waiting.test.js`.
+
+## Names of the three buildings (2026-12-24)
+- The owner can name the BUILDINGS (not the Hiring hall's crew profiles, which the UI also calls factories). Default: "Factory N" in the UI,
+  "FACTORY N" on the billboard. '' means the default, and typing a building's own default stores ''.
+- `server/names.js`: `config.factories` (config.json) = one OBJECT per building, `{ name }`. `cleanName()` 24 characters, one line, no control or
+  invisible characters; markup is allowed, so every name must be escaped in HTML. `PUT /api/factories/<0|1|2> { name }` -> `{ factories }`,
+  broadcast `{ type: 'factories', factories }`; also in `/api/state` and the stream's `hello`.
+- Planned, not built: a "saved factory", a building set up for one job that runs again and again with the same crew. It joins the same record
+  (`{ name, profileId, cwd, order }`), no migration: `normalizeFactories()` keeps fields it does not know, `publicFactories()` lists what pages get.
+- `public/names.js`: `factoryName(i)` is the ONE way to show a building; `setFactories()` (via `applyNames()` in app.js, which calls `setNames()` on
+  both scenes), `signLayout()` (billboard: shrink, or two lines where that is clearly bigger), `openRename()` (the editor pill in `<body>`, because
+  tabs and labels are rebuilt while a shift runs). Styles: `public/names.css`. `window.factory.rename(i)` opens it (the palette uses that).
+- The billboard is redrawn into the same canvas and texture (`Shell.updateName()`). A renderer that keeps a still picture must redraw it on `setNames()`.
+- Tests: `test/names.test.js`.

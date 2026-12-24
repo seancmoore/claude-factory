@@ -7,6 +7,7 @@ import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
 import { buildAxo, buildCard, setCarry, studioEnvironment, AXO_LOOK } from './axo3d.js';
 import { createAnim, animateWorker, animateForeman, animateFrontDesk, callEnv, cardCarry, cardFlight, CARD_FLY, deskCard, dressCrew, OPEN_HEADING } from './axoanim.js';
+import { factoryName } from './names.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import * as TX from './textures.js';
 import * as DE from './decor.js';
@@ -2029,7 +2030,11 @@ export class Scene3D {
       const el = document.createElement('div');
       el.className = 'f3-label shell';
       el.style.display = 'none';
-      el.innerHTML = `<i></i><b>Building ${i + 1}</b><span></span><em class="f3-badge hidden"></em>`;
+      el.innerHTML = `<i></i><b></b><span></span><em class="f3-badge hidden"></em><button type="button" class="nm-pen">${ICON('pencil')}</button>`;
+      el.querySelector('b').textContent = factoryName(i);
+      const pen = el.querySelector('.nm-pen');
+      pen.title = `Rename ${factoryName(i)}`;
+      pen.onclick = (e) => this.opts.onRename && this.opts.onRename(i, () => el.getBoundingClientRect(), e.detail ? null : () => pen);
       ov.appendChild(el);
       return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), key: '', on: false, open: false };
     });
@@ -2631,6 +2636,15 @@ export class Scene3D {
     this.hover = null; this.hoverRoom = null;
     if (snap) this.lift.fill(0);
     this.fit(snap);
+  }
+  // The buildings' names changed (names.js): the billboards and the chips over the closed buildings.
+  setNames() {
+    this.shells.forEach((s) => s.updateName());
+    this.shellEls.forEach(({ el }, i) => {
+      el.querySelector('b').textContent = factoryName(i);
+      el.querySelector('.nm-pen').title = `Rename ${factoryName(i)}`;
+      el.mk = (el.mk | 0) + 1; // measure it again
+    });
   }
   setBuildingInfo(i, { status, title } = {}) {
     const info = this.info[i];

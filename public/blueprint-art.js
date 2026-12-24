@@ -763,7 +763,7 @@ export function drawTitleBlock(g, T, px, x, y, o) {
   g.textBaseline = 'alphabetic'; g.textAlign = 'left';
   // wordmark and what this sheet is
   g.font = '600 42px ' + SERIF; g.fillStyle = ink(T, 0.96); g.fillText('Claude Factory', x + 24, y + 64);
-  g.font = '600 18px ' + FONT; g.fillStyle = ink(T, 0.85); g.fillText(o.title || '', x + 24, y + 102);
+  g.font = '600 18px ' + FONT; g.fillStyle = ink(T, 0.85); g.fillText(o.title || '', x + 24, y + 102, 300); // the longest building name is squeezed into its column
   g.font = '500 15px ' + FONT; g.fillStyle = ink(T, 0.58); g.fillText(o.subtitle || '', x + 24, y + 128);
   g.fillText(o.note || '', x + 24, y + 150);
   // scale bar
