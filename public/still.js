@@ -96,8 +96,10 @@ export class Watch {
   // last scan; moved: those that would leave a ghost (they moved, came, went, or turned out to be live). settled: the
   // scene is not easing from one state into another, so a change on every frame does mean "alive".
   // A thing that changed is drawn on top as well as sampled until a picture taken after it is up (`landed`).
-  scan(scene, floor, now, settled = true) {
-    this.changed = this.moved = this.still = this.came = this.left = 0; this.frame++; this.now = now; this.settled = settled;
+  // kept: there is a picture already. What turns up then (a parcel in a pipe, a carried book) starts as live and only
+  // joins the picture once it has kept still, so things that come and go never disturb it.
+  scan(scene, floor, now, settled = true, kept = false) {
+    this.changed = this.moved = this.still = this.came = this.left = 0; this.frame++; this.now = now; this.settled = settled; this.kept = kept;
     this.walk(scene, !!scene.userData.live, false, floor);
     // still things of the last scan that were not met again: hidden, removed, or under a hidden parent
     const gone = this.was + this.came - this.left - this.still;
@@ -138,7 +140,7 @@ export class Watch {
       + (em ? em.offset.x * 31.1 + em.offset.y * 37.3 + em.version : 0) + (mp ? mp.offset.x * 41.9 + mp.offset.y * 43.7 + mp.version * 3 + mp.id : 0) + m.version * 101;
     if (s.sig === null) s.sig = sig;
     else if (Math.abs(sig - s.sig) > 3e-3) { s.sig = sig; this.hit(s); }
-    else this.rest(s);
+    else { const l = s.live; this.rest(s); if (l && !s.live && this.kept) this.changed--; } // its meshes join one by one (look)
     return s;
   }
   hit(s) {
@@ -164,7 +166,8 @@ export class Watch {
     let d = s.v !== v;
     if (!d) for (let i = 0; i < 16; i++) if (Math.abs(s.e[i] - e[i]) > 1e-4) { d = true; break; }
     if (d) { s.v = v; s.e.set(e); }
-    if (d && !fresh) { if (!s.live) this.moved++; this.hit(s); } // hidden or not: what moves on every frame is live
+    if (d && !fresh && !(back && this.kept)) { if (!s.live) this.moved++; this.hit(s); } // hidden or not: what moves on every frame is live
+    else if ((fresh || back) && this.kept) { s.live = true; s.last = this.now; }
     else if (fresh || back) { this.changed++; this.moved++; s.pend = this.frame; s.last = this.now; }
     else this.rest(s);
     return s.live;
@@ -331,7 +334,7 @@ export class Still {
     const was = this.now, now = (this.now = performance.now() / 1000), c = this.camera;
     if (was) dt = Math.min(0.25, now - was); // the clock's own time: the caller's is capped, and a fade must not drag on a slow machine
     if (!this.on) { if (this.phase !== 'off' || this.n) this.free(); return; }
-    this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 4);
+    this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 4, this.phase !== 'off');
     c.updateMatrixWorld();
     this.leaveK = Math.max(0, this.leaveK - dt / STILL.leave);
     let moved = false;

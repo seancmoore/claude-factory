@@ -1522,7 +1522,8 @@ then on a frame is that picture (one quad that also writes depth) plus what move
 
 - Who moves is found out by `Watch` (every frame it compares matrices, geometry and material values with the last one).
   Three changes within 4 s make a thing live; after 5 s of rest it goes back into the picture (15, 45 s and so on the next
-  times). A change made only inside a shader is invisible to it: put `userData.live = true` on the mesh, a parent or the
+  times). What turns up while a picture is shown (a parcel in
+  a pipe, a carried book) starts as live, so coming and going costs no new picture. A change made only inside a shader is invisible to it: put `userData.live = true` on the mesh, a parent or the
   material. `setupStill()` (scene3d.js) does that for the swinging lamp shades. `material.userData.over = true` (the wall
   caps' glow) keeps a thing in the picture and draws it on top too. Never let a big still mesh become live for a detail: things a
   few mm in front of it are in the picture, whose depth is pushed back a little, and vanish behind it (the wall clocks' hands did

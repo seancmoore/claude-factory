@@ -180,3 +180,13 @@ test('userData.over: in the picture and on top of it', async () => {
   a.material.userData.over = true; frame(); land(); frame();
   assert.ok((a.layers.mask & STILL) && (a.layers.mask & LIVE));
 });
+
+test('what comes and goes while a picture is up never disturbs it; what stays joins it later', async () => {
+  const { scene, mesh, w } = await setup(); mesh();
+  let t = 0; const scan = (dt = 0.016) => { scene.updateMatrixWorld(true); return w.scan(scene, null, (t += dt), true, true); };
+  w.scan(scene, null, t); scan();
+  const a = mesh(); assert.strictEqual(scan(), 0); assert.ok(a.layers.mask & LIVE); assert.ok(!(a.layers.mask & STILL));
+  a.position.x = 1; assert.strictEqual(scan(), 0);
+  a.visible = false; assert.strictEqual(scan(), 0); a.visible = true; assert.strictEqual(scan(), 0); assert.ok(!(a.layers.mask & STILL));
+  assert.ok(scan(6) > 0); assert.strictEqual(w.moved, 0); assert.ok(a.layers.mask & STILL);
+});
