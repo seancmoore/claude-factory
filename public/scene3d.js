@@ -776,7 +776,7 @@ export class Scene3D {
     this.B((W + 70) * S, 0.06, (H + 70) * S, this.tm('base'), W / 2, H / 2, -0.02, { r: 0.45, cast: false });
     this.buildPerimeter();
 
-    // the corridors' laid tiles, inlaid lines and door sills are setdress.js, their runners decor.js (visual round 12);
+    // the corridors' laid tiles, inlaid lines, door sills and runners are setdress.js (visual round 12);
     // the slab only shows as the dark joints between the tiles
     bakedLight();
     // entrance mat outside the lobby door
@@ -2290,9 +2290,7 @@ export class Scene3D {
     // floors: a warm neutral with the room's identity colour at 20 to 30 percent; photo wood keeps a wood hue
     if (!this.capGlowIdx && this.roomLamps) { this.capGlowIdx = {}; this.roomLamps.forEach((l, i) => { this.capGlowIdx[l.key] = i; }); }
     for (const [k, m] of Object.entries(this.roomMats)) {
-      const base = m.userData.kind === 'wood' ? mix(T.wood, T.floorBase, 0.55) : T.floorBase;
       const c = m.userData.floorKind && this.capGlowIdx ? this.floorU.uFloorTint.value[this.capGlowIdx[k]] : m.color;
-      void base;
       c.set(LOOK[k].floor[night ? 0 : 1]).multiplyScalar(m.userData.kind === 'wood' ? 1.15 : 1.12);
     }
     for (const m of Object.values(this.themed)) if (m.userData.boost) m.color.multiplyScalar(m.userData.boost);
