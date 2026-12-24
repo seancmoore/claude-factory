@@ -54,7 +54,7 @@ export const PAL = {
     // street lamp light (pool, core)
     bandRoof: '#7a4f4c', bandTrim: '#cfc4b2', bandPost: '#d8cfbf', sand: '#6d6458', playA: '#8a5f68', playB: '#5d7590', playC: '#6f8a72',
     yard: '#4a5e48', awnA: '#7a4f55', awnB: '#4f6466', awnC: '#5c5470', farLeaf: '#41685c',
-    chim: '#6a4c4c', festA: '#ffe2bc', festB: '#ffc6b4', festC: '#d4e2ff', farPool: [255, 196, 132], farCore: [255, 232, 196],
+    chim: '#6a4c4c', festA: '#ffe2bc', festB: '#ffc6b4', festC: '#d4e2ff', fairA: '#ff9a7c', fairB: '#8fc0ff', farPool: [255, 196, 132], farCore: [255, 232, 196],
     // polish round 2 (WS3): the near-bank residential streets (hedges, front lawns, painted pavements)
     hedge: '#486e55', hedgeTop: '#5a8266', lawnF: '#4d6b4b', nearRoad: '#65585b', nearWalk: '#8d807e', nearCurb: '#a0928c',
     homeTints: ['#afa4b4', '#bba6a6', '#a5a9b8', '#bdb09f', '#a8b1b2', '#b5a5b4'],
@@ -77,7 +77,7 @@ export const PAL = {
     ferry: '#f6f1e6', ferryDeck: '#d9a07e',
     bandRoof: '#c48a78', bandTrim: '#f4ede0', bandPost: '#f8f2e6', sand: '#e6d6b8', playA: '#d59aa2', playB: '#93acc8', playC: '#a3bf98',
     yard: '#b9cba0', awnA: '#c98a8c', awnB: '#88a6a3', awnC: '#a59bb8', farLeaf: '#84af79',
-    chim: '#b47c6c', festA: '#fff4e2', festB: '#f6d6cc', festC: '#dfe8f6', farPool: [0, 0, 0], farCore: [0, 0, 0],
+    chim: '#b47c6c', festA: '#fff4e2', festB: '#f6d6cc', festC: '#dfe8f6', fairA: '#e88a70', fairB: '#86aede', farPool: [0, 0, 0], farCore: [0, 0, 0],
     hedge: '#6f9a64', hedgeTop: '#86ad74', lawnF: '#a8c890', nearRoad: '#c2c3c9', nearWalk: '#ebe5da', nearCurb: '#f5f0e7',
     homeTints: ['#e6d3c2', '#d6dccb', '#cdd6e0', '#ead9bd', '#dccdd6', '#d0dcd6'],
   },
@@ -130,7 +130,7 @@ const CYL = new THREE.CylinderGeometry(1, 1, 1, 14), BALL = new THREE.SphereGeom
 const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), CYL10 = new THREE.CylinderGeometry(1, 1, 1, 10), CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8), TAPER = new THREE.CylinderGeometry(0.62, 1, 1, 8, 1, true);
 // round 9 (triangle budget): small street parts use the cheap shapes; BOX is a plain box for parts too small to show
 // a rounded edge from any camera (bench slats and legs, shelter posts)
-const BOX = new THREE.BoxGeometry(1, 1, 1), CYL6C = new THREE.CylinderGeometry(1, 1, 1, 6), BUD = new THREE.SphereGeometry(1, 5, 3);
+const BOX = new THREE.BoxGeometry(1, 1, 1), CYL6C = new THREE.CylinderGeometry(1, 1, 1, 6), BUD = new THREE.SphereGeometry(1, 5, 3), OCT6 = new THREE.OctahedronGeometry(1, 0);
 const DOME6 = new THREE.SphereGeometry(1, 6, 2, 0, TAU, 0, Math.PI / 2), TIRE = new THREE.TorusGeometry(0.05, 0.022, 4, 8);
 const TAPER6 = new THREE.CylinderGeometry(0.62, 1, 1, 6, 1, true), CONE6 = new THREE.ConeGeometry(1, 1, 6, 1, true);
 const DOME = new THREE.SphereGeometry(1, 12, 6, 0, TAU, 0, Math.PI / 2), DOME8 = new THREE.SphereGeometry(1, 8, 3, 0, TAU, 0, Math.PI / 2), BALL6 = new THREE.SphereGeometry(1, 8, 6), BALL4 = new THREE.SphereGeometry(1, 6, 4);
@@ -449,8 +449,9 @@ void main() {
   if ( uNight > 0.0 ) {
     vec2 md = normalize( uMoonP - cameraPosition.xz ), pw = w - cameraPosition.xz;
     float off = abs( pw.x * md.y - pw.y * md.x + rp.x * 0.5 ), wide = 0.6 + 0.8 * ( 1.0 - fv );
-    float col1 = exp( - off * off / ( wide * wide ) ), sp = smoothstep( 0.12, 0.3, b.x + c.y * 0.9 + a.y * 0.5 );
-    col += vec3( 0.95, 0.84, 0.8 ) * col1 * ( 0.07 + 1.7 * sp ) * uNight;
+    float col1 = exp( - off * off / ( wide * wide ) ), gl = texture2D( tN, w * vec2( 0.045, 0.21 ) + t * vec2( 0.004, -0.011 ) + b.xy * 0.03, -2.0 ).y - 0.5; // long flat strokes, sharp however far away
+    float sp = smoothstep( 0.02, 0.16, gl + b.x * 0.4 );
+    col += vec3( 1.0, 0.88, 0.8 ) * col1 * ( 0.1 + 1.15 * sp ) * uNight;
   }
   // glints: the key light caught on the small ripples
   float g = max( dot( normalize( vec3( ( rp.x + c.y ) * 1.4, 1.0, ( rp.y + c.x ) * 1.4 ) ), normalize( V + uKeyDir ) ), 0.0 );
@@ -708,9 +709,9 @@ export class City {
   buildStreetMesh() {
     const old = this.streetMesh;
     if (old) { this.painted.splice(this.painted.indexOf(old.geometry), 1); this.group.remove(old); old.geometry.dispose(); }
-    const cut = this.river.far + 0.6, near = [], far = [];
+    const cut = this.river.far + 0.6, garden = this.nearTown.park.z0, near = [], far = []; // (no floor view reaches the garden south of the lane)
     // (polish round 7: and the quay's rails, bulbs and benches further along than any floor view reaches)
-    for (const p of this.street) (p[1].elements[14] < cut || Math.abs(p[1].elements[12]) > LOD_X ? far : near).push(p);
+    for (const p of this.street) (p[1].elements[14] < cut || p[1].elements[14] > garden || Math.abs(p[1].elements[12]) > LOD_X ? far : near).push(p);
     this.streetMesh = this.vc(near.concat(far));
     this.streetMesh.receiveShadow = true;
     this.streetMesh.userData.nearVerts = near.reduce((n, [g]) => n + (g.index ? g.index.count : g.attributes.position.count), 0);
@@ -963,6 +964,13 @@ export class City {
         for (let x = cx - 34; x < cx + 34; x += 1.3 + rnd() * 1.5) { const w2 = rnd() < 0.5, z = (w2 ? P.walk2(x) : P.walk(x)) + (rnd() < 0.5 ? -0.44 : 0.44); if (!ell(x, z, 0.35)) P.beds.push([x, z, 0.26 + rnd() * 0.24, (rnd() * 3) | 0]); }
         for (let x = cx - 58, k = 0; x < cx + 58; x += 4.8, k++) { N.pools.push([x, P.walk2(x) + (k % 2 ? 0.3 : -0.3), 1.5]); N.pools.push([x + 2, P.walk(x + 2) + (k % 2 ? 0.3 : -0.3), 1.5]); }
         this.festoon(Array.from({ length: 8 }, (_, k) => { const x = 2.4 + k * 2.2; return [x, P.walk(x) + (k % 2 ? 1 : -1) * 0.8]; }));
+        for (const [x, dz, r] of [[6.2, 3.7, 0.3], [11.4, 4.2, -0.25], [15.2, 3.4, 0.5]]) {
+          const z = P.z0 + dz, c = Math.cos(r), q = Math.sin(r), at = (u, v) => [x + u * c + v * q, z - u * q + v * c];
+          for (let k = 0; k < 4; k++) { const [a, b] = at(-0.33 + k * 0.22, 0); this.street.push([BOX, TM(a, 0.045, b, 0.22, 0.02, 0.66, r), k % 2 ? 'flowerC' : 'playA']); }
+          for (const [u, v, h] of [[-0.3, -0.24, 'playB'], [0.28, -0.2, 'playC'], [0.02, 0.28, 'flowerA']]) { const [a, b] = at(u, v); this.street.push([CYL6C, TM(a, 0.12, b, 0.06, 0.13, 0.06), h], [BALL6, TM(a, 0.23, b, 0.05, 0.055, 0.05), 'flowerC']); }
+          const [a, b] = at(0.05, 0); this.street.push([rbox(0.17, 0.1, 0.12, 0.02, 1), TM(a, 0.1, b, 1, 1, 1, r), 'boatWood']);
+        }
+        for (const [x, dz, r] of [[-4.6, 3.35, 0.3], [-2.4, 3.8, -0.5]]) this.street.push([slab(0.72, 0.3, 0.12, 0.13, 0.03, 3, 1), TM(x, 0.07, P.z0 + dz, 1, 1, 1, r), 'boatWood'], [BOX, TM(x, 0.2, P.z0 + dz, 0.07, 0.02, 0.26, r), 'tugCab'], [CYL6C, TM(x + 0.12, 0.27, P.z0 + dz, 0.05, 0.14, 0.05), x < -3 ? 'playA' : 'playB'], [BALL6, TM(x + 0.12, 0.39, P.z0 + dz, 0.045, 0.05, 0.045), 'flowerC']);
         this.marketStreet();
         return;
       }
@@ -1082,11 +1090,11 @@ export class City {
     for (const q of stand) { q[1].premultiply(frame); this.street.push(q); }
     const wheel = [], at = (k, m, r, z) => [Math.cos((k / m) * TAU) * r, Math.sin((k / m) * TAU) * r, z];
     for (const z of [-0.22, 0.22]) {
-      for (let k = 0; k < 24; k++) { bar(wheel, at(k, 24, R, z), at(k + 1, 24, R, z), 0.06, 'craneB'); if (k % 2) bar(wheel, at(k, 24, R * 0.62, z), at(k + 2, 24, R * 0.62, z), 0.035, 'craneB'); }
+      for (let k = 0; k < 24; k++) { bar(wheel, at(k, 24, R, z), at(k + 1, 24, R, z), 0.075, 'craneA'); if (k % 2) bar(wheel, at(k, 24, R * 0.62, z), at(k + 2, 24, R * 0.62, z), 0.045, 'craneA'); }
       for (let k = 0; k < n; k++) bar(wheel, [0, 0, z], at(k, n, R, z), 0.04, 'craneB');
     }
-    for (let k = 0; k < 48; k++) { const p = at(k, 48, R + 0.02, 0.27); wheel.push([OCT, TM(p[0], p[1], p[2], 0.075, 0.075, 0.075), ['festA', 'festB', 'festA', 'festC'][(k >> 1) % 4], 2.1]); }
-    for (let k = 0; k < n; k++) for (const r of [0.28, 0.46, 0.8]) { const p = at(k, n, R * r, 0.27); wheel.push([OCT, TM(p[0], p[1], p[2], 0.055, 0.055, 0.055), k % 2 ? 'festB' : 'festA', 1.8]); }
+    for (let k = 0; k < 48; k++) { const p = at(k, 48, R + 0.02, 0.27); wheel.push([OCT, TM(p[0], p[1], p[2], 0.075, 0.075, 0.075), ['festA', 'fairA', 'festA', 'fairB'][(k >> 2) % 4], 1.9]); }
+    for (let k = 0; k < n; k++) for (const r of [0.28, 0.46, 0.8]) { const p = at(k, n, R * r, 0.27); wheel.push([OCT, TM(p[0], p[1], p[2], 0.055, 0.055, 0.055), k % 2 ? 'fairA' : 'festA', 1.7]); }
     wheel.push([BALL6, TM(0, 0, 0.36, 0.2, 0.2, 0.08), 'festA', 1.6]);
     const rotor = this.vc(wheel);
     rotor.position.y = y;
@@ -1163,7 +1171,11 @@ export class City {
         for (const [f, h] of [[PK.walk, 0.26], [PK.walk2, 0.24]]) { ribbon(p, f, N.x0, N.x1, h + 0.05, 0.044, 'kerb'); ribbon(p, f, N.x0, N.x1, h, 0.058, 'path'); }
         for (const [k, x] of N.cross.entries()) { const g = (z) => x + 0.25 * Math.sin(z * 2 + k), z0 = za + 0.2, z1 = PK.walk(x), z2 = PK.walk2(x), z3 = zb - 0.2; for (const [a, b] of [[z0, z1], [k % 2 ? z1 : z2, k % 2 ? z2 : z3]]) for (let q = 0; q < 5; q++) { const u = a + ((b - a) * q) / 5, v = a + ((b - a) * (q + 1)) / 5; p.poly([[g(v) - 0.17, 0.056, v], [g(v) + 0.17, 0.056, v], [g(u) + 0.17, 0.056, u], [g(u) - 0.17, 0.056, u]], GROUND.path); } }
         for (const [x, z, a, b] of PK.ponds) { disc(p, x, z, a + 0.12, b + 0.12, 0.06, 'stone', 22); disc(p, x, z, a, b, 0.075, { layer: LAYER.render, tone: [0.26, 0.47, 0.56] }, 30); }
-        for (const [x, z, r] of PK.beds) disc(p, x, z, r + 0.06, r * 0.45 + 0.05, 0.06, 'soil', 10);
+        for (const [x, z, r, c] of PK.beds) {
+          disc(p, x, z, r + 0.06, r * 0.45 + 0.05, 0.06, 'soil', 10);
+          p.blob(x, 0.06, z, r * 0.95, 0.1, r * 0.42, { layer: LAYER.grass, tone: [0.2, 0.36, 0.12] }, 6);
+          if (Math.abs(x - C.x) < 24) for (let q = 0; q < 6; q++) { const a = q * 2.4, d = Math.sqrt((q + 0.5) / 6); this.street.push([OCT6, TM(x + Math.cos(a) * d * r * 0.85, 0.155 - d * 0.05, z + Math.sin(a) * d * r * 0.36, 0.042, 0.034, 0.042), ['flowerA', 'flowerB', 'flowerC'][(c + (q % 3 === 0)) % 3]]); }
+        }
         continue;
       }
       for (let i = 0; i < xs.length; i += 2) {
@@ -1283,16 +1295,19 @@ export class City {
     if (night) {
       e.globalCompositeOperation = 'lighter';
       const [pr, pg, pb] = PAL.night.farPool, pool = (x, z, rx, rz, a, ang = 0) => { e.save(); e.translate(x, z); e.rotate(ang); e.scale(1, rz / rx); const gr = e.createRadialGradient(0, 0, 0, 0, 0, rx); gr.addColorStop(0, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(0.35, `rgba(${pr},${pg},${pb},${a * 0.55})`); gr.addColorStop(1, `rgba(${pr},${pg},${pb},0)`); e.fillStyle = gr; e.fillRect(-rx, -rx, 2 * rx, 2 * rx); e.restore(); };
-      for (const [x, z, , , noPool, k = 1, dir = 0] of this.lampAt) if (!noPool) pool(x, z, 1.7 * Math.sqrt(k), 1.25 * Math.sqrt(k), 0.72 * (k < 1 ? 0.85 : 1), dir ? Math.PI / 2 : 0);
       // round 12: every main street a ribbon of lamp light, so the plan of the town reads at night as light, not as navy
+      // (the brighter of two wins where they meet: added up, a crossing was a white spot)
+      e.globalCompositeOperation = 'lighten';
       const glow = (x, z, w2, d2, a) => { const along = w2 > d2, h = along ? d2 : w2, gr = along ? e.createLinearGradient(0, z - h, 0, z + h) : e.createLinearGradient(x - h, 0, x + h, 0); gr.addColorStop(0, `rgba(${pr},${pg},${pb},0)`); gr.addColorStop(0.3, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(0.7, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(1, `rgba(${pr},${pg},${pb},0)`); e.fillStyle = gr; e.fillRect(x - w2, z - d2, 2 * w2, 2 * d2); };
       const RM = [(R.x0 + R.x1) / 2, (R.z0 + R.z1) / 2, (R.x1 - R.x0) / 2 + 1, (R.z1 - R.z0) / 2 + 1];
-      for (const z of [R.z0, R.z1]) glow(RM[0], z, RM[2], 1.7, 0.36);
-      for (const x of [R.x0, R.x1]) glow(x, RM[1], 1.7, RM[3], 0.36);
-      for (const s of this.streets) glow(s.x, RM[1], 2.3, RM[3], 0.4);
+      for (const z of [R.z0, R.z1]) glow(RM[0], z, RM[2], 1.7, 0.3);
+      for (const x of [R.x0, R.x1]) glow(x, RM[1], 1.7, RM[3], 0.3);
+      for (const s of this.streets) glow(s.x, RM[1], 2.3, RM[3], 0.34);
       for (const r of this.roads) glow((r.xa + r.xb) / 2, r.z, (r.xb - r.xa) / 2 + 0.6, 1.3, 0.34);
-      for (const s of N.streets) { if (s.z > this.clear.z1 - 0.5) glow(C.x, s.z, 60, s.main ? 1.6 : 1.3, s.main ? 0.36 : 0.26); else for (const [a, b] of [[C.x - 60, this.clear.x0], [this.clear.x1, C.x + 60]]) glow((a + b) / 2, s.z, (b - a) / 2, 1.3, 0.26); }
-      glow(C.x, (F.zq + F.zr) / 2, 60, 1.3, 0.3); glow(C.x, this.river.near + 0.5, 60, 0.9, 0.3);
+      for (const s of N.streets) { if (s.z > this.clear.z1 - 0.5) glow(C.x, s.z, 60, s.main ? 1.6 : 1.3, s.main ? 0.31 : 0.25); else for (const [a, b] of [[C.x - 60, this.clear.x0], [this.clear.x1, C.x + 60]]) glow((a + b) / 2, s.z, (b - a) / 2, 1.3, 0.26); }
+      glow(C.x, (F.zq + F.zr) / 2, 60, 1.3, 0.3); glow(C.x, this.river.near + 0.5, 60, 0.9, 0.27);
+      e.globalCompositeOperation = 'lighter';
+      for (const [x, z, , , noPool, k = 1, dir = 0] of this.lampAt) if (!noPool) pool(x, z, 1.7 * Math.sqrt(k), 1.25 * Math.sqrt(k), 0.72 * (k < 1 ? 0.85 : 1), dir ? Math.PI / 2 : 0);
       // light falling out of the factories' windows on their pavements, a pool to every other window
       for (const l of this.lots) { for (let x = l.x0 + 1.2; x < l.x1 - 0.8; x += 2.4) { pool(x, l.z1 + 0.55, 1.15, 0.7, 0.5); pool(x, l.z0 - 0.45, 1.1, 0.6, 0.36); } for (let z = l.z0 + 1.4; z < l.z1 - 1; z += 2.4) { pool(l.x0 - 0.5, z, 0.7, 1.1, 0.36); pool(l.x1 + 0.5, z, 0.7, 1.1, 0.36); } }
       for (const [x, z, k, along = 0] of N.pools) pool(x, z, 1.25 * k, 0.9 * k, 0.6, along ? Math.PI / 2 : 0);
@@ -1773,6 +1788,7 @@ export class City {
     const lift = (m, base, L) => m && m.color.set(base).multiply(tmpC.setRGB(1 + L[0] * k, 1 + L[1] * k, 1 + L[2] * k));
     // at night the floor view's paving steps well back behind the lit rooms; the block view's a little
     this.groundMat.color.setRGB(...(this.night ? [0.6 - 0.1 * k, 0.6 - 0.16 * k, 0.6 - 0.23 * k] : [1, 1, 1]));
+    this.gndU.uGndGlowI.value = this.night ? 1 - 0.4 * k : 0; // and their lamp light with them
     lift(this.vcMat, '#ffffff', KERB_LIFT);
   }
 

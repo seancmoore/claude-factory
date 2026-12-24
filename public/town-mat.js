@@ -194,7 +194,7 @@ ${ground ? `${WET_GLSL}` : ''}`)
   vec4 tD = vec4( 0.5, 0.5, 0.15, 1.0 );
   if ( uRelief > 0.0 || vWin > 0.0 ) tD = texture( uTDat, vec3( vTUv, vLay ) );
   if ( vLay < 13.5 ) tC.rgb = mix( vec3( 1.0 ), tC.rgb * TM[ int( vLay + 0.5 ) ], ${ground ? '0.5' : '0.78'} );
-  diffuseColor.rgb *= tC.rgb * mix( vTint, vec3( dot( vTint, vec3( 0.3, 0.55, 0.15 ) ) ), 0.42 * uNight ) * uAlb * vAo; // colours go quieter in the dark
+  diffuseColor.rgb *= tC.rgb * mix( vTint, vec3( dot( vTint, vec3( 0.3, 0.55, 0.15 ) ) ), 0.5 * uNight ) * uAlb * vAo; // colours go quieter in the dark
   float tGlass = vWin > 0.0 ? tD.b : 0.0, tGloss = vWin > 0.0 ? 0.1 : tD.b;
   vec3 tLit = vec3( 0.0 );
   if ( vWin > 0.0 ) {
