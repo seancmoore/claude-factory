@@ -380,6 +380,7 @@ export class Post {
     this.ao = true;
     this.aoLook = 1;
     this.scale = 1; // render scale (dynamic resolution): share of the canvas resolution the passes draw at
+    this.sharpNow = 0.3;
     this.sharpen = 0.3; // CAS strength at full resolution (see setSharp)
     this.css = [1, 1, 1];
   }
@@ -403,6 +404,7 @@ export class Post {
     const k = dpr * this.scale;
     const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
     this.sceneRT.setSize(W, H);
+    if (this.still) this.still.setSize(W, H);
     this.grade.uniforms.uSrcTexel.value.set(1 / W, 1 / H);
     this.setSharp();
     this.gtao.setSize(W, H);
@@ -418,7 +420,7 @@ export class Post {
   // 85 %, 0.66 at 72 %), so a dynamic-resolution step reads about as crisp as a full one. 0 turns it off.
   setSharp(base = this.sharpen) {
     this.sharpen = base;
-    this.grade.uniforms.uSharp.value = base > 0 ? Math.min(0.75, base + (1 - this.scale) * 1.3) : 0;
+    this.sharpNow = this.grade.uniforms.uSharp.value = base > 0 ? Math.min(0.75, base + (1 - this.scale) * 1.3) : 0;
   }
   // focus band in screen fractions from the bottom (lo, hi) and the ramp to full blur outside it
   setBand(lo, hi, ramp) { this.band.set(lo, hi, ramp); }
@@ -496,9 +498,15 @@ export class Post {
     u.toneMappingExposure.value = r.toneMappingExposure;
     r.setRenderTarget(this.sceneRT);
     r.clear();
-    r.render(this.scene, this.camera);
-    const ao = this.ao && this.aoLook > 0;
-    u.uAO.value = ao ? this.aoLook : 0;
+    // the kept picture (still.js): all there is behind the live things once it has faded in, laid over the normal
+    // frame while it does. It brings its own soft shadows and edges, so AO, FXAA and most of the sharpen step back
+    const st = this.still && this.still.showing ? this.still : null, k = st ? st.mix : 0;
+    if (k < 1) r.render(this.scene, this.camera);
+    if (st) st.show(this.sceneRT);
+    const ao = this.ao && this.aoLook > 0 && k < 1;
+    u.uAO.value = ao ? this.aoLook * (1 - k) : 0;
+    u.uFxaa.value = 1 - k;
+    u.uSharp.value = this.sharpNow * (1 - 0.35 * k);
     u.tDepth.value = this.sceneRT.depthTexture;
     u.uNearFar.value.set(this.camera.near, this.camera.far);
     u.tAO.value = ao ? this.gtao.renderAO(r) : this.white;
@@ -523,6 +531,7 @@ export class Post {
     this.quad.render(r);
   }
   dispose() {
+    if (this.still) this.still.dispose();
     this.sceneRT.dispose(); this.gtao.dispose(); this.bloom.dispose(); this.grade.dispose(); this.quad.dispose(); this.white.dispose(); this.black.dispose();
     this.tiltA.dispose(); this.tiltB.dispose(); this.tiltH.dispose(); this.tiltV.dispose(); this.tiltQuad.dispose();
   }

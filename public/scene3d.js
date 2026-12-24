@@ -13,6 +13,7 @@ import * as DE from './decor.js';
 import * as ST from './stations.js';
 import { loadInterior, InteriorMaterials } from './interior.js';
 import { Post } from './post.js';
+import { Still } from './still.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import * as FX from './fx.js';
 import { paintPortrait } from './portrait.js';
@@ -261,6 +262,8 @@ G.disc.rotateX(-Math.PI / 2);
 // (furniture, walls, floors, crew), masked to its room's rectangle so it never leaks into the aisles or the city.
 // Ten cheap unshadowed lights for the price of a loop, instead of ten real PointLights in every shader of the block.
 // uRLPos: world position + intensity; uRLRect: world centre x/z + half size x/z of the room.
+// still.js: this object (and all below it) moves by itself, so it is never part of the kept picture
+const live = (o) => { if (o) o.userData.live = true; return o; };
 const RL_N = 10;
 const RL = {
   uRLPos: { value: Array.from({ length: RL_N }, () => new THREE.Vector4()) },
@@ -538,6 +541,10 @@ export class Scene3D {
 
     this.last = performance.now();
     const loop = (now) => {
+      // a window nobody is in (the factory on the second screen while the work goes on elsewhere) draws 30 frames a
+      // second: the crew still moves well and the graphics chip rests half the time
+      this.paced = !document.hasFocus();
+      if (this.paced && now - this.last < 1000 / 30 - 5) { requestAnimationFrame(loop); return; }
       // never negative: after a long task the first frame's timestamp can lie before the moment `last` was taken
       const realDt = (now - this.last) / 1000;
       const rawDt = Math.max(0, Math.min(0.05, realDt));
@@ -1265,6 +1272,7 @@ export class Scene3D {
     parts.root.position.set(X(FRONT_DESK.x), 0.05, Z(FRONT_DESK.y));
     parts.root.rotation.y = Math.atan2(FRONT_DESK.face[0] - FRONT_DESK.x, FRONT_DESK.face[1] - FRONT_DESK.y);
     parts.ring.visible = false;
+    parts.root.userData.live = true;
     this.floor.add(parts.root);
     this.deskParts = parts;
     this.deskAnim = createAnim('frontdesk', parts);
@@ -1910,7 +1918,7 @@ export class Scene3D {
     for (const v of this.vis.values()) { this.floor.remove(v.parts.root); v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
     this.shown = i;
     this.clearEffects();
-    for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(this.ensureVis(i, w).parts.root);
+    for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(live(this.ensureVis(i, w).parts.root));
     for (const h of this.sim.handoffs) h.seen3d = true; // arcs already under way are not replayed
     this.placeFloor();
   }
@@ -1952,6 +1960,7 @@ export class Scene3D {
       hand.add(mug);
       parts.mug = mug;
     }
+    parts.root.userData.live = true;
     this.floor.add(parts.root);
     this.foremanParts = parts;
     this.foremanAnim = createAnim('foreman', parts);
@@ -2131,7 +2140,7 @@ export class Scene3D {
   simSpawn(i, w) {
     const ent = this.sims[i].workers.get(w.id);
     if (!ent || i !== this.shown || this.vises[i].has(w.id)) return;
-    this.floor.add(this.ensureVis(i, ent).parts.root);
+    this.floor.add(live(this.ensureVis(i, ent).parts.root));
   }
 
   // Bursts the sim asks for: paper confetti with a soft ring (sub-hire arrivals, reports, shipments), an error's
@@ -2314,7 +2323,26 @@ export class Scene3D {
     if (cfg.post && !this.post) {
       try { this.post = new Post(this.renderer, this.scene, this.camera); } catch (e) { console.warn('post stack unavailable', e); this.post = null; }
     } else if (!cfg.post && this.post) { this.post.dispose(); this.post = null; }
-    if (this.post) { this.post.setTier(cfg); this.post.setScale(this.renderScale); }
+    if (this.post) { this.post.setTier(cfg); this.post.setScale(this.renderScale); this.setupStill(); }
+  }
+  // The kept picture (still.js) belongs to the post stack; ?still=0 or factory.scene3d.stillOff turns it off.
+  setupStill() {
+    if (!this.post || this.post.still || !this.roomLamps) return;
+    try {
+      const st = new Still(this.renderer, this.scene, this.camera, { sun: this.sun, floor: this.floor, lamps: { pos: RL.uRLPos.value, rect: RL.uRLRect.value, color: RL.uRLColor.value, level: () => this.T.lampI } });
+      this.post.still = st;
+      this.post.setSize(...this.post.css);
+    } catch (e) { console.warn('kept picture unavailable', e); }
+  }
+  updateStill(rawDt) {
+    const st = this.post && this.post.still;
+    if (!st) return;
+    st.on = !this.stillOff;
+    const lids = this.lift.every((v) => v === 0 || v === 1), rest = lids && !this.cam.flight && !this.arrival && !this.dragging && !this.camMovingUser && !(this.shadowDirty > 0 && !st.n);
+    const fog = this.scene.fog, env = this.scene.environment;
+    if (st.n && this.shadowDirty > 0) { this.shadowDirty = 0; st.soften(); }
+    st.update(rawDt, rest, `${this.blockView}|${this.shown}|${this.focus}|${this.themeName}|${this.quality}|${this.renderScale}`, `${env && env.uuid}|${fog.near.toFixed(1)}|${fog.far.toFixed(1)}|${this.hoverBuilding}|${this.city.stillKey ? this.city.stillKey() : ''}`);
+    if (st.dirtyShadow && !st.showing && !st.n) { st.dirtyShadow = false; this.shadowDirty = Math.max(this.shadowDirty, 1); }
   }
   // Every drawn frame: dynamic resolution (High and Balanced), then Auto's tier steps. Frame times over 0.25 s are
   // stalls (a screenshot, a hidden tab, a shader compile), not a slow machine, and restart both windows.
@@ -2326,7 +2354,7 @@ export class Scene3D {
       const moving = this.camMovingUser ?? this.camMoving;
       // where a still camera rests: 100 %, except that Balanced draws the block view (the whole town, softened by the
       // tilt-shift anyway) at RENDER_SCALES[blockScale]
-      const rest = this.blockView ? TIERS[this.quality].blockScale || 0 : 0;
+      const rest = this.blockView && !(this.post.still && this.post.still.on) ? TIERS[this.quality].blockScale || 0 : 0;
       d.rest = moving ? 0 : (d.rest || 0) + dt;
       // polish round 1: a still camera is the frame people read, so it always draws at 100 % (back within
       // DYN.settle s of the camera coming to rest); only a moving camera trades sharpness for pace: 85 % after
@@ -2351,7 +2379,9 @@ export class Scene3D {
         }
       }
     }
-    if (!this.auto) return;
+    // Auto judges the normal path only: with a kept picture (still.js) a resting frame says nothing about the machine,
+    // its samples are extra work, and a paced window is slow on purpose
+    if (!this.auto || this.paced || (this.post && this.post.still && this.post.still.n > 0)) return;
     a.ema = a.ema ? a.ema + (dt - a.ema) * 0.08 : dt;
     if (a.hold > 0) { a.hold -= dt; return; }
     const fps = 1 / a.ema, k = TIER_ORDER.indexOf(this.quality);
@@ -3053,8 +3083,9 @@ export class Scene3D {
     // over the closing lid); the block's shadows are drawn once the camera lands
     if (this.shadowDirty > 0 && !(this.blockView && this.cam.flight)) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true; }
     this.updateTilt(rawDt);
-    if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
     this.renderer.info.reset();
+    this.updateStill(rawDt);
+    if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
     if (this.post) this.post.render(); else this.renderer.render(this.scene, this.camera);
     this.renderOverlay();
   }
@@ -3489,7 +3520,7 @@ export class Scene3D {
     let I = FI.get(key);
     if (!I) {
       I = new THREE.InstancedMesh(m.geometry, m.material, FACE_MAX);
-      I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0; I.visible = false;
+      live(I); I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0; I.visible = false;
       this.floor.add(I);
       FI.set(key, I);
     }

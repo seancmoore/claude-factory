@@ -1336,6 +1336,7 @@ export class City {
     this.ripple = rippleNormalTexture();
     this.waterU = { tN: { value: this.ripple }, tA: { value: reflectionTexture(31, 0.85) }, tB: { value: reflectionTexture(48, 0.6) }, uBank: { value: new THREE.Vector4(near - 0.22, far + 0.22, 0, 0) }, uDeep: { value: new THREE.Color() }, uShal: { value: new THREE.Color() }, uZen: { value: new THREE.Color() }, uTime: U.uTime, uSkyC: U.uSkyC, uKeyC: U.uKeyC, uKeyDir: U.uKeyDir, uNight: U.uNight, uHazeC: U.uHazeC, uHazeF: U.uHazeF, uFootD: U.uFootD, uFootW: U.uFootW, uFootC: U.uFootC };
     this.waterMat = new THREE.ShaderMaterial({ uniforms: this.waterU, vertexShader: 'varying vec3 vW; void main() { vW = ( modelMatrix * vec4( position, 1.0 ) ).xyz; gl_Position = projectionMatrix * viewMatrix * vec4( vW, 1.0 ); }', fragmentShader: WATER_FRAG });
+    this.waterMat.userData.live = true; // still.js: it moves inside its shader
     const water = new THREE.Mesh(new THREE.PlaneGeometry(wide, width).rotateX(-Math.PI / 2), this.waterMat);
     water.renderOrder = 2;
     water.position.set(0, 0.003, mid); // over the street ground (-0.014)
