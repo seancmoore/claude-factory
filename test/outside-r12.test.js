@@ -67,3 +67,34 @@ test('whatever moves by itself is flagged for the kept picture', async () => {
   assert.match(city, /for \(const m of \[this\.cabBodies, this\.cabLights, this\.boats, this\.ferry, this\.decals, this\.walkers\.mesh\]\) m\.userData\.live = true/);
   assert.match(city, /for \(const m of this\.carMeshes\) m\.userData\.live = true/);
 });
+
+test('the town by the block: a big wheel over the water that turns with upright cabins, a market in the park, both gone from the floor view', async () => {
+  stubDom();
+  const THREE = await mod('vendor/three.module.js'), { City } = await mod('city.js');
+  const lots = [[-11.5, 0], [11.5, -7.8], [11.5, 7.8]].map(([x, z]) => ({ x0: x - 9.35, x1: x + 9.35, z0: z - 5.65, z1: z + 5.65, roadZ: z }));
+  const parks = [-1, 1].map((s) => ({ x0: -20.85, x1: -2.15, z0: s < 0 ? -14.15 : 6.75, z1: s < 0 ? -6.75 : 14.15 })), scene = new THREE.Scene();
+  scene.fog = new THREE.Fog('#262046', 30, 80);
+  const c = new City(scene, { lots, truckReach: 10.85, streets: [{ x: 0 }], parks }, {});
+  c.setTheme('night');
+  const { rotor, cabins, n, R } = c.wheelParts, F = c.far.fair;
+  assert.ok(F.z < c.river.far && F.x > c.centre.x + 8, 'across the river, right of the middle');
+  // no house stands inside the wheel
+  for (const h of c.homes.list) if (h.kind !== 'stall') assert.ok(Math.hypot(h.x - F.x, h.z - F.z) > 2, `${h.kind} at ${h.x} ${h.z}`);
+  for (const m of [rotor, cabins]) assert.ok(m.userData.live && !m.castShadow);
+  const at = () => Array.from({ length: n }, (_, k) => [...cabins.instanceMatrix.array.slice(k * 16, k * 16 + 16)]), a = at();
+  c.turnWheel(9);
+  const b = at();
+  assert.notDeepEqual(a, b);
+  for (const m of b) { assert.deepEqual([m[0], m[1], m[5]], [1, 0, 1], 'upright'); assert.ok(Math.abs(Math.hypot(m[12], m[13]) - R) < 1e-4); }
+  // the market: stalls on both sides of the long path, clear of the fountain, no tree through a roof
+  const p = parks[1], cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2, stalls = c.homes.list.filter((h) => h.kind === 'stall' && h.x > p.x0 && h.x < p.x1 && h.z > p.z0 && h.z < p.z1);
+  assert.ok(stalls.length >= 9 && new Set(stalls.map((h) => Math.sign(h.z - cz))).size === 2);
+  for (const h of stalls) {
+    assert.ok(Math.hypot(h.x - cx, h.z - cz) > 2.4 && Math.abs(h.z - cz) - h.d / 2 > 0.4, 'the path stays free');
+    for (const t of c.treeAt) assert.ok(Math.abs(t[0] - h.x) > 0.6 || Math.abs(t[2] - h.z) > 0.6, 'a tree in a stall');
+  }
+  c.setView('floor', 0);
+  assert.equal(c.wheel.visible, false);
+  c.setView('block');
+  assert.equal(c.wheel.visible, true);
+});
