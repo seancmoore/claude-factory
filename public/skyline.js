@@ -86,7 +86,7 @@ function paintClouds(g, P, pxh) {
   for (let k = 0; k < 11; k++) { const q = rnd(); list.push([((k + rnd() * 0.95) / 11) * turn, 4.0 + rnd() * 3.2, 2.6 + q * q * 6.5, 0.7 + q * 0.75, 0.62 + 0.25 * q]); }
   for (let k = 0; k < 9; k++) { const q = rnd(); list.push([((k + rnd() * 0.9) / 9) * turn, 7.6 + rnd() * 5.4, 5.5 + q * 8.5, 1.5 + q * 1.5, 0.96]); }
   // round 12: a third tier, the big ones: summer cumulus standing in the mist behind the hills
-  for (let k = 0; k < 9; k++) { const q = rnd(); list.push([((k + rnd() * 0.8) / 9) * turn, 1.5 + rnd() * 0.7, 7 + q * 8, 1.3 + q * 1.3, 0.8]); }
+  for (let k = 0; k < 9; k++) { const q = rnd(); list.unshift([((k + rnd() * 0.8) / 9) * turn, 1.5 + rnd() * 0.7, 7 + q * 8, 1.3 + q * 1.3, 0.8]); } // painted first: they are the furthest
   for (const [cx, base, w, h, alpha] of list) {
     // a low run of overlapping balls, and a heap of two or three bigger ones off its middle
     const balls = [], n = Math.round((w / h) * 1.7) + 2, off = (rnd() - 0.5) * 0.3;
@@ -316,8 +316,9 @@ float skH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 4375
 // round 12: a striped balloon over the hills by day, where the moon hangs at night. p: from its middle, in radii (y up);
 // returns colour and cover
 vec4 skBalloon( vec2 p, vec3 a, vec3 b ) {
+  float aa = max( fwidth( p.y ), 0.004 );
   if ( abs( p.x ) > 1.2 || p.y > 1.2 || p.y < -2.1 ) return vec4( 0.0 );
-  float aa = max( fwidth( p.y ), 0.004 ), w = p.y > -0.25 ? sqrt( max( 0.0, 1.0 - p.y * p.y ) ) : 0.2 + 0.768 * sin( clamp( ( p.y + 1.4 ) / 1.15, 0.0, 1.0 ) * 1.5708 );
+  float w = p.y > -0.25 ? sqrt( max( 0.0, 1.0 - p.y * p.y ) ) : 0.2 + 0.768 * sin( clamp( ( p.y + 1.4 ) / 1.15, 0.0, 1.0 ) * 1.5708 );
   float env = ( 1.0 - smoothstep( -aa, aa, abs( p.x ) - w ) ) * smoothstep( -1.4 - aa, -1.4 + aa, p.y );
   float u = asin( clamp( p.x / max( w, 0.05 ), -1.0, 1.0 ) ), st = smoothstep( -0.25, 0.25, sin( u * 5.0 + 0.9 ) );
   vec3 c = mix( a, b, st ); c = mix( c, b * vec3( 1.02, 1.0, 0.96 ), 1.0 - smoothstep( 0.1, 0.1 + aa, abs( p.y - 0.02 ) ) );

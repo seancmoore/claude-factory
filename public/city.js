@@ -952,7 +952,8 @@ export class City {
         const Z1 = P.z1, ell = (x, z, m) => P.ponds.some(([px, pz, a, b]) => ((x - px) / (a + m)) ** 2 + ((z - pz) / (b + m)) ** 2 < 1);
         P.walk2 = (x) => P.z0 + 5.9 + 0.7 * Math.sin((x - cx) * 0.31 + 2.1) + 0.2 * Math.sin((x - cx) * 0.83);
         P.ponds.push([-3.6, P.z0 + 3.55, 3.3, 0.82], [-37, P.z0 + 4.1, 3.4, 0.9], [38, P.z0 + 4.1, 3.6, 0.9]);
-        const tree = (list, x, z, s) => { if (z > P.z0 + 0.25 && Math.abs(z - P.walk(x)) > 0.45 + 0.1 * s && Math.abs(z - P.walk2(x)) > 0.4 + 0.1 * s && !ell(x, z, 0.3) && hz(x, z) < 0.97) list.push([x, 0.004, z, s, rnd(), rnd()]); };
+        P.picnics = [[6.2, 3.7, 0.3], [11.4, 4.2, -0.25], [15.2, 3.4, 0.5]]; // [x, metres south of the lane's kerb, turn]
+        const tree = (list, x, z, s) => { if (z > P.z0 + 0.25 && !P.picnics.some(([a, b]) => Math.hypot(a - x, P.z0 + b - z) < 0.7 + 0.4 * s) && Math.abs(z - P.walk(x)) > 0.45 + 0.1 * s && Math.abs(z - P.walk2(x)) > 0.4 + 0.1 * s && !ell(x, z, 0.3) && hz(x, z) < 0.97) list.push([x, 0.004, z, s, rnd(), rnd()]); };
         // the two corner groups, tallest at the outside, stepping down to the open middle
         for (const [x, dz, s] of [[-24.5, 3.9, 3.0], [-21.4, 4.6, 3.5], [-18.6, 3.8, 2.7], [-15.4, 4.7, 3.1], [-12.2, 4.3, 2.5], [-9.6, 5.0, 2.9], [19.0, 4.5, 2.5], [21.2, 3.9, 3.3], [23.8, 4.7, 3.0], [26.6, 3.8, 3.2]]) this.treeAt.push([x, 0.004, P.z0 + dz, s, rnd(), rnd()]);
         // willows and shrubs round the lake, groves elsewhere
@@ -965,7 +966,7 @@ export class City {
         for (let x = cx - 58, k = 0; x < cx + 58; x += 4.8, k++) { N.pools.push([x, P.walk2(x) + (k % 2 ? 0.3 : -0.3), 1.5]); N.pools.push([x + 2, P.walk(x + 2) + (k % 2 ? 0.3 : -0.3), 1.5]); }
         this.festoon(Array.from({ length: 8 }, (_, k) => { const x = 2.4 + k * 2.2; return [x, P.walk(x) + (k % 2 ? 1 : -1) * 0.8]; }));
         for (let x = 3; x < 18; x += 1.5) N.pools.push([x, P.walk(x), 1.3]); // the walk lies in the light of its bulbs
-        for (const [x, dz, r] of [[6.2, 3.7, 0.3], [11.4, 4.2, -0.25], [15.2, 3.4, 0.5]]) {
+        for (const [x, dz, r] of P.picnics) {
           const z = P.z0 + dz, c = Math.cos(r), q = Math.sin(r), at = (u, v) => [x + u * c + v * q, z - u * q + v * c];
           for (let k = 0; k < 4; k++) { const [a, b] = at(-0.33 + k * 0.22, 0); this.street.push([BOX, TM(a, 0.045, b, 0.22, 0.02, 0.66, r), k % 2 ? 'flowerC' : 'playA']); }
           for (const [u, v, h] of [[-0.3, -0.24, 'playB'], [0.28, -0.2, 'playC'], [0.02, 0.28, 'flowerA']]) { const [a, b] = at(u, v); this.street.push([CYL6C, TM(a, 0.12, b, 0.06, 0.13, 0.06), h], [BALL6, TM(a, 0.23, b, 0.05, 0.055, 0.05), 'flowerC']); }

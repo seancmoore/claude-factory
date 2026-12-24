@@ -93,8 +93,22 @@ test('the town by the block: a big wheel over the water that turns with upright 
     assert.ok(Math.hypot(h.x - cx, h.z - cz) > 2.4 && Math.abs(h.z - cz) - h.d / 2 > 0.4, 'the path stays free');
     for (const t of c.treeAt) assert.ok(Math.abs(t[0] - h.x) > 0.6 || Math.abs(t[2] - h.z) > 0.6, 'a tree in a stall');
   }
+  // the garden: no crown over a picnic, and none of its small parts in the floor view's share of the street mesh
+  const G = c.nearTown.park, all = c.treeAt.concat(c.farTreeAt);
+  for (const [x, dz] of G.picnics) for (const t of all) assert.ok(Math.hypot(t[0] - x, t[2] - G.z0 - dz) > 0.6, `a tree on the picnic at ${x}`);
+  const P = c.streetMesh.geometry.attributes.position, idx = c.streetMesh.geometry.index;
+  for (let i = 0; i < c.streetMesh.userData.nearVerts; i++) assert.ok(P.getZ(idx ? idx.getX(i) : i) < G.z0 + 0.6);
   c.setView('floor', 0);
   assert.equal(c.wheel.visible, false);
   c.setView('block');
   assert.equal(c.wheel.visible, true);
+});
+
+test('a name on the billboard: any 24 characters stay inside the neon line', async () => {
+  const src = read('shell.js'), w = +/SIGN_W = (\d+)/.exec(src)[1], margin = +/maxW: SIGN_W - (\d+)/.exec(src)[1];
+  assert.ok(margin >= 2 * 24 + 2 * 13 + 40, 'neon line, its glow and some air on both sides');
+  assert.match(src, /signLayout\(name\.toUpperCase\(\)/);
+  assert.match(src, /size: 150, two: 84/);
+  assert.ok(2 * 84 * 1.04 < 240 - 2 * 24, 'two lines fit between the neon lines');
+  assert.ok(w - margin > 850);
 });
