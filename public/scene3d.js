@@ -2553,7 +2553,7 @@ export class Scene3D {
       // polish round 3: 38 to 48 degrees above the ground (BLOCK_PHI), so the shells show their facades and the roofs
       // read as toy dioramas, never near top-down
       for (let phi = BLOCK_PHI[0]; phi <= BLOCK_PHI[1] + 1e-4; phi += 0.01) {
-        const p = this.frame(pts, { l: -0.95 * kx, r: 0.95 * kx, b: -0.93 - 2 * Math.min(up, 0.065), t: 0.44 - 2 * up }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
+        const p = this.frame(pts, { l: -0.95 * kx, r: 0.95 * kx, b: -1.07 - 2 * Math.min(up, 0.065), t: 0.44 - 2 * up }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
         const hy = v.set(p.target.x, sky.horizon, -sky.radius).project(this.fitCam).y;
         const err = Math.abs(hy - (1 - 2 * (up + (this.cw <= NARROW_PANEL ? BLOCK_HORIZON_NARROW : BLOCK_HORIZON))));
         if (!best || err < best.err) best = { pose: p, err };

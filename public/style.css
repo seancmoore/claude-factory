@@ -11,7 +11,7 @@
   --bg0: #120e22; --bg1: #171229; --panel: #231d38; --card: #2c2543; --card-hi: #372e53; --term: #1d182f;
   --glass: #2a2340; --glass-hi: #372e53; --glass-lo: #231d38;
   --well: rgba(12, 8, 24, .34);
-  --text: #f7f1e8; --soft: #cdc4d8; --faint: #a097b4;
+  --text: #f7f1e8; --soft: #cdc4d8; --faint: #b0a7c4;
   --lav: #a99cf0; --peach: #f3b48a; /* soft indigo-lavender for neutral highlights, peach for the dusk glow */
   --gold: #f3d38c; --gold-deep: #dba950; --gold-glow: rgba(243, 211, 140, .22); --on-gold: #2a1c05;
   /* gold diet (polish round 3): gold is the logo crown, the one primary button and the answer tick. Every other
@@ -50,11 +50,11 @@
   --bg0: #ece5d8; --bg1: #f5f0e7; --panel: #fffaf2; --card: #ffffff; --card-hi: #fffdf9; --term: #fbf5ea;
   --glass: #fffaf2; --glass-hi: #ffffff; --glass-lo: #fbf5ea;
   --well: rgba(122, 92, 52, .075);
-  --text: #2c2532; --soft: #574d5c; --faint: #6f646d;
+  --text: #2c2532; --soft: #574d5c; --faint: #6a5f68;
   --lav: #6e62b8; --peach: #e0915e;
   --gold: #a87716; --gold-deep: #8f6410; --gold-glow: rgba(185, 141, 46, 0.22); --on-gold: #2f2006;
   --accent: #6656b4; --accent-glow: rgba(102, 86, 180, .18); --on-accent: #ffffff; --live: #cf6a34;
-  --ok: #23804a; --warn: #b7791f; --bad: #bf3f35;
+  --ok: #1d6e3f; --warn: #8a5a10; --bad: #b0362d;
   --ring: rgba(104, 74, 38, .12); --ring-hi: rgba(104, 74, 38, .2); --hair: rgba(104, 74, 38, .12);
   --sheen: inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --shadow: 0 .1rem .3rem rgba(62, 40, 14, .14), 0 1.4rem 3.6rem -.6rem rgba(62, 40, 14, .45), 0 .4rem 1.2rem rgba(62, 40, 14, .14);

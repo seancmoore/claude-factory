@@ -40,7 +40,7 @@ kbd { font: 600 .72rem/1 var(--sans); color: var(--faint); background: var(--chi
 .floor { position: fixed; inset: 0; overflow: hidden; background: #171229; --bp-inset-top: var(--under-top); --bp-inset-bottom: calc(var(--oh, 4rem) + var(--gap) * 2); container: floor / inline-size; }
 [data-theme="day"] .floor { background: #cfc6b4; }
 body.view-2d .floor { background: var(--table); }
-.floor canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#canvas3d, #canvas2d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 #canvas2d, body.view-2d #canvas3d, body.view-2d .overlay3d { display: none; }
 body.view-2d #canvas2d { display: block; }
 .floor .sheet2d { left: calc(var(--fl, 0px) + 1.6rem); right: calc(var(--fr, 0px) + 1.6rem); }
@@ -57,7 +57,7 @@ body.typing .shade .focus { opacity: 1; }
 body.view-2d .shade { display: none; }
 
 /* ---------- the one panel, and the small parts every panel is made of ---------- */
-.p { background: var(--surface); box-shadow: var(--sh1), var(--rim); border-radius: var(--pill); color: var(--text); }
+.p:not(span), .tag.p { background: var(--surface); box-shadow: var(--sh1), var(--rim); border-radius: var(--pill); color: var(--text); }
 .ib { position: relative; width: 2.35rem; height: 2.35rem; padding: 0; border-radius: 50%; display: grid; place-items: center; color: var(--soft); font-size: 1.15rem; flex: none; transition: background var(--d1), color var(--d1), transform var(--d1) var(--out); }
 .ib.sm { width: 2rem; height: 2rem; font-size: 1.05rem; }
 .ib:hover:not(:disabled), .ib.on { background: var(--hover); color: var(--text); }
@@ -120,9 +120,9 @@ header.top { display: contents; }
 .stat.limit { align-items: center; }
 .ring { --pct: 0%; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: conic-gradient(var(--accent) var(--pct), var(--chip) 0); -webkit-mask: radial-gradient(closest-side, transparent 68%, #000 72%); mask: radial-gradient(closest-side, transparent 68%, #000 72%); }
 .ring i { display: none; }
-.pop { position: absolute; right: 0; top: 3.6rem; width: 18rem; max-height: calc(100vh - 6rem); overflow-y: auto; border-radius: var(--r-l); padding: .5rem; box-shadow: var(--sh2), var(--rim); transform-origin: 88% 0; opacity: 0; transform: scale(.9) translateY(-.4rem); visibility: hidden; transition: opacity var(--d1), transform var(--d1) var(--in), visibility 0s var(--d1); }
-.pop.on { opacity: 1; transform: none; visibility: visible; transition: opacity var(--d1), transform var(--d3) var(--spring); }
-.pop hr { border: 0; height: 1px; background: var(--hair); margin: .35rem .7rem; }
+.p.pop { position: absolute; right: 0; top: 3.6rem; width: 18rem; max-height: calc(100vh - 6rem); overflow-y: auto; border-radius: var(--r-l); padding: .5rem; box-shadow: var(--sh2), var(--rim); transform-origin: 88% 0; opacity: 0; transform: scale(.9) translateY(-.4rem); visibility: hidden; transition: opacity var(--d1), transform var(--d1) var(--in), visibility 0s var(--d1); }
+.p.pop.on { opacity: 1; transform: none; visibility: visible; transition: opacity var(--d1), transform var(--d3) var(--spring); }
+.p.pop hr { border: 0; height: 1px; background: var(--hair); margin: .35rem .7rem; }
 .row { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 2.35rem; padding: .3rem .7rem; border-radius: var(--r-s); text-align: left; font-weight: 540; }
 .row:hover:not(:disabled) { background: var(--hover); }
 .row svg.ic { color: var(--faint); width: 1.15rem; height: 1.15rem; }
@@ -169,10 +169,10 @@ header.top { display: contents; }
 .opt select, .opt input:not([type]) { appearance: none; border: 0; background: none; padding: 0; margin: 0; height: 100%; outline: 0; box-shadow: none; font: inherit; color: inherit; field-sizing: content; max-width: 11rem; text-overflow: ellipsis; cursor: pointer; }
 .opt option { background: var(--panel); color: var(--text); }
 .opt input:not([type]) { min-width: 3rem; max-width: 12rem; cursor: text; }
-.opt:has(#optProfile, #optCwd) { flex: 0 1 auto; min-width: 6.5rem; } .opt select, .opt input:not([type]) { min-width: 0; }
+.opt:has(#optProfile) { flex: 0 .2 auto; min-width: 6.5rem; } .opt:has(#optCwd) { flex: 0 4 auto; min-width: 6.5rem; } .opt select, .opt input:not([type]) { min-width: 0; }
 /* the slider comes out of its chip when pointed at or focused; the words make room for it */
-.opt-crew i { font-style: normal; } .opt-crew b { display: inline-block; min-width: 1.1em; } .opt-crew input[type="range"] { width: 0; margin: 0; opacity: 0; transition: width var(--d2) var(--out), opacity var(--d1); }
-.opt-crew:is(:hover, :focus-within) input[type="range"] { width: 6rem; opacity: 1; } .opt-crew:is(:hover, :focus-within) i { display: none; }
+.opt-crew i { font-style: normal; } .opt-crew b { display: inline-block; min-width: 1.1em; } .opt-crew input[type="range"] { width: 0; margin: 0 0 0 -.42rem; opacity: 0; transition: width var(--d2) var(--out), opacity var(--d1); }
+.opt-crew:is(:hover, :focus-within) input[type="range"] { width: 6rem; margin: 0; opacity: 1; } .opt-crew:is(:hover, :focus-within) i { display: none; }
 input[type="range"] { accent-color: var(--accent); }
 .opt .forced-model { padding: 0; font: inherit; color: inherit; background: none; box-shadow: none; }
 [data-order="compose"] .actions { margin-top: 1rem; }
@@ -327,10 +327,12 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
 .floor .overlay3d > .f3-label.shell > b { font-size: 14px; line-height: 19px; font-weight: 650; letter-spacing: -.012em; }
 .floor .overlay3d > .f3-label.shell > span:empty { display: none; } .floor .overlay3d > .f3-label.shell > span { grid-column: 2 / -1; grid-row: 2; font-size: 11.5px; line-height: 16px; color: var(--soft); }
 .floor .overlay3d > .f3-label.shell .f3-badge { margin: 0; background: none; padding: 0 2px; font-size: 11px; color: var(--faint); }
-.floor .overlay3d > .f3-label.shell .nm-pen { margin: -3px -7px -3px -3px; opacity: 0; } .floor .overlay3d > .f3-label.shell:hover .nm-pen, .floor .overlay3d > .f3-label.shell .nm-pen:focus-visible { opacity: .8; }
+/* the pencil hangs on the sign's right side, so the words stay centred */
+.floor .overlay3d > .f3-label.shell .nm-pen { position: absolute; left: calc(100% - 5px); top: 50%; width: 28px; height: 28px; margin: -14px 0 0; background: rgb(var(--s1)); box-shadow: var(--sh1), var(--rim); color: var(--soft); opacity: 0; } .floor .overlay3d > .f3-label.shell:hover .nm-pen, .floor .overlay3d > .f3-label.shell .nm-pen:focus-visible { opacity: 1; }
 .floor .overlay3d > .f3-label.shell::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 14px; height: 14px; margin-left: -7px; background: rgb(var(--s0)); clip-path: polygon(-20% 120%, 120% -20%, 130% 130%); transform: rotate(45deg) skew(8deg, 8deg); border-radius: 0 0 4px 0; box-shadow: 1px 1px 0 var(--edge); }
 .floor .overlay3d > .f3-label.shell.open { background: linear-gradient(180deg, color-mix(in srgb, rgb(var(--s1)) 90%, var(--accent)), rgb(var(--s1))); box-shadow: var(--sh1), var(--rim); }
 .floor .overlay3d > .f3-label.shell.picked { box-shadow: var(--sh1), inset 0 0 0 2px var(--accent); } .floor .overlay3d > .f3-label.shell.picked::after { background: var(--accent); }
+body.typing .overlay3d { z-index: 2; }
 body.typing .floor .overlay3d > .f3-label.shell:not(.picked) { opacity: 0 !important; }
 
 /* ---------- the conversation ---------- */
@@ -410,6 +412,7 @@ body > .sheet > .tx-card { width: min(100vw - 5rem, 62rem); }
 .crew .wcard .row1 { gap: .75rem; } .crew .wcard canvas.av.rc { width: 2.4rem; height: 2.4rem; }
 .crew .wcard .nm { font-size: var(--fs-m); } .crew .wcard .ty { font-size: var(--fs-s); }
 .crew .wcard :is(.task, .now, .says, .meta) { margin-left: 3.15rem; }
+.crew .wcard .wst.working { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } /* the dot on the face says it; read out all the same */
 .crew .wcard .task { display: none; } .crew .wcard .mini { display: none !important; }
 .crew .wcard .now { margin-top: .15rem; font-size: var(--fs-s); color: var(--text); } .crew .wcard .now .ic { width: .95rem; height: .95rem; }
 .crew .wcard .says { margin-top: .2rem; font-size: var(--fs-s); line-height: 1.45; color: var(--soft); }

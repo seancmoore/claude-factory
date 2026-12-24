@@ -1319,9 +1319,10 @@ function renderLiveCard(st) {
   else if (c.arriving) title = 'Hiring the crew';
   else if (S.order.some((id) => S.workers.get(id).status === 'working')) title = 'The front desk writes the brief';
   else title = 'Writing the answer';
+  // the title already says how many are working; two counts fit beside it
   const bits = crewWords(c);
-  // three counts fill the 324 px column; the tool calls only join a shorter line (they are in the stats capsule too)
-  if (bits.length < 3) bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
+  if (title.startsWith('Directing')) bits.shift();
+  if (bits.length < 2) bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
   if ($('lcTitle').textContent !== title) $('lcTitle').textContent = title;
   const sub = bits.join(' · ');
   if ($('lcSub').textContent !== sub) $('lcSub').textContent = sub;
@@ -1878,12 +1879,14 @@ function elapsed(w) {
 // ---------- worker detail ----------
 function selectWorker(id) {
   if (id !== 'foreman') S.foremanIdle = false;
+  // closed again: a camera that was following goes back to the whole floor; one the owner moved stays where it is
+  const back = !id && S.selected && !S.block && (view === '3d' ? scene3d : scene2d)?.followMode;
   S.selected = id;
   views.set('selected', id);
   // Selection and follow belong to the viewed shift's building; go there if the floor is showing another one.
   const b = viewedBuilding();
   if (id && b >= 0) { if (b !== S.focus || S.block) focusBuilding(b); views.call('focusOn', id); }
-  else views.set('followMode', false);
+  else { views.set('followMode', false); if (back) views.call('fit'); }
   $('detail').classList.toggle('hidden', !id);
   markDirty();
 }
