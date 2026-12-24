@@ -299,31 +299,35 @@ This section wins over 4a wherever they differ on what the town is made of.
 
 ## 7. UI chrome (HTML overlay)
 
-The HTML chrome is made by the same studio as the diorama: soft, airy, rounded, editorial; translucent dusk glass
-over a dusk gradient; one sparing gold. Tokens live in `public/style.css` (`:root` / `[data-theme]`); `panels.css`
-and `overlay.css` consume them and never redefine them. Keep the token names; add new ones there.
+The world is the page. The 3D floor fills the window edge to edge; the chrome is a few soft, solid objects that float in
+front of it and fold away. Made by the same studio as the diorama: soft, airy, rounded, editorial; one sparing gold.
+The shell, its tokens and all sizes live in `public/world.css` (loaded last); the colours it shares with the sheets are in
+`public/style.css` (`:root` / `[data-theme]`).
+
+**One thing open per side.** Top: places on the left (the three buildings and Town), numbers and Menu on the right. Left:
+words (the conversation, or the answer as a wide reading page). Right: people (a rail of faces, then the crew list or
+one worker). Bottom: the order. A side holds one open panel; opening a second closes the first. Everything folds with
+Esc, `.` hides it all. The camera moves over, so what is looked at sits in the free part of the window.
 
 **Type.** All-sans: Inter (`--sans`, vendored variable woff2) for every word of UI. Serif only for the "Claude
 Factory" wordmark (Fraunces, `--serif`, soft axis on, about 22 px weight 560). Numbers that change (stats, timers,
 counters) use tabular figures (`font-variant-numeric: tabular-nums`), in Inter, never monospace; mono is for code,
-file names and tool names only. Scale (`--fs-*`): 11 (captions, stat labels), 12 (chips, meta), 13.5 (body),
-15 (panel titles at weight 650, stat values at 600), 18, 24 (empty-state and sheet heroes, weight 650, -0.02em).
-Labels are sentence case at 11 to 11.5 px in `--faint`: never all caps, never letter-spaced shouting.
+file names and tool names only. Scale
+(`--fs-*`, rem): 0.75 (meta), 0.8125 (chips, labels), 0.9 (body), 1, 1.25 (panel titles), 1.65 (heroes); the reading page
+sets its first heading at 1.95 and its body at 1.03 with 1.66 leading. The root size follows the window (16 px at 1600
+wide, 19.5 px at 2560), so everything is sized in rem. Labels are sentence case, never all caps, never letter-spaced.
 
 **Spacing and shape.** Spacing scale 4 / 8 / 12 / 16 / 24 (`--sp-1..5`). Radii: panels and sheets 22 to 28 px
 (`--radius-lg` 24), cards 16 (`--radius-md`), fields and small buttons 12 (`--radius-sm`), everything that is a
 button, chip or tray is a full pill (`--radius-pill`). No hard 1 px borders: hairline rings are inset box-shadows
 (`--ring` 6 % white at night, `--ring-hi` 11 %), dividers are `--hair`.
 
-**Glass recipe.** Panels, the stats capsule, the floor-tools tray, the building chips tray, the legend, the replay
-bar and the empty-state card are glass: `background: var(--glass)` (night `rgba(26,22,48,0.72)`, day warm white
-`rgba(255,252,246,0.78)`), `backdrop-filter: var(--blur)` (blur 14 px, saturate 1.2), a 1 px top sheen
-(`--sheen`), an inset `--ring`, and the layered soft shadow (`--shadow`: 2 / 24 / 60 px; `--shadow-sm` for
-small floating trays). `--panel`, `--card`, `--term` stay opaque for things that must hide what is under them
-(detail sheet, tooltips, dropdown menus). The page behind is a soft vertical indigo gradient (`#14112a` to
-`#0f0d1f`) with a faint warm peach horizon glow along the bottom; day is cream with the same glow, much softer.
-Inside glass, a segmented control's active segment is a lighter raised pill (`--card-hi` + sheen + `--shadow-sm`),
-not a solid colour block. Inputs are soft wells (`--well`) with a gold focus ring.
+**Surface recipe.** A panel is a solid, softly lit object, never glass: no `backdrop-filter` and no see-through fills
+anywhere (they cost a full-screen pass per panel and turned text to mud over a bright floor). `--surface` is a short
+vertical gradient from `--s1` to `--s0` (warm aubergine at night, cream by day), `--rim` one inset hairline with a lit
+top edge, `--sh1` / `--sh2` a contact shadow plus one deep soft one. Text wells inside a panel are `--well-hi`, hovers
+`--hover`, chips `--chip`; the chosen one of a group is `--accent-bg` with accent text. Under the top and bottom rows and
+round an open panel the picture is darkened a little by a painted `#shade`, so white text on the world stays readable.
 
 **Icons.** Sprite only: `public/assets/icons/icons.svg` (Phosphor, regular weight, rounded caps), used as
 `<svg class="ic"><use href="assets/icons/icons.svg#i-name"/></svg>`, 16 to 17 px in buttons, colour from the text.
@@ -360,8 +364,9 @@ replay bar rises in. Status dots breathe (2.4 s) rather than ping; the header st
 halo out of the dot (2.4 s running, 3.2 s otherwise, 4.8 s idle). `prefers-reduced-motion: reduce` turns every
 animation and transition down to 1 ms and removes hover lifts.
 
-- Labels and chips in the 3D overlay: rounded 999 px pills, translucent dark glass (`rgba(20,18,38,0.72)` + backdrop
-  blur 8 px) at night, warm white glass in day. Small (11 to 12 px), never overlapping each other more than one row.
+- Labels and chips in the 3D overlay: rounded pills in the panel's own colour (near opaque, never blurred glass), 11 to
+  12 px, never overlapping each other more than one row. Over the town each factory has a sign: name, status, what it is
+  doing, a small tail pointing at its roof. The one the next order goes to wears the accent outline.
 - No em dashes in any copy. Clock times 12-hour.
 
 **Logo (visual round 10).** `public/logo.svg`: a rounded dusk-indigo squircle (`#3b3274` to `#262050`, a breath of
@@ -371,19 +376,10 @@ it must read as an axolotl at 16 px in a browser tab. `claude-factory.ico` is re
 entries). In the header it shows at 32 px with radius 10; the wordmark beside it stays the only serif.
 
 **Empty states (visual round 10).** Nothing in the chrome may look unfinished while nothing is happening:
-- Idle floor (polish round 2): nothing floats over a room. At most one slim glass chip (34 px) bottom-centre over the
-  street strip, "Quiet floor" with a lavender "Watch a demo" pill; hidden in the Blueprint and during a replay.
-- Main terminal (polish round 2): the invitation lives here, top-aligned under the head with no gap over about 36 px
-  at 1280 x 800 to 1920 x 1080. A hero card (lavender wash, a peach pool at the Foreman's feet, 22 px radius, up to
-  186 px tall) holds the Foreman (L portrait, bare, waving, 118 to 132 px) standing on its floor with his crown and
-  hand free to break the edge, the shift chip (sun or moon, from the theme), the greeting and "The floor is quiet.
-  What should the crew build?". Then the two actions in one row (lavender `.soft` "Watch a demo shift", ghost "Write
-  an order"; Start shift keeps the gold), the sample-order pills that fill the composer, and the how-it-works list
-  with lavender sprite tiles under a hairline (a third line on tall columns, none on short ones). The greeting always
-  agrees with the chip: Day shift says "Morning." or "Afternoon.", Night shift "Evening." or "Late one tonight.".
-- Crew panel (polish round 2): an illustration, never anything that reads as loading. The three sleepers (S portraits,
-  eyes shut) doze on a soft oval lavender rug with a stitched ring, small z marks drifting up out of each, then "The
-  crew is off the clock" and one line of copy. In the narrow rail they stack on a tall rug.
+- Idle: the page opens over the town. The order box is the invitation: a short greeting that agrees with the light (Day
+  shift "Morning." or "Afternoon.", Night shift "Evening." or "Late one tonight."), one well to type in, the sample
+  orders, Watch a demo. The Foreman stands on its corner, waving. The town only makes room for part of the box.
+- No conversation and no crew: their panels are not there at all, rather than there and empty.
 - Shift log: an icon tile, a title and one line; with no shifts at all, a lavender "Watch a demo shift" button.
 - Errors in the terminal are soft peach cards with a warning icon in the UI font, never a raw red monospace block.
 - Without WebGL the 3D button says why in its tooltip and the live feed says the floor is drawn as a Blueprint.
@@ -394,17 +390,13 @@ entries). In the header it shows at 32 px with radius 10; the wordmark beside it
   large (the tile, the Icon field at 24 px, its menu at 20 px) use Phosphor's fill weight (`i-<name>-fill`), never
   the regular hairline.
 
-**Layout and folder display (polish round 2).** The floor panel is the hero: the columns are 324 / 1fr / 284 px with
-12 px gutters (340 / 300 from 1760 px, 316 / 276 at 1500 px and below), so the floor is at least 940 px at 1600 x
-1000. At 1366 px and below the Crew column is an 84 px rail (the word Crew, the station bar, a column of 36 px
-portraits whose status pip is drawn on the canvas); hovering it, tapping it or opening a worker or Foreman panel
-brings the full panel in as a 300 px overlay sheet over the floor's right edge, so the floor is still at least 800 px
-at 1280 x 800 and never changes size. The Main terminal head keeps the title whole: Copy folds to its icon in a column
-under 360 px and the actions wrap under the title rather than ride over it. A folder never shows a user's path on
-screen: the home folder reads as `~` (for example `~\code\my-app`) in the Folder field, its list and the factory
-placeholder; the real path is restored before it is stored or sent. The shift-complete note is a slim banner docked
-at the top of the composer (in flow, never over a terminal card) that appears only when the shift is done and its
-floor is empty, and leaves after 6 s. The Live feed heading shows only with a visible line under it.
+**The order box** is one object in four shapes, and springs from one to the next: `compose` (idle, wide, with its
+settings as chips), `status` (a shift runs: the Foreman, one live line, the crew strip, Message and Stop), `reply` (a
+message to a shift), `slim` (over the town while other shifts run). A replay bar takes its place during a replay.
+
+**Folder display.** A folder never shows a user's path on screen: the home folder reads as `~` in the Folder field, its list
+and the factory placeholder; the real path is restored before it is stored or sent. The shift-complete note appears only
+when the shift is done and its floor is empty, and leaves after 6 s.
 
 **First paint (polish round 1).** Nothing is ever blank or an empty box, not even for a frame:
 - The floor panel shows its veil until the 3D canvas has drawn (polish round 3: a title moment, not a loading state):
@@ -424,16 +416,10 @@ floor is empty, and leaves after 6 s. The Live feed heading shows only with a vi
 - The header status pill is a small lamp in the status colour with a halo that breathes out of it (lavender idle,
   peach while a shift runs, green waiting, blue done, red failed, slower when calm), with tabular text.
 
-**The Main terminal while a shift runs (polish round 3).** The column never shows a dead band: under the log sits the
-live card (the Foreman's M portrait, what he is doing, "Directing 11 workers" / "Writing the answer" / "Shift complete",
-up to three counts, the crew's faces with done ones dimmed when the card is tall enough, and a thin strip with one
-segment per worker, done green from the left, stopped red, working lavender). The log keeps its content height and
-the card takes the rest (at least 84 px). The log follows its newest entry unless the owner scrolls back, and its
-edges fade (30 px at the foot, 26 px at the top once scrolled) so no row is ever cut in half at a fold. The Live feed
-card on the floor is sized to its rows: a row leaving folds away, one row left makes it a single-line pill, none hides
-it. The shift-complete banner wraps to two lines (duration, then reports and tool calls), never an ellipsis. Nothing
-from the 3D floor is legible behind a sheet: the sheet backdrop is a 62 % dusk scrim with a 6 px blur and the floor's
-HTML labels hide while a sheet is open.
+**The conversation.** Folded behind the Talk button while a shift runs; the Foreman's newest line shows as a caption
+over the order box instead. Open, it follows its newest entry unless the owner scrolls back, with faded edges so no row is
+cut at a fold. An answer opens as a reading page (47 rem) by itself, unless the owner folded it: the Foreman's words are
+the largest text in the app. Behind a sheet the floor is dimmed and its labels hide.
 
 
 ## 8. Assets and licences
@@ -607,3 +593,6 @@ harder to read, and tests are green.
 - 2026-12-23 rooms: the Planning Room is the Test Lab. Its silhouette is an island bench (cream cupboards, a sage top) with a rack of coloured flasks, two
   laptops and a microscope, in place of the round table and chairs; the whiteboard, flip chart and cork boards stay, and the notes on the cork are
   results, green or red. Because no real shift had ever used the Planning Room.
+- 2026-12-24 the world is the page: section 7 rewritten. Three glass columns became a full-window floor with floating,
+  folding panels, solid surfaces instead of blurred glass, one order box in four shapes, and a type scale in rem.
+  Because the floor is the product and had under two thirds of the window, and blur cost a pass per panel.

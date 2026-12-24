@@ -77,31 +77,33 @@ Every picture below comes from demo shifts, so you can follow along without spen
 
 ### 1. Start it
 
-Run `npm start`. The page opens on a quiet floor. The terminal for your orders is on the left, the factory is in the middle and the crew list is on the right. The Foreman waves from the top of the terminal: click one of the sample orders under him to put it in the order box, or press Watch a demo shift. On windows 1366 px wide or less the crew list folds into a narrow strip of portraits; hover it to open it.
+Run `npm start`. The page opens over the town, with a sign over each of your three factories and one box at the bottom for your order. Everything else is folded away until you need it: the conversation opens on the left, the crew on the right, and **Menu** at the top right holds the rest (Hiring hall, Shift log, Reports, Insights, Settings, sound, day or night). Click a sign to choose the factory, click one of the sample orders to put it in the box, or press Watch a demo shift.
 
-![The start screen: in the terminal the waving Foreman's greeting, Watch a demo shift, Write an order and three sample orders; the quiet factory floor in the middle; three sleeping axolotls on a rug in the crew panel](docs/start.jpg)
+![The start screen](docs/start.jpg)
 
 ### 2. Watch a demo shift
 
 Click **Watch a demo shift**. The foreman reads the order, says how it will split the work, and hires a crew. Each worker clocks in at the lobby, picks up a ticket and walks to the room that matches its tool call. The recording near the top of this page shows the first few seconds.
 
-For a busier floor, type `rush hour` in the terminal and press **Demo** (twelve workers), or type `find me a winter jacket` and press **Demo** (the saved shopping crew).
+For a busier floor, type `rush hour` in the order box and press **Demo** (twelve workers), or type `find me a winter jacket` and press **Demo** (the saved shopping crew).
 
 ### 3. Send a real order
 
-1. Type what you want in the terminal, for example *Audit the landing page for performance and accessibility problems and fix the easy ones.*
-2. Pick the **Folder** the crew should work in.
+1. Type what you want in the order box (press **/** to jump to it), for example *Audit the landing page for performance and accessibility problems and fix the easy ones.*
+2. Click into the box and its settings appear under your text. Pick the **Folder** the crew should work in.
 3. Pick an **Access** level. Read only is the default and the safest. See [Access levels](#access-levels).
 4. Leave **Factory** on Auto unless you want one particular crew, and set the **Crew** slider to the most workers the foreman may hire at once.
 5. Press **Start shift**.
 
-Real shifts use your Claude Code plan or API credit like any other Claude Code session. The header shows workers on the floor, tool calls, tokens, estimated cost, shift time and how much of your 5 hour limit is used.
+Real shifts use your Claude Code plan or API credit like any other Claude Code session. The numbers at the top right show the crew, the cost and the time; click them (or press **N**) for tool calls, tokens and how much of your 5 hour limit is used.
 
-While the shift runs you can keep typing. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once. A shift with nothing left to do says **Finished** and closes itself after the idle time set in Hiring hall, Settings (10 minutes unless you change it). It stays open while a background worker or command is still running, unless a command has been silent for 45 minutes.
+While the shift runs the box folds into one line that says what the crew is doing. Press **Message** (or **/**) to write to the foreman. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once. A shift with nothing left to do says **Finished** and closes itself after the idle time set in Hiring hall, Settings (10 minutes unless you change it). It stays open while a background worker or command is still running, unless a command has been silent for 45 minutes.
 
-The answer does not close with it. Open **Reports** (or press **A**) to read every answer the crew gave you, with the new ones marked. Write what comes next under any report and press **Pick up**: the shift reopens in the same session, with the same folder and access. The factory keeps your newest 200 shifts and their reports.
+When the answer is ready it opens on the left as a page to read. Fold it and it waits behind the **Talk** button.
 
-To carry on with a shift that has ended, press **Continue**. The button is above the order box while the shift is on screen, next to every past shift in the **Shift log**, and on the start screen for your latest one. It goes on in the same session, so the crew still knows everything from it.
+The answer does not close with the shift. Open **Reports** (or press **A**) to read every answer the crew gave you, with the new ones marked. Write what comes next under any report and press **Pick up**: the shift reopens in the same session, with the same folder and access. The factory keeps your newest 200 shifts and their reports.
+
+To carry on with a shift that has ended, press **Continue**. The button is in the order box while the shift is on screen, next to every past shift in the **Shift log**, and on the start screen for your latest one. It goes on in the same session, so the crew still knows everything from it.
 
 ### 4. Read the floor
 
@@ -122,7 +124,7 @@ The speech bubble over a worker is the tool call it is making right now, and the
 
 ### 5. Look closer at a worker or the foreman
 
-Click a worker on the floor or in the crew list. The camera follows it, and the panel on the right shows its job ticket, every tool call it has made, its tokens and its estimated cost.
+Click a worker on the floor, or a face at the right edge of the window. **W** opens the whole crew list. The camera follows the worker, and a card on the right shows its job ticket, every tool call it has made, its tokens and its estimated cost.
 
 ![Following one worker: the camera on the floor and its panel with the job ticket, tool calls, tokens and cost](docs/worker.jpg)
 
@@ -132,20 +134,20 @@ Click the foreman to see what the main agent has been doing: turns, tokens, who 
 
 ### 6. Run several shifts and switch buildings
 
-Press **New shift** while one is running to start another next to it. Each live shift gets its own building. The chips at the top left of the floor show each building's status and worker count. Click a chip or a building to go there, and press **B** (or the **Block** chip) to see the whole block.
+Press **New shift** while one is running to start another next to it. Each live shift gets its own building. The tabs at the top left show each building's name, status and worker count. Click a tab, a building or the sign over it to go there, and press **B** (or **Town**) to see the whole town.
 
 <p>
   <img src="docs/buildings.gif" width="44%" alt="Two shifts running: pulling back from building 1 to the block view, then flying into building 2">
   <img src="docs/block.jpg" width="54%" alt="The block view at dusk with three factories, each labelled with its shift and worker count">
 </p>
 
-The sun button in the header switches to the day shift.
+**Menu**, Day shift (or **D**) switches to the day.
 
 ![The block view on a sunny afternoon: cream sidewalks, green parks, the river and the three factories casting soft shadows](docs/block-day.jpg)
 
 ### 7. Switch to the Blueprint
 
-The **Blueprint** button swaps the 3D floor for a flat plan of the same shift. It is lighter on slow machines and easier to read when the floor is crowded. Its block view shows all three plans at once.
+The **Blueprint** button at the bottom right swaps the 3D floor for a flat plan of the same shift. It is lighter on slow machines and easier to read when the floor is crowded. Its block view shows all three plans at once.
 
 <p>
   <img src="docs/blueprint.jpg" width="49%" alt="The Blueprint view of one building: a cyanotype plan with dimensions, room plates and crew tokens">
@@ -154,7 +156,7 @@ The **Blueprint** button swaps the 3D floor for a flat plan of the same shift. I
 
 ### 8. Replay a shift
 
-Open the **Shift log** (or press **H**). Every shift is saved there. You can search by order text, filter by status, press **Run again** to load an old order back into the terminal, or press **Replay** to watch the shift again at 1× to 8× and drag the bar to any moment.
+Open the **Shift log** (or press **H**). Every shift is saved there. You can search by order text, filter by status, press **Run again** to load an old order back into the order box, or press **Replay** to watch the shift again at 1× to 8× and drag the bar to any moment.
 
 ![Opening the Shift log, replaying a finished shift and speeding it up to 4x](docs/replay.gif)
 
@@ -180,8 +182,17 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 
 | Key | What it does |
 |---|---|
-| **Enter** | Send the order (Shift+Enter for a new line) |
-| **B** | Block view on and off |
+| **/** | Write an order, or a message to the Foreman |
+| **Enter** | Send it (Shift+Enter for a new line) |
+| **T** | Open or fold the conversation |
+| **W** | The crew list |
+| **1** to **9** | Follow worker 1 to 9 |
+| **.** | Just the world: hide every panel |
+| **M** | Menu |
+| **N** | More numbers |
+| **D** | Day or night |
+| **B** | The whole town, or back into the building |
+| **V** | 3D floor or Blueprint |
 | **Q** / **E** | Rotate the floor left / right |
 | **F** | Fit the floor in view |
 | **R** | Hiring hall |
@@ -195,45 +206,46 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 | **]** / **[** | Next / previous chapter in a replay |
 | **Ctrl+K** | Command palette: jump to any command, building, worker or past shift |
 | **?** | All keyboard shortcuts |
-| **Esc** | Close the open panel |
+| **Esc** | Fold what is on top |
 
 ## Features
 
 - **3D factory floor** (Three.js, no build step). It has ten rooms with working machines: a satellite dish that spins faster during web searches, pistons and blinking server racks during shell commands, robot arms and a conveyor belt during edits, and a switchboard that lights up for MCP tools. Pneumatic tubes carry tickets, orders and answers between rooms. You can orbit, pan, zoom and follow any worker. There's also a flat **Blueprint** view, and day and night themes: blue hour with a moon and warm windows, or a sunny afternoon. The block view looks like a tilt-shift photo of a model town, with the sky and horizon above it.
+- **The factory is the page.** The 3D floor fills the window. Panels float over it, open one at a time on each side and fold away, and the camera moves over so what you are looking at stays in the open part. Press **.** to hide everything and just watch.
 - **Three factories on one block.** Each live shift gets a building to itself, and a new shift takes the first free one. The building you are looking at is opened up so you can see the whole floor. The other two stay closed, but their windows light up as their crews grow, a light on the roof shows the status (running, waiting for you, done or failed), and a label shows how many workers are inside. Crews in the closed buildings keep working the whole time, so when you switch over everyone is already where they should be.
-- **Switch buildings, or see the whole block.** The chips at the top left of the floor show each building's status, its shift and how many workers are on its floor. Click a chip, or click a building, and the camera flies there while the log, roster and stats switch to that shift. Press **B** or the **Block** chip to pull back and see all three at once. In 3D, zooming far out does the same, and zooming into a building opens it. In the Blueprint view the block is three small plans side by side.
-- **Name your factories.** They start as Factory 1, 2 and 3. Click the pencil on a tab or a block label (or double-click the tab, or press **Ctrl+K** and type "rename") and the new name goes up on the billboard and everywhere else. An empty name brings the old one back.
+- **Switch buildings, or see the whole block.** The tabs at the top left show each building's name, its status and how many workers are on its floor. Click a tab, a building or its sign, and the camera flies there while the log, roster and stats switch to that shift. Press **B** or **Town** to pull back and see all three at once. In 3D, zooming far out does the same, and zooming into a building opens it. In the Blueprint view the block is three small plans side by side.
+- **Name your factories.** They start as Factory 1, 2 and 3. Click the pencil on a tab or on the sign over a building (or double-click the tab, or press **Ctrl+K** and type "rename") and the new name goes up on the billboard and everywhere else. An empty name brings the old one back.
 - **Finished floors stay on show.** When a shift ends, its building keeps the floor as it was until a new shift needs the space. With all three in use, the building that finished longest ago is cleared first. The shift itself is still in the shift log.
 - **Axolotl crew.** Twelve color morphs and twelve hats (bucket, flower and party hats among them), and the hat shows the worker type. Workers walk, carry tools, think with their chin in their hand, glance around when they have a moment and wave when they clock in.
 - **Nobody walks through anybody.** Every worker has a floor footprint, every standing spot keeps clear of furniture, walls and the next worker, and every walk is planned so that no two characters ever come within 40 floor pixels of each other. Walkers keep right in the aisles, take turns at doors, and wait where they stand until the way is clear. A full room means waiting at your desk for the next free spot, never doubling up.
 - **Breaks.** A worker with nothing to do for a while wanders off to the lobby for a breather with a cup, and heads straight back when work arrives.
 - **Hand-offs you can see.** A finished report flies to the foreman's inbox in an arc, and so does the call when a worker hires a helper of their own.
 - **The Foreman panel.** Click the foreman to see what the main agent has been doing: turns, tools, tokens, who it hired, its recent activity and its latest answer.
-- **Sound (off by default).** A soft synthesized soundscape: a hum that follows how busy the floor is, and a small cue for each station, each hire and each report. Switch it on with the speaker button in the header or in Hiring hall, Settings, where the volume slider also lives. No audio files, and nothing plays until you turn it on.
+- **Sound (off by default).** A soft synthesized soundscape: a hum that follows how busy the floor is, and a small cue for each station, each hire and each report. Switch it on in the Menu or in Hiring hall, Settings, where the volume slider also lives. No audio files, and nothing plays until you turn it on.
 - **Workers for rehire.** In the Hiring hall you can save a worker with a name, a look, a working style and a toolset, for example *Penny, a stingy shopper who always checks coupon codes and the price after shipping and tax*. Saved workers become real Claude Code custom subagents (`--agents`).
 - **Factories.** A factory groups saved workers with a brief and some defaults, such as "Personal shopping", "Code shop" or "Research desk". The foreman reads the brief and rehires your saved crew when their specialty fits. You can also limit it to *only* your saved crew.
 - **Auto (default).** You don't have to pick anything. Every saved worker is on call and the foreman decides which factory each order belongs to. A grocery question goes to your grocery crew, and a code review goes to your code shop.
 - **The foreman builds crews for you.** Say "set up a reusable factory for my weekly grocery shopping" and the foreman designs the workers (names, styles, tools, looks) and saves them to the Hiring hall. Next time, just give the order.
 - **Talk to a running shift.** Sessions stay open, so you can send follow-up orders to the foreman while the crew works.
-- **Run as many shifts as you like** at the same time, and switch between them with the live tabs or the building chips. Each tab shows which building its shift is in. A fourth shift runs like any other while all three buildings are busy: its log, roster and stats are live, its tab says "waiting", and its crew moves into the first building that finishes, first come first served. If you refresh the page, the running shifts are given buildings again in the order they started.
+- **Run as many shifts as you like** at the same time, and switch between them with the building tabs. A fourth shift runs like any other while all three buildings are busy: its log, crew and numbers are live, it has a tab of its own that says "waiting", and its crew moves into the first building that finishes, first come first served. If you refresh the page, the running shifts are given buildings again in the order they started.
 - **Per-worker cost.** See tokens and an estimated cost for each worker, calibrated against the cost Claude Code reports.
 - **Shifts that carry on by themselves.** After a usage limit, a lost connection, the computer sleeping, or a restart in the middle of the work, the factory picks the shift back up without you. See [Running overnight](#running-overnight).
 - **Reports.** Every answer in one place, one entry per piece of work, however many shifts it took. Search them, copy or export them, and pick the work back up from there.
 - **Continue any shift.** Every real shift that has ended has a **Continue** button that goes on in the same session.
 - **One model for the whole crew.** In Hiring hall, Settings you can run the Foreman and every worker of new shifts on one model, whatever a saved worker is set to.
 - **Replay.** Every shift is saved. Scrub through it at 1× to 8×, or download the raw Claude stream. A replay plays in a building just like a live shift (a free one, or the one that finished longest ago) and gives it back when you close the replay.
-- **Shift log.** Search past shifts by their order text, filter them with the All, Live, Done and Failed chips, and press **Run again** to put an old order back in the terminal. A demo you run again stays a demo: it never turns into a real shift.
+- **Shift log.** Search past shifts by their order text, filter them with the All, Live, Done and Failed chips, and press **Run again** to put an old order back in the order box. A demo you run again stays a demo: it never turns into a real shift.
 - **Demo shifts.** Scripted shifts that use no tokens, so you can see it working before you spend anything. Type "rush hour" before pressing Demo for a packed floor with twelve workers, or "find me a winter jacket" for the shopping crew. Add `?seed=42` to the address to make every demo from that tab play out the same way each time.
 - **Keeps up in a background tab.** If the browser throttles the page, the floor replays the time it missed as soon as it gets a frame, so the workers are always where the event stream says they are.
 - **Full transcripts.** In a worker's panel or the Foreman panel, **Full transcript** shows everything that worker saw and said: the job ticket, messages, tool calls with their full results, and errors, with filters and search. It keeps updating during a live shift.
 - **Export a shift.** **Export** in the shift log (or **Export shift** under an answer) downloads a readable markdown dossier: the order, every worker with its tools and report, the answer, and anything that went wrong.
-- **Inbox.** The bell in the header collects what needs you: an answer that is ready, a shift waiting for your next order, a usage limit, a failed worker. Turn on desktop notifications there to hear about it while the tab is in the background.
+- **Inbox.** The bell at the top right collects what needs you: an answer that is ready, a shift waiting for your next order, a usage limit, a failed worker. Turn on desktop notifications there to hear about it while the tab is in the background.
 - **Command palette.** Press **Ctrl+K** and type to run any command, open a building, a worker or a past shift. Press **?** for every shortcut.
-- **Shift insights.** Press **I** (or the Insights button) for cost, time and shift counts by day, factory and model, the most expensive and longest shifts, and how often each saved worker was hired.
-- **Files changed.** Press **C** (or **Files changed** in the Main terminal) for every file the shift edited or wrote, with a line diff per change, which worker made it, and whether it applied or failed. A file that two workers both changed is flagged as a possible conflict.
-- **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. The Problems pill appears in the Crew panel only when something went wrong; press **X** to open it.
+- **Shift insights.** Press **I** (or Menu, Insights) for cost, time and shift counts by day, factory and model, the most expensive and longest shifts, and how often each saved worker was hired.
+- **Files changed.** Press **C** (or the **Files** tab of the conversation) for every file the shift edited or wrote, with a line diff per change, which worker made it, and whether it applied or failed. A file that two workers both changed is flagged as a possible conflict.
+- **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. A small warning appears under the crew's faces only when something went wrong; click it or press **X**.
 - **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
-- **Shift limits.** Set a cost, token or time limit with the **Limits** button next to Demo. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
+- **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
 ## Running overnight

@@ -62,13 +62,12 @@ const STYLE = `
 #palInput::placeholder { color: var(--faint); font-weight: 400; }
 .pal-field .pal-kbd { opacity: 0.8; }
 #palList { max-height: min(52vh, 28.75rem); overflow-y: auto; padding: .375rem .5rem .5rem; scroll-padding: .5rem; }
-.pal-group { padding: .625rem .75rem 4px; font-size: .75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.pal-group { padding: .625rem .75rem 4px; font-size: .75rem; font-weight: 560; color: var(--faint); }
 .pal-row { display: flex; align-items: center; gap: .75rem; padding: .5rem .75rem; border-radius: .75rem; cursor: pointer; color: var(--soft); position: relative; min-height: 2.25rem; }
-.pal-row .pal-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: .8438rem; }
+.pal-row .pal-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: .9rem; }
 .pal-row .pal-sub { color: var(--faint); font-size: .75rem; white-space: nowrap; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .pal-row .pal-tag { color: var(--faint); font-size: .75rem; flex: none; }
-.pal-row.on { background: var(--card-hi); box-shadow: inset 3px 0 0 var(--gold), inset 0 0 0 1px var(--ring); }
-[data-theme="day"] .pal-row.on { background: rgba(60, 50, 30, 0.055); }
+.pal-row.on { background: var(--hover); }
 .pal-row.armed .pal-label { color: var(--bad); font-weight: 600; }
 .pal-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 1.375rem; height: 1.375rem; padding: 0 .4375rem; border-radius: .4375rem; flex: none;
   background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi), 0 1px 0 var(--ring-hi); color: var(--soft); font: 600 .75rem/1 var(--sans); white-space: nowrap; }
@@ -78,7 +77,7 @@ const STYLE = `
 .pal-foot .pal-kbd { height: 1.1875rem; min-width: 1.1875rem; padding: 0 .3125rem; font-size: .75rem; }
 .pal-foot .pal-grow { flex: 1; }
 .pal-keys { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(42.5rem, 92vw); background: var(--panel); border-radius: 1.375rem;
-  box-shadow: 0 1.75rem 5rem rgba(0, 0, 0, 0.42), inset 0 0 0 1px var(--ring-hi); padding: 1.25rem 1.5rem 1.125rem; animation: pal-rise .16s ease-out; font-family: var(--sans); }
+  box-shadow: 0 1.75rem 5rem rgba(0, 0, 0, 0.42), inset 0 0 0 1px var(--ring-hi); padding: 1.25rem 1.5rem 1.125rem; max-height: 92vh; overflow-y: auto; box-sizing: border-box; animation: pal-rise .16s ease-out; font-family: var(--sans); }
 [data-theme="day"] .pal-keys { box-shadow: 0 1.75rem 5rem rgba(80, 60, 30, 0.18), inset 0 0 0 1px var(--ring-hi); }
 .pal-keys-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: .75rem; }
 .pal-keys-head h2 { margin: 0; font-size: 1rem; font-weight: 650; color: var(--text); }
@@ -90,6 +89,7 @@ const STYLE = `
 .pal-to { color: var(--faint); font-size: .75rem; }
 @keyframes pal-fade { from { opacity: 0; } }
 @keyframes pal-rise { from { opacity: 0; margin-top: -.375rem; } }
+@media (max-width: 760px) { .pal-keys-grid { grid-template-columns: 1fr; } .pal-key:nth-child(2) { border-top: 1px solid var(--ring); } }
 @media (prefers-reduced-motion: reduce) { .pal-back, .pal-card, .pal-keys { animation: none; } }
 `;
 
@@ -103,6 +103,8 @@ function usable(el) {
   if (el.closest('.hidden')) return false;
   return el.getClientRects().length > 0;
 }
+// Offered right now, though the panel or box it lives in may be folded (public/layout.js).
+function offered(el) { return !!el && el.isConnected && !el.disabled && !el.closest('.hidden'); }
 // Like usable() but also fine inside a closed sheet (the Shift log / Hiring hall are display:none until opened).
 function present(el) { return !!el && el.isConnected && !el.disabled; }
 
@@ -160,13 +162,13 @@ function buildCommands() {
       add('Shift', 'Start rush hour demo', () => { setPrompt('rush hour'); demoButton()?.click(); }, { keywords: 'play scripted packed floor' });
       add('Shift', 'Start shopping demo', () => { setPrompt('find me a winter jacket'); demoButton()?.click(); }, { keywords: 'play scripted winter jacket' });
     }
-    if (usable($('prompt'))) add('Shift', 'Write an order', () => $('prompt').focus(), { keywords: 'prompt composer type new' });
-    if (usable($('btnStop'))) {
+    if (present($('prompt'))) add('Shift', 'Write an order', () => (f.layout ? f.layout.write() : $('prompt').focus()), { keywords: 'prompt composer type new' });
+    if (offered($('btnStop'))) {
       const title = clip($('shiftTitle')?.textContent || S.meta?.prompt || 'this shift', 48);
       add('Shift', `Stop this shift: ${title}`, () => $('btnStop').click(), { confirm: 'Press Enter again to stop', keywords: 'kill end' });
     }
-    if (usable($('btnEnd'))) add('Shift', 'Clock out', () => $('btnEnd').click(), { keywords: 'end finish close session' });
-    if (usable($('btnCopyResult'))) add('Shift', 'Copy answer', () => $('btnCopyResult').click(), { keywords: 'result clipboard' });
+    if (offered($('btnEnd'))) add('Shift', 'Clock out', () => $('btnEnd').click(), { keywords: 'end finish close session' });
+    if (offered($('btnCopyResult'))) add('Shift', 'Copy answer', () => $('btnCopyResult').click(), { keywords: 'result clipboard' });
   });
 
   const jobs = Array.isArray(S.jobs) ? S.jobs : [];
@@ -180,7 +182,7 @@ function buildCommands() {
       if (f.rename) add('Go to', `Rename ${name}`, () => f.rename(i), { keywords: `name building factory ${i + 1} billboard sign` });
     }
     const blk = document.querySelector('#bldgBar [data-block]');
-    if (usable(blk)) add('Go to', 'Whole block', () => document.querySelector('#bldgBar [data-block]')?.click(), { hint: 'B', keywords: 'zoom out city' });
+    if (usable(blk)) add('Go to', 'The whole town', () => document.querySelector('#bldgBar [data-block]')?.click(), { hint: 'B', keywords: 'zoom out city block' });
     const titleOf = (j) => clip(j.title || j.prompt || '(empty)', 56);
     for (const id of live) {
       const j = jobs.find((x) => x.id === id) || { id, title: id };
@@ -215,6 +217,13 @@ function buildCommands() {
   });
 
   section('View', () => {
+    const lay = f.layout;
+    if (lay) {
+      if (S.meta) add('View', 'Conversation', () => lay.key({ key: 't', preventDefault() {} }), { hint: 'T', keywords: 'talk words log messages answer' });
+      if (S.meta) add('View', 'Crew list', () => lay.key({ key: 'w', preventDefault() {} }), { hint: 'W', keywords: 'workers roster people' });
+      add('View', 'More numbers', () => lay.key({ key: 'n', preventDefault() {} }), { hint: 'N', keywords: 'tokens tools cost limit stats' });
+      add('View', 'Just the world', () => lay.setZen(true), { hint: '.', keywords: 'hide panels zen watch' });
+    }
     for (const b of document.querySelectorAll('#viewSeg [data-v]')) {
       if (!usable(b) || b.classList.contains('on')) continue;
       add('View', b.dataset.v === '3d' ? '3D floor' : 'Blueprint', () => document.querySelector(`#viewSeg [data-v="${b.dataset.v}"]`)?.click(), { hint: 'V', keywords: b.dataset.v === '3d' ? 'three view' : '2d plan flat view' });
@@ -222,7 +231,7 @@ function buildCommands() {
     if (usable($('zFit'))) add('View', 'Fit floor', () => $('zFit').click(), { hint: 'F', keywords: 'zoom reset camera' });
     if (usable($('rotL'))) add('View', 'Rotate left', () => $('rotL').click(), { hint: 'Q', keywords: 'camera turn' });
     if (usable($('rotR'))) add('View', 'Rotate right', () => $('rotR').click(), { hint: 'E', keywords: 'camera turn' });
-    if (usable($('btnTheme'))) add('View', 'Toggle day / night', () => $('btnTheme').click(), { sub: document.documentElement.dataset.theme === 'day' ? 'now day' : 'now night', keywords: 'theme light dark' });
+    if (usable($('btnTheme'))) add('View', 'Toggle day / night', () => $('btnTheme').click(), { hint: 'D', sub: document.documentElement.dataset.theme === 'day' ? 'now day' : 'now night', keywords: 'theme light dark' });
     if (usable($('btnSound'))) add('View', f.sound && f.sound.on ? 'Sound off' : 'Sound on', () => $('btnSound').click(), { keywords: 'audio mute volume' });
     if (typeof f.togglePerf === 'function') add('View', 'Performance readout', () => f.togglePerf(), { hint: 'P', keywords: 'fps perf' });
     if (usable($('btnLegend'))) add('View', 'Station legend', () => $('btnLegend').click(), { keywords: 'help colors' });
@@ -230,7 +239,7 @@ function buildCommands() {
 
   section('Hall', () => {
     if (usable($('btnHall'))) {
-      for (const [t, name] of [['factories', 'Factories'], ['crew', 'Saved crew'], ['settings', 'Settings']]) {
+      for (const [t, name] of [['factories', 'Factories'], ['crew', 'Saved crew'], ['staff', 'Staff'], ['settings', 'Settings']]) {
         if (present(document.querySelector(`#hallTabs [data-t="${t}"]`))) add('Hall', `Hiring hall: ${name}`, () => openHallTab(t), { keywords: 'hire workers' });
       }
     }
