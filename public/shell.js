@@ -25,6 +25,11 @@
 import * as THREE from './vendor/three.module.js';
 import { U as TU, LAYER, LAYERS, LAYER_M, LAYER_MEAN, townTextures } from './town-mat.js';
 
+// Branch `names` brings these two from names.js (the owner's own names, 24 characters at most): with its import in place,
+// delete them here. Until then every board says FACTORY n.
+const factoryName = (i) => `Factory ${i + 1}`;
+const signLayout = (text, measure, { maxW, size }) => { const w = measure(text, size); return { lines: [text], size: w > maxW ? Math.floor((size * maxW) / w) : size }; };
+
 export const STATUS_COLORS = { free: '#5d6684', running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
 
 // ---------- palette ----------
@@ -305,25 +310,28 @@ const float TM[ ${LAYERS} ] = float[ ${LAYERS} ]( ${LAYER_MEAN.map((m) => (1 / m
 const SIGN_W = 1024, SIGN_H = 584, BOARD_H = 240;
 const BOARD_W = 9, BOARD_M = (BOARD_W * BOARD_H) / SIGN_W;
 const SIGN_INK = [{ board: '#43181d', edge: '#5e2226', neon: '#ff8d6e' }, { board: '#142c4b', edge: '#1d3f68', neon: '#86c5ff' }, { board: '#12382f', edge: '#1b5145', neon: '#86efc0' }];
-function drawSign(c, n) {
+function drawSign(c, n, name) {
   const g = c.getContext('2d'), ink = SIGN_INK[(n - 1) % 3];
   g.clearRect(0, 0, SIGN_W, SIGN_H);
   const font = '"Inter Variable", Inter, "Segoe UI", system-ui, sans-serif';
   const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-  const face = g.createLinearGradient(0, 0, 0, BOARD_H);
-  face.addColorStop(0, ink.edge); face.addColorStop(0.5, ink.board); face.addColorStop(1, ink.edge);
-  g.fillStyle = face; g.fillRect(0, 0, SIGN_W, BOARD_H);
+  const enamel = g.createLinearGradient(0, 0, 0, BOARD_H);
+  enamel.addColorStop(0, ink.edge); enamel.addColorStop(0.5, ink.board); enamel.addColorStop(1, ink.edge);
+  g.fillStyle = enamel; g.fillRect(0, 0, SIGN_W, BOARD_H);
   // the neon line: a soft wide glow under a thin bright tube
   for (const [w, a] of [[22, 0.16], [12, 0.3], [5, 1]]) { g.globalAlpha = a; g.strokeStyle = ink.neon; g.lineWidth = w; rr(24, 24, SIGN_W - 48, BOARD_H - 48, 26); g.stroke(); }
   g.globalAlpha = 1;
-  g.font = `800 150px ${font}`;
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  if ('letterSpacing' in g) g.letterSpacing = '8px';
+  const face = (size) => { g.font = `800 ${size}px ${font}`; if ('letterSpacing' in g) g.letterSpacing = `${size / 20}px`; };
+  // 150 px fills the board; a long name shrinks, or takes two lines inside the neon line (its inner edge is 192 px tall)
+  const { lines, size } = signLayout(name.toUpperCase(), (t, s) => { face(s); return g.measureText(t).width; }, { maxW: SIGN_W - 130, size: 150, two: 84 });
+  face(size);
+  const write = () => lines.forEach((t, k) => g.fillText(t, SIGN_W / 2 + size / 40, BOARD_H / 2 + size / 19 + (k - (lines.length - 1) / 2) * size * 1.04));
   g.fillStyle = '#fff1dc';
   g.shadowColor = ink.neon; g.shadowBlur = 13;
-  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 4, BOARD_H / 2 + 8);
+  write();
   g.shadowBlur = 0;
-  g.fillText(`FACTORY ${n}`, SIGN_W / 2 + 4, BOARD_H / 2 + 8); // the clean letter over its halo
+  write(); // the clean letter over its halo
   if ('letterSpacing' in g) g.letterSpacing = '0px';
   // roof numeral: big painted stencil digit with soft edges and two stencil bridges, in the left half below the board
   const cx = 256, cy = BOARD_H + (SIGN_H - BOARD_H) / 2;
@@ -342,18 +350,20 @@ function drawSign(c, n) {
   // a painted ring around it
   g.save(); g.filter = 'blur(1.5px)'; g.strokeStyle = 'rgba(236,226,207,0.5)'; g.lineWidth = 9; g.beginPath(); g.arc(cx, cy, 158, 0, TAU); g.stroke(); g.restore();
 }
-function signTexture(n) {
+function signTexture(n, i) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = SIGN_W; c.height = SIGN_H;
-  drawSign(c, n);
+  drawSign(c, n, factoryName(i));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   // the canvas may have drawn with a fallback font: redraw once the UI font is ready
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { drawSign(c, n); t.needsUpdate = true; });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => redrawSign(t, n, i));
   return t;
 }
+// Same canvas, same texture: a new name only uploads the picture again.
+function redrawSign(t, n, i) { drawSign(t.image, n, factoryName(i)); t.needsUpdate = true; }
 let poolTex = null;
 function poolTexture() {
   if (poolTex || typeof document === 'undefined') return poolTex;
@@ -1212,7 +1222,7 @@ export class Shell {
     this.beacon.position.set(g.mast[0], g.mast[1], g.mast[2]);
     this.beacon.scale.set(0.14, 0.17, 0.14);
     this.beacon.userData.live = true;
-    this.signTex = signTexture(this.variant + 1);
+    this.signTex = signTexture(this.variant + 1, this.variant);
     this.signMat = new THREE.MeshLambertMaterial({ map: this.signTex, emissiveMap: this.signTex, emissive: '#ffffff', emissiveIntensity: 0.3, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.sign = new THREE.Mesh(g.sign, this.signMat);
     this.roof.add(this.beacon, this.sign);

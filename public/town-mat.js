@@ -29,7 +29,7 @@ export const U = {
   // baked relief is drawn (0 on Low: no second texture read), windows at night, street light on the lower walls, the
   // key light's direction (sun or moon) for the soft gloss, and the light and shade painted on the ground
   uTCol: { value: null }, uTDat: { value: null }, uAlb: { value: new THREE.Color(1, 1, 1) }, uRelief: { value: 1 }, uHard: { value: 0 },
-  uNight: { value: 1 }, uLitFrac: { value: 0.38 }, uStreetL: { value: new THREE.Color('#ffb870') }, uKeyDir: { value: new THREE.Vector3(-0.56, 0.75, 0.35).normalize() }, uKeyC: { value: new THREE.Color('#a9b3ec') }, uSkyC: { value: new THREE.Color('#8e9ad8') },
+  uNight: { value: 1 }, uLitFrac: { value: 0.5 }, uStreetL: { value: new THREE.Color('#ffb870') }, uKeyDir: { value: new THREE.Vector3(-0.56, 0.75, 0.35).normalize() }, uKeyC: { value: new THREE.Color('#a9b3ec') }, uSkyC: { value: new THREE.Color('#8e9ad8') },
   // round 12: three planes at night. uFore: how much of its light the town in front of the block loses (block view only: a
   // dark frame for the lit middle, its own lamps and windows stay), uWet: rain still standing on the streets, uSkyR: what
   // the puddles mirror
@@ -194,7 +194,7 @@ ${ground ? `${WET_GLSL}` : ''}`)
   vec4 tD = vec4( 0.5, 0.5, 0.15, 1.0 );
   if ( uRelief > 0.0 || vWin > 0.0 ) tD = texture( uTDat, vec3( vTUv, vLay ) );
   if ( vLay < 13.5 ) tC.rgb = mix( vec3( 1.0 ), tC.rgb * TM[ int( vLay + 0.5 ) ], ${ground ? '0.5' : '0.78'} );
-  diffuseColor.rgb *= tC.rgb * mix( vTint, vec3( dot( vTint, vec3( 0.3, 0.55, 0.15 ) ) ), 0.34 * uNight ) * uAlb * vAo; // colours go quieter in the dark
+  diffuseColor.rgb *= tC.rgb * mix( vTint, vec3( dot( vTint, vec3( 0.3, 0.55, 0.15 ) ) ), 0.42 * uNight ) * uAlb * vAo; // colours go quieter in the dark
   float tGlass = vWin > 0.0 ? tD.b : 0.0, tGloss = vWin > 0.0 ? 0.1 : tD.b;
   vec3 tLit = vec3( 0.0 );
   if ( vWin > 0.0 ) {
@@ -217,6 +217,7 @@ ${ground ? `${WET_GLSL}` : ''}`)
   vec3 gM = gR * mix( vec3( 1.0 ), vec3( 1.0, 1.03, 1.22 ), clamp( ( 0.5 - gR ) * 4.6, 0.0, 1.0 ) );
   float gIn = step( 0.0, gUv.x ) * step( gUv.x, 1.0 ) * step( 0.0, gUv.y ) * step( gUv.y, 1.0 );
   diffuseColor.rgb *= mix( vec3( 1.0 ), gM * 2.0, gIn );
+  if ( abs( vLay - 8.0 ) < 0.5 ) diffuseColor.rgb *= mix( vec3( 1.26, 1.2, 1.08 ), vec3( 1.0 ), uNight ); // by day the asphalt is pale and dry, not a grey sheet
   vec3 gGlow = vec3( 1.0, 0.552, 0.231 ) * pow( texture2D( uGndGlow, gUv ).r, 2.2 ) * uGndGlowI * gIn;
   // after the rain: asphalt and setts go dark and take a sheen; where water stands (long soft puddles) they mirror the sky
   float wPud = 0.0; vec3 wMir = vec3( 0.0 );
@@ -252,7 +253,7 @@ ${ground ? `${WET_GLSL}` : ''}`)
     totalEmissiveRadiance += uKeyC * ( pow( nh, 22.0 ) * tGloss * 0.34 + pow( nh, 60.0 ) * tGlass * 0.6 ) * vAo;
     ${ground ? `totalEmissiveRadiance += gGlow * ( diffuseColor.rgb * 5.0 + ( 0.02 + 0.13 * tGloss + 0.2 * wPud ) );
     if ( uWet > 0.0 ) totalEmissiveRadiance += uSkyR * ( 0.03 * uWet + 0.2 * wPud ) * ( 0.75 + 0.5 * tGloss ) + wMir;` : `// street lamps wash the lower walls at night, warmest at the pavement
-    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 2.1 ) * ( 1.0 - 0.7 * abs( wNv.y ) ) * 0.6;`}
+    totalEmissiveRadiance += diffuseColor.rgb * uStreetL * uNight * exp( - max( vHzW.y, 0.0 ) * 1.7 ) * ( 1.0 - 0.7 * abs( wNv.y ) ) * 0.85;`}
   }`)
       .replace('#include <fog_fragment>', hazeFrag(range));
   };
