@@ -1535,16 +1535,17 @@ the Main terminal's live card position. Design rules: ART_BIBLE section 7.
 - `createLayout(app)` is made once in boot, `sync()` runs after every `renderPanels()`. It writes `body[data-left|right|order|where|rail|shift]` and the
   classes `typing`, `zen`, `nums-open`, `no-msg`, `has-text`; CSS does the rest. `orderShape()` and `freeArea()` are pure (test/layout.test.js). `SIZE` in
   layout.js repeats widths that world.css uses: change both.
-- One open panel per side. An answer opens the reading page by itself unless the owner folded that shift, a worker is open or the window is phone
+- One open panel per side. An answer opens the reading page by itself unless the owner folded that shift's page, a worker is open or the window is phone
   sized. Esc order: `esc()`. The layout's keys: `/` T W N M D `.` in `key()`; app.js handles the others. palette.js `SHORTCUTS` is the list people see.
 - Camera: `setFree({ l, t, r, b })` (scene3d.js) shifts the picture with `camera.setViewOffset`, eased by `slideFree()`, so the point of interest sits in
   the free part; the fits use the same box. Anything that projects or picks must go through the camera, never assume the canvas centre.
 - A floating piece labels must keep clear of carries `data-hud` (`hudRects()`).
 - No `backdrop-filter`, in any stylesheet or add-on: a test fails. Surfaces are `--surface` + `--rim` + `--sh1`/`--sh2`. Sizes are rem: the root size
   follows the window width.
-- Signs over the town are `.f3-label.shell` (scene3d.js places them); the faces row is written by `renderSigns()` in app.js through
+- Signs over the town are `.f3-label.shell` (scene3d.js places them): they never repeat the building's name (the billboard has it), a busy one says the shift; the faces row is written by `renderSigns()` in app.js through
   `scene3d.setSign()`. `scene3d.picked` is the free building the next order goes to.
 - An add-on that wants a place: a row in `#menu`, a tab in `#wTabs`, a chip in `#orderOpts`, or a small mark in `#railFoot`. Not a new button on top.
+- Class names in world.css are short and global: scope a new one, or use the id (`.crew` and `.tag` once hid the hall's tiles and the Shift log's tags).
 - Hiring hall, Saved crew: the crew stands on `.stage`; the one in the light is the live preview of the editor under it (no hero card there).
 
 ## Woken helpers (2026-12-24)

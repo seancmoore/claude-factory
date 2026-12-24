@@ -200,7 +200,6 @@ export class Scene2D {
     const cx = (SHEET.x0 + SHEET.x1) / 2;
     const paperY = SHEET.planTop - SHEET.head - extra * 0.5;
     const paper = { x: cx - Math.max(pw, vw - 2 * m) / 2, y: paperY, w: Math.max(pw, vw - 2 * m), h: vh - topW - 2 * m };
-    if (paper.w > pw + 120) { paper.x = SHEET.x0 - 60; paper.w = pw + 120; }
     const sheet = { x: Math.round(cx - vw / 2), y: Math.round(paperY - m - topW), w: Math.round(vw), h: Math.round(vh) };
     const old = this.sheet;
     if (!old || old.x !== sheet.x || old.y !== sheet.y || old.w !== sheet.w || old.h !== sheet.h) { this.sheet = sheet; this.paper = paper; this.static = null; this.detail = null; }

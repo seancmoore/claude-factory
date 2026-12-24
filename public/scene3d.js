@@ -2031,14 +2031,13 @@ export class Scene3D {
       el.className = 'f3-label shell';
       el.style.display = 'none';
       el.innerHTML = `<i></i><b></b><span></span><em class="f3-badge hidden"></em><button type="button" class="nm-pen">${ICON('pencil')}</button><div class="sg hidden"></div>`;
-      el.querySelector('b').textContent = factoryName(i);
       const pen = el.querySelector('.nm-pen');
       pen.title = `Rename ${factoryName(i)}`;
       pen.onclick = (e) => this.opts.onRename && this.opts.onRename(i, () => el.getBoundingClientRect(), e.detail ? null : () => pen);
       // the sign is a way in, like the building under it (its pencil is its own button)
       el.onclick = (e) => { if (!e.target.closest('.nm-pen')) this.opts.onBuilding && this.opts.onBuilding(i); };
       ov.appendChild(el);
-      return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), more: el.querySelector('.sg'), key: '', on: false, open: false };
+      return { el, dot: el.querySelector('i'), head: el.querySelector('b'), sub: el.querySelector('span'), badge: el.querySelector('em'), more: el.querySelector('.sg'), key: '', on: false, open: false };
     });
     this.mergeEls = new Map(); // merged bubbles (3+ in one room saying the same thing), key -> element
     this.leads = []; // pool of hairline leaders from a nudged chip back to its anchor
@@ -2452,7 +2451,8 @@ export class Scene3D {
     let r = 30;
     const place = () => { cam.position.set(target.x, target.y + r * Math.cos(phi), target.z + r * Math.sin(phi)); cam.lookAt(target); cam.updateMatrixWorld(true); };
     // fixed-point iteration; low (flat) tilts converge slowly, so it runs until the frame stops moving
-    for (let it = 0; it < 60; it++) {
+    // (steps of a half: at a whole window's width full steps overshot and the block ended half off the picture)
+    for (let it = 0; it < 120; it++) {
       place();
       let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
       for (const p of pts) { v.set(p[0], p[1], p[2]).project(cam); x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y); }
@@ -2460,10 +2460,10 @@ export class Scene3D {
       const slack = Math.max(0, (m.t - m.b) - (y1 - y0) / k);
       const offX = (x0 + x1) / 2 - (m.l + m.r) / 2;
       const offY = (y0 + y1) / 2 - (m.b + (y1 - y0) / 2 + slack * (m.s ?? 0.34));
-      target.x += offX * half * aspect * r * 0.9;
+      target.x += offX * half * aspect * r * 0.5;
       // the ground step that moves the frame by offY shrinks with the tilt (sin^2 at the screen centre); damped
-      target.z -= (offY * half * r * 0.9) / Math.max(0.25, Math.cos(phi)) * Math.min(1, 0.55 + Math.cos(phi) * 0.6);
-      r *= 1 + (k - 1) * 0.9;
+      target.z -= (offY * half * r * 0.5) / Math.max(0.25, Math.cos(phi)) * Math.min(1, 0.55 + Math.cos(phi) * 0.6);
+      r *= 1 + (k - 1) * 0.5;
       if (it >= 13 && Math.abs(offX) < 2e-4 && Math.abs(offY) < 2e-4 && Math.abs(k - 1) < 2e-4) break;
     }
     place(); // fitCam now shows the returned pose (callers may project with it)
@@ -2553,7 +2553,7 @@ export class Scene3D {
       // polish round 3: 38 to 48 degrees above the ground (BLOCK_PHI), so the shells show their facades and the roofs
       // read as toy dioramas, never near top-down
       for (let phi = BLOCK_PHI[0]; phi <= BLOCK_PHI[1] + 1e-4; phi += 0.01) {
-        const p = this.frame(pts, { l: -0.95 * kx, r: 0.95 * kx, b: -0.93, t: 0.5 }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
+        const p = this.frame(pts, { l: -0.95 * kx, r: 0.95 * kx, b: -0.93 - 2 * Math.min(up, 0.065), t: 0.44 - 2 * up }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
         const hy = v.set(p.target.x, sky.horizon, -sky.radius).project(this.fitCam).y;
         const err = Math.abs(hy - (1 - 2 * (up + (this.cw <= NARROW_PANEL ? BLOCK_HORIZON_NARROW : BLOCK_HORIZON))));
         if (!best || err < best.err) best = { pose: p, err };
@@ -2673,8 +2673,9 @@ export class Scene3D {
   // The buildings' names changed (names.js): the billboards and the chips over the closed buildings.
   setNames() {
     this.shells.forEach((s) => s.updateName());
-    this.shellEls.forEach(({ el }, i) => {
-      el.querySelector('b').textContent = factoryName(i);
+    this.shellEls.forEach((E, i) => {
+      const el = E.el;
+      E.key = ''; // its spoken name is written again
       el.querySelector('.nm-pen').title = `Rename ${factoryName(i)}`;
       el.mk = (el.mk | 0) + 1; // measure it again
     });
@@ -3954,7 +3955,11 @@ export class Scene3D {
         E.el.dataset.st = info.status;
         E.el.classList.toggle('picked', picked);
         E.el.style.setProperty('--c', STATUS_COLORS[info.status]);
-        E.sub.textContent = picked ? 'Ready for an order' : info.status === 'free' ? 'Free. Click to start a shift here.' : clipText(info.title || STATUS_TEXT[info.status], 34);
+        // the building's name stands on its own billboard: the sign says what is going on in there, never the name again
+        const free = info.status === 'free', head = picked ? 'Ready for an order' : free ? 'Free' : info.title || STATUS_TEXT[info.status];
+        E.head.textContent = clipText(head, 64);
+        E.sub.textContent = free && !picked ? 'Click to start a shift here' : '';
+        E.el.setAttribute('aria-label', `${factoryName(i)}: ${head}`);
         if (crew && E.crew > 0 && crew !== E.crew) pulseBadge(E.badge);
         E.crew = crew;
         E.badge.textContent = String(crew);

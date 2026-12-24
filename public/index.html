@@ -152,14 +152,14 @@
     <div class="o-well"><textarea id="prompt" rows="1" aria-label="Your order" placeholder="Give the Foreman an order"></textarea></div>
     <div class="opts" id="orderOpts">
       <div class="setup" id="setupBox">
-        <label class="opt" title="Factory setup: its brief, saved crew and defaults (edit in the Hiring hall)"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-factory"/></svg><span class="sr">Factory setup</span><select id="optProfile"></select></label>
+        <label class="opt" title="Which crew: a setup from the Hiring hall, or Auto and the Foreman picks"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-factory"/></svg><span class="sr">Factory setup</span><select id="optProfile"></select></label>
         <label class="opt" title="The folder the crew works in"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-folder"/></svg><span class="sr">Folder</span><input id="optCwd" list="cwdList" spellcheck="false" autocomplete="off"><datalist id="cwdList"></datalist></label>
-        <label class="opt" title="Who does the thinking"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-robot"/></svg><span class="sr" id="optModelLabel">Model</span>
+        <label class="opt" title="The model that does the thinking"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-robot"/></svg><span class="sr" id="optModelLabel">Model</span>
           <button type="button" class="forced-model hidden" id="optModelForced"></button>
-          <select id="optModel"><option value="">Default model</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label>
+          <select id="optModel"><option value="">Default</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select></label>
         <label class="opt" title="What the crew may touch"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-eye"/></svg><span class="sr">Access</span>
           <select id="optMode"><option value="readonly">Read only</option><option value="edits">Read + edit files</option><option value="full">Full (commands too)</option></select></label>
-        <label class="opt opt-crew" title="Most workers the Foreman hires at once. All the way right: no cap."><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-users"/></svg><span>Up to <b id="crewVal">4</b></span><input type="range" id="optWorkers" min="1" max="33" value="4" aria-label="Most workers at once"></label>
+        <label class="opt opt-crew" title="Most workers the Foreman hires at once. All the way right: no cap."><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-users"/></svg><span><i>Up to</i> <b id="crewVal">4</b></span><input type="range" id="optWorkers" min="1" max="33" value="4" aria-label="Most workers at once"></label>
         <label class="opt toggle" title="Tell the Foreman to split the work across the crew"><input type="checkbox" id="optDelegate" checked><span>Delegate</span></label>
       </div>
     </div>
@@ -223,7 +223,7 @@
   <div class="sheet hidden" id="hall">
     <div class="sheet-card hall-card">
       <div class="panel-head">
-        <div><h2>Hiring hall</h2><span class="muted">Save workers with their own style, then group them into factories you can switch between.</span></div>
+        <div><h2>Hiring hall</h2></div>
         <div class="tabs" id="hallTabs"><button data-t="factories" class="on">Factories</button><button data-t="crew">Saved crew</button><button data-t="staff">Staff</button><button data-t="settings">Settings</button></div>
         <button class="icon" id="hallClose" title="Close (Esc)" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-close"/></svg></button>
       </div>

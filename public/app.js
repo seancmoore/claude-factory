@@ -2241,7 +2241,7 @@ opt.profile.onchange = () => { store.set('profile', opt.profile.value); applyPro
 function renderProfiles() {
   if (!S.crew) return;
   const cur = opt.profile.value || store.get('profile', 'auto');
-  opt.profile.innerHTML = `<option value="auto">Auto (the Foreman picks the crew)</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
+  opt.profile.innerHTML = `<option value="auto">Auto crew</option>` + S.crew.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.crew.length ? ` (${p.crew.length} saved)` : ''}</option>`).join('');
   opt.profile.value = S.crew.profiles.some((p) => p.id === cur) ? cur : 'auto';
   store.set('profileOpts', [...opt.profile.options].map((o) => [o.value, o.textContent]));
   prefetchHall();
@@ -2830,7 +2830,7 @@ function facTile(x) {
   const T = portraitTint(hires.length ? hires[0].color : looks.length ? 'lavender' : TILE_MORPHS[hash % TILE_MORPHS.length]);
   const style = `--t-hi:${T.hi};--t-mid:${T.mid};--t-lo:${T.lo}`;
   if (!looks.length) return `<span class="fac-tile" style="${style}" aria-hidden="true">${facIconBig(x.icon)}</span>`;
-  return `<span class="fac-tile crew n${looks.length}" style="${style}" aria-hidden="true">${looks.map((a, i) => `<canvas class="av ft ft${i}" ${a}></canvas>`).join('')}</span>`;
+  return `<span class="fac-tile faces n${looks.length}" style="${style}" aria-hidden="true">${looks.map((a, i) => `<canvas class="av ft ft${i}" ${a}></canvas>`).join('')}</span>`;
 }
 const BUILTIN_LOOKS = [['pink', 'hardhat'], ['sky', 'beanie']];
 const builtinStack = (x) => !!x && x.id === 'general' && !(x.crew || []).length && facIconName(x.icon) === 'factory';
@@ -2846,7 +2846,7 @@ function renderFactories(body) {
         ${C.profiles.map((x) => `<button class="hl-item fac ${x.id === hall.profileId ? 'on' : ''}" data-p="${esc(x.id)}">${facTile(x)}<span class="grow"><b>${esc(x.name)}</b><small>${x.crew.length ? `${x.crew.length} saved ${x.crew.length === 1 ? 'worker' : 'workers'}` : 'Built-in workers only'}</small>${x.id === opt.profile.value ? '<span class="inuse">In use</span>' : ''}</span></button>`).join('')}
         <button class="hl-item add" data-p="__new"><span class="ic">${icon('plus')}</span><span><b>New factory</b><small>For example personal shopping or a research desk</small></span></button>
         <button class="hl-item add ask" data-ask="factory"><span class="ic">${icon('sparkle')}</span><span><b>Ask the Foreman to build one</b><small>Describe the job, he designs the crew</small></span></button>
-        <div class="hall-note">With <b>Auto</b> picked in the terminal, every saved worker is on call and the Foreman picks the right factory for each order.</div>
+        <div class="hall-note">With <b>Auto</b> picked in the order box, every saved worker is on call and the Foreman picks the right factory for each order.</div>
       </div>
       <div class="hall-edit">
         <div class="frow"><div class="field icon-field" style="width:84px"><span>Icon</span><button type="button" class="icon-pick" id="pfIconBtn" aria-haspopup="true" aria-expanded="false" title="Pick an icon">${p && builtinStack(d) ? facTile(p) : facIconBig(d.icon)}</button><input type="hidden" id="pfIcon" value="${facIconName(d.icon)}"></div><label class="field grow"><span>Factory name</span><input id="pfName" value="${esc(d.name)}" maxlength="40"></label></div>
@@ -3299,6 +3299,8 @@ function firstLine(s) { return String(s || '').replace(/[#*`>]/g, '').split('\n'
 function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filter(Boolean); return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : p; }
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
+// The Foreman's line as something to say over the order box: plain words, and only a line, never a whole answer.
+function aloud(s) { return /^\s*#|\n\s*[-*|\d]/.test(s || '') || (s || '').length > 420 ? '' : plainText(s); }
 // What the layout needs to know about the shift on screen, and what it may ask for (layout.js).
 const layoutApp = {
   S, selectWorker, openHall, newOrder,
@@ -3306,7 +3308,7 @@ const layoutApp = {
     const live = S.mode === 'live' && !!S.meta && !S.ended, wait = live ? waitOf(viewedTrack()) : null, waiting = !!wait && wait.kind !== 'busy';
     const said = S.foreman?.items ? S.foreman.items.filter((x) => x.kind === 'note').length : 0;
     return { job: S.meta ? S.viewing : null, meta: !!S.meta, live, real: live && !S.meta.demo, replay: S.mode === 'replay', waiting, running: live && !waiting, done: !!S.meta && (S.ended || waiting),
-      block: S.block, others: [...tracks.values()].some((t) => !t.ended && !t.replay), answers: S.answers || 0, entries: said + (S.answers || 0), said: S.finalText, quiet: S.instant,
+      block: S.block, others: [...tracks.values()].some((t) => !t.ended && !t.replay), answers: S.answers || 0, entries: said + (S.answers || 0), said: aloud(S.finalText), quiet: S.instant,
       crew: S.order.length, worker: !$('detail').classList.contains('hidden'), resumable: !$('resumeRow').classList.contains('hidden'), title: S.meta ? $('shiftTitle').textContent : '' };
   },
   town() { if (S.block) focusBuilding(S.focus); else showBlock(); },
@@ -3329,7 +3331,7 @@ for (const id of ['hallClose', 'shiftsClose']) { const b = $(id); if (b && !b.qu
 {
   if (!opt.profile.options.length) {
     const saved = store.get('profileOpts', null);
-    const list = Array.isArray(saved) && saved.length && saved.every((o) => Array.isArray(o)) ? saved : [['auto', 'Auto (the Foreman picks the crew)']];
+    const list = Array.isArray(saved) && saved.length && saved.every((o) => Array.isArray(o)) ? saved : [['auto', 'Auto crew']];
     opt.profile.innerHTML = list.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
     const want = store.get('profile', 'auto');
     opt.profile.value = list.some(([v]) => v === want) ? want : list[0][0];

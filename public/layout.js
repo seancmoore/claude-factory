@@ -45,7 +45,7 @@ export function createLayout(A) {
   // ---------- what is open ----------
   function setLeft(v, byUser) {
     if (ui.left === v) return;
-    if (byUser) { if (v) ui.folded.delete(ui.job); else ui.folded.add(ui.job); }
+    if (byUser) { if (v) ui.folded.delete(ui.job); else if (ui.left === 'read') ui.folded.add(ui.job); } // (the chatter folded away does not hold back the answer)
     ui.left = v;
     if (v && (narrow() || v === 'read') && (ui.crew || A.S.selected) && !(v === 'read' && innerWidth >= 1900)) { ui.crew = false; if (A.S.selected) A.selectWorker(null); }
     sync();
