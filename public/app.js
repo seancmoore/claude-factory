@@ -6,6 +6,7 @@ import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 import { factoryName, setFactories, openRename } from './names.js';
+import { createLayout } from './layout.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -123,7 +124,7 @@ const sceneOpts = {
   },
   onHover: (id, x, y) => showTooltip(viewedBuilding() === S.focus ? id : null, x, y),
   onGone: () => markDirty(),
-  onBuilding: (b) => openBuilding(b),
+  onBuilding: (b) => pickBuilding(b),
   onRename: (b, at, back) => renameBuilding(b, at, back),
   onBlock: () => showBlock(),
   // Auto stepped a tier (up at most once a session, then only down): say so once per step, and keep Settings in sync
@@ -347,7 +348,7 @@ function resetPanels() {
   S.order = [];
   S.selected = null;
   S.stats = freshStats();
-  S.finalText = '';
+  S.finalText = ''; S.answers = 0;
   S.ended = false;
   S.foreman = freshForeman();
   S.thinkEntry = null;
@@ -702,6 +703,22 @@ function openBuilding(b) {
   focusBuilding(b);
   renderStatus();
 }
+// A click on a building in the picture. Over the town a free one is chosen first (its sign gets the accent ring and the
+// order box says so); a second click goes in.
+function pickBuilding(b) {
+  if (!S.block || trackIn(b) || S.target === b) { openBuilding(b); return; }
+  newOrder(b);
+}
+// A new order, written over the town: no shift on screen, the first free building chosen.
+function newOrder(b = [...Array(BUILDINGS).keys()].find((i) => !trackIn(i)) ?? null) {
+  exitReplay(true);
+  S.viewing = null; S.mode = 'idle'; S.meta = null;
+  resetPanels();
+  S.target = b;
+  if (b != null) S.focus = b;
+  showBlock();
+  renderStatus();
+}
 // Point the panels at a tracked shift and fly to its building. No simulation is reset or re-settled.
 function viewShift(id, o = {}) {
   const tr = tracks.get(id);
@@ -927,7 +944,7 @@ function panelApply(tr, ev) {
       if (S.meta) S.meta.sessionId = ev.sessionId || S.meta.sessionId;
       if (ev.numTurns != null) S.foreman.numTurns = ev.numTurns;
       for (const x of S.foreman.items) if (x.status === 'running') x.status = 'ok';
-      S.finalText = stripSaves(ev.result) || S.finalText;
+      S.finalText = stripSaves(ev.result) || S.finalText; S.answers++;
       const denied = ev.permissionDenials && ev.permissionDenials.length ? `<span>blocked: ${esc([...new Set(ev.permissionDenials)].join(', '))}</span>` : '';
       const title = ev.limitHit ? 'Usage limit hit' : ev.isError ? 'Turn ended with an error' : 'The answer';
       const resText = stripSaves(ev.result);
@@ -1197,10 +1214,11 @@ const prof = {
 
 // ---------- panels (throttled) ----------
 let dirty = false;
+let layout = null; // layout.js: which panels are open and how much of the window is free (made at boot)
 function markDirty() {
   if (dirty) return;
   dirty = true;
-  requestAnimationFrame(() => { dirty = false; prof.time('panels', renderPanels); });
+  requestAnimationFrame(() => { dirty = false; prof.time('panels', renderPanels); if (layout) layout.sync(); });
 }
 
 function renderPanels() {
@@ -1227,10 +1245,10 @@ function renderPanels() {
   sound.setBusy(working, S.mode === 'replay' ? !!S.replay?.playing : !!S.meta && !S.ended);
   paintCrewCount();
   renderRoster(working, st);
+  renderRail();
   if (S.selected) renderDetail();
   const open = [...S.live].map((id) => waitOf(tracks.get(id))), n = open.filter((x) => !x || x.kind === 'busy').length;
   document.title = (n ? `● ${n} live · ` : open.some((x) => x.kind === 'finished') ? '✓ Finished · ' : '') + 'Claude Factory';
-  $('empty').classList.toggle('hidden', !!S.meta);
   $('welcome').classList.toggle('hidden', !!S.meta || !!$('log').firstElementChild);
   paintContinue();
   renderLiveCard(st);
@@ -1266,7 +1284,7 @@ const prewarmed = new Set();
 function renderLiveCard(st) {
   const card = $('liveCard');
   const show = !!S.meta && $('welcome').classList.contains('hidden');
-  if (card.classList.contains('hidden') === show) { card.classList.toggle('hidden', !show); if (show) paintAvatars(card.querySelector('.lc-head')); }
+  if (card.classList.contains('hidden') === show) { card.classList.toggle('hidden', !show); if (show) paintAvatars(card); }
   if (!show) return;
   card.classList.toggle('over', !!S.ended); // a short window gives the finished answer its room (panels.css)
   const n = S.order.length;
@@ -1407,7 +1425,7 @@ function renderBuildings() {
     const n = free ? 0 : onFloor(b), count = `<em title="On the floor">${n}</em>`;
     html += `<button class="bc ${!S.block && b === S.focus ? 'on' : ''} ${b === vb ? 'view' : ''} ${free ? 'free' : ''}${done ? ' fin ' + w.kind : ''}${rip}" data-b="${b}" title="${esc(tip)}"><i class="${info.status}">${done && w.kind === 'finished' ? CHECK_SVG : ''}</i><b>${esc(name)}</b><span>${free ? 'Free' : esc(info.title) + (info.replay ? ' · replay' : '')}</span>${free ? '' : done ? `${n ? count : ''}<em class="fin-w">${esc(w.kind === 'error' ? 'Error' : w.word)}</em>` : count}</button><button class="nm-pen" data-pen="${b}" title="${esc(`Rename ${name}`)}">${icon('pencil')}</button>`;
   }
-  html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="Zoom out to the whole block (B)">Block</button>`;
+  html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="The whole town (B)">${icon('buildings')}<b>Town</b></button>`;
   // a rebuilt chip restarts its CSS animation: put each breathing dot back on the shared 2.4 s clock
   if (setHTML($('bldgBar'), html)) {
     $('bldgBar').classList.toggle('long', [0, 1, 2].reduce((n, b) => n + factoryName(b).length, 0) > 36);
@@ -1548,14 +1566,45 @@ function renderRoster(working, st) {
   }
 }
 
-// Crew rail (polish round 2): at 1366 px wide and below the Crew column is an 84 px rail of portraits (panels.css).
-// Hovering opens it as an overlay sheet; a tap (no hover on touch screens) pins it open until a tap outside.
-{
-  const crewEl = document.querySelector('.panel.crew');
-  const rail = matchMedia('(max-width: 1366px) and (min-width: 1101px)');
-  crewEl.addEventListener('pointerup', (e) => { if (rail.matches && e.pointerType !== 'mouse') crewEl.classList.add('open'); });
-  document.addEventListener('pointerdown', (e) => { if (!crewEl.contains(e.target)) crewEl.classList.remove('open'); });
+// The rail: one face per worker, always on screen while a shift is (world.css .rail). Their pip is the portrait's own.
+// Faces keep their hiring order; what does not fit in the window folds into "+n", which opens the crew list.
+const railEls = new Map();
+function renderRail() {
+  const box = $('railFaces'), max = layout ? layout.railMax() : 12;
+  const all = S.order.map((id) => S.workers.get(id)), ws = all.length > max ? all.slice(0, max - 1) : all;
+  const text = String(crewList().length);
+  if ($('btnCrew').textContent !== text) $('btnCrew').textContent = text;
+  const keep = new Set(ws.map((w) => w.id));
+  for (const [id, el] of railEls) if (!keep.has(id) || !el.isConnected) { el.remove(); railEls.delete(id); }
+  let prev = null;
+  for (const w of ws) {
+    let el = railEls.get(w.id);
+    if (!el) {
+      el = document.createElement('button');
+      el.type = 'button';
+      el.dataset.w = w.id;
+      el.innerHTML = '<span></span><span class="tag p"><b></b><small></small></span>';
+      if (w.quiet) el.style.animation = 'none';
+      railEls.set(w.id, el);
+    }
+    const cls = `w ${BAD_ST.has(w.status) ? 'bad' : w.status === 'working' ? 'run' : 'ok'}${S.selected === w.id ? ' on' : ''}`, look = avAttrs(w);
+    if (el.className !== cls) el.className = cls;
+    if (el._look !== look) { el._look = look; el.style.setProperty('--c', w.color); if (setHTML(el.firstChild, `<canvas class="av" ${look}></canvas>`)) paintAvatars(el); }
+    const act = clip(activityOf(w), 44), [b, sm] = el.lastChild.children;
+    if (b.textContent !== w.name) { b.textContent = w.name; }
+    if (sm.textContent !== act) { sm.textContent = act; el.setAttribute('aria-label', `${w.name}: ${act}`); }
+    const want = prev ? prev.nextSibling : box.firstChild;
+    if (want !== el) box.insertBefore(el, want);
+    prev = el;
+  }
+  const n = all.length - ws.length;
+  let more = box.querySelector('.more');
+  if (!n) { if (more) more.remove(); return; }
+  if (!more) { more = document.createElement('button'); more.type = 'button'; more.className = 'more'; more.title = 'Open the crew list'; }
+  if (more.textContent !== '+' + n) more.textContent = '+' + n;
+  if (box.lastElementChild !== more) box.append(more);
 }
+
 // The empty Crew panel (polish round 2): the three sleepers dozing on a soft rug, small z marks drifting up (CSS),
 // then the copy. Nothing that reads as loading. In the narrow rail they stack.
 const CREW_GHOSTS = `<div class="nap" aria-hidden="true"><span class="nap-rug"></span>${[['pink', 'hardhat'], ['sky', 'beanie'], ['mint', 'cap']].map(([m, h], i) =>
@@ -1661,6 +1710,7 @@ function renderStatus() {
   $('setupBox').classList.toggle('collapsed', !!realOpen);
   $('liveHint').classList.toggle('hidden', !realOpen);
   const target = S.target != null && S.mode === 'idle' && !trackIn(S.target) ? S.target : null;
+  if (scene3d) scene3d.picked = target ?? (S.meta ? null : [...Array(BUILDINGS).keys()].find((b) => !trackIn(b)) ?? null); // its sign over the town says so
   if (target == null && S.mode === 'idle') S.target = null;
   $('liveHint').classList.toggle('hidden', !realOpen && target == null);
   if (realOpen && wait && wait.kind === 'finished') $('liveHint').innerHTML = 'Write a <b>follow-up</b> and the same crew carries on. Nothing else to do? It closes itself, or press <b>Clock out</b>.';
@@ -2262,10 +2312,10 @@ let demoStarting = false;
 async function startDemo(o = {}) {
   if (demoStarting) return;
   demoStarting = true;
-  for (const id of ['btnDemo', 'btnDemo2', 'btnQuietDemo']) $(id).disabled = true;
+  for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = true;
   try { await startDemoOnce(o); } finally {
     demoStarting = false;
-    for (const id of ['btnDemo', 'btnDemo2', 'btnQuietDemo']) $(id).disabled = false;
+    for (const id of ['btnDemo', 'btnDemo2']) $(id).disabled = false;
   }
 }
 async function startDemoOnce(o) {
@@ -2314,7 +2364,6 @@ function runAgain(j) {
   p.focus();
 }
 $('prompt').addEventListener('input', () => { if (S.armedDemo && $('prompt').value.trim() !== S.armedDemo.prompt) { S.armedDemo = null; renderStatus(); } });
-$('btnFocusPrompt').onclick = () => $('prompt').focus();
 // The idle card's sample orders fill the composer (nothing is sent; Demo or Start shift runs them).
 $('emptyTry').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-order]');
@@ -2335,12 +2384,10 @@ function greeting(day, h) {
 function paintWelcome() {
   const day = document.documentElement.dataset.theme === 'day';
   $('welcomeHi').textContent = greeting(day, new Date().getHours());
-  $('welcomeShift').innerHTML = `${icon(day ? 'sun' : 'moon')}<span>${day ? 'Day shift' : 'Night shift'}</span>`;
 }
 paintWelcome();
 setInterval(paintWelcome, 60000);
-paintAvatars($('welcome'));
-$('btnQuietDemo').onclick = () => startDemo();
+paintAvatars(wrapOne($('emptyForeman'))); paintAvatars($('liveCard'));
 $('btnStop').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/stop`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnEnd').onclick = async () => { if (S.viewing) await api(`/api/jobs/${S.viewing}/end`, { method: 'POST' }).catch((e) => logEntry('err', esc(e.message))); };
 $('btnCopyResult').onclick = async () => {
@@ -3127,12 +3174,12 @@ function setTheme(t) {
   if (was && was !== t) { repaintPortraits(); paintHeroTint(); }
   paintWelcome();
   views.call('setTheme', t);
-  $('btnTheme').innerHTML = icon(t === 'night' ? 'moon' : 'sun');
+  $('btnTheme').innerHTML = `${icon(t === 'night' ? 'moon' : 'sun')}<span class="sp">${t === 'night' ? 'Night shift' : 'Day shift'}</span><kbd>D</kbd>`;
   markDirty();
   store.set('theme', t);
 }
 $('btnTheme').onclick = () => setTheme(document.documentElement.dataset.theme === 'night' ? 'day' : 'night');
-function paintSound() { $('btnSound').innerHTML = icon(sound.on ? 'sound-on' : 'sound-off'); $('btnSound').title = sound.on ? 'Sound is on (volume is in Hiring hall, Settings)' : 'Sound is off'; const sw = $('setSound'); if (sw) sw.checked = sound.on; }
+function paintSound() { $('btnSound').innerHTML = `${icon(sound.on ? 'sound-on' : 'sound-off')}<span class="sp">Sound</span><small>${sound.on ? 'On' : 'Off'}</small>`; $('btnSound').title = sound.on ? 'Sound is on (volume is in Hiring hall, Settings)' : 'Sound is off'; const sw = $('setSound'); if (sw) sw.checked = sound.on; }
 paintSound();
 $('btnSound').onclick = () => { setSound(!sound.on); cue('toggle'); };
 // Browsers hold audio until the first click or key press; this wakes it if sound was left on last time.
@@ -3176,13 +3223,15 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (sheetOpen($('hall'))) closeHall();
     else if (sheetOpen($('shifts'))) closeShifts();
-    else selectWorker(null);
+    else layout.esc();
   }
   if (typing) return;
   // Browser and OS shortcuts (Ctrl+F, Ctrl+1..9, Ctrl+V...) are not app shortcuts; neither is anything typed
   // while the Hiring hall is open over the floor.
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (sheetOpen($('hall'))) return;
+  if (document.querySelector('body > .sheet:not(.hidden):not(.leaving)')) return;
+  if (layout.key(e)) return;
   if (e.key === 'f' || e.key === 'F') activeScene().fit();
   if (e.key === 'h' || e.key === 'H') openShifts();
   if (e.key === 'r' || e.key === 'R') openHall();
@@ -3210,9 +3259,25 @@ function firstLine(s) { return String(s || '').replace(/[#*`>]/g, '').split('\n'
 function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filter(Boolean); return parts.length > 2 ? '…/' + parts.slice(-2).join('/') : p; }
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
+// What the layout needs to know about the shift on screen, and what it may ask for (layout.js).
+const layoutApp = {
+  S, selectWorker, openHall, newOrder,
+  facts() {
+    const live = S.mode === 'live' && !!S.meta && !S.ended, wait = live ? waitOf(viewedTrack()) : null, waiting = !!wait && wait.kind !== 'busy';
+    const said = S.foreman?.items ? S.foreman.items.filter((x) => x.kind === 'note').length : 0;
+    return { job: S.meta ? S.viewing : null, meta: !!S.meta, live, real: live && !S.meta.demo, replay: S.mode === 'replay', waiting, running: live && !waiting, done: !!S.meta && (S.ended || waiting),
+      block: S.block, others: [...tracks.values()].some((t) => !t.ended && !t.replay), answers: S.answers || 0, entries: said + (S.answers || 0), said: S.finalText, quiet: S.instant,
+      crew: S.order.length, worker: !$('detail').classList.contains('hidden'), resumable: !$('resumeRow').classList.contains('hidden'), title: S.meta ? $('shiftTitle').textContent : '' };
+  },
+  town() { if (S.block) focusBuilding(S.focus); else showBlock(); },
+  setFree(f) { if (scene3d) scene3d.setFree(f, !viewShown); },
+  // the reading page opens on the first line of the newest answer
+  toAnswer() { const L = $('log'), el = [...L.querySelectorAll('.entry.result')].pop(); if (!el) return; logPinned = false; S.logLanded = true; L.scrollTop += el.getBoundingClientRect().top - L.getBoundingClientRect().top - 8; updateFold(); },
+};
+
 // Handy for poking at the floor from the browser console.
 const shiftBusy = (id) => waitOf(tracks.get(id))?.kind === 'busy';
-window.factory = { S, tracks, block, openShift: (id) => startReplay(id, true), pickUpShift, rename: (b) => renameBuilding(b), shiftBusy, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
+window.factory = { S, tracks, block, openShift: (id) => startReplay(id, true), pickUpShift, shiftBusy, rename: (b) => renameBuilding(b), get layout() { return layout; }, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
 
 // ---------- boot ----------
 // Sheet close buttons and the shift search get the sprite icons (kept if the page already has them).
@@ -3323,7 +3388,11 @@ function veilAfterFirstFrame() {
   stateP.catch(() => {}); // handled below, after the floor
   await load3D();
   watchFloorCounts();
-  views.call('setFocus', S.focus, { snap: true }); // both scenes start on building 1, not on the block
+  views.call('setFocus', S.focus, { snap: true });
+  layout = createLayout(layoutApp);
+  // With nothing running the page opens over the town; a running shift opens on its floor (resync).
+  const early = await Promise.race([stateP.catch(() => null), new Promise((r) => setTimeout(r, 2500, null))]);
+  if (!early || !(early.live || []).length) showBlock({ snap: true });
   setView(view);
   setTheme(store.get('theme', 'night'));
   veilAfterFirstFrame();

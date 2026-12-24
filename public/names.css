@@ -1,27 +1,14 @@
-/* names.css: naming the three buildings (names.js): the pencils on the tabs and block labels, and the editor pill. */
-/* what gives way when the bar is full: the shift's title first, then the name; the open tab last of all. Long names
-   (.long, app.js) leave the closed tabs no room for more than the name: the dot says free, the tooltip has the title */
-.bldg-bar .bc { min-width: 84px; }
-.bldg-bar .bc > b { flex: 0 1 auto; max-width: 190px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.bldg-bar .bc > span { flex: 0 60 auto; }
-.bldg-bar .bc:not(.blk) { flex: 0 4 auto; }
-.bldg-bar .bc.on:not(.blk) { flex-shrink: 1; }
-.bldg-bar .bc.blk { min-width: 0; }
-.bldg-bar.long .bc:not(.on, .blk) > span { display: none; }
-.composer .actions #btnSend { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
 .nm-pen {
   flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 50%;
   background: transparent; color: var(--soft); opacity: 0; cursor: pointer; transition: opacity var(--dur), color var(--dur), background var(--dur);
 }
 .nm-pen svg.ic { width: 13px; height: 13px; }
 .nm-pen:hover, .nm-pen:focus-visible { color: var(--text); background: var(--ring-hi); opacity: 1; }
-/* on a tab: it sits on the tab's right end, which makes room for it while the tab is open, pointed at or focused */
-.bldg-bar .nm-pen { margin: 0 4px 0 -26px; position: relative; }
-.bldg-bar .bc:not(.on, :hover, :focus-visible) + .nm-pen:not(:hover, :focus-visible) { pointer-events: none; } /* unseen = not there (a finger's tap on the count) */
-.bldg-bar .bc { transition: background var(--dur), color var(--dur), box-shadow var(--dur), padding var(--dur); }
-.bldg-bar .bc:not(.blk):is(.on, :hover, :focus-visible), .bldg-bar .bc:has(+ .nm-pen:is(:hover, :focus-visible)) { padding-right: 30px; }
-.bldg-bar .bc.on + .nm-pen { opacity: .6; }
-.bldg-bar .bc:is(:hover, :focus-visible) + .nm-pen, .bldg-bar .nm-pen:is(:hover, :focus-visible) { opacity: 1; }
+
+ 
+
 /* on a block label: quiet until pointed at; the only part of the 3D overlay that takes the pointer */
 .floor .overlay3d > .f3-label .nm-pen { width: 20px; height: 20px; margin: -2px -6px -2px -2px; opacity: .55; pointer-events: auto; color: var(--ov-soft); }
 .floor .overlay3d > .f3-label .nm-pen svg.ic { width: 12px; height: 12px; }

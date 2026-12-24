@@ -68,7 +68,7 @@ const BLOCK_HORIZON = 0.18, BLOCK_HORIZON_NARROW = 0.22;
 const BLOCK_PHI = [0.733, 0.908];
 // a pointer-up counts as a click only within this much movement (px) and time (ms) of its pointer-down
 const CLICK_SLOP = 5, CLICK_MS = 250;
-const TOP_STRIP = 130, TOP_STRIP_NARROW = 170, NARROW_PANEL = 720;
+const TOP_STRIP = 70, TOP_STRIP_NARROW = 110, NARROW_PANEL = 720;
 // floor view framing: the rooms' outer extent (floor px), how much of the outer walls may be cut at the panel's sides,
 // and the CSS px kept free at the top of the panel for the building chips and view controls
 const ROOMS_X0 = 50, ROOMS_X1 = 1750, FIT_TOP = 86, FIT_TOP_NARROW = 128;
@@ -79,7 +79,7 @@ const HERO_THETA = OPEN_HEADING ?? 0.38, HERO_TOP = 0.1, HERO_FOLLOW = { w: 1.1,
 // Polish round 2 (WS2): the fit is a composed diorama of the WHOLE building at a 32 degree yaw (HERO_THETA), so the
 // 1.7:1 slab's screen box comes close to the squarish floor panel. Every outer wall corner (floor and wall top) and
 // every room label (measured chip, at the scale the overlay will draw it) sits FIT_MARGIN px inside the panel, under
-// the top controls. The canvas edge is feathered over FIT_MARGIN px in overlay.css, so the street fades into the panel.
+// the top controls. The canvas fills the window edge to edge.
 const FIT_MARGIN = 14; // polish round 3: was 24; round 4: 14 (the whole slab is in frame again, at least 12 px in)
 // tilt from vertical: 0.61 rad (55 degrees above the floor) on a squarish panel, down to 0.72 (49 degrees) on a wide one
 // polish round 3: 0.66 rad (52 degrees above the floor) on a squarish panel down to 0.74 (48 degrees) on a wide one
@@ -2035,6 +2035,8 @@ export class Scene3D {
       const pen = el.querySelector('.nm-pen');
       pen.title = `Rename ${factoryName(i)}`;
       pen.onclick = (e) => this.opts.onRename && this.opts.onRename(i, () => el.getBoundingClientRect(), e.detail ? null : () => pen);
+      // the sign is a way in, like the building under it (its pencil is its own button)
+      el.onclick = (e) => { if (!e.target.closest('.nm-pen')) this.opts.onBuilding && this.opts.onBuilding(i); };
       ov.appendChild(el);
       return { el, dot: el.querySelector('i'), sub: el.querySelector('span'), badge: el.querySelector('em'), key: '', on: false, open: false };
     });
@@ -2042,7 +2044,7 @@ export class Scene3D {
     this.leads = []; // pool of hairline leaders from a nudged chip back to its anchor
     this.meas = null; // hidden twin that measures chips (made on the first frame, after this rebuild)
     // live feed lines arrive as "Name · what happened": set the name in bold (styling only, overlay.css)
-    const tk = !this.tickObs && ov.parentElement && ov.parentElement.querySelector('#ticker');
+    const tk = !this.tickObs && document.getElementById('ticker');
     if (tk && typeof MutationObserver === 'function') {
       this.tickObs = new MutationObserver((muts) => {
         for (const m of muts) for (const n of m.addedNodes) {
@@ -2408,11 +2410,36 @@ export class Scene3D {
     this.canvas.style.height = this.ch + 'px';
     this.camera.aspect = this.cw / this.ch;
     this.camera.updateProjectionMatrix();
+    this.slideFree(0);
     // sprite sizes are in meters: pixels per meter at distance 1 for this projection
     const pxm = (this.ch * dpr) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     for (const p of [this.sparks, this.bits]) if (p) { p.material.uniforms.scale.value = pxm; p.material.uniforms.aspect.value = this.cw / this.ch; }
     // at rest a refit snaps; mid-flight it only moves the destination, so the glide carries on to the new framing
     if (this.cam.fitted) this.fit(this.cam.flight ? 'retarget' : true);
+  }
+  // The px the open panels take from each side of the window (layout.js). The middle of what is left becomes the middle
+  // of the picture: the projection slides there (setViewOffset), so orbit, zoom, follow, picking and every label keep
+  // working as they are. A fitted camera also refits to the free size.
+  setFree(f, snap) {
+    const o = this.free || { l: 0, t: 0, r: 0, b: 0 };
+    if (f.l === o.l && f.t === o.t && f.r === o.r && f.b === o.b && !snap) return;
+    this.free = f;
+    if (snap || !this.off) this.off = { x: (f.l - f.r) / 2, y: (f.t - f.b) / 2 };
+    this.slideFree(0);
+    if (this.cam.fitted && this.cw && !this.arrival) this.fit(this.cam.flight ? 'retarget' : snap);
+  }
+  // One step of the slide (about 0.6 s, eased at both ends), and the projection that goes with it.
+  slideFree(dt) {
+    const f = this.free, o = this.off;
+    if (!f || !this.cw) return;
+    const gx = (f.l - f.r) / 2, gy = (f.t - f.b) / 2;
+    if (dt) { this.spring(o, 'x', 'vx', gx, 8, dt); this.spring(o, 'y', 'vy', gy, 8, dt); }
+    if (Math.abs(o.x - gx) < 0.3 && Math.abs(o.y - gy) < 0.3) { o.x = gx; o.y = gy; o.vx = o.vy = 0; }
+    const key = `${this.cw}|${this.ch}|${o.x}|${o.y}`;
+    if (key === this.offKey) return;
+    this.offKey = key;
+    this.camera.setViewOffset(this.cw, this.ch, -o.x, -o.y, this.cw, this.ch);
+    if (this.city) this.city.cullPose = null; // the block's cull only watches the pose and the lens
   }
   // Camera pose that frames a set of points inside screen margins m (NDC: l, r, b, t; s = share of any spare height
   // left below the points, default 0.34), looking north from tilt phi.
@@ -2508,8 +2535,10 @@ export class Scene3D {
   // In block view: frame all three buildings.
   fit(snap) {
     const aspect = (this.cw || 1) / (this.ch || 1);
+    const free = this.free || { l: 0, t: 0, r: 0, b: 0 };
     let pose;
     if (this.blockView) {
+      const kx = Math.max(0.6, 1 - (free.l + free.r) / this.cw), up = (free.b - free.t) / 2 / this.ch;
       const B = BLOCK, top = this.shells[0].height;
       const pts = [[B.x0, 0, B.z0], [B.x1, 0, B.z0], [B.x0, 0, B.z1], [B.x1, 0, B.z1], [B.x0, top, B.z0], [B.x1, top, B.z0]];
       // polish round 3: the bottom edge shows the lamp-lit lane south of the block in full (its far kerb), never a
@@ -2524,9 +2553,9 @@ export class Scene3D {
       // polish round 3: 38 to 48 degrees above the ground (BLOCK_PHI), so the shells show their facades and the roofs
       // read as toy dioramas, never near top-down
       for (let phi = BLOCK_PHI[0]; phi <= BLOCK_PHI[1] + 1e-4; phi += 0.01) {
-        const p = this.frame(pts, { l: -0.95, r: 0.95, b: -0.93, t: 0.5 }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
+        const p = this.frame(pts, { l: -0.95 * kx, r: 0.95 * kx, b: -0.93, t: 0.5 }, new THREE.Vector3((B.x0 + B.x1) / 2, 0, (B.z0 + B.z1) / 2), phi);
         const hy = v.set(p.target.x, sky.horizon, -sky.radius).project(this.fitCam).y;
-        const err = Math.abs(hy - (1 - 2 * (this.cw <= NARROW_PANEL ? BLOCK_HORIZON_NARROW : BLOCK_HORIZON)));
+        const err = Math.abs(hy - (1 - 2 * (up + (this.cw <= NARROW_PANEL ? BLOCK_HORIZON_NARROW : BLOCK_HORIZON))));
         if (!best || err < best.err) best = { pose: p, err };
       }
       pose = best.pose;
@@ -2539,11 +2568,15 @@ export class Scene3D {
       const phi = T.phi ?? heroPhi(aspect), theta = T.theta ?? HERO_THETA;
       const l = LOTS[this.focus];
       const narrow = this.cw <= NARROW_PANEL;
-      const topPx = T.top ?? Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP * 0.8);
+      // the free part of the window, laid over the middle of the canvas (setFree slides it to where it is). Beside a
+      // wide page the building keeps FIT_KEEP of the window and runs on behind the page instead of shrinking to a toy.
+      const fw = Math.max(this.cw * FIT_KEEP, this.cw - free.l - free.r), fh = this.ch - free.t - free.b;
+      const x0 = (this.cw - fw) / 2, y0 = (this.ch - fh) / 2;
+      const topPx = T.top ?? (this.free ? FIT_LABELS : Math.max(narrow ? FIT_TOP_NARROW : FIT_TOP, this.ch * HERO_TOP * 0.8));
       const mg = T.margin ?? FIT_MARGIN;
       // polish round 5 (WS3): the bottom FIT_FOOT px belong to the floor HUD (the live feed card, the quiet-floor chip),
       // so the slab centres in the panel's usable area, not low and over the street
-      const box = { l: mg, r: this.cw - mg, t: topPx, b: this.ch - mg - (T.foot ?? (narrow ? FIT_FOOT * 0.5 : FIT_FOOT)) };
+      const box = { l: x0 + mg, r: x0 + fw - mg, t: y0 + topPx, b: y0 + fh - mg - (T.foot ?? (this.free ? 0 : narrow ? FIT_FOOT * 0.5 : FIT_FOOT)) };
       pose = this.frameDiorama(this.fitPoints(l, T.crop ?? fitCrop(aspect)), box, new THREE.Vector3(l.x + X(W / 2), 0, l.z), phi, theta);
       this.fitR = pose.r;
       this.fitPhi = pose.phi;
@@ -2903,6 +2936,7 @@ export class Scene3D {
   }
   updateCamera(rawDt) {
     const c = this.cam;
+    this.slideFree(rawDt);
     if (this.arrival) this.updateArrival();
     const follow = this.selected && !this.blockView && this.sims[this.focus].workers.get(this.selected);
     const following = follow && !follow.gone && this.followMode && follow.state !== 'hidden';
@@ -3107,19 +3141,16 @@ export class Scene3D {
   }
 
   // Exact screen test for the floor view (polish round 2): the frustum test on a box is conservative, and with the
-  // diorama yaw a neighbour's box corner grazed the frustum while at most a sliver of it showed in the feathered edge
-  // (29k triangles). Projects the eight corners and tests their convex hull against the screen square less the feather
-  // (separating axes). A box partly behind the camera counts as on screen.
+  // diorama yaw a neighbour's box corner grazed the frustum while nothing of it was on screen (29k triangles). Projects
+  // the eight corners and tests their convex hull against the screen square (separating axes). A box partly behind the camera counts as on screen.
   boxOnScreen(box) {
     const v = this.tmpV, P = this.hullPts || (this.hullPts = Array.from({ length: 8 }, () => [0, 0]));
-    // the screen less its feathered edge (overlay.css fades the outer FIT_MARGIN px out): a sliver there does not count
-    const sx = 1 / Math.max(0.5, 1 - (1.6 * FIT_MARGIN) / Math.max(1, this.cw)), sy = 1 / Math.max(0.5, 1 - (1.6 * FIT_MARGIN) / Math.max(1, this.ch));
     let i = 0;
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
       v.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
       if (v.z > -this.camera.near) return true;
       v.applyMatrix4(this.camera.projectionMatrix);
-      P[i][0] = v.x * sx; P[i][1] = v.y * sy; i++;
+      P[i][0] = v.x; P[i][1] = v.y; i++;
     }
     let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
     for (const p of P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
@@ -3890,8 +3921,8 @@ export class Scene3D {
     const root = this.overlay && this.overlay.parentElement;
     if (!root) return out;
     const o = this.overlay.getBoundingClientRect();
-    for (const el of root.querySelectorAll('#bldgBar, #liveTabs, .floor-tools, #floorNote, #legend, #ticker, #perf')) {
-      if (el.classList.contains('hidden')) continue;
+    for (const el of document.querySelectorAll('[data-hud]')) {
+      if (el.classList.contains('hidden') || el.inert) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) continue;
       if (getComputedStyle(el).visibility === 'hidden') continue;
@@ -3916,11 +3947,14 @@ export class Scene3D {
       if (!p || p[1] < (this.cw <= NARROW_PANEL ? TOP_STRIP_NARROW : TOP_STRIP)) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
       if (!E.on) { E.on = true; E.el.style.display = ''; }
       const crew = this.shells[i].crew;
-      const key = info.status + '|' + info.title + '|' + crew;
+      const picked = this.picked === i && info.status === 'free'; // the free building the next order goes to (app.js S.target)
+      const key = info.status + '|' + info.title + '|' + crew + '|' + picked;
       if (key !== E.key) {
         E.key = key;
+        E.el.dataset.st = info.status;
+        E.el.classList.toggle('picked', picked);
         E.el.style.setProperty('--c', STATUS_COLORS[info.status]);
-        E.sub.textContent = clipText(info.title || STATUS_TEXT[info.status], 30);
+        E.sub.textContent = picked ? 'Ready for an order' : info.status === 'free' ? 'Free. Click to start a shift here.' : clipText(info.title || STATUS_TEXT[info.status], 34);
         if (crew && E.crew > 0 && crew !== E.crew) pulseBadge(E.badge);
         E.crew = crew;
         E.badge.textContent = String(crew);
@@ -3932,7 +3966,7 @@ export class Scene3D {
       const open = i === this.hoverBuilding;
       if (open !== E.open) { E.open = open; E.el.classList.toggle('open', open); E.el.mk = (E.el.mk | 0) + 1; }
       const [w, h] = this.elSize(E.el);
-      this.ovItem(E.el, Math.round(p[0] - (w * scale) / 2), Math.round(p[1] - h * scale), w, h, scale, open ? 6e6 : 2e6, OFF_SHELL, { lead: [p[0], p[1]] });
+      this.ovItem(E.el, Math.round(p[0] - (w * scale) / 2), Math.round(p[1] - (h + 9) * scale), w, h, scale, open ? 6e6 : 2e6, OFF_SHELL, { lead: [p[0], p[1]] });
     });
   }
   // Take the open floor's labels, tags and bubbles off the screen while it is not drawn.
@@ -4700,6 +4734,7 @@ const HOME_BACK = 6, SPOT_BUSY = 6, SPOT_COOL = 15;
 const HAT_RISE = 0.35; // how far a hat's drawn top stands above headTop(), x the height from the head's centre to there
 const HEAD_BOX = [0.85, 0.72, 0.62]; // takeHead(): half width, above and below the head's centre, x the height from there to the hat's top
 const WALK_TICK = 0.01, SOFT_AHEAD = [0.25, 0.5, 0.75, 1, 1.3, 1.6, 2, 2.5, 3, 3.5, 4]; // sim.js TICK; the moments (s) softWalk() looks ahead
+const FIT_KEEP = 0.66, FIT_LABELS = 8; // fit() beside open panels: least share of the window's width, px over the top labels
 const FIT_FOOT = 56; // px kept free at the bottom of the floor fit for the HUD (fit())
 const DESK_MERGE_PX = 28, DESK_SPLIT_R = 0.75; // merge distance (px) and the zoom (x the fitted distance) that splits them
 

@@ -19,46 +19,46 @@ function estimate(u) {
 }
 
 const css = `
-#btnLimits { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-#btnLimits svg { width: 13px; height: 13px; flex: none; opacity: .8; }
+#btnLimits { display: inline-flex; align-items: center; gap: .375rem; font-variant-numeric: tabular-nums; }
+#btnLimits svg { width: .8125rem; height: .8125rem; flex: none; opacity: .8; }
 #btnLimits.gd-set { color: var(--text); }
 #btnLimits.gd-open { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
-#gdPop { position: fixed; z-index: 30; width: 300px; border-radius: 22px; background: var(--panel); color: var(--text);
-  box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); font: 13px/1.45 var(--sans); padding: 16px 16px 14px;
+#gdPop { position: fixed; z-index: 30; width: 18.75rem; border-radius: 1.375rem; background: var(--panel); color: var(--text);
+  box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); font: .8125rem/1.45 var(--sans); padding: 1rem 1rem .875rem;
   animation: gd-in .18s ease-out; }
 #gdPop.hidden { display: none; }
-@keyframes gd-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.gd-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
-.gd-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
-.gd-sub { color: var(--faint); font-size: 12px; margin: 0 0 12px; }
-.gd-row { display: grid; grid-template-columns: 1fr 112px; align-items: center; gap: 10px; padding: 6px 0; }
-.gd-row b { display: block; font-weight: 600; font-size: 12.5px; }
-.gd-row small { display: block; color: var(--faint); font-size: 11.5px; }
+@keyframes gd-in { from { opacity: 0; transform: translateY(.375rem); } to { opacity: 1; transform: none; } }
+.gd-head { display: flex; align-items: baseline; gap: .5rem; margin-bottom: 2px; }
+.gd-head h3 { margin: 0; font-size: .875rem; font-weight: 650; }
+.gd-sub { color: var(--faint); font-size: .75rem; margin: 0 0 .75rem; }
+.gd-row { display: grid; grid-template-columns: 1fr 7rem; align-items: center; gap: .625rem; padding: .375rem 0; }
+.gd-row b { display: block; font-weight: 600; font-size: .7813rem; }
+.gd-row small { display: block; color: var(--faint); font-size: .75rem; }
 .gd-in { position: relative; }
-.gd-in input { width: 100%; border: 0; border-radius: 12px; padding: 8px 10px; background: var(--term); color: var(--text);
-  font: 600 13px var(--sans); font-variant-numeric: tabular-nums; text-align: right; box-shadow: inset 0 0 0 1px var(--ring-hi); }
+.gd-in input { width: 100%; border: 0; border-radius: .75rem; padding: .5rem .625rem; background: var(--term); color: var(--text);
+  font: 600 .8125rem var(--sans); font-variant-numeric: tabular-nums; text-align: right; box-shadow: inset 0 0 0 1px var(--ring-hi); }
 .gd-in input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 0 3px var(--accent-glow); }
 .gd-in input::placeholder { color: var(--faint); font-weight: 500; }
-.gd-in .gd-pre { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--faint); font-size: 12px; pointer-events: none; }
-.gd-note { color: var(--faint); font-size: 11.5px; margin: 10px 0 12px; line-height: 1.45; }
-.gd-foot { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
-.gd-foot .gd-clear { margin-right: auto; background: none; border: 0; padding: 0; font: 600 12px var(--sans); color: var(--soft); cursor: pointer; }
+.gd-in .gd-pre { position: absolute; left: .625rem; top: 50%; transform: translateY(-50%); color: var(--faint); font-size: .75rem; pointer-events: none; }
+.gd-note { color: var(--faint); font-size: .75rem; margin: .625rem 0 .75rem; line-height: 1.45; }
+.gd-foot { display: flex; gap: .5rem; justify-content: flex-end; align-items: center; }
+.gd-foot .gd-clear { margin-right: auto; background: none; border: 0; padding: 0; font: 600 .75rem var(--sans); color: var(--soft); cursor: pointer; }
 .gd-foot .gd-clear:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
-.gd-saved { color: var(--ok); font-size: 12px; }
-#guardMeter { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 10px; row-gap: 7px;
-  padding: 9px 12px 10px; border-radius: 14px; background: var(--term); box-shadow: inset 0 0 0 1px var(--ring);
-  font-size: 12px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.gd-saved { color: var(--ok); font-size: .75rem; }
+#guardMeter { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: .625rem; row-gap: .4375rem;
+  padding: .5625rem .75rem .625rem; border-radius: .875rem; background: var(--term); box-shadow: inset 0 0 0 1px var(--ring);
+  font-size: .75rem; color: var(--soft); font-variant-numeric: tabular-nums; }
 #guardMeter.hidden { display: none; }
 #guardMeter .gd-lbl { font-weight: 600; color: var(--soft); letter-spacing: .2px; white-space: nowrap; }
 #guardMeter .gd-txt { white-space: nowrap; text-align: right; overflow: hidden; text-overflow: ellipsis; }
-#guardMeter .gd-bar { grid-column: 1 / -1; grid-row: 2; height: 5px; border-radius: 999px; background: var(--ring-hi); overflow: hidden; }
+#guardMeter .gd-bar { grid-column: 1 / -1; grid-row: 2; height: .3125rem; border-radius: 999px; background: var(--ring-hi); overflow: hidden; }
 #guardMeter .gd-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: color-mix(in srgb, var(--text) 42%, transparent);
   transition: width .6s ease, background .4s; }
-#guardMeter .gd-act { padding: 3px 11px; font-size: 11.5px; white-space: nowrap; }
+#guardMeter .gd-act { padding: 3px .6875rem; font-size: .75rem; white-space: nowrap; }
 #guardMeter.gd-warn { background: color-mix(in srgb, var(--warn) 7%, var(--term)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 28%, transparent); }
 #guardMeter.gd-warn .gd-bar i { background: color-mix(in srgb, var(--warn) 80%, transparent); }
 #guardMeter.gd-warn .gd-txt { color: var(--warn); }
-#guardMeter.gd-stop { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
+#guardMeter.gd-stop { display: flex; flex-wrap: wrap; align-items: center; gap: 4px .625rem;
   background: color-mix(in srgb, var(--warn) 8%, var(--term)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
 #guardMeter.gd-stop .gd-lbl { color: var(--warn); }
 #guardMeter.gd-stop .gd-txt { flex: 1 1 auto; text-align: left; white-space: normal; color: var(--soft); }
@@ -66,7 +66,7 @@ const css = `
 #gdPop input[type=number]::-webkit-inner-spin-button, #gdPop input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 #gdPop input[type=number] { -moz-appearance: textfield; }
 .entry.gd-log { color: color-mix(in srgb, var(--warn) 85%, var(--soft)); }
-.entry.gd-log::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin: 0 7px 1px 0; background: var(--warn); vertical-align: middle; }
+.entry.gd-log::before { content: ""; display: inline-block; width: .375rem; height: .375rem; border-radius: 50%; margin: 0 .4375rem 1px 0; background: var(--warn); vertical-align: middle; }
 `;
 
 // ---------- formatting ----------
@@ -375,11 +375,11 @@ function boot() {
   btn = document.createElement('button');
   btn.type = 'button';
   btn.id = 'btnLimits';
-  btn.className = 'ghost small';
+  btn.className = 'opt';
   btn.dataset.palette = 'Shift limits';
   btn.setAttribute('aria-haspopup', 'dialog');
   btn.setAttribute('aria-expanded', 'false');
-  demo.after(btn);
+  ($('orderOpts') || demo.parentNode).append(btn);
   btn.addEventListener('click', (e) => { e.preventDefault(); if (state.open) closePop(); else openPop(); });
 
   pop = document.createElement('div');
@@ -393,7 +393,7 @@ function boot() {
   meter.id = 'guardMeter';
   meter.className = 'hidden';
   meter.setAttribute('role', 'status');
-  composer.insertBefore(meter, prompt);
+  ($('orderMeter') || composer).append(meter);
 
   // Esc closes only the popover, and typing in it never reaches the app's single-key shortcuts.
   window.addEventListener('keydown', (e) => {

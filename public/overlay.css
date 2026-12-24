@@ -5,8 +5,8 @@
    has a margin, so the rects it computes are the rects on screen. One glass recipe (art bible section 7). */
 
 .floor {
-  --ov-glass: var(--glass, rgba(26, 22, 48, 0.72));
-  --ov-glass-hi: rgba(20, 18, 38, 0.8);
+  --ov-glass: rgba(38, 31, 58, 0.94);
+  --ov-glass-hi: rgba(33, 27, 51, 0.97);
   --ov-ring: rgba(255, 255, 255, 0.11);
   --ov-ring-hi: rgba(255, 255, 255, 0.2);
   --ov-shadow: 0 1px 2px rgba(6, 4, 18, 0.28), 0 4px 14px rgba(6, 4, 18, 0.26);
@@ -16,11 +16,10 @@
   --ov-count: rgba(255, 255, 255, 0.1);
   --ov-lead: rgba(240, 235, 226, 0.45);
   --ov-err: rgba(255, 138, 128, 0.8);
-  --ov-blur: blur(8px) saturate(1.15);
 }
 [data-theme="day"] .floor {
-  --ov-glass: var(--glass, rgba(255, 252, 246, 0.78));
-  --ov-glass-hi: rgba(255, 252, 246, 0.88);
+  --ov-glass: rgba(255, 250, 242, 0.95);
+  --ov-glass-hi: rgba(255, 252, 247, 0.98);
   --ov-ring: rgba(60, 50, 30, 0.1);
   --ov-ring-hi: rgba(60, 50, 30, 0.2);
   --ov-shadow: 0 1px 2px rgba(80, 60, 30, 0.12), 0 4px 14px rgba(80, 60, 30, 0.14);
@@ -28,19 +27,6 @@
   --ov-lead: rgba(60, 50, 30, 0.4);
   --ov-err: rgba(200, 70, 60, 0.75);
 }
-
-/* polish round 2 (WS2): the 3D canvas fades out over its outer 24 px (scene3d.js FIT_MARGIN), so the street melts
-   into the panel instead of ending on a hard cut; the fitted building always sits inside that margin */
-.floor #canvas3d {
-  --fe: 24px;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fe), #000 calc(100% - var(--fe)), transparent), linear-gradient(to bottom, transparent, #000 var(--fe), #000 calc(100% - var(--fe)), transparent);
-  -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(to right, transparent, #000 var(--fe), #000 calc(100% - var(--fe)), transparent), linear-gradient(to bottom, transparent, #000 var(--fe), #000 calc(100% - var(--fe)), transparent);
-  mask-composite: intersect;
-}
-/* polish round 4 (integration): by day the 24 px feather showed the cream panel behind the canvas as a milky rim;
-   the day feather is 8 px, just enough to soften the cut */
-[data-theme="day"] .floor #canvas3d { --fe: 8px; }
 
 /* ---------- shared chip base ---------- */
 .floor .overlay3d > .f3-label,
@@ -52,8 +38,7 @@
   font-family: var(--sans);
   color: var(--ov-text);
   background: var(--ov-glass);
-  -webkit-backdrop-filter: var(--ov-blur);
-  backdrop-filter: var(--ov-blur);
+ 
   box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
   transition: opacity .18s ease;
 }
@@ -135,9 +120,9 @@
   padding: 2px 9px 2px 6px;
   border-radius: 999px;
   font-size: 11px; font-weight: 550; line-height: 15px;
-  background: rgba(20, 18, 38, 0.78);
+  background: var(--ov-glass-hi);
 }
-[data-theme="day"] .floor .overlay3d > .f3-bubble { background: rgba(255, 251, 244, 0.86); color: #2f2b25; }
+[data-theme="day"] .floor .overlay3d > .f3-bubble { background: var(--ov-glass-hi); color: var(--ov-text); }
 [data-theme="day"] .floor .overlay3d > .f3-bubble svg.ic { color: color-mix(in srgb, var(--c) 62%, #3a2f20); }
 .floor .overlay3d > .f3-bubble::before { content: none; }
 /* the soft rounded nub: a rotated rounded square, clipped to the half below the pill */
@@ -145,7 +130,6 @@
   content: ""; position: absolute; left: calc(50% + var(--nx, 0px)); bottom: -4px; width: 8px; height: 8px; margin-left: -4px;
   border: 0; border-radius: 0 0 3px 0; background: inherit; transform: rotate(45deg);
   clip-path: polygon(100% 0, 100% 100%, 0 100%);
-  -webkit-backdrop-filter: none; backdrop-filter: none;
 }
 .floor .overlay3d > .f3-bubble svg.ic { width: 12px; height: 12px; color: var(--c); flex: none; }
 .floor .overlay3d > .f3-bubble .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -176,7 +160,7 @@
 /* collapsed: a dot in the worker's colour */
 .floor .overlay3d > .f3-bubble.dot {
   display: block; width: 10px; height: 10px; padding: 0; border-radius: 50%;
-  background: var(--c); -webkit-backdrop-filter: none; backdrop-filter: none;
+  background: var(--c); 
   box-shadow: 0 0 0 2px rgba(20, 18, 38, 0.55), 0 2px 6px rgba(0, 0, 0, 0.25);
 }
 [data-theme="day"] .floor .overlay3d > .f3-bubble.dot { box-shadow: 0 0 0 2px rgba(255, 251, 244, 0.85), 0 1px 4px rgba(80, 60, 30, 0.2); }
@@ -207,82 +191,12 @@
 @keyframes fl-pop { from { transform: scale(.7) translateY(4px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .floor .overlay3d > .f3-float .fl-in { animation: none; } }
 
-/* ---------- live feed ---------- */
-/* round 8: a compact glass card in the street margin at the bottom left, at most 300 px wide and three lines, off
-   the rooms at the default fit. It fades out once no line is left that is not itself fading out. */
-.floor .ticker {
-  left: 12px; bottom: 12px; z-index: 3;
-  gap: 0;
-  width: max-content; max-width: min(300px, calc(100% - 200px));
-  min-width: 0;
-  padding: 6px 11px 7px 9px;
-  border-radius: 14px;
-  background: var(--ov-glass);
-  -webkit-backdrop-filter: var(--blur, blur(12px));
-  backdrop-filter: var(--blur, blur(12px));
-  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
-  transition: opacity .35s ease, visibility 0s linear 0s;
-}
-.floor .ticker:empty { display: none; }
-.floor .ticker:not(:has(> .tick:not(.fade))) { opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s; }
-.floor .ticker:not(:empty)::after {
-  content: "Live feed";
-  margin: 0 0 2px 0; padding-left: 12px;
-  font-size: 10.5px; font-weight: 600; letter-spacing: .01em; line-height: 15px; color: var(--ov-faint);
-  text-transform: none; text-shadow: none; opacity: 1;
-  background: radial-gradient(circle at 4px 50%, var(--ok, #8ee6a8) 2.6px, transparent 3.2px) no-repeat;
-}
-.floor .ticker .tick {
-  display: block;
-  padding: 1px 2px 1px 12px; position: relative;
-  border-radius: 0; background: none; box-shadow: none;
-  -webkit-backdrop-filter: none; backdrop-filter: none;
-  font-size: 11.5px; line-height: 17px; color: var(--ov-soft);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-height: 19px;
-  animation: ov-tick-in .35s var(--ease-out, ease-out) both;
-  transition: opacity .3s ease; /* polish round 6: the row's height goes at once, a folding row read as an empty line */
-}
-.floor .ticker .tick i { position: absolute; left: 2px; top: 7px; width: 6px; height: 6px; border-radius: 50%; }
-.floor .ticker .tick b { font-weight: 600; color: var(--ov-text); }
-.floor .ticker .tick:nth-child(2) { opacity: .8; }
-.floor .ticker .tick:nth-child(3) { opacity: .6; }
-.floor .ticker .tick:nth-child(n+4) { display: none; }
-.floor .ticker .tick.fade { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0; }
 @keyframes ov-tick-in { from { opacity: 0; translate: 0 6px; } to { translate: 0 0; } }
-.floor:has(.replay:not(.hidden)) .ticker { bottom: 68px; }
-/* polish round 3: one live row left makes the card a single-line pill, heading and row side by side; a row that is
-   fading out folds away at once there, so the pill never holds an empty slot */
-.floor .ticker.one { flex-direction: row-reverse; align-items: center; justify-content: flex-end; gap: 9px; padding: 4px 12px 4px 10px; border-radius: 999px; }
-.floor .ticker.one::after { margin: 0; padding-right: 10px; box-shadow: inset -1px 0 0 var(--ov-ring-hi); }
-.floor .ticker.one .tick.fade { display: none; }
-.floor .ticker.one .tick { opacity: 1; min-width: 0; }
-.floor .ticker.none { opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility 0s linear .35s; }
-
-/* ---------- perf readout ---------- */
-/* round 8: tucked under the view tools at the top right, over the street above the back wall (never on a room) */
-body:not(.view-2d) .floor #perf {
-  left: auto !important; right: 14px !important; top: 62px !important; bottom: auto !important; z-index: 3;
-  padding: 3px 9px !important;
-  border-radius: 10px !important;
-  background: var(--ov-glass) !important;
-  color: var(--ov-faint) !important;
-  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
-  font: 500 10px/1.45 var(--sans) !important;
-  font-variant-numeric: tabular-nums; text-align: right;
-  -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
-}
-@container floor (max-width: 720px) { body:not(.view-2d) .floor #perf { top: 128px !important; } }
-body.view-2d .floor #perf {
-  padding: 6px 11px !important; border-radius: 12px !important; background: var(--ov-glass) !important; color: var(--ov-soft) !important;
-  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow); font: 500 11px/1.55 var(--sans) !important; font-variant-numeric: tabular-nums;
-}
 
 /* ---------- tooltip ---------- */
 .floor .tooltip {
   padding: 8px 12px; border-radius: 14px; max-width: 280px;
   background: var(--ov-glass-hi);
-  -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
   box-shadow: inset 0 0 0 1px var(--ov-ring-hi), var(--ov-shadow);
   color: var(--ov-text); font-family: var(--sans); font-size: 12px; line-height: 1.45;
 }
@@ -292,17 +206,6 @@ body.view-2d .floor #perf {
 .floor .tooltip code { font-family: var(--mono); font-size: 11px; color: var(--ov-text); }
 .floor .tooltip b { font-size: 13px; font-weight: 600; }
 .floor .tooltip .muted { color: var(--ov-soft); }
-
-/* ---------- live tabs ---------- */
-.floor .live-tabs .lt-h { font-size: 11px; font-weight: 600; text-transform: none; letter-spacing: .01em; color: var(--ov-soft); }
-.floor .live-tabs .lt {
-  background: var(--ov-glass);
-  -webkit-backdrop-filter: var(--blur, blur(12px)); backdrop-filter: var(--blur, blur(12px));
-  box-shadow: inset 0 0 0 1px var(--ov-ring), var(--ov-shadow);
-  color: var(--ov-soft); font-weight: 550;
-}
-.floor .live-tabs .lt.on { color: var(--ov-text); box-shadow: inset 0 0 0 1.5px var(--accent), var(--ov-shadow); }
-.floor .live-tabs .lt em { color: var(--ov-faint); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* tooltip name: the worker's colour in 3D (a dot plus the name on the paper card, see below) */
 .floor .tooltip .tt-name { color: var(--c, var(--ov-text)); }
@@ -315,19 +218,6 @@ body.view-2d .floor {
   --ov-ring: var(--tab-ring);
   --ov-shadow: var(--tab-shadow);
 }
-body.view-2d .floor .ticker {
-  left: var(--bp-inset-side); bottom: 12px;
-  max-width: min(400px, calc(100% - 430px));
-  padding: 7px 12px 7px 10px;
-  border-radius: 14px;
-}
-body.view-2d .floor .ticker .tick:nth-child(n+3) { display: none; }
-body.view-2d .floor:has(.replay:not(.hidden)) .ticker { bottom: 64px; }
-body.view-2d .floor #perf { right: 14px !important; bottom: 14px !important; z-index: 4; }
-body.view-2d .floor:has(.replay:not(.hidden)) #perf { bottom: 64px !important; }
-@container floor (max-width: 860px) {
-  body.view-2d .floor .ticker { max-width: calc(100% - 230px); }
-}
 
 /* Blueprint hover card: ink on paper, matching the sheet (deep blueprint paper at night, cream drafting paper by day) */
 body.view-2d .floor .tooltip {
@@ -336,7 +226,6 @@ body.view-2d .floor .tooltip {
     linear-gradient(rgba(160, 188, 240, 0.07) 1px, transparent 1px) 0 0 / 10px 10px,
     linear-gradient(90deg, rgba(160, 188, 240, 0.07) 1px, transparent 1px) 0 0 / 10px 10px,
     rgba(16, 27, 54, 0.96);
-  -webkit-backdrop-filter: none; backdrop-filter: none;
   box-shadow: inset 0 0 0 1px rgba(160, 188, 240, 0.32), 0 2px 4px rgba(2, 4, 14, 0.35), 0 10px 26px rgba(2, 4, 14, 0.4);
   color: #e6eefc;
 }
@@ -370,7 +259,6 @@ body.view-2d .floor .tooltip .tt-name::before {
    cream instead. Matched on the inline --c the scene writes. */
 .floor .overlay3d > [style*="e2bd6a"], .floor .overlay3d > [style*="e6c27a"], .floor .overlay3d > [style*="E2BD6A"] { --c: #f1c7a4 !important; }
 [data-theme="day"] .floor .overlay3d > [style*="e2bd6a"], [data-theme="day"] .floor .overlay3d > [style*="e6c27a"] { --c: #d99a6c !important; }
-.floor .ticker .tick i[style*="e2bd6a"] { background: var(--live) !important; }
 
 /* nothing from the floor reads through a sheet (Hiring hall, Shift log, transcript): the HTML labels over the 3D
    floor are hidden while one is open, so they can never be composited over the sheet's fields */

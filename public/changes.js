@@ -29,56 +29,53 @@ const state = {
 
 // ---------- styles (ch- prefixed; the sheet itself reuses .sheet / .sheet-card / .panel-head) ----------
 const STYLE = `
-.ch-acts { display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.ch-acts > button { white-space: nowrap; padding: 5px 11px; }
-.terminal > .panel-head > div:first-child { min-width: 0; }
-#btnChanges b { display: inline-block; min-width: 17px; margin-left: 6px; padding: 0 5px; border-radius: 99px; font-size: 11px; line-height: 17px; font-weight: 650; text-align: center; color: var(--text); background: var(--ring-hi); font-variant-numeric: tabular-nums; }
+#btnChanges b { font-size: .75rem; font-weight: 650; color: var(--faint); font-variant-numeric: tabular-nums; }
 #btnChanges:disabled { opacity: .5; cursor: default; }
-.ch-card { width: min(1180px, 95vw); height: min(780px, 86vh); max-height: 86vh; outline: none; }
+.ch-card { width: min(73.75rem, 95vw); height: min(48.75rem, 86vh); max-height: 86vh; outline: none; }
 .ch-card.short { height: auto; }
-.ch-card > .panel-head { padding: 20px 24px 12px; align-items: flex-start; }
-.ch-head-r { display: flex; align-items: center; gap: 8px; }
-.ch-head-r .ghost { padding: 7px 15px; }
-.ch-sum { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.ch-sum span { font-size: 11.5px; padding: 3px 10px; border-radius: 99px; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring); color: var(--soft); }
+.ch-card > .panel-head { padding: 1.25rem 1.5rem .75rem; align-items: flex-start; }
+.ch-head-r { display: flex; align-items: center; gap: .5rem; }
+.ch-head-r .ghost { padding: .4375rem .9375rem; }
+.ch-sum { display: flex; flex-wrap: wrap; gap: .375rem; margin-top: .5rem; }
+.ch-sum span { font-size: .75rem; padding: 3px .625rem; border-radius: 99px; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring); color: var(--soft); }
 .ch-sum span.warn { color: var(--warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent); }
 .ch-sum span.bad { color: var(--bad); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 35%, transparent); }
-.ch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(250px, 330px) 1fr; gap: 14px; padding: 4px 24px 22px; }
-.ch-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 2px 4px 2px 2px; overscroll-behavior: contain; }
-.ch-file { text-align: left; display: block; width: 100%; padding: 10px 13px 10px; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring); color: var(--soft); transition: background .15s, box-shadow .15s; }
+.ch-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(15.625rem, 20.625rem) 1fr; gap: .875rem; padding: 4px 1.5rem 1.375rem; }
+.ch-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: .375rem; padding: 2px 4px 2px 2px; overscroll-behavior: contain; }
+.ch-file { text-align: left; display: block; width: 100%; padding: .625rem .8125rem .625rem; border-radius: 1rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring); color: var(--soft); transition: background .15s, box-shadow .15s; }
 .ch-file:hover { background: var(--card-hi); }
 .ch-file.on { box-shadow: inset 0 0 0 1.5px var(--gold); background: var(--card-hi); }
-.ch-file .p { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
-.ch-file .p b { font: 600 12.5px var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; flex: 1; }
+.ch-file .p { display: flex; gap: .375rem; align-items: baseline; min-width: 0; }
+.ch-file .p b { font: 600 .7813rem var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; flex: 1; }
 .ch-file .p b bdi { direction: ltr; unicode-bidi: plaintext; }
-.ch-file .m { display: flex; flex-wrap: wrap; gap: 5px 8px; align-items: center; margin-top: 5px; font-size: 11.5px; color: var(--faint); }
-.ch-n { font-family: var(--mono); font-size: 11px; color: var(--faint); flex: none; }
-.ch-pill { font-size: 10.5px; font-weight: 650; padding: 1px 8px; border-radius: 99px; color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
-.ch-fail { font-size: 10.5px; font-weight: 650; padding: 1px 8px; border-radius: 99px; color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
+.ch-file .m { display: flex; flex-wrap: wrap; gap: .3125rem .5rem; align-items: center; margin-top: .3125rem; font-size: .75rem; color: var(--faint); }
+.ch-n { font-family: var(--mono); font-size: .75rem; color: var(--faint); flex: none; }
+.ch-pill { font-size: .75rem; font-weight: 650; padding: 1px .5rem; border-radius: 99px; color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.ch-fail { font-size: .75rem; font-weight: 650; padding: 1px .5rem; border-radius: 99px; color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }
 .ch-pane { overflow-y: auto; min-height: 0; min-width: 0; padding-right: 4px; overscroll-behavior: contain; }
-.ch-fh { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 2px 0 10px; }
-.ch-fh h3 { margin: 0; font: 600 14px var(--mono); color: var(--text); word-break: break-all; }
-.ch-fh p { margin: 4px 0 0; font-size: 12px; color: var(--faint); }
-.ch-op { background: var(--card); border-radius: 18px; box-shadow: inset 0 0 0 1px var(--ring); margin-bottom: 12px; overflow: hidden; }
-.ch-oh { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
-.ch-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--faint); }
-.ch-oh .who { font-weight: 650; font-size: 12.5px; color: var(--text); }
-.ch-oh .tool { font: 11.5px var(--mono); color: var(--faint); }
-.ch-st { font-size: 11.5px; color: var(--soft); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-fh { position: sticky; top: 0; z-index: 1; background: var(--panel); padding: 2px 0 .625rem; }
+.ch-fh h3 { margin: 0; font: 600 .875rem var(--mono); color: var(--text); word-break: break-all; }
+.ch-fh p { margin: 4px 0 0; font-size: .75rem; color: var(--faint); }
+.ch-op { background: var(--card); border-radius: 1.125rem; box-shadow: inset 0 0 0 1px var(--ring); margin-bottom: .75rem; overflow: hidden; }
+.ch-oh { display: flex; align-items: center; gap: .625rem; padding: .625rem .875rem; }
+.ch-dot { width: .5625rem; height: .5625rem; border-radius: 50%; flex: none; background: var(--faint); }
+.ch-oh .who { font-weight: 650; font-size: .7813rem; color: var(--text); }
+.ch-oh .tool { font: .75rem var(--mono); color: var(--faint); }
+.ch-st { font-size: .75rem; color: var(--soft); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-st.ok { color: var(--ok); }
 .ch-st.bad { color: var(--bad); }
 .ch-st.pend { color: var(--faint); }
-.ch-oh .ghost { padding: 3px 11px; font-size: 11.5px; flex: none; }
-.ch-diff { margin: 0; padding: 8px 0 10px; border-top: 1px solid var(--ring); font: 12px/1.55 var(--mono); overflow-x: auto; background: color-mix(in srgb, var(--term) 70%, var(--card)); }
-.ch-diff div { padding: 0 14px 0 10px; white-space: pre; color: var(--faint); min-width: max-content; }
-.ch-diff div i { display: inline-block; width: 16px; font-style: normal; opacity: .75; user-select: none; }
+.ch-oh .ghost { padding: 3px .6875rem; font-size: .75rem; flex: none; }
+.ch-diff { margin: 0; padding: .5rem 0 .625rem; border-top: 1px solid var(--ring); font: .75rem/1.55 var(--mono); overflow-x: auto; background: color-mix(in srgb, var(--term) 70%, var(--card)); }
+.ch-diff div { padding: 0 .875rem 0 .625rem; white-space: pre; color: var(--faint); min-width: max-content; }
+.ch-diff div i { display: inline-block; width: 1rem; font-style: normal; opacity: .75; user-select: none; }
 .ch-diff .a { background: color-mix(in srgb, var(--ok) 11%, transparent); color: color-mix(in srgb, var(--ok) 55%, var(--text)); }
 .ch-diff .d { background: color-mix(in srgb, var(--bad) 11%, transparent); color: color-mix(in srgb, var(--bad) 55%, var(--text)); }
 .ch-diff .gap { color: var(--faint); opacity: .6; padding-top: 3px; padding-bottom: 3px; }
-.ch-diff .none { color: var(--faint); font-family: var(--sans); font-size: 12px; }
-.ch-empty { grid-column: 1 / -1; align-self: start; text-align: center; padding: 56px 20px 50px; color: var(--soft); font-size: 14px; background: var(--card); border-radius: 22px; box-shadow: inset 0 0 0 1px var(--ring); }
-.ch-empty b { display: block; font-size: 15px; color: var(--text); margin-bottom: 6px; font-weight: 650; }
-.ch-err { color: var(--bad); font-size: 12.5px; grid-column: 1 / -1; }
+.ch-diff .none { color: var(--faint); font-family: var(--sans); font-size: .75rem; }
+.ch-empty { grid-column: 1 / -1; align-self: start; text-align: center; padding: 3.5rem 1.25rem 3.125rem; color: var(--soft); font-size: .875rem; background: var(--card); border-radius: 1.375rem; box-shadow: inset 0 0 0 1px var(--ring); }
+.ch-empty b { display: block; font-size: .9375rem; color: var(--text); margin-bottom: .375rem; font-weight: 650; }
+.ch-err { color: var(--bad); font-size: .7813rem; grid-column: 1 / -1; }
 `;
 
 // ---------- DOM ----------
@@ -89,21 +86,15 @@ function mount() {
   document.head.appendChild(style);
 
   const btn = document.createElement('button');
-  btn.className = 'ghost small';
   btn.id = 'btnChanges';
   btn.type = 'button';
   btn.dataset.palette = 'Files changed';
   btn.disabled = true;
   btn.title = 'No shift on screen';
-  btn.textContent = 'Files changed';
-  // The Main terminal head is a two-item flex row (title, Copy answer): wrap the buttons so they stay together.
-  const copy = $('btnCopyResult');
-  if (copy && copy.parentNode) {
-    const wrap = document.createElement('div');
-    wrap.className = 'ch-acts';
-    copy.parentNode.insertBefore(wrap, copy);
-    wrap.append(btn, copy);
-  }
+  btn.textContent = 'Files';
+  // a tab in the head of the words panel, before Reports
+  const tabs = $('wTabs');
+  if (tabs) tabs.insertBefore(btn, $('tabProblems'));
 
   const sheet = document.createElement('div');
   sheet.className = 'sheet hidden';
@@ -188,7 +179,7 @@ function paintButton() {
   const S = appS();
   const id = S?.viewing || null;
   if (!id) {
-    btn.disabled = true; btn.title = 'No shift on screen'; btn.textContent = 'Files changed';
+    btn.disabled = true; btn.title = 'No shift on screen'; btn.textContent = 'Files';
     if (isOpen()) close();
     return;
   }
@@ -196,7 +187,7 @@ function paintButton() {
   const n = cached ? cached.data.totals.files : state.badge.job === id ? state.badge.seen.size : 0;
   btn.disabled = false;
   btn.title = n ? `${n} ${n === 1 ? 'file' : 'files'} changed in this shift (C)` : 'Files this shift changed (C)';
-  btn.innerHTML = n ? `Files changed<b>${n}</b>` : 'Files changed';
+  btn.innerHTML = n ? `Files<b>${n}</b>` : 'Files';
 }
 
 // ---------- data ----------

@@ -35,66 +35,66 @@ const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n
 
 // ---------- styles (ins- prefixed; the sheet itself reuses .sheet / .sheet-card / .panel-head) ----------
 const STYLE = `
-.ins-card { width: min(1120px, 95vw); max-height: 88vh; outline: none; }
-.ins-zero { position: absolute; left: 50px; right: 6px; top: 10px; bottom: 26px; display: grid; place-items: center; font-size: 12.5px; color: var(--faint); pointer-events: none; }
-.ins-zero span { background: var(--card); padding: 3px 12px; border-radius: 99px; }
-.ins-card .panel-head { padding: 20px 24px 6px; align-items: flex-start; }
-.ins-head-r { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
-.ins-demos { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--soft); cursor: pointer; user-select: none; }
-.ins-demos .switch { width: 38px; height: 22px; }
-.ins-demos .switch i::after { width: 16px; height: 16px; }
-.ins-demos .switch input:checked + i::after { transform: translateX(16px); }
-.ins-body { overflow-y: auto; padding: 8px 24px 22px; display: flex; flex-direction: column; gap: 18px; min-height: 0; overscroll-behavior: contain; }
-.ins-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
-.ins-kpi { background: var(--card); border-radius: 18px; padding: 13px 15px 12px; box-shadow: inset 0 0 0 1px var(--ring); min-width: 0; }
-.ins-kpi span { display: block; font-size: 11.5px; color: var(--faint); letter-spacing: .01em; }
-.ins-kpi b { display: block; margin-top: 5px; font-family: var(--mono); font-size: 21px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ins-kpi small { display: block; margin-top: 3px; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ins-box { background: var(--card); border-radius: 20px; padding: 15px 18px 14px; box-shadow: inset 0 0 0 1px var(--ring); min-width: 0; }
-.ins-box h3 { margin: 0; font-size: 13px; font-weight: 650; color: var(--text); }
-.ins-box h3 small { font-weight: 500; color: var(--faint); margin-left: 6px; font-size: 11.5px; }
-.ins-bh { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-.ins-chart { position: relative; height: 210px; }
+.ins-card { width: min(70rem, 95vw); max-height: 88vh; outline: none; }
+.ins-zero { position: absolute; left: 3.125rem; right: .375rem; top: .625rem; bottom: 1.625rem; display: grid; place-items: center; font-size: .7813rem; color: var(--faint); pointer-events: none; }
+.ins-zero span { background: var(--card); padding: 3px .75rem; border-radius: 99px; }
+.ins-card .panel-head { padding: 1.25rem 1.5rem .375rem; align-items: flex-start; }
+.ins-head-r { display: flex; align-items: center; gap: .875rem; flex-wrap: wrap; justify-content: flex-end; }
+.ins-demos { display: inline-flex; align-items: center; gap: .5625rem; font-size: .7813rem; color: var(--soft); cursor: pointer; user-select: none; }
+.ins-demos .switch { width: 2.375rem; height: 1.375rem; }
+.ins-demos .switch i::after { width: 1rem; height: 1rem; }
+.ins-demos .switch input:checked + i::after { transform: translateX(1rem); }
+.ins-body { overflow-y: auto; padding: .5rem 1.5rem 1.375rem; display: flex; flex-direction: column; gap: 1.125rem; min-height: 0; overscroll-behavior: contain; }
+.ins-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .625rem; }
+.ins-kpi { background: var(--card); border-radius: 1.125rem; padding: .8125rem .9375rem .75rem; box-shadow: inset 0 0 0 1px var(--ring); min-width: 0; }
+.ins-kpi span { display: block; font-size: .75rem; color: var(--faint); letter-spacing: .01em; }
+.ins-kpi b { display: block; margin-top: .3125rem; font-family: var(--mono); font-size: 1.3125rem; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-kpi small { display: block; margin-top: 3px; font-size: .75rem; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-box { background: var(--card); border-radius: 1.25rem; padding: .9375rem 1.125rem .875rem; box-shadow: inset 0 0 0 1px var(--ring); min-width: 0; }
+.ins-box h3 { margin: 0; font-size: .8125rem; font-weight: 650; color: var(--text); }
+.ins-box h3 small { font-weight: 500; color: var(--faint); margin-left: .375rem; font-size: .75rem; }
+.ins-bh { display: flex; align-items: center; justify-content: space-between; gap: .625rem; margin-bottom: .625rem; }
+.ins-chart { position: relative; height: 13.125rem; }
 .ins-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .ins-chart .grid line { stroke: var(--ring-hi); stroke-width: 1; shape-rendering: crispEdges; }
-.ins-chart .grid text, .ins-chart .xl text { fill: var(--faint); font: 10.5px var(--mono); }
-.ins-chart .xl text { font-family: var(--sans); font-size: 11px; }
+.ins-chart .grid text, .ins-chart .xl text { fill: var(--faint); font: .75rem var(--mono); }
+.ins-chart .xl text { font-family: var(--sans); font-size: .75rem; }
 .ins-bar path { fill: color-mix(in srgb, var(--faint) 46%, var(--card)); transition: fill .15s; }
 .ins-bar.zero path { fill: var(--ring-hi); }
 .ins-bar.max path { fill: var(--gold); }
 .ins-chart svg:hover .ins-bar.max path { fill: color-mix(in srgb, var(--faint) 46%, var(--card)); }
 .ins-chart svg .ins-bar:hover path { fill: var(--gold); }
 .ins-bar rect { fill: transparent; cursor: default; }
-.ins-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.ins-t { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.ins-t th { text-align: right; font-weight: 500; font-size: 11px; color: var(--faint); padding: 0 8px 7px; white-space: nowrap; }
-.ins-t td { text-align: right; padding: 8px; font-family: var(--mono); font-size: 12px; color: var(--soft); border-top: 1px solid var(--ring); white-space: nowrap; }
+.ins-two { display: grid; grid-template-columns: 1fr 1fr; gap: .875rem; }
+.ins-t { width: 100%; border-collapse: collapse; font-size: .7813rem; }
+.ins-t th { text-align: right; font-weight: 500; font-size: .75rem; color: var(--faint); padding: 0 .5rem .4375rem; white-space: nowrap; }
+.ins-t td { text-align: right; padding: .5rem; font-family: var(--mono); font-size: .75rem; color: var(--soft); border-top: 1px solid var(--ring); white-space: nowrap; }
 .ins-t th:first-child, .ins-t td:first-child { text-align: left; padding-left: 0; }
 .ins-t th:last-child, .ins-t td:last-child { padding-right: 0; }
-.ins-t td:first-child { font-family: var(--sans); font-size: 12.5px; color: var(--text); white-space: normal; }
+.ins-t td:first-child { font-family: var(--sans); font-size: .7813rem; color: var(--text); white-space: normal; }
 .ins-t td.bad { color: var(--bad); }
-.ins-share { display: block; height: 3px; border-radius: 3px; margin-top: 5px; background: color-mix(in srgb, var(--faint) 46%, var(--card)); min-width: 3px; }
-.ins-crew { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
-.ins-hire { display: flex; gap: 11px; align-items: center; padding: 9px 10px; border-radius: 16px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--ring); min-width: 0; }
-.ins-hire canvas.av { width: 46px; height: 46px; border-radius: 14px; }
+.ins-share { display: block; height: 3px; border-radius: 3px; margin-top: .3125rem; background: color-mix(in srgb, var(--faint) 46%, var(--card)); min-width: 3px; }
+.ins-crew { display: grid; grid-template-columns: repeat(auto-fill, minmax(13.125rem, 1fr)); gap: .625rem; }
+.ins-hire { display: flex; gap: .6875rem; align-items: center; padding: .5625rem .625rem; border-radius: 1rem; background: var(--panel); box-shadow: inset 0 0 0 1px var(--ring); min-width: 0; }
+.ins-hire canvas.av { width: 2.875rem; height: 2.875rem; border-radius: .875rem; }
 .ins-hire div { min-width: 0; }
-.ins-hire b { display: block; font-size: 13px; font-weight: 650; color: var(--text); }
-.ins-hire em { display: block; font-style: normal; font-size: 11.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ins-hire small { display: block; font-size: 11px; color: var(--faint); margin-top: 2px; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-hire b { display: block; font-size: .8125rem; font-weight: 650; color: var(--text); }
+.ins-hire em { display: block; font-style: normal; font-size: .75rem; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-hire small { display: block; font-size: .75rem; color: var(--faint); margin-top: 2px; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ins-list { display: flex; flex-direction: column; }
-.ins-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--ring); min-width: 0; }
+.ins-row { display: flex; align-items: center; gap: .75rem; padding: .5625rem 0; border-top: 1px solid var(--ring); min-width: 0; }
 .ins-row:first-child { border-top: none; padding-top: 2px; }
 .ins-row .tt { flex: 1; min-width: 0; }
-.ins-row .tt b { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ins-row .tt span { display: block; font-size: 11px; color: var(--faint); font-family: var(--mono); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ins-row .v { font-family: var(--mono); font-size: 13px; color: var(--text); flex: none; min-width: 64px; text-align: right; }
+.ins-row .tt b { display: block; font-size: .7813rem; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-row .tt span { display: block; font-size: .75rem; color: var(--faint); font-family: var(--mono); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ins-row .v { font-family: var(--mono); font-size: .8125rem; color: var(--text); flex: none; min-width: 4rem; text-align: right; }
 .ins-row .v.dim { color: var(--faint); }
 .ins-row button { flex: none; }
-.ins-none { color: var(--faint); font-size: 12.5px; padding: 6px 0; }
-.ins-empty { text-align: center; padding: 46px 20px 40px; color: var(--soft); font-size: 14px; background: var(--card); border-radius: 20px; box-shadow: inset 0 0 0 1px var(--ring); }
-.ins-empty b { display: block; font-size: 15px; color: var(--text); margin-bottom: 6px; font-weight: 650; }
-.ins-foot { font-size: 11.5px; color: var(--faint); margin: 2px 2px 0; }
-.ins-err { color: var(--bad); font-size: 12.5px; }
+.ins-none { color: var(--faint); font-size: .7813rem; padding: .375rem 0; }
+.ins-empty { text-align: center; padding: 2.875rem 1.25rem 2.5rem; color: var(--soft); font-size: .875rem; background: var(--card); border-radius: 1.25rem; box-shadow: inset 0 0 0 1px var(--ring); }
+.ins-empty b { display: block; font-size: .9375rem; color: var(--text); margin-bottom: .375rem; font-weight: 650; }
+.ins-foot { font-size: .75rem; color: var(--faint); margin: 2px 2px 0; }
+.ins-err { color: var(--bad); font-size: .7813rem; }
 @media (max-width: 1100px) { .ins-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 820px) { .ins-two { grid-template-columns: 1fr; } .ins-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 `;
@@ -107,15 +107,13 @@ function mount() {
   document.head.appendChild(style);
 
   const btn = document.createElement('button');
-  btn.className = 'ghost';
+  btn.className = 'row';
   btn.id = 'btnInsights';
   btn.type = 'button';
   btn.title = 'Cost, time and crew across all shifts (I)';
   btn.dataset.palette = 'Open shift insights';
-  btn.textContent = 'Insights';
-  const bar = document.querySelector('header .top-actions');
-  const before = $('btnShifts');
-  if (bar) bar.insertBefore(btn, before && before.parentNode === bar ? before : bar.firstChild);
+  btn.innerHTML = '<svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-coins"/></svg><span class="sp">Insights</span><kbd>I</kbd>';
+  $('btnShifts').after(btn);
 
   const sheet = document.createElement('div');
   sheet.className = 'sheet hidden';

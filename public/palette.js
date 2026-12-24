@@ -22,62 +22,74 @@ const SHIFTS_MAX = 30;
 
 // What app.js binds (its document keydown handler and the composer), kept in the order a newcomer needs them.
 const SHORTCUTS = [
-  [['Ctrl', 'K'], 'Command palette'],
-  [['?'], 'This shortcut sheet'],
-  [['Esc'], 'Close the hall or shift log, or let go of a worker'],
-  [['F'], 'Fit the floor'],
-  [['B'], 'Whole block, or back into the building'],
-  [['V'], '3D floor or Blueprint'],
-  [['Q', 'E'], 'Rotate left, rotate right (3D)'],
+  [['/'], 'Write an order, or message the Foreman'],
+  [['Enter'], 'Send it'],
+  [['Shift', 'Enter'], 'New line'],
+  [['T'], 'Talk: open or fold the conversation'],
+  [['W'], 'The crew list'],
   [['1', 'to', '9'], 'Follow worker 1 to 9'],
+  [['Esc'], 'Fold what is on top'],
+  [['.'], 'Just the world: hide every panel'],
+  [['B'], 'The whole town, or back into the building'],
+  [['F'], 'Fit the view'],
+  [['V'], '3D floor or Blueprint'],
+  [['Q', 'E'], 'Turn the view left, right'],
+  [['M'], 'Menu'],
+  [['N'], 'More numbers'],
   [['H'], 'Shift log'],
   [['R'], 'Hiring hall'],
-  [['P'], 'Performance readout'],
+  [['A'], 'Reports'],
+  [['C'], 'Files changed'],
+  [['X'], 'Problems'],
+  [['I'], 'Insights'],
+  [['D'], 'Day or night'],
   [['Space'], 'Play or pause a replay'],
-  [['Enter'], 'Send the order (in the composer)'],
-  [['Shift', 'Enter'], 'New line (in the composer)'],
+  [['[', ']'], 'Chapter back, chapter on (replay)'],
+  [['P'], 'Performance readout'],
+  [['Ctrl', 'K'], 'Find anything'],
+  [['?'], 'This shortcut sheet'],
 ];
 
 const STYLE = `
-.pal-back { position: fixed; inset: 0; z-index: 60; background: rgba(8, 10, 16, 0.42); backdrop-filter: blur(4px); animation: pal-fade .14s ease-out; }
+.pal-back { position: fixed; inset: 0; z-index: 60; background: rgba(8, 10, 16, 0.42); animation: pal-fade .14s ease-out; }
 [data-theme="day"] .pal-back { background: rgba(70, 58, 36, 0.16); }
-.pal-card { position: absolute; left: 50%; top: 13vh; transform: translateX(-50%); width: min(620px, 92vw); background: var(--panel); border-radius: 22px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.18), inset 0 0 0 1px var(--ring-hi); overflow: hidden; animation: pal-rise .16s ease-out; font-family: var(--sans); }
-[data-theme="day"] .pal-card { box-shadow: 0 28px 80px rgba(80, 60, 30, 0.18), 0 2px 8px rgba(80, 60, 30, 0.08), inset 0 0 0 1px var(--ring-hi); }
-.pal-field { display: flex; align-items: center; gap: 12px; padding: 16px 20px 14px; border-bottom: 1px solid var(--ring); }
+.pal-card { position: absolute; left: 50%; top: 13vh; transform: translateX(-50%); width: min(38.75rem, 92vw); background: var(--panel); border-radius: 1.375rem;
+  box-shadow: 0 1.75rem 5rem rgba(0, 0, 0, 0.42), 0 2px .5rem rgba(0, 0, 0, 0.18), inset 0 0 0 1px var(--ring-hi); overflow: hidden; animation: pal-rise .16s ease-out; font-family: var(--sans); }
+[data-theme="day"] .pal-card { box-shadow: 0 1.75rem 5rem rgba(80, 60, 30, 0.18), 0 2px .5rem rgba(80, 60, 30, 0.08), inset 0 0 0 1px var(--ring-hi); }
+.pal-field { display: flex; align-items: center; gap: .75rem; padding: 1rem 1.25rem .875rem; border-bottom: 1px solid var(--ring); }
 .pal-field svg { flex: none; color: var(--faint); }
-#palInput { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 500 16px/1.4 var(--sans); padding: 2px 0; }
+#palInput { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 500 1rem/1.4 var(--sans); padding: 2px 0; }
 #palInput::placeholder { color: var(--faint); font-weight: 400; }
 .pal-field .pal-kbd { opacity: 0.8; }
-#palList { max-height: min(52vh, 460px); overflow-y: auto; padding: 6px 8px 8px; scroll-padding: 8px; }
-.pal-group { padding: 10px 12px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
-.pal-row { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 12px; cursor: pointer; color: var(--soft); position: relative; min-height: 36px; }
-.pal-row .pal-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: 13.5px; }
-.pal-row .pal-sub { color: var(--faint); font-size: 12px; white-space: nowrap; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
-.pal-row .pal-tag { color: var(--faint); font-size: 11.5px; flex: none; }
+#palList { max-height: min(52vh, 28.75rem); overflow-y: auto; padding: .375rem .5rem .5rem; scroll-padding: .5rem; }
+.pal-group { padding: .625rem .75rem 4px; font-size: .75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+.pal-row { display: flex; align-items: center; gap: .75rem; padding: .5rem .75rem; border-radius: .75rem; cursor: pointer; color: var(--soft); position: relative; min-height: 2.25rem; }
+.pal-row .pal-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-size: .8438rem; }
+.pal-row .pal-sub { color: var(--faint); font-size: .75rem; white-space: nowrap; flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.pal-row .pal-tag { color: var(--faint); font-size: .75rem; flex: none; }
 .pal-row.on { background: var(--card-hi); box-shadow: inset 3px 0 0 var(--gold), inset 0 0 0 1px var(--ring); }
 [data-theme="day"] .pal-row.on { background: rgba(60, 50, 30, 0.055); }
 .pal-row.armed .pal-label { color: var(--bad); font-weight: 600; }
-.pal-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 7px; flex: none;
-  background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi), 0 1px 0 var(--ring-hi); color: var(--soft); font: 600 11px/1 var(--sans); white-space: nowrap; }
-.pal-empty { padding: 26px 16px; text-align: center; color: var(--faint); font-size: 13px; }
-.pal-foot { display: flex; gap: 16px; align-items: center; padding: 9px 18px; border-top: 1px solid var(--ring); color: var(--faint); font-size: 11.5px; }
-.pal-foot span { display: inline-flex; align-items: center; gap: 6px; }
-.pal-foot .pal-kbd { height: 19px; min-width: 19px; padding: 0 5px; font-size: 10.5px; }
+.pal-kbd { display: inline-flex; align-items: center; justify-content: center; min-width: 1.375rem; height: 1.375rem; padding: 0 .4375rem; border-radius: .4375rem; flex: none;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi), 0 1px 0 var(--ring-hi); color: var(--soft); font: 600 .75rem/1 var(--sans); white-space: nowrap; }
+.pal-empty { padding: 1.625rem 1rem; text-align: center; color: var(--faint); font-size: .8125rem; }
+.pal-foot { display: flex; gap: 1rem; align-items: center; padding: .5625rem 1.125rem; border-top: 1px solid var(--ring); color: var(--faint); font-size: .75rem; }
+.pal-foot span { display: inline-flex; align-items: center; gap: .375rem; }
+.pal-foot .pal-kbd { height: 1.1875rem; min-width: 1.1875rem; padding: 0 .3125rem; font-size: .75rem; }
 .pal-foot .pal-grow { flex: 1; }
-.pal-keys { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(680px, 92vw); background: var(--panel); border-radius: 22px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42), inset 0 0 0 1px var(--ring-hi); padding: 20px 24px 18px; animation: pal-rise .16s ease-out; font-family: var(--sans); }
-[data-theme="day"] .pal-keys { box-shadow: 0 28px 80px rgba(80, 60, 30, 0.18), inset 0 0 0 1px var(--ring-hi); }
-.pal-keys-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
-.pal-keys-head h2 { margin: 0; font-size: 16px; font-weight: 650; color: var(--text); }
-.pal-keys-head span { color: var(--faint); font-size: 12px; }
-.pal-keys-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px; }
-.pal-key { display: flex; align-items: center; gap: 12px; padding: 7px 0; border-top: 1px solid var(--ring); font-size: 12.5px; color: var(--soft); }
+.pal-keys { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(42.5rem, 92vw); background: var(--panel); border-radius: 1.375rem;
+  box-shadow: 0 1.75rem 5rem rgba(0, 0, 0, 0.42), inset 0 0 0 1px var(--ring-hi); padding: 1.25rem 1.5rem 1.125rem; animation: pal-rise .16s ease-out; font-family: var(--sans); }
+[data-theme="day"] .pal-keys { box-shadow: 0 1.75rem 5rem rgba(80, 60, 30, 0.18), inset 0 0 0 1px var(--ring-hi); }
+.pal-keys-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: .75rem; }
+.pal-keys-head h2 { margin: 0; font-size: 1rem; font-weight: 650; color: var(--text); }
+.pal-keys-head span { color: var(--faint); font-size: .75rem; }
+.pal-keys-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 1.625rem; }
+.pal-key { display: flex; align-items: center; gap: .75rem; padding: .4375rem 0; border-top: 1px solid var(--ring); font-size: .7813rem; color: var(--soft); }
 .pal-key:nth-child(-n+2) { border-top: 0; }
-.pal-key .pal-keycaps { flex: none; width: 92px; display: flex; gap: 4px; align-items: center; }
-.pal-to { color: var(--faint); font-size: 11px; }
+.pal-key .pal-keycaps { flex: none; width: 5.75rem; display: flex; gap: 4px; align-items: center; }
+.pal-to { color: var(--faint); font-size: .75rem; }
 @keyframes pal-fade { from { opacity: 0; } }
-@keyframes pal-rise { from { opacity: 0; margin-top: -6px; } }
+@keyframes pal-rise { from { opacity: 0; margin-top: -.375rem; } }
 @media (prefers-reduced-motion: reduce) { .pal-back, .pal-card, .pal-keys { animation: none; } }
 `;
 
@@ -409,7 +421,7 @@ function closeKeys() { if (keysOpen()) K.el.hidden = true; }
 
 // ---------- keys (capture phase, so this runs before app.js and even while the composer has focus) ----------
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
-if (isMac) SHORTCUTS[0][0] = ['⌘', 'K'];
+if (isMac) SHORTCUTS.find(([k]) => k[0] === 'Ctrl')[0][0] = '⌘';
 
 window.addEventListener('keydown', (e) => {
   const mod = isMac ? e.metaKey : e.ctrlKey;

@@ -55,7 +55,7 @@ test('every on-the-floor number uses the same rule from the scene on screen', ()
   // the Blueprint site plan and the 3D block labels count the same way
   const plan = S2D.slice(S2D.indexOf('for (const c of L.cells) {'));
   assert.match(plan, /^[\s\S]{0,500}const \{ onFloor: n, rooms: occ, moving \} = census\(sim\.workers\.values\(\)\);/);
-  assert.match(plan, /const count = n \? `\$\{n\} on the floor\$\{moving \? `, \$\{moving\} walking` : ''\}` : 'nobody on the floor';/);
+  assert.match(plan, /let count = n \? `\$\{n\} on the floor\$\{moving \? `, \$\{moving\} walking` : ''\}` : 'nobody on the floor';/);
   assert.match(S3D, /for \(const w of sim\.workers\.values\(\)\) if \(!w\.gone && w\.state !== 'hidden'\) crew\+\+;/);
 });
 
