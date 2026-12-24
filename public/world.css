@@ -394,3 +394,17 @@ body > .sheet > .tx-card { width: min(100vw - 5rem, 62rem); }
 .he-grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 1rem 2.4rem; } .he-col { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .he-tpl { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; font-size: var(--fs-s); color: var(--faint); } .he-tpl small { margin-left: .4rem; color: var(--faint); font-weight: 450; }
 @media (max-width: 760px) { .he-grid { grid-template-columns: 1fr; } .stage { padding: 1rem .6rem .6rem; } .st-w.hl-item, .stage canvas.av.stg { width: 7rem; } .stage canvas.av.stg { height: 7rem; } }
+.dnow { display: flex; align-items: center; gap: .7rem; padding: .68rem .9rem; border-radius: var(--r-m); background: color-mix(in srgb, var(--c) 17%, transparent); } .dnow > .ic { flex: none; font-size: 1.1rem; color: var(--c); } [data-theme="day"] .dnow > .ic { color: color-mix(in srgb, var(--c) 60%, #402030); }
+.dnow span { min-width: 0; } .dnow b { display: block; font-weight: 600; font-size: var(--fs-m); line-height: 1.4; overflow-wrap: anywhere; } .dnow small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: .15rem; font-size: var(--fs-s); line-height: 1.45; color: var(--soft); }
+
+/* one row per worker: face, name and role, the step they are on in plain words, their own last line under it */
+.crew .roster { gap: .1rem; padding: 0 .6rem .8rem; }
+.crew .wcard, .crew .wcard.hire, .crew .wcard.done:not(.sel) { padding: .55rem .65rem; border-radius: var(--r-m); background: none; box-shadow: none; }
+.crew .wcard:hover { background: var(--hover); } .crew .wcard.sel { background: var(--accent-bg); }
+.crew .wcard .row1 { gap: .75rem; } .crew .wcard canvas.av.rc { width: 2.4rem; height: 2.4rem; }
+.crew .wcard .nm { font-size: var(--fs-m); } .crew .wcard .ty { font-size: var(--fs-s); }
+.crew .wcard :is(.task, .now, .says, .meta) { margin-left: 3.15rem; }
+.crew .wcard .task { display: none; } .crew .wcard .mini { display: none !important; }
+.crew .wcard .now { margin-top: .15rem; font-size: var(--fs-s); color: var(--text); } .crew .wcard .now .ic { width: .95rem; height: .95rem; }
+.crew .wcard .says { margin-top: .2rem; font-size: var(--fs-s); line-height: 1.45; color: var(--soft); }
+.crew .wcard .meta, .crew .wcard.done:not(.sel) .meta { margin-top: .2rem; font-size: var(--fs-xs); color: var(--faint); }

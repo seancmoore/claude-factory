@@ -1935,9 +1935,11 @@ function renderWorkerDetail(box, w, openIds) {
   const report = w.report || w.summary;
   const cost = !S.meta?.demo && w.usage.length ? workerCost(w) : null;
   const pills = `<span class="pl">${esc(w.hire ? w.title || w.type : w.type)}</span>${w.hire ? `<span class="pl">${icon('sparkle')}Saved</span>` : ''}${w.background ? '<span class="pl">Background</span>' : ''}<span class="pl">${statusHtml(w.status)}</span>`;
+  box.style.setProperty('--c', w.color);
   const html = `
     ${detailHead(w.morph, avAttrs(w), esc(w.name), pills)}
     <div class="dbody">
+      ${w.status === 'working' ? `<div class="dnow">${icon(w.actIcon || 'sparkle')}<span><b>${esc(activityOf(w))}</b>${w.says ? `<small title="${esc(w.says)}">${esc(w.says)}</small>` : ''}</span></div>` : ''}
       <div class="kv">${statTile('Tools', '<span data-kv="0"></span>')}${statTile('Tokens', '<span data-kv="1"></span>')}${statTile('Cost', '<span data-kv="2"></span>', S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : 'Estimated share of the shift cost')}${statTile('Time', '<span data-kv="3"></span>')}</div>
       <div class="sec"><h4>Job ticket</h4><div class="ticket"><b>${esc(w.description)}</b>${w.prompt && w.prompt.trim() !== w.description.trim() ? `<p>${esc(w.prompt)}</p>` : ''}</div></div>
       <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
