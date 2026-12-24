@@ -111,7 +111,7 @@ function writeJSONAtomic(f, get) {
 }
 const flushSync = (f, v) => { try { writeJSONSync(f, v); } catch (e) { console.error(`Could not save ${f}: ${e.message}`); } };
 let jobs = readJSON(INDEX, []);
-let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 30, autoResume: true, ...readJSON(CONFIG, {}) };
+let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
 config.staff = staffLib.normalizeStaff(config.staff); // the Foreman's and the Secretary's names and looks (Staff tab)
 // One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
@@ -338,6 +338,7 @@ function handleRaw(run, raw) {
     run.turnActive = true;
     setStatus(run, 'running');
   }
+  if (raw.type === 'system' && raw.subtype === 'background_tasks_changed' && Array.isArray(raw.tasks)) noteBackground(run, raw.tasks);
   for (const ev of run.norm.feed(raw)) {
     if (run.guardStopped) break;
     emit(run, ev);
@@ -433,6 +434,20 @@ function toWaiting(run) {
   armIdle(run);
 }
 
+// Claude Code says which background tasks (workers, commands) are open every time that changes. A shift that has answered
+// is only finished once there are none, so the idle close waits for them; the page is told about the commands (it knows
+// the workers already).
+function noteBackground(run, tasks) {
+  run.bgTasks = tasks.length;
+  const commands = tasks.filter((t) => t && !/_agent$/.test(t.task_type || '')).length;
+  if (commands === (run.bgCommands || 0)) return;
+  run.bgCommands = commands;
+  emit(run, { kind: 'job.background', commands });
+}
+
+// A background task may be silent for long (a render, a download, a sleep), but one that says nothing for this long is
+// taken for forgotten, such as a dev server nobody stopped, and no longer holds the shift open.
+const BG_QUIET_MS = Number(process.env.FACTORY_BG_QUIET_MS || 45 * 60000);
 function armIdle(run) {
   clearTimeout(run.idleTimer);
   const mins = Number(config.idleMinutes) || 0;
@@ -443,8 +458,10 @@ function armIdle(run) {
     if (run.turnActive) return;
     // Background workers outlive the answer: closing now would cut them off. While one is open and the shift still
     // produces output, wait another round (a worker whose end was lost goes quiet, and then the shift closes).
+    const quiet = Date.now() - (run.lastRawAt || 0);
     const open = !run.meta.pausedUntil && [...run.norm.workers.values()].some((w) => !w.done);
-    if (open && Date.now() - (run.lastRawAt || 0) < ms) return armIdle(run);
+    if (open && quiet < ms) return armIdle(run);
+    if (run.bgTasks > 0 && !run.meta.pausedUntil && quiet < Math.max(ms, BG_QUIET_MS)) return armIdle(run);
     endShift(run.meta.id, 'idle');
   }, ms);
 }

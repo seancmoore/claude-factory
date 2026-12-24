@@ -1500,3 +1500,15 @@ Replaces the box town. Older notes about `blocks`, `nearBlocks`, `nearRoofs`, `l
   still view stays at 100 %. At 2560 x 1440 the block view then costs about what it did before the rebuild.
 - Night: `block()` in skyline.js gives every painted house its own roof (gable, hip, terrace, vault, church, stepped); `uLitFrac` 0.38 and a street wash
   of 0.6 on the walls keep the town quieter than the factories.
+
+## Reports, and closing finished shifts after 10 minutes (2026-12-23)
+- `public/reports-data.js` (pure) + `public/reports.js` (`#btnReports`, key A, `#reports`): one report per Claude session (`groupReports()`; auto-resumes
+  and Continue are the same piece of work), `answersOf(events)` pairs each `job.result` with its order and leaves out limit notices. It needs nothing new
+  from the server: it reads `window.factory.S` once a second and `/api/jobs/:id/events` for the shift on screen. Read marks: `factory.reports.seen`
+  (key -> `<newest shift>:<turns>`). An add-on like the others: no app.js import; app.js offers `openShift`, `pickUpShift`, `shiftBusy` on `window.factory`.
+- `pickUpShift(id, text)` (app.js) messages the session's open shift, or starts a new one with `resumeSessionId` and the old shift's settings.
+- `config.idleMinutes` is 10 by default. "Finished" means nothing runs behind the answer: Claude Code's `background_tasks_changed` line lists every open
+  worker and command, `noteBackground()` keeps the count (`run.bgTasks`) and tells the page about commands (`job.background`), and `armIdle()` waits
+  while there are any, up to `BG_QUIET_MS` (45 min, `FACTORY_BG_QUIET_MS`) of silence. Before this a Foreman ran 25 minute sleeps to hold his shift
+  open; `foremanPrompt()` now says there is no need.
+- Tests: `test/reports.test.js`, `test/idle-background.test.js`, `test/waiting.test.js`.

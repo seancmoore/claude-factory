@@ -379,7 +379,7 @@ function newTrack(job, o = {}) {
   return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
 }
 function freshTrackState() {
-  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), toolIds: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0, waitT: null, idleMs: 0, turnBad: false, paused: null };
+  return { crewSnap: [], hireCount: {}, idents: new Map(), working: new Set(), toolIds: new Set(), title: '', demo: false, status: 'running', ended: false, startAt: null, endAt: null, lastT: 0, waitT: null, idleMs: 0, turnBad: false, paused: null, commands: 0, bgAt: 0 };
 }
 const viewed = (tr) => !!tr && S.mode !== 'idle' && S.viewing === tr.job && tracks.get(tr.job) === tr;
 const viewedTrack = () => (S.mode !== 'idle' && S.viewing ? tracks.get(S.viewing) || null : null);
@@ -428,6 +428,7 @@ function note(tr, ev) {
       if (ev.status !== 'waiting') backToWork(tr, ev); else tr.waitT = ev.t ?? tr.lastT; // the idle close counts from here
       break;
     case 'job.result': tr.turnBad = !!ev.isError; break;
+    case 'job.background': tr.commands = ev.commands || 0; tr.bgAt = ev.t ?? tr.lastT; break; // commands still running behind the answer
     case 'job.paused': tr.paused = ev.resumeAt; break;
     case 'job.resumeCancelled': tr.paused = null; break;
     case 'worker.spawn': identify(tr, ev); tr.working.add(ev.workerId); break;
@@ -634,16 +635,17 @@ function titleOf(tr) { const j = S.jobs.find((x) => x.id === tr.job); return (j 
 function waitState(tr, idleMinutes, armedAt, now) {
   if (!tr || tr.ended || tr.replay || tr.status !== 'waiting') return null;
   const busy = tr.working.size; // background workers outlive the answer: the shift is not finished yet
-  const mins = Number(idleMinutes ?? 30) || 0;
-  const since = Math.max((tr.startAt || 0) + (tr.waitT || 0), armedAt || 0);
+  const jobs = busy ? 0 : tr.commands || 0; // and so do background commands
+  const mins = Number(idleMinutes ?? 10) || 0;
+  const since = Math.max((tr.startAt || 0) + Math.max(tr.waitT || 0, tr.bgAt || 0), armedAt || 0);
   const left = mins > 0 ? Math.max(0, since + (tr.paused ? Math.min(mins, 5) : mins) * 60000 - now) : null;
   const min = left == null ? null : Math.ceil(left / 60000);
-  const kind = tr.paused ? 'paused' : busy ? 'busy' : tr.turnBad ? 'error' : 'finished';
+  const kind = tr.paused ? 'paused' : busy || jobs ? 'busy' : tr.turnBad ? 'error' : 'finished';
   return {
     kind, busy, min,
-    word: { paused: 'Paused', busy: `${busy} still working`, error: 'Stopped on an error', finished: 'Finished' }[kind],
-    title: { paused: 'Paused for the usage limit', busy: `Answered, ${busy} still working in the background`, error: 'Stopped on an error, waiting for your next order', finished: 'Finished, waiting for your next order' }[kind],
-    closes: min == null ? 'Stays open until you clock out' : min <= 0 ? 'Closes itself any moment now' : `Closes itself in ${min < 120 ? `${min} min` : `${Math.round(min / 60)} hours`}`,
+    word: { paused: 'Paused', busy: jobs ? 'Command running' : `${busy} still working`, error: 'Stopped on an error', finished: 'Finished' }[kind],
+    title: { paused: 'Paused for the usage limit', busy: jobs ? `Answered, ${jobs} command${jobs === 1 ? '' : 's'} running` : `Answered, ${busy} still working in the background`, error: 'Stopped on an error, waiting for your next order', finished: 'Finished, waiting for your next order' }[kind],
+    closes: kind === 'busy' ? 'Stays open until that is done' : min == null ? 'Stays open until you clock out' : min <= 0 ? 'Closes itself any moment now' : `Closes itself in ${min < 120 ? `${min} min` : `${Math.round(min / 60)} hours`}`,
   };
 }
 const waitOf = (tr) => waitState(tr, S.settings?.idleMinutes, S.idleArmedAt, Date.now());
@@ -1694,6 +1696,29 @@ async function continueShift(id) {
   renderStatus(); // shows the card and lets go of the last shift's choice
   setContinue(true);
   renderStatus();
+}
+// Reports: send the next order straight into a shift's session. One that is still open just gets the message; an ended one
+// is reopened on the settings it ran with. Nothing of the composer is touched.
+async function pickUpShift(id, text) {
+  const j = S.jobs.find((x) => x.id === id);
+  if (!j || j.demo) throw new Error('That shift is not in the Shift log any more.');
+  const open = S.live.has(id) ? j : j.sessionId && S.jobs.find((x) => x.sessionId === j.sessionId && S.live.has(x.id));
+  if (open) {
+    await api(`/api/jobs/${open.id}/message`, { method: 'POST', body: JSON.stringify({ text }) });
+    if (S.mode === 'replay') exitReplay(true);
+    await watch(open.id);
+    return open.id;
+  }
+  if (!j.sessionId) throw new Error('That shift stopped before its session began, so there is nothing to go back to.');
+  const model = [...opt.model.options].some((o) => o.value === j.model) ? j.model : '';
+  const body = { prompt: text, model, mode: j.mode, maxWorkers: j.maxWorkers, delegate: j.delegate !== false, profileId: j.profileId, cwd: j.cwd, resumeSessionId: j.sessionId };
+  let job;
+  S.starting++;
+  try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) })); } finally { S.starting--; }
+  if (S.mode === 'replay') exitReplay(true);
+  S.mine.add(job.id);
+  if (!viewed(tracks.get(job.id))) await watch(job.id);
+  return job.id;
 }
 // The start screen offers the last real shift of the past week.
 function paintContinue() {
@@ -3014,7 +3039,7 @@ function renderSettings(body) {
   body.innerHTML = `
     <div class="settings">
       <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
-        <div class="set-row"><div><b>Keep shifts open for follow-ups</b><span>After the Foreman answers, the session stays open so you can send more orders. It clocks out after this many idle minutes (0 keeps it open until you clock out).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 30}"><em>min</em></span></div>
+        <div class="set-row"><div><b>Close finished shifts after</b><span>A shift that has answered and has nothing running stays open this long for a follow-up, then closes to free its memory. The answer stays in Reports, where you can pick the shift back up (0 keeps it open until you clock out).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 10}"><em>min</em></span></div>
         <div class="set-row"><div><b>Pick shifts back up by themselves</b><span>After a usage limit, a lost connection, the computer sleeping, or a restart in the middle of the work, a shift carries on without you.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
         <div class="set-row"><div><b>One model for the whole crew</b><span>Runs the Foreman and every worker of new shifts on this model, whatever a worker is set to. Off lets each worker keep its own.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
         <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>
@@ -3158,7 +3183,8 @@ function shortPath(p) { p = String(p || ''); const parts = p.split(/[\\/]/).filt
 function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
 
 // Handy for poking at the floor from the browser console.
-window.factory = { S, tracks, block, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
+const shiftBusy = (id) => waitOf(tracks.get(id))?.kind === 'busy';
+window.factory = { S, tracks, block, openShift: (id) => startReplay(id, true), pickUpShift, shiftBusy, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
 
 // ---------- boot ----------
 // Sheet close buttons and the shift search get the sprite icons (kept if the page already has them).

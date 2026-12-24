@@ -27,7 +27,7 @@ test('finished: says so, and how long it stays open, counted from the answer', (
   assert.equal(waitState(track(), 30, 0, T0 + 99 * MIN).closes, 'Closes itself any moment now');
   assert.equal(waitState(track(), 600, 0, T0 + 5 * MIN).closes, 'Closes itself in 10 hours');
   assert.equal(waitState(track(), 0, 0, T0 + 99 * MIN).closes, 'Stays open until you clock out', '0 minutes: the server never closes it');
-  assert.equal(waitState(track(), undefined, 0, T0 + 5 * MIN).min, 30, 'the server\'s default');
+  assert.equal(waitState(track(), undefined, 0, T0 + 5 * MIN).min, 10, 'the server\'s default');
 });
 
 test('not finished: running, ended, replayed, still at work in the background, paused, or stopped on an error', () => {
@@ -38,6 +38,10 @@ test('not finished: running, ended, replayed, still at work in the background, p
   const busy = waitState(track({ working: new Set(['a', 'b']) }), 30, 0, T0);
   assert.equal(busy.kind, 'busy');
   assert.equal(busy.word, '2 still working');
+  assert.equal(busy.closes, 'Stays open until that is done');
+  const cmd = waitState(track({ commands: 1 }), 10, 0, T0 + 30 * MIN);
+  assert.deepEqual([cmd.kind, cmd.word, cmd.title], ['busy', 'Command running', 'Answered, 1 command running']);
+  assert.equal(waitState(track({ commands: 0, bgAt: 9 * MIN }), 10, 0, T0 + 12 * MIN).min, 7, 'counted from when the last command ended');
   const paused = waitState(track({ paused: T0 + 90 * MIN }), 30, 0, T0 + 6 * MIN);
   assert.equal(paused.kind, 'paused');
   assert.equal(paused.min, 4, 'a limit pause closes after 5 minutes at most');

@@ -97,7 +97,9 @@ For a busier floor, type `rush hour` in the terminal and press **Demo** (twelve 
 
 Real shifts use your Claude Code plan or API credit like any other Claude Code session. The header shows workers on the floor, tool calls, tokens, estimated cost, shift time and how much of your 5 hour limit is used.
 
-While the shift runs you can keep typing. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once. A shift with nothing left to do says **Finished** and closes itself after the idle time set in Hiring hall, Settings; it stays open while a background worker is still busy.
+While the shift runs you can keep typing. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once. A shift with nothing left to do says **Finished** and closes itself after the idle time set in Hiring hall, Settings (10 minutes unless you change it). It stays open while a background worker or command is still running, unless a command has been silent for 45 minutes.
+
+The answer does not close with it. Open **Reports** (or press **A**) to read every answer the crew gave you, with the new ones marked. Write what comes next under any report and press **Pick up**: the shift reopens in the same session, with the same folder and access. The factory keeps your newest 200 shifts and their reports.
 
 To carry on with a shift that has ended, press **Continue**. The button is above the order box while the shift is on screen, next to every past shift in the **Shift log**, and on the start screen for your latest one. It goes on in the same session, so the crew still knows everything from it.
 
@@ -184,6 +186,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 | **F** | Fit the floor in view |
 | **R** | Hiring hall |
 | **H** | Shift log |
+| **A** | Reports: every answer, and picking a shift back up |
 | **Space** | Play or pause a replay |
 | **P** | Performance readout |
 | **I** | Shift insights |
@@ -214,6 +217,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Run as many shifts as you like** at the same time, and switch between them with the live tabs or the building chips. Each tab shows which building its shift is in. A fourth shift runs like any other while all three buildings are busy: its log, roster and stats are live, its tab says "waiting", and its crew moves into the first building that finishes, first come first served. If you refresh the page, the running shifts are given buildings again in the order they started.
 - **Per-worker cost.** See tokens and an estimated cost for each worker, calibrated against the cost Claude Code reports.
 - **Shifts that carry on by themselves.** After a usage limit, a lost connection, the computer sleeping, or a restart in the middle of the work, the factory picks the shift back up without you. See [Running overnight](#running-overnight).
+- **Reports.** Every answer in one place, one entry per piece of work, however many shifts it took. Search them, copy or export them, and pick the work back up from there.
 - **Continue any shift.** Every real shift that has ended has a **Continue** button that goes on in the same session.
 - **One model for the whole crew.** In Hiring hall, Settings you can run the Foreman and every worker of new shifts on one model, whatever a saved worker is set to.
 - **Replay.** Every shift is saved. Scrub through it at 1× to 8×, or download the raw Claude stream. A replay plays in a building just like a live shift (a free one, or the one that finished longest ago) and gives it back when you close the replay.

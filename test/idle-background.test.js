@@ -7,10 +7,11 @@ const path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.js'), 'utf8').replace(/\r\n/g, '\n');
 const body = src.match(/function armIdle\(run\) \{[\s\S]*?\n\}\n/)[0];
 
-function rig() {
+const BG_QUIET = 45 * 60000;
+function rig(idleMinutes = 30) {
   let now = 0; const timers = []; const ended = [];
-  const armIdle = new Function('config', 'setTimeout', 'clearTimeout', 'Date', 'endShift', `${body}; return armIdle;`)(
-    { idleMinutes: 30 }, (fn, ms) => timers.push({ fn, at: now + ms }), () => {}, { now: () => now }, (id, why) => ended.push([id, why]));
+  const armIdle = new Function('config', 'setTimeout', 'clearTimeout', 'Date', 'endShift', 'BG_QUIET_MS', `${body}; return armIdle;`)(
+    { idleMinutes }, (fn, ms) => timers.push({ fn, at: now + ms }), () => {}, { now: () => now }, (id, why) => ended.push([id, why]), BG_QUIET);
   return { armIdle, ended, fire() { const t = timers.pop(); now = t.at; t.fn(); }, get now() { return now; }, timers };
 }
 const shift = (workers, more) => ({ meta: { id: 'j' }, turnActive: false, lastRawAt: 0, norm: { workers: new Map(workers.map((w, i) => [i, w])) }, ...more });
@@ -40,4 +41,37 @@ test('idle close: a worker whose end was lost does not hold a silent shift open,
   const b = rig(); const run = shift([{ done: false }], { meta: { id: 'j', pausedUntil: 1 } });
   b.armIdle(run); run.lastRawAt = 4 * 60000; b.fire();
   assert.deepEqual(b.ended, [['j', 'idle']]);
+});
+
+test('idle close: a silent background command holds an answered shift open, a forgotten one does not', () => {
+  const a = rig(10); const run = shift([], { bgTasks: 1 });
+  a.armIdle(run);
+  a.fire(); a.fire(); a.fire();
+  assert.deepEqual(a.ended, [], 'a 25 minute command that prints nothing: still open after 30 minutes');
+  run.bgTasks = 0;
+  a.fire();
+  assert.deepEqual(a.ended, [['j', 'idle']], 'nothing left running: it closes');
+
+  const b = rig(10); const dev = shift([], { bgTasks: 1 });
+  b.armIdle(dev);
+  while (!b.ended.length && b.now < 1000 * 60000) b.fire();
+  assert.equal(b.now, 50 * 60000, 'silent for 45 minutes: taken for forgotten');
+
+  const c = rig(10); const paused = shift([], { bgTasks: 1, meta: { id: 'j', pausedUntil: 1 } });
+  c.armIdle(paused); c.fire();
+  assert.deepEqual(c.ended, [['j', 'idle']], 'a limit pause closes anyway');
+});
+
+test('background tasks: the page hears about commands, not workers, and only when their number changes', () => {
+  const said = [];
+  const note = new Function('emit', `${src.match(/function noteBackground\(run, tasks\) \{[\s\S]*?\n\}\n/)[0]}; return noteBackground;`)((run, ev) => said.push(ev));
+  const run = {};
+  note(run, [{ task_type: 'local_agent' }]);
+  assert.equal(run.bgTasks, 1);
+  assert.deepEqual(said, []);
+  note(run, [{ task_type: 'local_agent' }, { task_type: 'local_bash' }]);
+  note(run, [{ task_type: 'local_bash' }]);
+  note(run, []);
+  assert.deepEqual(said, [{ kind: 'job.background', commands: 1 }, { kind: 'job.background', commands: 0 }]);
+  assert.equal(run.bgTasks, 0);
 });
