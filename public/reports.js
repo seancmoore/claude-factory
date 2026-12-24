@@ -214,7 +214,8 @@ function step(d) {
 }
 
 // Newest shift first, and further back until there is a real answer to show (a shift may have ended on a limit notice).
-async function load(r) {
+// past: how many answers are on screen already, when older ones are asked for.
+async function load(r, past = 0) {
   if (!r) return;
   const want = st.more.get(r.key) || 1;
   let n = 0;
@@ -223,7 +224,7 @@ async function load(r) {
     await fetchAnswers(j);
     if (st.key !== r.key || !isOpen()) return;
     const got = st.answers.get(j.id);
-    if (n >= want && r.jobs.slice(0, n).some((x) => st.answers.get(x.id)?.list.some((a) => !a.partial))) break;
+    if (n >= want && r.jobs.slice(0, n).flatMap((x) => st.answers.get(x.id)?.list || []).filter((a) => !a.partial).length > past) break;
     if (n >= want && got?.error) break;
   }
   st.more.set(r.key, n);
@@ -342,7 +343,7 @@ function onBody(e) {
   const b = e.target.closest('[data-a]'), r = current();
   if (!b || !r) return;
   if (b.dataset.a === 'all') { b.closest('.rep-ask').classList.remove('cut'); b.remove(); }
-  if (b.dataset.a === 'more') { b.disabled = true; st.more.set(r.key, (st.more.get(r.key) || 1) + 1); load(r); }
+  if (b.dataset.a === 'more') { b.disabled = true; const past = shownAnswers(r).filter((a) => !a.partial).length; st.more.set(r.key, (st.more.get(r.key) || 1) + 1); load(r, past); }
 }
 async function send() {
   const r = current(), box = $('repText');
