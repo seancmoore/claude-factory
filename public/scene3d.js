@@ -2334,7 +2334,7 @@ export class Scene3D {
     if (!this.post || this.post.still || this.stillFailed || !this.roomLamps || /[?&]still=0(&|$)/.test(location.search)) return;
     try {
       const st = new Still(this.renderer, this.scene, this.camera, { sun: this.sun, floor: this.floor, lamps: { pos: RL.uRLPos.value, rect: RL.uRLRect.value, color: RL.uRLColor.value, level: () => this.T.lampI },
-        focus: () => this.cam.r,
+        focus: () => this.cam.r, over: [this.capMaterial()],
         town: () => (this.blockView || !this.city ? null : [...(this.city.trees || []), ...(this.city.bldSets || []), this.city.poles, this.city.nearBlocks, this.city.nearRoofs, ...this.shells.flatMap((sh, i) => (i === this.shown ? [] : [sh.body, sh.metal, sh.roof]))].filter((m) => m && m.isMesh && !m.userData.noCast)) });
       this.post.still = st;
       this.post.setSize(...this.post.css);

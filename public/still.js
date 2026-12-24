@@ -116,10 +116,10 @@ export class Watch {
   }
   sort(o, flag, inFloor) {
     let s = this.m.get(o);
-    if (!s) this.m.set(o, (s = { e: new Float32Array(16), v: NaN, pv: 0, skip: 0, f: -9, in: false, pend: -1, hits: 0, t0: 0, last: 0, calm: CALM, live: false }));
+    if (!s) this.m.set(o, (s = { e: new Float32Array(16), v: NaN, pv: 0, skip: 0, f: -9, in: false, ml: false, pend: -1, hits: 0, t0: 0, last: 0, calm: CALM, live: false }));
     const T = o.material, ms = flag ? null : this.mat(T), before = s.in && s.f === this.frame - 1;
     const L = flag || o.isPoints || o.isSprite || o.isSkinnedMesh || (ms && ms.live) || this.look(o, s, before);
-    s.f = this.frame; s.in = !L;
+    s.f = this.frame; s.in = !L; s.ml = !!(ms && ms.live);
     if (L) { if (before) { this.left++; this.changed++; this.moved++; } }
     else { this.still++; if (!before) this.came++; }
     const clear = !!(T && T.transparent), top = !L && !clear && ((T && T.userData.over) || s.pend > this.landed || (ms && ms.pend > this.landed));
@@ -139,8 +139,8 @@ export class Watch {
     const sig = (m.opacity ?? 1) * 3.1 + (m.emissiveIntensity ?? 0) * 7.7 + (c ? c.r * 11.3 + c.g * 13.7 + c.b * 17.1 : 0) + (e ? e.r * 19.9 + e.g * 23.3 + e.b * 29.7 : 0)
       + (em ? em.offset.x * 31.1 + em.offset.y * 37.3 + em.version : 0) + (mp ? mp.offset.x * 41.9 + mp.offset.y * 43.7 + mp.version * 3 + mp.id : 0) + m.version * 101;
     if (s.sig === null) s.sig = sig;
-    else if (Math.abs(sig - s.sig) > 3e-3) { s.sig = sig; this.hit(s); }
-    else { const l = s.live; this.rest(s); if (l && !s.live && this.kept) this.changed--; } // its meshes join one by one (look)
+    else if (Math.abs(sig - s.sig) > 0.02) { s.sig = sig; this.hit(s); }
+    else this.rest(s);
     return s;
   }
   hit(s) {
@@ -162,13 +162,13 @@ export class Watch {
       s.pv = A.version;
     }
     const v = (o.instanceMatrix ? o.instanceMatrix.version + (o.instanceColor ? o.instanceColor.version * 3 : 0) + o.count * 7 : 0) + (P && P.position ? (P.position.version - s.skip) * 5 + (P.color ? P.color.version * 11 : 0) : 0) + (g ? g.id * 13 + (g.drawRange.count === Infinity ? 0 : g.drawRange.count) : 0);
-    const fresh = s.f < 0, back = !s.live && !before; // back: hidden until now
+    const fresh = s.f < 0, calm = s.ml && s.f === this.frame - 1, back = !s.live && !before && !calm; // back: hidden until now; calm: its material has come to rest
     let d = s.v !== v;
     if (!d) for (let i = 0; i < 16; i++) if (Math.abs(s.e[i] - e[i]) > 1e-4) { d = true; break; }
     if (d) { s.v = v; s.e.set(e); }
     if (d && !fresh && !(back && this.kept)) { if (!s.live) this.moved++; this.hit(s); } // hidden or not: what moves on every frame is live
     else if ((fresh || back) && this.kept) { s.live = true; s.last = this.now; }
-    else if (fresh || back) { this.changed++; this.moved++; s.pend = this.frame; s.last = this.now; }
+    else if (fresh || back || calm) { this.changed++; this.moved++; s.pend = this.frame; s.last = this.now; }
     else this.rest(s);
     return s.live;
   }
@@ -180,7 +180,7 @@ export class Still {
   constructor(renderer, scene, camera, o) {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('no float pictures on this machine');
     this.r = renderer; this.scene = scene; this.camera = camera; this.o = o;
-    this.watch = new Watch();
+    this.watch = new Watch(); this.over = o.over || []; // materials with userData.over
     this.on = true; this.size = [0, 0]; this.beatT = this.beats = this.idleT = 0; this.cool = STILL.cool[0]; this.openT = this.now = this.viewT = 0; this.lean = true;
     const half = (depth) => { const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: depth }); if (depth) { t.depthTexture = new THREE.DepthTexture(1, 1); t.depthTexture.type = THREE.UnsignedIntType; } return t; };
     this.sA = half(true); this.sB = half(true); // one sample: all light but the lamps; all light
@@ -287,7 +287,7 @@ export class Still {
         float share = lum(l) / max(lum(c), 1e-4);
         if (uAmt.w < 1.0) { vec4 w = texelFetch(tWas, q, 0); c = unpack(mix(pack(w.rgb * (1.0 + uWas * w.a * (crew * g / g0 - 1.0))), pack(c), uAmt.w)); }
         o = vec4(c, share);
-        float lz = uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x)), push = min(fwidth(lz), 0.03) + 0.0015;
+        float lz = uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x)), push = min(max(abs(dFdx(lz)), abs(dFdy(lz))) * 1.2, 0.03) + 0.0015;
         float l2 = lz + push;
         gl_FragDepth = sky ? 1.0 : min(0.99999, (uNF.y - uNF.x * uNF.y / l2) / (uNF.y - uNF.x));
       }`, { tA: v(this.accA.texture), tL: v(this.accL.texture), tO: v(this.accO.texture), tZ: v(this.zRT.texture), tWas: v(this.none), uAmt: v(new THREE.Vector4()), uWas: v(0), uCrewK: v(0), uGain: v(this.gain), uGain0: v(this.gain0), uRect: v(o.lamps.rect), uPos: v(o.lamps.pos), uCrew: v(this.crew), uCrewAt: v(this.crewAt), uInv: v(new THREE.Matrix4()), uLamps: v(1), uNF: v(new THREE.Vector2()) },
@@ -527,7 +527,11 @@ export class Still {
     u.uAmt.value.set(STILL.sky, STILL.skyGain, STILL.lampGain, mix); u.uInv.value.copy(this.shownInv); u.uNF.value.set(c.near, c.far); u.uLamps.value = this.o.floor.visible ? 1 : 0;
     const mask = c.layers.mask, bg = this.scene.background;
     c.layers.mask = (1 << L_LIVE) | (1 << L_SHOW); this.scene.background = null;
-    try { r.setRenderTarget(target); r.clear(); r.render(this.scene, c); } finally { c.layers.mask = mask; this.scene.background = bg; }
+    // the kept depth is pushed back (showM), so a still thing drawn on top of itself must step back as far, or it wins
+    // against what stands a millimetre in front of it (the wainscot under a wall cap)
+    const z = Math.max(1, this.o.focus ? this.o.focus() : 10), units = (0.0013 * c.near * c.far) / (c.far - c.near) / (z * z) * 2 ** 24;
+    for (const m of this.over) { m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = units; }
+    try { r.setRenderTarget(target); r.clear(); r.render(this.scene, c); } finally { c.layers.mask = mask; this.scene.background = bg; for (const m of this.over) m.polygonOffset = false; }
   }
   // the still things alone, drawn the normal way (what the first picture fades in over)
   plain() {
