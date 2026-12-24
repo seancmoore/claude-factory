@@ -185,13 +185,11 @@ function roomFloors(t) {
   // the test chamber stands on a target
   t.disc(X(270), Y + 0.0006, Z(888), 0.98, ['#9b6451', '#c98363'], { seg: 56 });
   ring(270, 888, 0.98, 0.05, ['#edd5b6', '#fff3e0'], 0.0012); ring(270, 888, 0.8, 0.13, ['#579791', '#6fb9b1'], 0.0012); ring(270, 888, 0.56, 0.05, ['#edd5b6', '#fff3e0'], 0.0012);
-  // three try-out pads, each on its own cable from the chamber
+  // three try-out pads round the chamber
   for (const [i, [px, pz]] of [[112, 824], [428, 824], [112, 908]].entries()) {
     const cx = X(px), cz = Z(pz + 4);
     ring(px, pz + 4, 0.37, 0.035, ['#edd5b6', '#fff3e0'], 0.0012); t.disc(cx, Y + 0.0006, cz, 0.335, [['#5c8f8a', '#7cc0b8'], ['#a2604f', '#d58c6e'], ['#6b6391', '#a79ccc']][i], { seg: 40 });
     ring(px, pz + 4, 0.27, 0.014, ['#edd5b6', '#fff3e0'], 0.0012);
-    const s = px < 270 ? -1 : 1, ax = X(270) + s * 0.99, az = Z(888) + (i === 2 ? 0.12 : -0.2);
-    const P = [[ax, az], [ax + (cx - ax) * 0.3, az + (i === 2 ? 0.1 : -0.1)], [ax + (cx - ax) * 0.55, cz + (i === 2 ? 0.14 : 0.1)], [cx - s * 0.37, cz]]; t.tube(P.map(([a, b]) => [a, Y + 0.009, b]), 0.012, ['#33293f', '#54465c'], { seg: 30, rad: 6 });
   }
   // painted loading marks at the dock door
   { const x = 1724, d = (x0, z0, w, h, c, ry) => t.flat(X(x0), Y + 0.0006, Z(z0), w, h, c, { ry }); for (let z = 470; z < 600; z += 13) d(x, z, 0.3, 0.05, ['#e2ceb0', '#fff3df'], -0.6); }
@@ -249,7 +247,7 @@ function radio(p, g, b) {
   g.torus(X(1530), FL + 0.03, Z(155), 0.345, 0.011, GLOW.violet, { k: 1.7, seg: 48 });
   for (const [i, hue] of [[0, GLOW.pink], [1, GLOW.cyan]]) {
     const q = fp('antenna', 'console', i + 2) || fp('antenna', 'console', i), x = X(i ? 1675 : 1385), z = Z(71); void q;
-    p.box(x, FL + 0.5, z, 0.62, 1.0, 0.16, '#64548a', { r: 0.03 }); p.box(x, FL + 0.5, z + 0.075, 0.56, 0.93, 0.03, '#4a3e62', { r: 0.012 });
+    p.box(x, FL + 0.5, z, 0.62, 1.0, 0.16, ['#6f6484', '#a89bbd'], { r: 0.03 }); p.box(x, FL + 0.5, z + 0.075, 0.56, 0.93, 0.03, ['#4d4460', '#6e6283'], { r: 0.012 });
     for (const s of [-1, 1]) {
       const cx = x + s * 0.13, cy = FL + 0.78;
       p.cyl(cx, cy, z + 0.1, 0.112, 0.022, '#d9cfe8', { rx: Math.PI / 2, mid: 1, seg: 26 }); p.cyl(cx, cy, z + 0.114, 0.094, 0.006, '#6b4f43', { rx: Math.PI / 2, mid: 1, seg: 26 }); p.cyl(cx, cy, z + 0.12, 0.035, 0.012, '#d9cfe8', { rx: Math.PI / 2, mid: 1 });
@@ -418,7 +416,7 @@ function alcoves(p, g, b) {
     p.disc(x, HALL + 0.65, z + 0.163, 0.13, '#2a1524', { rx: 0 }); p.cyl(x, HALL + 0.67, z + 0.166, 0.085, 0.008, C.night, { rx: Math.PI / 2, mid: 1, seg: 28 }); p.cyl(x, HALL + 0.67, z + 0.172, 0.03, 0.006, '#d66e62', { rx: Math.PI / 2, mid: 1 });
     p.box(x, HALL + 0.25, z + 0.162, 0.28, 0.24, 0.01, '#3a1c2c', { r: 0 }); for (let i = 0; i < 6; i++) p.box(x - 0.1 + i * 0.04, HALL + 0.25, z + 0.169, 0.01, 0.21, 0.006, C.copper, { r: 0 }); for (let i = 0; i < 7; i++) g.box(x - 0.096 + i * 0.032, HALL + 0.42, z + 0.17, 0.02, 0.022, 0.005, i % 2 ? GLOW.cream : GLOW.cyan, { r: 0, k: 1.1 });
     b.halo(x, HALL + 0.6, z + 0.19, 0.46, 0.6, '#ff9a86', 0.45); b.halo(x, HALL + 0.012, z + 0.38, 0.5, 0.42, '#ffa890', 0.7, { rx: -Math.PI / 2 });
-    bench(p, X(1202), Z(236), Math.PI / 2, '#ba6170'); pot(p, X(1202), HALL, Z(306), 1.2, '#856cb7', 'leaf', 33); pot(p, X(1286), HALL, Z(58), 1.1, C.clay, 'leaf', 40);
+    bench(p, X(1202), Z(236), Math.PI / 2, '#ba6170'); pot(p, X(1202), HALL, Z(306), 1.2, ['#857a9c', '#a497b8'], 'leaf', 33); pot(p, X(1286), HALL, Z(58), 1.1, C.clay, 'leaf', 40);
   }
   { // between Test Lab and Assembly Line: a coffee cart under a striped awning, two stools
     const x = X(555), z = Z(836), cw = 0.62, cd = 0.4;
@@ -435,14 +433,14 @@ function alcoves(p, g, b) {
   }
   { // between Assembly Line and Engine Room: an arcade cabinet, a beanbag, a skateboard against the wall
     const x = X(1246), z = Z(752);
-    p.box(x, HALL + 0.27, z, 0.42, 0.54, 0.4, '#705698', { r: 0.03 }); p.box(x, HALL + 0.78, z - 0.06, 0.42, 0.52, 0.28, '#705698', { r: 0.03 });
+    p.box(x, HALL + 0.27, z, 0.42, 0.54, 0.4, ['#776a8c', '#a294b3'], { r: 0.03 }); p.box(x, HALL + 0.78, z - 0.06, 0.42, 0.52, 0.28, ['#776a8c', '#a294b3'], { r: 0.03 });
     p.box(x, HALL + 0.56, z + 0.08, 0.4, 0.035, 0.26, '#4a3e62', { r: 0.012, rx: 0.14 }); p.box(x, HALL + 0.77, z + 0.075, 0.34, 0.3, 0.02, C.night, { r: 0.008, rx: -0.12 });
     g.face(x, HALL + 0.77, z + 0.0885, 0.29, 0.245, '#654acc', { rx: -0.12, k: 0.9 }); for (let i = 0; i < 12; i++) g.box(x - 0.1 + (i % 4) * 0.066, HALL + 0.84 - Math.floor(i / 4) * 0.045, z + 0.0965 - Math.floor(i / 4) * -0.0055, 0.034, 0.022, 0.004, [GLOW.pink, GLOW.cyan, GLOW.green][Math.floor(i / 4)], { r: 0, k: 1.4 });
     g.box(x, HALL + 0.985, z + 0.085, 0.36, 0.075, 0.008, GLOW.pink, { r: 0, k: 1.5 }); p.ball(x - 0.1, HALL + 0.625, z + 0.1, 0.02, '#d66e62'); p.cyl(x - 0.1, HALL + 0.58, z + 0.1, 0.006, 0.04, C.steelLt, { seg: 6 }); for (let i = 0; i < 3; i++) g.ball(x + 0.02 + i * 0.045, HALL + 0.588, z + 0.1 + (i % 2) * 0.02, 0.0125, [GLOW.red, GLOW.amber, GLOW.cyan][i], { k: 1.1, seg: 8 });
     b.halo(x, HALL + 0.8, z + 0.16, 0.4, 0.4, '#b48cff', 0.5);
     p.ball(X(1216), HALL + 0.09, Z(866), [0.19, 0.11, 0.18], '#c4718a', { seg: 22 }); p.ball(X(1210), HALL + 0.16, Z(858), [0.13, 0.08, 0.12], '#cf8198', { seg: 18 });
     p.box(X(1294), HALL + 0.24, Z(930), 0.016, 0.46, 0.13, '#6ab7ad', { rz: 0.18, r: 0.007 }); for (const s of [-1, 1]) for (const e of [-1, 1]) p.ball(X(1291) + s * -0.028, HALL + 0.24 + s * 0.15, Z(930) + e * 0.045, 0.018, '#e5b181', { seg: 8 });
-    bench(p, X(1202), Z(960), Math.PI / 2, '#856cb7'); pot(p, X(1288), HALL, Z(746), 1.2, '#c47178', 'leaf', 60);
+    bench(p, X(1202), Z(960), Math.PI / 2, ['#857a9c', '#a497b8']); pot(p, X(1288), HALL, Z(746), 1.2, '#c47178', 'leaf', 60);
   }
 }
 function bench(p, x, z, ry, c) {

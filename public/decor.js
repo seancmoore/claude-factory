@@ -1414,8 +1414,8 @@ export function buildDecor(scene) {
     paintRun(clutterMesh, hand0, hand1, over(tmpC.set(th.ink), tmpD.set(th.clutter)));
   };
   // By day paper, panelling and wool are the same colours washed toward cream, or the shaded walls read as dark slabs
-  const washed = [[wallMesh, 0.34], [matsMesh, 0.26]].filter(([m]) => m).map(([m, k]) => ({ m, k, night: m.geometry.attributes.color.array.slice() }));
-  const wash = (day) => { const c = tmpC.set('#fff1dc'); for (const { m, k, night } of washed) { const a = m.geometry.attributes.color, o = a.array, q = day ? k : 0; for (let i = 0; i < o.length; i += 3) { o[i] = night[i] + (c.r - night[i]) * q; o[i + 1] = night[i + 1] + (c.g - night[i + 1]) * q; o[i + 2] = night[i + 2] + (c.b - night[i + 2]) * q; } a.needsUpdate = true; } };
+  const washed = [[wallMesh, 0.2], [matsMesh, 0.2]].filter(([m]) => m).map(([m, k]) => ({ m, k, night: m.geometry.attributes.color.array.slice() }));
+  const wash = (day) => { const c = tmpC.set('#ffe6c8'); for (const { m, k, night } of washed) { const a = m.geometry.attributes.color, o = a.array, q = day ? k : 0; for (let i = 0; i < o.length; i += 3) { o[i] = night[i] + (c.r - night[i]) * q; o[i + 1] = night[i + 1] + (c.g - night[i + 1]) * q; o[i + 2] = night[i + 2] + (c.b - night[i + 2]) * q; } a.needsUpdate = true; } };
   wash(scene.themeName === 'day');
   themeRuns(th0);
   // clock hands: unit box vertices (non-indexed, as Batch stores them) moved by each hand's matrix
