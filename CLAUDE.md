@@ -1546,3 +1546,14 @@ the Main terminal's live card position. Design rules: ART_BIBLE section 7.
   `scene3d.setSign()`. `scene3d.picked` is the free building the next order goes to.
 - An add-on that wants a place: a row in `#menu`, a tab in `#wTabs`, a chip in `#orderOpts`, or a small mark in `#railFoot`. Not a new button on top.
 - Hiring hall, Saved crew: the crew stands on `.stage`; the one in the light is the live preview of the editor under it (no hero card there).
+
+## Woken helpers (2026-12-24)
+A helper woken with SendMessage sends a new `task_started` with its old `task_id`; the `tool_use_id` there is the waking
+call. Its own lines keep the `parent_tool_use_id` of the Agent call that first hired it (often in an earlier shift), and
+`agent_id` is always its `task_id`. So `normalize.js` goes by `task_id` / `agent_id` (`workerOfTask`, `ownerOf`):
+- Hired before this shift: `worker.spawn` with `woken: true` and the `task_id` as worker id. No new hire in crew stats.
+- Finished in this shift and woken: `worker.reopened`, same worker id. The sim (`reopen`) keeps them, or lets them clock in
+  again. A woken helper counts as open work for the idle close.
+- `/transcript?worker=` takes either id. `test/woken-helpers.test.js` has the real event shape.
+Crew cards: the step in plain words (a command's own `description`), the helper's last line under it (`.says`). Reports:
+"Latest update from the Foreman" while a shift works (`progressOf`, read from the page's own events).

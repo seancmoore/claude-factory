@@ -90,6 +90,7 @@ function buildMarkdown(meta = {}, events = []) {
         if (p) p.tools.push({ name: 'Agent', summary: `Hired ${workers.get(ev.workerId).name}: ${ev.description || ''}`, isError: false });
         break;
       }
+      case 'worker.reopened': { const w = workers.get(ev.workerId); if (w) w.status = null; break; }
       case 'worker.handback': { const w = workers.get(ev.workerId); if (w && ev.report) w.report = ev.report; break; }
       case 'worker.done': {
         const w = workers.get(ev.workerId);

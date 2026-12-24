@@ -979,11 +979,34 @@ export class FloorSim {
     const d = this.frontDesk;
     if (d.ids.has(id)) { if (!d.finished.has(id)) { d.finished.add(id); this.deskDone(id, status); } return; }
     const w = this.workers.get(id);
+    if (w && w.comeBack) { w.comeBack.over = true; return; } // done again before they were even out of the door
     if (!w || w.doneQueued) return;
     w.doneQueued = true;
     w.status = status;
     w.queue.push({ at: this.time, kind: 'deliver', status });
     w.queue.push({ kind: 'exit' });
+  }
+  // A worker who had finished is at work again (the Foreman, or another worker, sent them a message). Still on the floor:
+  // they simply stay. On their way out: they finish that walk and clock in again. Gone: they clock in again.
+  reopen(w) {
+    const d = this.frontDesk;
+    if (d.ids.has(w.id)) { d.finished.delete(w.id); d.work = w.id; d.typingUntil = this.time + 3; return; }
+    const ent = this.workers.get(w.id);
+    if (!ent) { this.spawn(w); return; }
+    if (ent.comeBack) { ent.comeBack.over = false; return; }
+    if (!ent.doneQueued) return;
+    if (ent.gone) { this.clockInAgain(ent, w); return; }
+    if (ent.cur && ent.cur.kind === 'exit') { ent.comeBack = { w, over: false }; return; }
+    ent.doneQueued = false;
+    ent.status = 'working';
+    ent.queue = ent.queue.filter((a) => a.kind !== 'deliver' && a.kind !== 'exit');
+  }
+  clockInAgain(ent, w) {
+    const waiting = ent.queue; // what they were given to do on their way out
+    this.workers.delete(w.id);
+    this.order = this.order.filter((id) => id !== w.id);
+    this.spawn(w);
+    this.workers.get(w.id).queue.push(...waiting);
   }
   result(ok, paused) {
     this.foreman.bubble = { text: paused ? 'Usage limit hit. Pausing the line.' : ok ? 'Shipping it!' : 'That turn ended with an error', kind: 'say', until: this.time + 5 };
@@ -1013,6 +1036,7 @@ export class FloorSim {
     }
     for (const w of all) {
       if (w.gone) continue;
+      if (w.comeBack) { if (!w.comeBack.over) { w.doneQueued = false; w.status = 'working'; w.alpha = 1; } w.comeBack = null; }
       if (w.doneQueued) { w.gone = true; w.state = 'gone'; w.queue = []; w.cur = null; this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); continue; }
       if (!w.ready) continue; // ticket still in the pipe
       const lastTool = [...w.queue].reverse().find((a) => a.kind === 'tool') || (w.cur && w.cur.kind === 'tool' ? w.cur : null);
@@ -1611,7 +1635,7 @@ export class FloorSim {
         break;
       case 'exit':
         w.alpha = Math.max(0, w.alpha - dt / FADE);
-        if (w.alpha <= 0) { w.gone = true; w.state = 'gone'; this.hold(w, null); this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); this.opts.onGone && this.opts.onGone(w.id); }
+        if (w.alpha <= 0) { w.gone = true; w.state = 'gone'; this.hold(w, null); this.releaseDesk(w); this.onWorkerGone && this.onWorkerGone(w); this.opts.onGone && this.opts.onGone(w.id); if (w.comeBack && !w.comeBack.over) this.clockInAgain(w, w.comeBack.w); }
         break;
       default:
         w.cur = null;
