@@ -21,7 +21,7 @@ const rbox = (w, h, d, r) => once(`b${[w, h, d, r].map((v) => v.toFixed(3))}`, (
 const BOX = new THREE.BoxGeometry(1, 1, 1), FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), FACE = new THREE.PlaneGeometry(1, 1);
 const cylG = (top, seg, open) => once(`c${top},${seg},${open}`, () => new THREE.CylinderGeometry(top, 1, 1, seg, 1, open));
 const ballG = (seg) => once('s' + seg, () => new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7))));
-const torusG = (t, seg) => once(`t${t.toFixed(3)},${seg}`, () => new THREE.TorusGeometry(1, t, 8, seg));
+const torusG = (t, seg) => once(`t${t.toFixed(3)},${seg}`, () => new THREE.TorusGeometry(1, t, 6, seg));
 const discG = (seg) => once('d' + seg, () => new THREE.CircleGeometry(1, seg));
 const rand = (seed) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const mix = (a, b, k) => '#' + new THREE.Color(a).lerpColors(new THREE.Color(a), new THREE.Color(b), k).getHexString();
@@ -51,6 +51,8 @@ class Pen {
   flat(x, y, z, w, d, c, o = {}) { return this.add(FLAT, M(x, y, z, w, 1, d, 0, o.ry || 0, 0), c, o.k, o.a); }
   disc(x, y, z, r, c, o = {}) { return this.add(discG(o.seg || 32), M(x, y, z, r, r, 1, o.rx ?? -Math.PI / 2, o.ry || 0, 0), c, o.k, o.a); }
   face(x, y, z, w, h, c, o = {}) { return this.add(FACE, M(x, y, z, w, h, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
+  // a soft round glow (for the beam pen): brightest in its middle, gone at its rim; rx/ry its half sizes, turn about y
+  halo(x, y, z, rx, ry, c, k = 1, o = {}) { const co = Math.cos(o.ry || 0), si = Math.sin(o.ry || 0); return this.add(once('halo', () => new THREE.RingGeometry(0.001, 1, 16, 3)), M(x, y, z, rx, ry, 1, o.rx || 0, o.ry || 0, 0), c, k, (vx, vy, vz) => { const u = o.rx ? Math.hypot((vx - x) / rx, (vz - z) / ry) : Math.hypot(((vx - x) * co - (vz - z) * si) / rx, (vy - y) / ry); return Math.max(0, 1 - u) ** 2; }); }
   // -> a mesh with position, normal, uv (metres) and colour; mesh.userData.day / .night are its two colour sets
   mesh(material) {
     let n = 0;
@@ -130,13 +132,13 @@ function roomFloors(t) {
   };
   const ring = (x, z, R, w, c, dy = 0) => t.add(once(`ring${R},${w}`, () => new THREE.RingGeometry(R - w, R, 56).rotateX(-Math.PI / 2)), M(X(x), Y + dy, Z(z)), c);
   const border = (key, off, w, c, dy = 0.0004) => { const o = ROOMS[key], a = o.x + off, b = o.x + o.w - off, p = o.y + off, u = o.y + o.h - off; for (const z of [p, u]) t.flat(X((a + b) / 2), Y + dy, Z(z), (b - a + w) * S, w * S, c); for (const x of [a, b]) t.flat(X(x), Y + dy, Z((p + u) / 2), w * S, (u - p) * S, c); };
-  checker('engine', 36, ['#759884', '#b7d3c2'], ['#486555', '#5f9079']);
+  checker('engine', 36, ['#a9c0b0', '#cfe0d3'], ['#5d8874', '#86ad98']);
   border('engine', 17, 16, ['#3e5348', '#3d6b57']); border('engine', 27, 2.4, ['#d6cdb0', '#f4eed4'], 0.0008);
-  checker('workbench', 40, ['#bc7e6b', '#e2b19b'], ['#996054', '#c98c77']);
+  checker('workbench', 40, ['#d3b8a6', '#efd3c0'], ['#a8736a', '#d29a88']);
   border('workbench', 17, 16, ['#6a4244', '#8d4a42']); border('workbench', 27, 2.4, ['#dfc2a6', '#fbeedc'], 0.0008);
-  checker('switchboard', 30, ['#68989d', '#acd2d3'], ['#4b7178', '#7cb1b7']);
+  checker('switchboard', 30, ['#9cbfc2', '#c4dedd'], ['#5e93a0', '#8fbdc2']);
   border('switchboard', 15, 12, ['#3b5860', '#3f7e8b']); border('switchboard', 23, 2, ['#cedad3', '#f2f6ee'], 0.0008);
-  checker('antenna', 34, ['#6d6096', '#aaa0d6'], ['#574b76', '#8a7fc0']);
+  checker('antenna', 34, ['#8f82b4', '#c3b8dc'], ['#6c5f94', '#a093c4']);
   border('antenna', 17, 16, ['#453b5e', '#5a4c96']); border('antenna', 27, 2.4, ['#cbb8e1', '#f1eafc'], 0.0008);
   // the dish stands in rings of its own waves
   for (const [R, w, c] of [[1.12, 0.05, ['#c8a1ef', '#7d64c8']], [0.94, 0.05, ['#ab8ae3', '#8f78d4']], [0.76, 0.05, ['#e097c9', '#b770b8']]]) ring(1530, 155, R, w, c, 0.0012);
@@ -154,20 +156,20 @@ function roomFloors(t) {
 // ---------- heroes ----------
 function lantern(p, g, b, x, wallY) { // a paper lantern on an iron hook on the corridor side of a wall
   const px = X(x), z = Z(wallY - 4) + 0.05, y = 0.33;
-  p.box(px, 0.405, z + 0.02, 0.012, 0.012, 0.05, C.iron, { r: 0 });
-  g.lathe(px, y - 0.045, z + 0.045, [[0.014, 0], [0.03, 0.012], [0.036, 0.04], [0.03, 0.07], [0.014, 0.082]], GLOW.amber, { seg: 12, k: 1.55 });
-  for (const yy of [y - 0.047, y + 0.038]) p.cyl(px, yy, z + 0.045, 0.016, 0.008, C.ink, { seg: 10 });
-  b.face(px, 0.27, z + 0.004, 0.46, 0.42, '#faa55e', { k: 0.42, a: (vx, vy) => 1 });
+  p.box(px, 0.405, z + 0.02, 0.012, 0.012, 0.06, C.iron, { r: 0 });
+  g.lathe(px, y - 0.045, z + 0.045, [[0.018, 0], [0.041, 0.014], [0.05, 0.045], [0.041, 0.078], [0.018, 0.092]], GLOW.warm, { seg: 14, k: 1.35 });
+  for (const yy of [y - 0.05, y + 0.044]) p.cyl(px, yy, z + 0.045, 0.021, 0.008, C.ink, { seg: 10 });
+  b.halo(px, 0.3, z + 0.052, 0.3, 0.24, '#ffb46a', 0.5);
 }
 const parcel = (p, x, y, z, w, h, d, ry = 0, c = C.card) => { p.box(x, y + h / 2, z, w, h, d, c, { r: 0.01, ry }); p.box(x, y + h + 0.001, z, w * 0.99, 0.003, 0.03, C.tape, { ry, r: 0 }); };
 function pot(p, x, y, z, s, c, kind, seed = 3) {
   const r = rand(seed);
-  p.lathe(x, y, z, [[0, 0], [0.07 * s, 0], [0.095 * s, 0.12 * s], [0.105 * s, 0.125 * s], [0.105 * s, 0.145 * s], [0.088 * s, 0.145 * s], [0.08 * s, 0.125 * s], [0, 0.125 * s]], c, { seg: 18 });
+  p.lathe(x, y, z, [[0, 0], [0.07 * s, 0], [0.095 * s, 0.12 * s], [0.105 * s, 0.125 * s], [0.105 * s, 0.145 * s], [0.088 * s, 0.145 * s], [0.08 * s, 0.125 * s], [0, 0.125 * s]], c, { seg: 14 });
   p.disc(x, y + 0.128 * s, z, 0.085 * s, C.soil, { seg: 14 });
   if (kind === 'cat') return;
   for (let i = 0; i < 11; i++) {
     const a = i * 2.4 + r(), L = (0.2 + r() * 0.16) * s, tilt = 0.25 + r() * 0.75;
-    p.ball(x + Math.cos(a) * Math.sin(tilt) * L * 0.6, y + 0.13 * s + Math.cos(tilt) * L * 0.62, z + Math.sin(a) * Math.sin(tilt) * L * 0.6, [0.034 * s, L * 0.55, 0.012 * s], [C.leaf, C.leaf2, C.leafDk][i % 3], { seg: 8, ry: Math.PI / 2 - a, rx: tilt });
+    p.ball(x + Math.cos(a) * Math.sin(tilt) * L * 0.6, y + 0.13 * s + Math.cos(tilt) * L * 0.62, z + Math.sin(a) * Math.sin(tilt) * L * 0.6, [0.034 * s, L * 0.55, 0.012 * s], [C.leaf, C.leaf2, C.leafDk][i % 3], { seg: 6, ry: Math.PI / 2 - a, rx: tilt });
   }
 }
 function cat(p, x, y, z, s, c = '#d6a481') { // asleep, curled up
@@ -182,7 +184,7 @@ const mug = (p, x, y, z, c) => { p.cyl(x, y, z, 0.019, 0.034, c, { top: 1.05, se
 function archive(p, g, b) {
   // shelf lights: a warm strip under every bookcase's cornice, and its light on the spines
   for (const x of [137.5, 270, 402.5]) {
-    p.box(X(x), 1.335, Z(107), 1.06, 0.028, 0.05, C.woodDk); g.box(X(x), 1.318, Z(108), 0.98, 0.01, 0.022, GLOW.warm, { r: 0, k: 1.9 });
+    b.halo(X(x), 1.12, Z(108), 0.62, 0.34, '#ffc27a', 0.55); p.box(X(x), 1.335, Z(107), 1.06, 0.028, 0.05, C.woodDk); g.box(X(x), 1.318, Z(108), 0.98, 0.01, 0.022, GLOW.warm, { r: 0, k: 1.9 });
   }
   // books piled on top, a trunk, a model ship's hull of a box: a silhouette over the back wall
   const r = rand(12), cols = ['#667eb7', '#ba6858', '#d7c19c', '#5b7c84', '#976c8d', '#6f8f63'];
@@ -197,7 +199,8 @@ function archive(p, g, b) {
   for (const [dx, a] of [[0, 0.3], [0.085, 0.1]]) { p.ball(X(136) + dx, FL + 0.016, Z(270) + dx * 0.2, [0.028, 0.018, 0.055], '#ba6858', { ry: a }); p.ball(X(136) + dx, FL + 0.026, Z(270) + dx * 0.2 + 0.012, [0.02, 0.012, 0.03], '#efe3cf', { ry: a }); }
 }
 
-function radio(p, g) {
+function radio(p, g, b) {
+  b.halo(X(1530), 0.72, Z(57), 0.95, 0.3, GLOW.violet, 0.45); b.halo(X(1530), FL + 0.012, Z(155), 0.75, 0.75, GLOW.violet, 0.5, { rx: -Math.PI / 2 });
   // the dish pad glows, two racks of tape reels and meters stand against the back wall
   g.torus(X(1530), FL + 0.03, Z(155), 0.345, 0.011, GLOW.violet, { k: 1.7, seg: 48 });
   for (const [i, hue] of [[0, GLOW.pink], [1, GLOW.cyan]]) {
@@ -221,7 +224,7 @@ function switchboard(p, g) {
   const z = Z(452), x0 = 1190, x1 = 1330, cols = ['#d66e62', '#e5b181', '#6ab7ad', '#e9dcc4', '#907ec5', '#d78ea5'];
   p.box(X(1260), 1.2, z, 1.5, 0.09, 0.1, C.woodDk, { r: 0.02 }); p.box(X(1260), 1.2, z + 0.052, 1.38, 0.05, 0.006, '#3b565f', { r: 0 });
   for (let i = 0; i < 14; i++) g.ball(X(1200 + i * 9.2), 1.2, z + 0.058, 0.0115, i % 4 === 1 ? GLOW.amber : i % 3 ? GLOW.cream : GLOW.cyan, { k: 1.7, seg: 8 });
-  cols.forEach((c, i) => { const a = X(x0 - 48 + i * 11), e = X(x1 + 48 - i * 9), dip = 1.13 - 0.03 - i * 0.022, zz = z + 0.03 + i * 0.012; p.tube([[a, 1.0, zz + 0.05], [a + 0.05, 1.12, zz + 0.02], [X(1225), dip - 0.02, zz], [X(1260), dip - 0.04, zz], [X(1295), dip - 0.02, zz], [e - 0.05, 1.12, zz + 0.02], [e, 1.0, zz + 0.05]], 0.0095, c, { seg: 36 }); });
+  cols.forEach((c, i) => { const a = X(x0 - 48 + i * 11), e = X(x1 + 48 - i * 9), dip = 1.13 - 0.03 - i * 0.022, zz = z + 0.03 + i * 0.012; p.tube([[a, 1.0, zz + 0.05], [a + 0.05, 1.12, zz + 0.02], [X(1225), dip - 0.02, zz], [X(1260), dip - 0.04, zz], [X(1295), dip - 0.02, zz], [e - 0.05, 1.12, zz + 0.02], [e, 1.0, zz + 0.05]], 0.0095, c, { seg: 26, rad: 5 }); });
   // a big bell-shaped lamp says a call is in; coils hang on the east wall
   for (const [y, c] of [[505, '#d66e62'], [535, '#6ab7ad'], [562, '#e5b181']]) for (let k = 0; k < 3; k++) p.torus(X(1400) - k * 0.008, 0.3 - k * 0.012, Z(y), 0.07, 0.009, c, { rx: 0, ry: Math.PI / 2, seg: 20 });
 }
@@ -265,7 +268,7 @@ function lab(p, g, b, glass) {
   mug(p, bx + 0.6, t, bz + 0.12, '#5b9690'); p.box(bx + 0.34, t + 0.007, bz + 0.15, 0.16, 0.012, 0.018, '#d66e62', { r: 0, ry: 0.5 });
   // a rack of test tubes and a clipboard
   p.box(bx + 0.06, t + 0.035, bz - 0.2, 0.26, 0.012, 0.05, C.woodLt, { r: 0 }); for (let i = 0; i < 6; i++) g.cyl(bx - 0.04 + i * 0.04, t + 0.012, bz - 0.2, 0.0115, 0.05 + (i % 3) * 0.012, [GLOW.teal, GLOW.amber, GLOW.pink][i % 3], { seg: 8, k: 0.95 });
-  b.cyl(x, y + 0.13, z, 0.3, 0.76, '#6ae3cb', { open: true, seg: 32, k: 0.3 });
+  b.cyl(x, y + 0.13, z, 0.3, 0.76, '#5fe8cf', { open: true, seg: 32, k: 0.4, a: (vx, vy) => (vy < y + 0.2 ? 0.9 : 0.15) });
 }
 
 function assembly(p, g, b) {
@@ -276,7 +279,7 @@ function assembly(p, g, b) {
     p.box(cx, FL + 0.76, z, 0.19, 0.17, w + 0.13, '#c66355', { r: 0.055 });
     p.box(cx, FL + 0.76, z + w / 2 + 0.067, 0.13, 0.07, 0.008, '#3a1c22', { r: 0 }); g.box(cx, FL + 0.76, z + w / 2 + 0.073, 0.1, 0.035, 0.004, GLOW.cyan, { r: 0, k: 1.2 });
     g.box(cx, FL + 0.667, z, 0.09, 0.012, w - 0.1, GLOW.cyan, { r: 0, k: 1.9 });
-    b.face(cx, FL + 0.5, z, w - 0.1, 0.34, '#86d8f6', { ry: Math.PI / 2, k: 0.5 });
+    b.halo(cx, FL + 0.56, z, 0.34, 0.3, '#7fdcff', 0.8, { ry: Math.PI / 2 }); b.halo(cx, FL + 0.88, z + s * 0.12, 0.16, 0.16, GLOW.amber, 0.7);
     g.ball(cx, FL + 0.88, z + s * 0.12, 0.035, GLOW.amber, { k: 1.8 }); p.cyl(cx, FL + 0.84, z + s * 0.12, 0.045, 0.02, C.iron);
   }
 }
@@ -287,6 +290,7 @@ function engine(p, g, b) {
   p.box(x, FL + 0.26, z - 0.07, 0.56, 0.52, 0.16, '#456d5c', { r: 0.05 });
   p.cyl(x, FL + 0.24, z + 0.02, 0.185, 0.05, '#1c2a2a', { rx: Math.PI / 2, mid: 1, seg: 36 }); p.torus(x, FL + 0.24, z + 0.045, 0.172, 0.018, C.copper, { rx: 0, seg: 36 });
   g.disc(x, FL + 0.24, z + 0.047, 0.152, '#fa803a', { rx: 0, k: 1.9 }); g.disc(x, FL + 0.215, z + 0.0485, 0.1, '#facf7f', { rx: 0, k: 1.9 });
+  b.halo(x, FL + 0.24, z + 0.12, 0.5, 0.42, '#ff8a3c', 0.75); b.halo(x, FL + 0.012, z + 0.32, 0.55, 0.42, '#ff8a3c', 0.8, { rx: -Math.PI / 2 });
   for (let i = -3; i <= 3; i++) { const h = Math.sqrt(0.152 ** 2 - (i * 0.042) ** 2) * 2; p.box(x + i * 0.042, FL + 0.24, z + 0.053, 0.011, h, 0.008, '#1c1a1e', { r: 0 }); }
   for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; p.ball(x + Math.cos(a) * 0.205, FL + 0.24 + Math.sin(a) * 0.205, z + 0.018, 0.0105, C.copper, { seg: 8 }); }
   [[-0.33, 0.62, 0.075, 0.7], [0.32, 0.56, 0.09, -0.5], [0.5, 0.36, 0.06, 1.4]].forEach(([dx, dy, r, a]) => {
@@ -301,7 +305,6 @@ function engine(p, g, b) {
   for (const h of [0.12, 0.42]) p.torus(sx, FL + 0.6 + h, sz, 0.09, 0.011, C.copper, { seg: 24 });
   // a coal scuttle and a shovel in front, a mug on the block
   p.lathe(X(1346), FL, Z(812), [[0, 0], [0.05, 0], [0.075, 0.1], [0.066, 0.1], [0, 0.075]], C.iron, { seg: 16 });
-  g.torus(X(1530), FL + 0.0016, Z(925), 0.62, 0.006, '#facc8d', { k: 0.0 });
 }
 
 function pods(p, g) { // a string of bulbs swags along the back wall
@@ -310,7 +313,7 @@ function pods(p, g) { // a string of bulbs swags along the back wall
     for (let i = 0; i <= n; i++) { const x = a + ((e - a) * i) / n; p.cyl(X(x), 0.44, z, 0.007, y0 - 0.43, C.iron, { seg: 6 }); }
     for (let i = 0; i < n; i++) {
       const x0 = a + ((e - a) * i) / n, x1 = a + ((e - a) * (i + 1)) / n, at = (u) => [X(x0 + (x1 - x0) * u), y0 - Math.sin(u * Math.PI) * 0.09, z];
-      p.tube([at(0), at(0.25), at(0.5), at(0.75), at(1)], 0.0035, C.ink, { seg: 12, rad: 4 });
+      p.tube([at(0), at(0.25), at(0.5), at(0.75), at(1)], 0.0035, C.ink, { seg: 8, rad: 3 });
       for (let k = 0; k < 4; k++) { const q = at((k + 0.5) / 4); g.ball(q[0], q[1] - 0.02, q[2], [0.0135, 0.018, 0.0135], [GLOW.amber, GLOW.cream, GLOW.pink, GLOW.cyan][(k + i) % 4], { k: 1.8, seg: 8 }); }
     }
   }
@@ -326,6 +329,7 @@ function alcoves(p, g, b) {
     for (let r = 0; r < 4; r++) { p.box(x - 0.055, HALL + 0.345 + r * 0.13, z + 0.18, 0.32, 0.01, 0.012, '#41607a', { r: 0 }); for (let i = 0; i < 6; i++) p.cyl(x - 0.185 + i * 0.052, HALL + 0.35 + r * 0.13, z + 0.182, 0.018, 0.078, cs[(i + r * 2) % 5], { seg: 10 }); }
     p.box(x + 0.17, HALL + 0.6, z + 0.172, 0.08, 0.3, 0.01, '#41607a', { r: 0 }); for (let i = 0; i < 5; i++) g.box(x + 0.17, HALL + 0.7 - i * 0.05, z + 0.179, 0.045, 0.02, 0.004, i ? GLOW.cream : GLOW.red, { r: 0, k: 1.2 });
     p.box(x - 0.02, HALL + 0.17, z + 0.172, 0.36, 0.13, 0.01, '#3b5266', { r: 0 });
+    b.halo(x, HALL + 0.6, z + 0.2, 0.42, 0.62, '#8fd8ff', 0.4); b.halo(x, HALL + 0.012, z + 0.36, 0.5, 0.4, '#8fd8ff', 0.7, { rx: -Math.PI / 2 });
     bench(p, X(512), Z(212), Math.PI / 2, '#667eb7'); pot(p, X(512), HALL, Z(292), 1.25, C.clay, 'leaf', 21); pot(p, X(596), HALL, Z(76), 1.05, '#667eb7', 'leaf', 8);
     const px = X(560), pz = Z(276); pot(p, px, HALL, pz, 1.5, '#d7a481', 'cat'); cat(p, px, HALL + 0.18, pz, 1.12);
   }
@@ -337,6 +341,7 @@ function alcoves(p, g, b) {
     g.tube(arch(0.222, 0.14), 0.013, GLOW.amber, { seg: 60, k: 1.7 }); g.tube(arch(0.186, 0.14), 0.011, GLOW.pink, { seg: 60, k: 1.7 }); g.tube(arch(0.153, 0.44), 0.009, GLOW.cyan, { seg: 60, k: 1.6 });
     p.disc(x, HALL + 0.65, z + 0.163, 0.13, '#2a1524', { rx: 0 }); p.cyl(x, HALL + 0.67, z + 0.166, 0.085, 0.008, C.night, { rx: Math.PI / 2, mid: 1, seg: 28 }); p.cyl(x, HALL + 0.67, z + 0.172, 0.03, 0.006, '#d66e62', { rx: Math.PI / 2, mid: 1 });
     p.box(x, HALL + 0.25, z + 0.162, 0.28, 0.24, 0.01, '#3a1c2c', { r: 0 }); for (let i = 0; i < 6; i++) p.box(x - 0.1 + i * 0.04, HALL + 0.25, z + 0.169, 0.01, 0.21, 0.006, C.copper, { r: 0 }); for (let i = 0; i < 7; i++) g.box(x - 0.096 + i * 0.032, HALL + 0.42, z + 0.17, 0.02, 0.022, 0.005, i % 2 ? GLOW.cream : GLOW.cyan, { r: 0, k: 1.1 });
+    b.halo(x, HALL + 0.6, z + 0.19, 0.46, 0.6, '#ff9a86', 0.45); b.halo(x, HALL + 0.012, z + 0.38, 0.5, 0.42, '#ffa890', 0.7, { rx: -Math.PI / 2 });
     bench(p, X(1202), Z(236), Math.PI / 2, '#ba6170'); pot(p, X(1202), HALL, Z(306), 1.2, '#856cb7', 'leaf', 33); pot(p, X(1286), HALL, Z(58), 1.1, C.clay, 'leaf', 40);
   }
   { // between Test Lab and Assembly Line: a coffee cart under a striped awning, two stools
@@ -350,7 +355,7 @@ function alcoves(p, g, b) {
     p.lathe(x + 0.2, HALL + 0.508, z + 0.05, [[0, 0], [0.055, 0], [0.062, 0.012], [0, 0.012]], C.paper); for (let i = 0; i < 3; i++) p.torus(x + 0.185 + i * 0.022, HALL + 0.53, z + 0.05, 0.018, 0.009, ['#c98e62', '#d78ea5', '#976c54'][i], { seg: 12 });
     for (const sx of [522, 590]) stool(p, X(sx), Z(902), '#c66355');
     pot(p, X(512), HALL, Z(752), 1.35, '#5b9690', 'leaf', 50); pot(p, X(602), HALL, Z(980), 1.2, C.clay, 'leaf', 51);
-    b.cyl(x, HALL + 0.5, z + 0.02, 0.34, 0.46, '#fab06d', { open: true, top: 0.15, seg: 28, k: 0.35 });
+    b.cyl(x, HALL + 0.5, z + 0.02, 0.32, 0.46, '#ffb066', { open: true, top: 0.15, seg: 28, k: 0.5, a: (vx, vy) => (vy > HALL + 0.7 ? 1 : 0) }); b.halo(x, HALL + 0.96, z + 0.06, 0.2, 0.2, '#ffb066', 0.6);
   }
   { // between Assembly Line and Engine Room: an arcade cabinet, a beanbag, a skateboard against the wall
     const x = X(1246), z = Z(752);
@@ -358,6 +363,7 @@ function alcoves(p, g, b) {
     p.box(x, HALL + 0.56, z + 0.08, 0.4, 0.035, 0.26, '#4a3e62', { r: 0.012, rx: 0.14 }); p.box(x, HALL + 0.77, z + 0.075, 0.34, 0.3, 0.02, C.night, { r: 0.008, rx: -0.12 });
     g.face(x, HALL + 0.77, z + 0.0885, 0.29, 0.245, '#654acc', { rx: -0.12, k: 0.9 }); for (let i = 0; i < 12; i++) g.box(x - 0.1 + (i % 4) * 0.066, HALL + 0.84 - Math.floor(i / 4) * 0.045, z + 0.0965 - Math.floor(i / 4) * -0.0055, 0.034, 0.022, 0.004, [GLOW.pink, GLOW.cyan, GLOW.green][Math.floor(i / 4)], { r: 0, k: 1.4 });
     g.box(x, HALL + 0.985, z + 0.085, 0.36, 0.075, 0.008, GLOW.pink, { r: 0, k: 1.5 }); p.ball(x - 0.1, HALL + 0.625, z + 0.1, 0.02, '#d66e62'); p.cyl(x - 0.1, HALL + 0.58, z + 0.1, 0.006, 0.04, C.steelLt, { seg: 6 }); for (let i = 0; i < 3; i++) g.ball(x + 0.02 + i * 0.045, HALL + 0.588, z + 0.1 + (i % 2) * 0.02, 0.0125, [GLOW.red, GLOW.amber, GLOW.cyan][i], { k: 1.1, seg: 8 });
+    b.halo(x, HALL + 0.8, z + 0.16, 0.4, 0.4, '#b48cff', 0.5);
     p.ball(X(1216), HALL + 0.09, Z(866), [0.19, 0.11, 0.18], '#c4718a', { seg: 22 }); p.ball(X(1210), HALL + 0.16, Z(858), [0.13, 0.08, 0.12], '#cf8198', { seg: 18 });
     p.box(X(1294), HALL + 0.24, Z(930), 0.016, 0.46, 0.13, '#6ab7ad', { rz: 0.18, r: 0.007 }); for (const s of [-1, 1]) for (const e of [-1, 1]) p.ball(X(1291) + s * -0.028, HALL + 0.24 + s * 0.15, Z(930) + e * 0.045, 0.018, '#e5b181', { seg: 8 });
     bench(p, X(1202), Z(960), Math.PI / 2, '#856cb7'); pot(p, X(1288), HALL, Z(746), 1.2, '#c47178', 'leaf', 60);
@@ -378,14 +384,14 @@ function stool(p, x, z, c) { p.lathe(x, HALL + 0.24, z, [[0, 0], [0.08, 0], [0.0
 export function buildSet(scene) {
   const world = scene.world, tiles = new Pen(), props = new Pen({ ao: true }), glow = new Pen(), beam = new Pen(), glass = new Pen();
   hallFloor(tiles); roomFloors(tiles);
-  archive(props, glow, beam); radio(props, glow); switchboard(props, glow); dock(props, glow); lab(props, glow, beam, glass); assembly(props, glow, beam); engine(props, glow, beam); pods(props, glow);
+  archive(props, glow, beam); radio(props, glow, beam); switchboard(props, glow); dock(props, glow); lab(props, glow, beam, glass); assembly(props, glow, beam); engine(props, glow, beam); pods(props, glow);
   alcoves(props, glow, beam);
   for (const [x, y] of LANTERNS) lantern(props, glow, beam, x, y);
 
   const tileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 });
   const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66 });
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, map: beamTex() });
+  const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.16, roughness: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const all = [];
   const put = (pen, mat, o = {}) => { const m = pen.mesh(mat); if (!m) return null; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.renderOrder = o.order || 0; m.userData.dyn = true; world.add(m); all.push(m); return m; };
@@ -413,13 +419,6 @@ export function buildSet(scene) {
   return set;
 }
 
-// a soft glow that is strongest in the middle of a face and gone at its edge
-function beamTex() {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const q = c.getContext('2d'), r = q.createRadialGradient(32, 32, 0, 32, 32, 32);
-  r.addColorStop(0, '#fff'); r.addColorStop(0.4, '#6a6a6a'); r.addColorStop(1, '#000'); q.fillStyle = r; q.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
 // a paper globe: deep sea, a few made-up continents
 let globeT = null;
 function globeTex() {
