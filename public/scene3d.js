@@ -2432,6 +2432,7 @@ export class Scene3D {
     const f = this.free, o = this.off;
     if (!f || !this.cw) return;
     const gx = (f.l - f.r) / 2, gy = (f.t - f.b) / 2;
+    if (REDUCED_MOTION) { o.x = gx; o.y = gy; }
     if (dt) { this.spring(o, 'x', 'vx', gx, 8, dt); this.spring(o, 'y', 'vy', gy, 8, dt); }
     if (Math.abs(o.x - gx) < 0.3 && Math.abs(o.y - gy) < 0.3) { o.x = gx; o.y = gy; o.vx = o.vy = 0; }
     const key = `${this.cw}|${this.ch}|${o.x}|${o.y}`;
@@ -2634,7 +2635,7 @@ export class Scene3D {
     c.t.target.copy(pose.target);
     c.vr = c.vth = c.vph = 0; (c.vt || (c.vt = new THREE.Vector3())).set(0, 0, 0);
     if (snap === 'retarget' && c.flight) return; // updateCamera lerps toward c.t live
-    if (snap) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
+    if (snap || REDUCED_MOTION) { c.r = pose.r; c.theta = pose.theta; c.phi = pose.phi; c.target.copy(pose.target); c.flight = null; return; }
     c.theta = pose.theta + Math.atan2(Math.sin(c.theta - pose.theta), Math.cos(c.theta - pose.theta)); // turn the short way round
     const dist = c.target.distanceTo(pose.target);
     const far = dist * 0.02 + Math.abs(Math.log(c.r / pose.r)) * 0.3;
