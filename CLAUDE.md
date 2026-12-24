@@ -1498,8 +1498,24 @@ Replaces the box town. Older notes about `blocks`, `nearBlocks`, `nearRoofs`, `l
 - Low draws straight to the page's canvas, where alpha-to-coverage would let the page shine through leaves: `uHard` cuts them hard there.
 - Speed: `TIERS.balanced.blockScale` 1 makes a resting camera draw the block view at `RENDER_SCALES[1]` (85 %) on Balanced (`watchPerf()`); every other
   still view stays at 100 %. At 2560 x 1440 the block view then costs about what it did before the rebuild.
-- Night: `block()` in skyline.js gives every painted house its own roof (gable, hip, terrace, vault, church, stepped); `uLitFrac` 0.38 and a street wash
-  of 0.6 on the walls keep the town quieter than the factories.
+- Night: `block()` in skyline.js gives every painted house its own roof (gable, hip, terrace, vault, church, stepped); `uLitFrac` (0.5 since round 12) and a street wash
+  on the walls keep the town quieter than the factories.
+
+## Visual round 12: outside, the block as a film's opening shot (2026-12-24)
+- `shell.js`: every factory has a rooftop billboard on its north edge (`board()`, `BOARD_W` 9 m; `drawSign(c, n, name)`, enamel, neon line and crest per
+  factory in `SIGN_INK`, bulbs in the body mesh). `signLayout` keeps any name of up to 24 characters inside the neon line, on one or two lines.
+  `geo.boardZ` is where the lid's sweep takes it away. A negative `aGlow` on a deck vertex (`wash`) is lamp light lying on the roof.
+- Roof glass is its own still mesh (`Shell.glass`, `glassMaterial()`), sharing the windows' buffers through a draw range: the shader walks the view ray
+  through four flat layers (trusses, lamps, machines and crew, floor), so there is a hall behind the glass for one draw. Kind 2 is the greenhouse.
+- `skyline.js`: the night is an afterglow (first sky stop = `FOOT.night` in city.js, tested). The moon (`MOON`) and layered clouds are drawn in the
+  shader; `moonP` tells the river where to lay the moon's path.
+- `city.js`: `WATER_FRAG` reads one ripple tile three ways, `lightsTexture(rows)` holds every lamp's streak on the water (repainted per theme).
+  `quayCrane()`, `marketStreet()` (the park south of Building 1, `parks[1]`), `festoon(posts)`, `bigWheel()` / `turnWheel(t)` on `far.fair`, a lot of the
+  first row. `paintGround()` paints main streets as ribbons of lamp light (`glow()`) under the pools; wet asphalt mirrors them (`uWet`, night only).
+- `U.uFore`: at night the town in front of the block loses that share of its reflected light, its own lamps stay (block view only).
+- `userData.live = true` marks what moves by itself (wall windows, beacon, truck, smoke, water, cars, boats, ferry, wheel, walkers); everything else must
+  stand still, because the resting picture is kept.
+- Tests: `test/outside-r12.test.js`.
 
 ## Reports, and closing finished shifts after 10 minutes (2026-12-23)
 - `public/reports-data.js` (pure) + `public/reports.js` (`#btnReports`, key A, `#reports`): one report per Claude session (`groupReports()`; auto-resumes
