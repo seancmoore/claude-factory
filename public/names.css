@@ -1,5 +1,14 @@
 /* names.css: naming the three buildings (names.js): the pencils on the tabs and block labels, and the editor pill. */
-.bc > b { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+/* what gives way when the bar is full: the shift's title first, then the name; the open tab last of all. Long names
+   (.long, app.js) leave the closed tabs no room for more than the name: the dot says free, the tooltip has the title */
+.bldg-bar .bc { min-width: 84px; }
+.bldg-bar .bc > b { flex: 0 1 auto; max-width: 190px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bldg-bar .bc > span { flex: 0 60 auto; }
+.bldg-bar .bc:not(.blk) { flex: 0 4 auto; }
+.bldg-bar .bc.on:not(.blk) { flex-shrink: 1; }
+.bldg-bar .bc.blk { min-width: 0; }
+.bldg-bar.long .bc:not(.on, .blk) > span { display: none; }
+.composer .actions #btnSend { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nm-pen {
   flex: none; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 50%;
   background: transparent; color: var(--soft); opacity: 0; cursor: pointer; transition: opacity var(--dur), color var(--dur), background var(--dur);

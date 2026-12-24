@@ -15,18 +15,19 @@ export function setFactories(next) {
 
 // How a name sits on the billboard: one line at full size, a long one smaller, or two lines where that reads clearly
 // bigger. `measure(text, size)` is the drawn width. Never wider than maxW.
-export function signLayout(text, measure, { maxW, size = 132, two = 70 }) {
+export function signLayout(text, measure, { maxW, size = 132, two = 78 }) {
   const fit = (lines, cap) => {
     let s = cap;
     // twice: the letters' width is not quite linear in the size (hinting)
     for (let k = 0; k < 2; k++) s = Math.min(s, Math.floor((s * maxW) / Math.max(maxW, ...lines.map((l) => measure(l, s)))));
-    return { lines, size: s };
+    return { lines, size: s, wide: Math.max(...lines.map((l) => measure(l, s))) };
   };
   let best = fit([text], size);
   const words = text.split(' ');
   for (let k = 1; k < words.length; k++) {
     const pair = fit([words.slice(0, k).join(' '), words.slice(k).join(' ')], two);
-    if (pair.size > best.size * (best.lines.length > 1 ? 1 : 1.15)) best = pair;
+    // of two splits as big as each other, the evener one
+    if (best.lines.length > 1 ? pair.size > best.size || (pair.size === best.size && pair.wide < best.wide) : pair.size > best.size * 1.15) best = pair;
   }
   return best;
 }

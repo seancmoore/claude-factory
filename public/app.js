@@ -1410,6 +1410,7 @@ function renderBuildings() {
   html += `<button class="bc blk ${S.block ? 'on' : ''}" data-block title="Zoom out to the whole block (B)">Block</button>`;
   // a rebuilt chip restarts its CSS animation: put each breathing dot back on the shared 2.4 s clock
   if (setHTML($('bldgBar'), html)) {
+    $('bldgBar').classList.toggle('long', [0, 1, 2].reduce((n, b) => n + factoryName(b).length, 0) > 36);
     for (const i of $('bldgBar').querySelectorAll('.bc > i.running')) i.style.animationDelay = `-${(now % 2400) / 1000}s`;
     if (held) for (const k of ['b', 'pen', 'block']) if (held.dataset[k] != null) $('bldgBar').querySelector(`[data-${k}="${held.dataset[k]}"]`)?.focus();
   }

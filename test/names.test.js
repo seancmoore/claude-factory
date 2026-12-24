@@ -56,7 +56,9 @@ test('billboard: the default keeps its size, any name fits, a long one takes two
   const { signLayout } = await page();
   const per = (k) => (t, s) => t.length * s * k; // k: letter width as a share of the size
   const lay = (t, k = 0.72) => signLayout(t, per(k), { maxW: 936 });
-  assert.deepEqual(lay('FACTORY 1'), { lines: ['FACTORY 1'], size: 132 });
+  const one = lay('FACTORY 1');
+  assert.deepEqual([one.lines, one.size], [['FACTORY 1'], 132]);
+  assert.deepEqual(lay('WEEKLY MARKET RESEARCH X').lines, ['WEEKLY MARKET', 'RESEARCH X'], 'the evener split');
   const long = lay('THE LONGEST NAME ALLOWED');
   assert.equal(long.lines.length, 2);
   assert.equal(long.lines.join(' '), 'THE LONGEST NAME ALLOWED');
@@ -65,7 +67,7 @@ test('billboard: the default keeps its size, any name fits, a long one takes two
     const r = lay(t, 1.05);
     assert.ok(r.size > 20 && r.size <= 132);
     for (const l of r.lines) assert.ok(per(1.05)(l, r.size) <= 936, `${t} is not clipped`);
-    if (r.lines.length > 1) assert.ok(r.size * 2 <= 144, 'two lines fit the board height');
+    if (r.lines.length > 1) assert.ok(r.size * 1.04 * 2 <= 164, 'two lines fit the board height');
   }
 });
 
