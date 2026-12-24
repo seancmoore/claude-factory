@@ -1512,3 +1512,14 @@ Replaces the box town. Older notes about `blocks`, `nearBlocks`, `nearRoofs`, `l
   while there are any, up to `BG_QUIET_MS` (45 min, `FACTORY_BG_QUIET_MS`) of silence. Before this a Foreman ran 25 minute sleeps to hold his shift
   open; `foremanPrompt()` now says there is no need.
 - Tests: `test/reports.test.js`, `test/idle-background.test.js`, `test/waiting.test.js`.
+
+## Woken helpers (2026-12-24)
+A helper woken with SendMessage sends a new `task_started` with its old `task_id`; the `tool_use_id` there is the waking
+call. Its own lines keep the `parent_tool_use_id` of the Agent call that first hired it (often in an earlier shift), and
+`agent_id` is always its `task_id`. So `normalize.js` goes by `task_id` / `agent_id` (`workerOfTask`, `ownerOf`):
+- Hired before this shift: `worker.spawn` with `woken: true` and the `task_id` as worker id. No new hire in crew stats.
+- Finished in this shift and woken: `worker.reopened`, same worker id. The sim (`reopen`) keeps them, or lets them clock in
+  again. A woken helper counts as open work for the idle close.
+- `/transcript?worker=` takes either id. `test/woken-helpers.test.js` has the real event shape.
+Crew cards: the step in plain words (a command's own `description`), the helper's last line under it (`.says`). Reports:
+"Latest update from the Foreman" while a shift works (`progressOf`, read from the page's own events).
