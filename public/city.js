@@ -1801,7 +1801,11 @@ export class City {
     // polish round 3: by day the floor view's distance fog takes only half (the far corner of the panel was washed
     // toward white); at night it stays whole, the dusk eats the town
     U.uFore.value = this.night ? 0.1 * (1 - U.uFogK.value) : 0;
-    U.uFogK.value += ((this.view === 'floor' ? (this.night ? 1 : 0.5) : 0) - U.uFogK.value) * Math.min(1, dt * 2);
+    // by the wall clock, not the capped dt: on slow frames it would take so long that still.js counts the streets as alive
+    const clock = performance.now() / 1000, fogDt = Math.max(dt, Math.min(0.25, clock - (this.fogAt || clock)));
+    this.fogAt = clock;
+    const fogTo = this.view === 'floor' ? (this.night ? 1 : 0.5) : 0, fogBy = fogTo - U.uFogK.value;
+    U.uFogK.value = Math.abs(fogBy) < 0.015 ? fogTo : U.uFogK.value + fogBy * Math.min(1, fogDt * 2.6); // it arrives: a tail that never ends would keep the picture (still.js) from being finished
     this.liftStreets();
     const C = this.cabs, o = this.cabO, touched = this.touched || (this.touched = new Set());
     touched.clear();

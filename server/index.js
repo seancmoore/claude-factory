@@ -97,17 +97,24 @@ const renameRetry = (a, b, cb, i = 0) => fs.rename(a, b, (e) => {
 });
 const writeJSONSync = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 1)); renameSyncRetry(f + '.tmp', f); };
 // Async atomic write (tmp + rename), one write in flight per file; a save asked for meanwhile writes the newest value after.
+// A save that failed is tried again a second later, a few times: nothing else would write the change before a restart.
+const SAVE_AGAIN = 10;
 const writers = new Map();
 function writeJSONAtomic(f, get) {
   let w = writers.get(f);
-  if (!w) writers.set(f, (w = { busy: false, again: false }));
+  if (!w) writers.set(f, (w = { busy: false, again: false, fails: 0 }));
   if (w.busy) { w.again = true; return; }
   w.busy = true;
   const tmp = f + '.tmp';
   fs.writeFile(tmp, JSON.stringify(get(), null, 1), (err) => {
-    const done = () => { w.busy = false; if (w.again) { w.again = false; writeJSONAtomic(f, get); } };
-    if (err) { console.error(`Could not save ${f}: ${err.message}`); return done(); }
-    renameRetry(tmp, f, (e2) => { if (e2) console.error(`Could not save ${f}: ${e2.message}`); done(); });
+    const done = (e) => {
+      w.busy = false;
+      if (e) console.error(`Could not save ${f}: ${e.message}`);
+      w.fails = e ? w.fails + 1 : 0;
+      if (w.again) { w.again = false; writeJSONAtomic(f, get); } else if (e && w.fails <= SAVE_AGAIN) setTimeout(() => { if (!w.busy) writeJSONAtomic(f, get); }, 1000).unref();
+    };
+    if (err) return done(err);
+    renameRetry(tmp, f, done);
   });
 }
 const flushSync = (f, v) => { try { writeJSONSync(f, v); } catch (e) { console.error(`Could not save ${f}: ${e.message}`); } };

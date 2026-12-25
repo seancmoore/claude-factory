@@ -197,3 +197,16 @@ test('the room light has the master switch the kept picture needs', () => {
   assert.match(s, /directDiffuse \+= uRLColor \* vRLK/, 'black must take away exactly the lamps\' light');
   assert.match(s, /color: RL\.uRLColor\.value/, 'setupStill() hands it to Still');
 });
+
+test('the skyline stays put while the kept picture moves the camera a hair', async () => {
+  const THREE = await load('vendor/three.module.js'), { Skyline } = await load('skyline.js');
+  const cam = new THREE.PerspectiveCamera(35, 16 / 9, 0.1, 200); cam.position.set(2, 14, 18); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+  const s = Object.create(Skyline.prototype);
+  Object.assign(s, { fwd: new THREE.Vector3(), radius: 40, mesh: new THREE.Mesh(), material: { map: null } });
+  s.face(cam);
+  const was = s.mesh.matrixWorld.toArray();
+  cam.matrixWorldAutoUpdate = false; cam.matrixWorld.elements[12] += 0.04; s.face(cam);
+  assert.deepStrictEqual(s.mesh.matrixWorld.toArray(), was);
+  cam.matrixWorldAutoUpdate = true; s.face(cam);
+  assert.notDeepStrictEqual(s.mesh.matrixWorld.toArray(), was);
+});

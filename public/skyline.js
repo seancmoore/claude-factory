@@ -417,6 +417,9 @@ float skF( vec2 p ) { float a = 0.0, w = 0.5; for ( int i = 0; i < 4; i++ ) { a 
   // came that far), wide enough for the view, and slide the painting along it so it follows the heading.
   face(cam) {
     if (!cam || !cam.isPerspectiveCamera) return;
+    // still.js moves the camera a hair for each sample (jitterCam): the backdrop stays, or every sample would look like a
+    // change of the scene and the kept picture would never be finished
+    if (!cam.matrixWorldAutoUpdate) return;
     this.cam = cam;
     const e = cam.matrixWorld.elements, f = this.fwd.set(-e[8] + e[4], 0, -e[10] + e[6]); // view direction + screen up, on the ground
     if (f.lengthSq() < 1e-8) f.set(0, 0, -1);

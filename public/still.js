@@ -30,8 +30,9 @@ import { FullScreenQuad } from './vendor/addons/postprocessing/Pass.js';
 
 export const STILL = {
   rest: 0.3, // s the camera must rest before the first sample
-  first: 8, // samples before the picture may show
+  first: 4, // samples before the picture may show; the rest arrive while it is up, over frames that are already cheaper
   samples: 32, // samples of a finished picture
+  slow: 0.05, // s: frames longer than this (smoothed) take a sample part only every second frame once a picture is up
   fade: 0.45, // s from the per-frame picture (or the picture before) to the new one
   leave: 0.28, // s the kept picture takes to go once the camera moves
   cool: [0.4, 6], // s between two pictures: the first follows a change at once, a row of them ever more slowly
@@ -202,7 +203,7 @@ export class Still {
     this.gain0 = new Float32Array(ROOMS).fill(1); // the rooms' levels baked into `hold`
     this.crewN = 0; this.crew = Array.from({ length: CREW }, () => new THREE.Vector4()); // x, z, radius, height, sorted by room
     this.crewAt = Array.from({ length: ROOMS }, () => new THREE.Vector2()); // each room's part of that list
-    this.leaveK = 0; this.shownInv = new THREE.Matrix4(); this.oldVP = new THREE.Matrix4();
+    this.pace = 0.016; this.leaveK = 0; this.shownInv = new THREE.Matrix4(); this.oldVP = new THREE.Matrix4();
     const v = (value) => ({ value });
     this.addM = mat(`uniform sampler2D tSrc; uniform float uK; uniform float uN; in vec2 vUv; out vec4 o; ${DITHER} ${PACK}
       void main() { vec3 c = min(texelFetch(tSrc, ivec2(gl_FragCoord.xy), 0).rgb, vec3(60.0)); if (!(c.r + c.g + c.b >= 0.0)) c = vec3(0.0);
@@ -366,7 +367,8 @@ export class Still {
     if (this.phase === 'in') { this.mix = Math.min(1, this.mix + dt / STILL.fade); if (this.mix >= 1) { this.phase = 'up'; this.kept = true; this.watch.landed = this.from; } }
     // one part of a sample a frame, two where the frames are quick; every second frame while change follows on change (the
     // picture will hardly be finished before the next one)
-    const quick = dt < 0.02 || (paced && dt < 0.037), row = this.cool > 1.5 && w.frame % 2;
+    this.pace += (dt - this.pace) * 0.15;
+    const quick = dt < 0.02 || (paced && dt < 0.037), row = (this.cool > 1.5 || this.pace > STILL.slow) && w.frame % 2;
     for (let i = this.phase === 'off' ? 1 : quick ? 2 : row ? 0 : 1; i > 0 && this.n < STILL.samples; i--) this.step();
     if (this.n < STILL.samples) this.idleT = 0; else if ((this.idleT += dt) > STILL.keep && !this.lean) this.slim();
   }

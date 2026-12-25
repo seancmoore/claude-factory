@@ -126,7 +126,7 @@ test('API: old data gets the defaults, a rename is cleaned, pushed to open pages
   const file = path.join(data, 'config.json');
   const saved = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
   const want = [{ name: '' }, { name: 'The Shop' }, { name: '' }];
-  for (let i = 0; i < 50 && JSON.stringify(saved().factories) !== JSON.stringify(want); i++) await new Promise((r2) => setTimeout(r2, 50));
+  for (let i = 0; i < 200 && JSON.stringify(saved().factories) !== JSON.stringify(want); i++) await new Promise((r2) => setTimeout(r2, 50));
   assert.deepEqual(saved().factories, want);
   assert.equal(saved().idleMinutes, 7, 'the other settings stay');
   await s.stop();
