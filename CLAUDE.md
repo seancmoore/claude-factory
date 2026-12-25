@@ -1595,3 +1595,37 @@ Everything inside the outer wall. It replaces the loop over ten room lamps, the 
 - By day decor.js washes paper and rugs toward cream (`wash()`), or the shaded walls read as dark slabs.
 - `officeWindow(day)` (scene3d.js) paints what the office looks out on, one picture per theme.
 - Tests: `test/inside-r12.test.js`.
+## The kept picture: how a resting view is drawn (2026-12-24)
+
+`public/still.js`, High and Balanced only. The factory is a diorama: at rest only the crew, a few machines, water and cars
+move. `STILL.rest` s after the camera and the lids stop, the still part of the world is drawn `STILL.samples` times with the
+pixel grid, the camera's lens, the sun, the room lamps and a sky direction moved a little each time, and averaged. From
+then on a frame is that picture (one quad that also writes depth) plus what moves. A moving camera uses the normal path.
+
+- Who moves is found out by `Watch` (every frame it compares matrices, geometry and material values with the last one).
+  Three changes within 4 s make a thing live; after 5 s of rest it goes back into the picture (15, 45 s and so on the next
+  times). What turns up while a picture is shown (a parcel in
+  a pipe, a carried book) starts as live, so coming and going costs no new picture. A change made only inside a shader is invisible to it: put `userData.live = true` on the mesh, a parent or the
+  material. `setupStill()` (scene3d.js) does that for the swinging lamp shades. `material.userData.over = true` (the wall
+  caps' glow) keeps a thing in the picture and draws it on top too. Never let a big still mesh become live for a detail: things a
+  few mm in front of it are in the picture, whose depth is pushed back a little, and vanish behind it (the wall clocks' hands did
+  that to every framed print; `Watch` now skips updates of under 5 % of a mesh's vertices). Live things are
+  drawn every frame: keep them few, small and cheap.
+- Phases: `off` (normal path, first samples), `in` (fading), `up`, `again` (a new picture is taken behind the old one,
+  copied into `hold`). A change never blends into a running average (that left a quarter of the old state in for good): the
+  thing is drawn on top at once and the whole picture is taken again. Repeated changes are answered ever more slowly
+  (`STILL.cool`), at most 3 s late for things that would leave a ghost.
+- `update(dt, rest, look, view, near, paced)`: another `look` (theme, tier, scale) or size cuts to the normal path; another
+  `view` or a moved camera leaves with `leaveK`, 0.28 s in which post.js's grade looks each pixel's point up in the old
+  picture (`oldAt`, uniforms `uOld*`); `near` (sky light, fog, hovered building) takes the picture again. 3 s after a new view it
+  is taken once more, because fog and paving ease in; then every 90 s for whatever nobody could see.
+- Room lamp light is a picture of its own (`accL`), multiplied by each room's present lamp level, and the crew's lamp shadows
+  are worked out on it per pixel (two soft balls a figure, `setCrew`). They exist only in the kept picture.
+- The samples use their own sun shadow map (swapped in and out in `step()`), so live things always read the normal one;
+  on the open floor it reaches `STILL.town` times further and trees, houses and lamp posts cast into it as well.
+- Memory at the panel's size: about 28 bytes a pixel while shown and 24 more while sampling, given back `STILL.keep` s after the last
+  sample (`slim()`); all of it goes in the blueprint, in a hidden tab and on Low (`free()`, `rest()`).
+- Off switch: `?still=0`, or `factory.scene3d.stillOff = true` for an A/B in one page. No float targets, a shader that does
+  not link or a draw that throws: `dropStill()` warns once and the normal path goes on.
+- Auto never steps up because of a finished picture and ignores frames that take samples.
+- A window without the focus draws every second frame of a 60 Hz screen (24 ms gate in the loop).

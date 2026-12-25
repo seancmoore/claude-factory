@@ -86,6 +86,8 @@ const GradeShader = {
     uSrcTexel: { value: new THREE.Vector2(1, 1) },
     uSharp: { value: 0.3 },
     uSharpFar: { value: new THREE.Vector2(34, 52) },
+    // the camera has just left a kept picture (still.js): that picture, its depth, its view and how much of it is left
+    tOld: { value: null }, tOldZ: { value: null }, uOldVP: { value: new THREE.Matrix4() }, uOld: { value: 0 },
   },
   vertexShader: /* glsl */`
     precision highp float;
@@ -153,6 +155,19 @@ const GradeShader = {
       vec3 o = (w * (a + b + d + e) + c) / (1.0 + 4.0 * w);
       return max(o, vec3(0.0));
     }
+    uniform sampler2D tOld; uniform sampler2D tOldZ; uniform mat4 uOldVP; uniform float uOld;
+    // the kept picture's colour of the point this pixel shows, looked up where that point stood in it; a: 0 where it was
+    // hidden there, outside the frame, or is a thing that moves
+    vec4 oldAt(vec2 uv) {
+      float d = texture2D(tDepth, uv).x;
+      if (d >= 0.99999) return vec4(0.0);
+      vec4 v = uInvProj * vec4(vec3(uv, d) * 2.0 - 1.0, 1.0);
+      vec4 p = uOldVP * (uCamWorld * vec4(v.xyz / v.w, 1.0));
+      vec3 q = p.xyz / p.w * 0.5 + 0.5;
+      if (p.w <= 0.0 || min(q.x, q.y) < 0.0 || max(q.x, q.y) > 1.0) return vec4(0.0);
+      float n = uNearFar.x, f = uNearFar.y, z = texture2D(tOldZ, q.xy).x;
+      return vec4(texture2D(tOld, q.xy).rgb, 1.0 - smoothstep(0.01, 0.03, abs(n * f / (f - z * (f - n)) - p.w) / p.w));
+    }
     uniform vec3 uLift; uniform float uLiftAmt; uniform vec3 uWarm; uniform float uWarmAmt; uniform float uVignette; uniform vec4 uVigTone; uniform float uSat; uniform float uContrast; uniform float uPivot;
     #include <tonemapping_pars_fragment>
     #include <colorspace_pars_fragment>
@@ -164,6 +179,7 @@ const GradeShader = {
       if (uSharp > 0.0) { vec3 s = cas(c0); float e = clamp(length(c.rgb - c0) * 6.0, 0.0, 1.0); c.rgb = mix(c.rgb + (s - c0), c.rgb, e); }
       // AO with a slight curve: contact shadows under feet and props read at the default camera, open floor stays clean
       if (uAO > 0.0) c.rgb *= mix(1.0, pow(aoAt(vUv), 1.35), uAO);
+      if (uOld > 0.0) { vec4 w = oldAt(vUv); c.rgb = mix(c.rgb, w.rgb, w.a * uOld); }
       if (uTilt > 0.0) {
         // polish round 4: below the band the blur is kept to the frame's bottom 12 % (the near street row stays
         // legible, only its very foot goes soft); above it the band's own ramp
@@ -380,6 +396,7 @@ export class Post {
     this.ao = true;
     this.aoLook = 1;
     this.scale = 1; // render scale (dynamic resolution): share of the canvas resolution the passes draw at
+    this.sharpNow = 0.3;
     this.sharpen = 0.3; // CAS strength at full resolution (see setSharp)
     this.css = [1, 1, 1];
   }
@@ -403,6 +420,7 @@ export class Post {
     const k = dpr * this.scale;
     const W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
     this.sceneRT.setSize(W, H);
+    if (this.still) this.still.setSize(W, H);
     this.grade.uniforms.uSrcTexel.value.set(1 / W, 1 / H);
     this.setSharp();
     this.gtao.setSize(W, H);
@@ -418,7 +436,7 @@ export class Post {
   // 85 %, 0.66 at 72 %), so a dynamic-resolution step reads about as crisp as a full one. 0 turns it off.
   setSharp(base = this.sharpen) {
     this.sharpen = base;
-    this.grade.uniforms.uSharp.value = base > 0 ? Math.min(0.75, base + (1 - this.scale) * 1.3) : 0;
+    this.sharpNow = this.grade.uniforms.uSharp.value = base > 0 ? Math.min(0.75, base + (1 - this.scale) * 1.3) : 0;
   }
   // focus band in screen fractions from the bottom (lo, hi) and the ramp to full blur outside it
   setBand(lo, hi, ramp) { this.band.set(lo, hi, ramp); }
@@ -478,7 +496,8 @@ export class Post {
     };
     try {
       const b = this.bloom, g = this.gtao;
-      return Promise.all([link(g.gtaoRenderTarget, [g.gtaoMaterial, g.pdMaterial]), link(b.rts[0], [b.bright, b.down, b.up]), link(this.tiltA, [this.tiltH, this.tiltV]), link(null, [this.grade])]);
+      const s = this.still;
+      return Promise.all([...(s ? [link(s.accA, s.mats())] : []), link(g.gtaoRenderTarget, [g.gtaoMaterial, g.pdMaterial]), link(b.rts[0], [b.bright, b.down, b.up]), link(this.tiltA, [this.tiltH, this.tiltV]), link(null, [this.grade])]);
     } catch (e) { return Promise.reject(e); } finally { r.setRenderTarget(prev); }
   }
   syncTone() {
@@ -496,9 +515,19 @@ export class Post {
     u.toneMappingExposure.value = r.toneMappingExposure;
     r.setRenderTarget(this.sceneRT);
     r.clear();
-    r.render(this.scene, this.camera);
-    const ao = this.ao && this.aoLook > 0;
-    u.uAO.value = ao ? this.aoLook : 0;
+    // the kept picture (still.js): all there is behind the live things once it is up, laid over the normal frame while
+    // it fades in. It brings its own soft shadows and edges, so AO, FXAA and most of the sharpen step back
+    const st = this.still && this.still.showing ? this.still : null, k = st ? st.cover : 0;
+    if (!st) r.render(this.scene, this.camera);
+    else { if (k < 1) st.plain(); st.show(this.sceneRT); }
+    const old = !st && this.still ? this.still.leaveK : 0;
+    u.uOld.value = old * old * (3 - 2 * old);
+    if (old > 0) { u.tOld.value = this.still.hold.texture; u.tOldZ.value = this.still.zRT.texture; u.uOldVP.value.copy(this.still.oldVP); u.uInvProj.value.copy(this.camera.projectionMatrixInverse); u.uCamWorld.value.copy(this.camera.matrixWorld); }
+    else { u.tOld.value = u.tOldZ.value = this.black; }
+    const ao = this.ao && this.aoLook > 0 && k < 1;
+    u.uAO.value = ao ? this.aoLook * (1 - k) : 0;
+    u.uFxaa.value = 1 - k;
+    u.uSharp.value = this.sharpNow * (1 - 0.35 * k);
     u.tDepth.value = this.sceneRT.depthTexture;
     u.uNearFar.value.set(this.camera.near, this.camera.far);
     u.tAO.value = ao ? this.gtao.renderAO(r) : this.white;
@@ -523,6 +552,7 @@ export class Post {
     this.quad.render(r);
   }
   dispose() {
+    if (this.still) this.still.dispose();
     this.sceneRT.dispose(); this.gtao.dispose(); this.bloom.dispose(); this.grade.dispose(); this.quad.dispose(); this.white.dispose(); this.black.dispose();
     this.tiltA.dispose(); this.tiltB.dispose(); this.tiltH.dispose(); this.tiltV.dispose(); this.tiltQuad.dispose();
   }

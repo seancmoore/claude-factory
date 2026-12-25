@@ -17,6 +17,7 @@ import { LOOK } from './roomlook.js';
 import * as ST from './stations.js';
 import { loadInterior, InteriorMaterials } from './interior.js';
 import { Post } from './post.js';
+import { Still } from './still.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import * as FX from './fx.js';
 import { paintPortrait } from './portrait.js';
@@ -268,10 +269,13 @@ G.disc.rotateX(-Math.PI / 2);
 // of the old loop over ten lamps. The two extra reads are the slope of the light, which tells where the lamp stands, so
 // round things are lit from their lamp's side. uRLPos: world position + strength of each room (it breathes, and rises
 // when the room is busy); uRLRect: world centre x/z + half size x/z of the room.
+// still.js: this object (and all below it) moves by itself, so it is never part of the kept picture
+const live = (o) => { if (o) o.userData.live = true; return o; };
 const RL_N = 10;
 const RL = {
   uRLPos: { value: Array.from({ length: RL_N }, () => new THREE.Vector4()) },
   uRLRect: { value: Array.from({ length: RL_N }, () => new THREE.Vector4(0, 0, -1, -1)) },
+  uRLColor: { value: new THREE.Color(1, 1, 1) }, // master switch of all this light: still.js takes one picture with it black
   uBL: { value: null }, // the baked light: rgb = sqrt(light / BL_MAX), a = how open the floor is
   uBLRect: { value: new THREE.Vector4(0, 0, 1, 1) }, // world x/z of its corner, 1 / size
   uBLK: { value: new THREE.Vector4(1, 1, 1, 0) }, // corridor strength, sky fill indoors, sun indoors, the crew's own light
@@ -318,6 +322,7 @@ function roomLit(m) {
       uniform vec4 uRLRect[ ${RL_N} ];
       uniform sampler2D uBL;
       uniform vec4 uBLRect;
+      uniform vec3 uRLColor;
       uniform vec4 uBLK;`).replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       {
         vec3 rlN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
@@ -340,7 +345,7 @@ function roomLit(m) {
           blE = mix( blE, vec3( dot( blE, vec3( 0.33 ) ) ), 0.35 ) * 0.64 + uBLK.w; blE /= 1.0 + 0.24 * blE; // eases off under a key lamp, so pale skin and the tiara keep their shape
           blO = 1.0;
         #endif
-        reflectedLight.directDiffuse += vRLK * blD * blO * blE * BRDF_Lambert( material.diffuseColor );
+        reflectedLight.directDiffuse += uRLColor * vRLK * blD * blO * blE * BRDF_Lambert( material.diffuseColor );
       }`);
   };
   m.customProgramCacheKey = function () { return prevKey.call(this) + '|roomlight'; };
@@ -606,6 +611,11 @@ export class Scene3D {
 
     this.last = performance.now();
     const loop = (now) => {
+      // a window nobody is in (the factory on the second screen while the work goes on elsewhere) draws 30 frames a
+      // second: the crew still moves well and the graphics chip rests half the time
+      this.paced = !document.hasFocus();
+      // (24 ms: every second frame of a 60 or 75 Hz screen, every fourth of a 144 Hz one, so the steps stay even)
+      if (this.paced && now - this.last < 24) { requestAnimationFrame(loop); return; }
       // never negative: after a long task the first frame's timestamp can lie before the moment `last` was taken
       const realDt = (now - this.last) / 1000;
       const rawDt = Math.max(0, Math.min(0.05, realDt));
@@ -618,12 +628,14 @@ export class Scene3D {
         this.updateCamera(rawDt);
         // the perf check gets the real frame time: a stall (shader compile, a hidden tab coming back) is skipped there
         if (this.active) { this.render(rawDt); this.watchPerf(realDt); }
+        else this.post?.still?.rest(); // the blueprint is up: the kept picture's memory goes back
       }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
     // a hidden tab is not a slow machine: restart the frame-time windows when it comes back
-    document.addEventListener('visibilitychange', () => { this.dyn.hold = 1; this.autoState.hold = AUTO.grace; });
+    // (and the kept picture is taken afresh then: a hidden tab holds none of its memory)
+    document.addEventListener('visibilitychange', () => { this.dyn.hold = 1; this.autoState.hold = AUTO.grace; if (document.hidden) this.post?.still?.rest(); });
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
     watchPixelRatio(() => this.resize()); // a move to a screen with another scale does not change the panel's size
     // After a lost and restored GL context three.js re-uploads geometry and textures, but the environment map
@@ -634,6 +646,7 @@ export class Scene3D {
       this.scene.environment = studioEnvironment(this.renderer, undefined, undefined, this.pmrem);
       if (old && old.dispose) old.dispose();
       this.city?.restoreContext?.();
+      this.post?.still?.free();
       this.shadowDirty = 3;
     });
   }
@@ -1326,6 +1339,7 @@ export class Scene3D {
     parts.root.position.set(X(FRONT_DESK.x), 0.05, Z(FRONT_DESK.y));
     parts.root.rotation.y = Math.atan2(FRONT_DESK.face[0] - FRONT_DESK.x, FRONT_DESK.face[1] - FRONT_DESK.y);
     parts.ring.visible = false;
+    parts.root.userData.live = true;
     this.floor.add(parts.root);
     this.deskParts = parts;
     this.deskAnim = createAnim('frontdesk', parts);
@@ -1960,7 +1974,8 @@ export class Scene3D {
     this.setShadowFrame(this.blockView);
     // the room lights move with the floor (the shader works in world space)
     this.roomLamps.forEach((r, i) => {
-      RL.uRLPos.value[i].set(l.x + r.x, r.y, l.z + r.z, this.T.lampI);
+      const [kx, ky, , , , kh] = LOOK[r.key].lamps[0]; // the key lamp: still.js casts the room's shadows from it
+      RL.uRLPos.value[i].set(l.x + X(kx), Math.max(r.y, kh), l.z + Z(ky), this.T.lampI);
       RL.uRLRect.value[i].set(l.x + r.rect[0], l.z + r.rect[1], r.rect[2], r.rect[3]);
     });
     RL.uBLRect.value.x = l.x + X(-BL_PAD); RL.uBLRect.value.y = l.z + Z(-BL_PAD);
@@ -1972,7 +1987,7 @@ export class Scene3D {
     for (const v of this.vis.values()) { this.floor.remove(v.parts.root); v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
     this.shown = i;
     this.clearEffects();
-    for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(this.ensureVis(i, w).parts.root);
+    for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(live(this.ensureVis(i, w).parts.root));
     for (const h of this.sim.handoffs) h.seen3d = true; // arcs already under way are not replayed
     this.placeFloor();
   }
@@ -2014,6 +2029,7 @@ export class Scene3D {
       hand.add(mug);
       parts.mug = mug;
     }
+    parts.root.userData.live = true;
     this.floor.add(parts.root);
     this.foremanParts = parts;
     this.foremanAnim = createAnim('foreman', parts);
@@ -2198,7 +2214,7 @@ export class Scene3D {
   simSpawn(i, w) {
     const ent = this.sims[i].workers.get(w.id);
     if (!ent || i !== this.shown || this.vises[i].has(w.id)) return;
-    this.floor.add(this.ensureVis(i, ent).parts.root);
+    this.floor.add(live(this.ensureVis(i, ent).parts.root));
   }
 
   // Bursts the sim asks for: paper confetti with a soft ring (sub-hire arrivals, reports, shipments), an error's
@@ -2381,7 +2397,48 @@ export class Scene3D {
     if (cfg.post && !this.post) {
       try { this.post = new Post(this.renderer, this.scene, this.camera); } catch (e) { console.warn('post stack unavailable', e); this.post = null; }
     } else if (!cfg.post && this.post) { this.post.dispose(); this.post = null; }
-    if (this.post) { this.post.setTier(cfg); this.post.setScale(this.renderScale); }
+    if (this.post) { this.post.setTier(cfg); this.post.setScale(this.renderScale); this.setupStill(); }
+  }
+  // The kept picture (still.js) belongs to the post stack; ?still=0 or factory.scene3d.stillOff turns it off.
+  setupStill() {
+    if (!this.post || this.post.still || this.stillFailed || !this.roomLamps || /[?&]still=0(&|$)/.test(location.search)) return;
+    try {
+      const st = new Still(this.renderer, this.scene, this.camera, { sun: this.sun, floor: this.floor, lamps: { pos: RL.uRLPos.value, rect: RL.uRLRect.value, color: RL.uRLColor.value, level: () => this.T.lampI },
+        focus: () => this.cam.r, over: [this.capMaterial()],
+        town: () => (this.blockView || !this.city ? null : [...(this.city.trees || []), ...(this.city.bldSets || []), this.city.poles, this.city.nearBlocks, this.city.nearRoofs, ...this.shells.flatMap((sh, i) => (i === this.shown ? [] : [sh.body, sh.metal, sh.roof]))].filter((m) => m && m.isMesh && !m.userData.noCast)) });
+      this.post.still = st;
+      this.post.setSize(...this.post.css);
+      // these change inside their shaders only: the wall caps glow with their room's work, the lamp shades swing
+      this.capMaterial().userData.over = true;
+      this.floor.traverse((o) => { const m = o.material; if (m && m.customProgramCacheKey && /\|sway/.test(m.customProgramCacheKey())) m.userData.live = true; });
+    } catch (e) { console.warn('kept picture unavailable', e); }
+  }
+  // Once a frame, before drawing. Whatever goes wrong in there, the normal path goes on without it.
+  updateStill(rawDt) {
+    const st = this.post && this.post.still;
+    if (!st) return;
+    try {
+      st.on = !this.stillOff;
+      const fog = this.scene.fog, env = this.scene.environment;
+      const rest = this.lift.every((v) => v === 0 || v === 1) && !this.cam.flight && !this.arrival && !this.dragging && !this.camMovingUser;
+      if (this.sun.shadow.needsUpdate) st.mark(); // something that casts has changed
+      const list = this.stillCrew || (this.stillCrew = []);
+      list.length = 0;
+      if (this.floor.visible) {
+        const put = (P) => { if (P && P.root.visible && P.root.parent === this.floor) { const p = P.root.position; list.push({ x: this.ox + p.x, z: this.oz + p.z, r: 0.15 * this.charScale, h: 0.62 * this.charScale }); } };
+        for (const w of this.workers.values()) { const v = !w.gone && w.state !== 'hidden' && this.vis.get(w.id); if (v) put(v.parts); }
+        put(this.foremanParts); put(this.deskParts);
+      }
+      st.setCrew(list);
+      st.update(rawDt, rest, `${this.themeName}|${this.quality}|${this.renderScale}`, `${this.blockView}|${this.shown}|${this.focus}`, `${env && env.uuid}|${fog.near.toFixed(1)}|${fog.far.toFixed(1)}|${this.hoverBuilding}`, this.paced);
+      if (!this.stillChecked && st.phase === 'up') { this.stillChecked = true; if (st.broken) throw new Error('a shader did not link'); }
+    } catch (e) { this.dropStill(e); }
+  }
+  dropStill(e) {
+    console.warn('kept picture off, the normal path draws', e);
+    this.stillFailed = true;
+    const st = this.post && this.post.still;
+    if (st) { this.post.still = null; try { st.dispose(); } catch { /* the context may be gone */ } }
   }
   // Every drawn frame: dynamic resolution (High and Balanced), then Auto's tier steps. Frame times over 0.25 s are
   // stalls (a screenshot, a hidden tab, a shader compile), not a slow machine, and restart both windows.
@@ -2393,12 +2450,13 @@ export class Scene3D {
       const moving = this.camMovingUser ?? this.camMoving;
       // where a still camera rests: 100 %, except that Balanced draws the block view (the whole town, softened by the
       // tilt-shift anyway) at RENDER_SCALES[blockScale]
-      const rest = this.blockView ? TIERS[this.quality].blockScale || 0 : 0;
+      const rest = this.blockView && !(this.post.still && this.post.still.on) ? TIERS[this.quality].blockScale || 0 : 0;
       d.rest = moving ? 0 : (d.rest || 0) + dt;
       // polish round 1: a still camera is the frame people read, so it always draws at 100 % (back within
       // DYN.settle s of the camera coming to rest); only a moving camera trades sharpness for pace: 85 % after
       // DYN.downAfter s over DYN.slowMs, 72 % only after DYN.deepAfter s under 24 fps (DYN.deepMs)
-      if (!moving && d.rest >= DYN.settle && d.i !== rest) {
+      // (with the kept picture at once: it is taken at the size the camera rests at)
+      if (!moving && d.rest >= (this.post.still && this.post.still.on ? 0.15 : DYN.settle) && d.i !== rest) {
         d.i = rest; d.slow = d.deep = d.fast = 0; d.hold = 0.75; d.ema = 0; d.byMove = false;
         this.renderScale = RENDER_SCALES[rest];
         this.post.setScale(this.renderScale);
@@ -2418,11 +2476,14 @@ export class Scene3D {
         }
       }
     }
-    if (!this.auto) return;
+    // Auto: frames that take samples for the kept picture (still.js) do extra work, and a paced window is slow on purpose:
+    // neither counts. A finished picture is so cheap that it never argues for a step up, but if even that is slow, down
+    const st = this.post && this.post.still, kept = !!st && st.done;
+    if (!this.auto || this.paced || (st && !kept && (st.n > 0 || st.showing))) return;
     a.ema = a.ema ? a.ema + (dt - a.ema) * 0.08 : dt;
     if (a.hold > 0) { a.hold -= dt; return; }
     const fps = 1 / a.ema, k = TIER_ORDER.indexOf(this.quality);
-    a.up = fps > AUTO.upFps ? a.up + dt : 0;
+    a.up = fps > AUTO.upFps && !kept ? a.up + dt : 0;
     a.down = fps < AUTO.downFps ? a.down + dt : 0;
     // never oscillate: one step up per session at most, and none after a step down
     if (a.up >= AUTO.upAfter && !a.steppedUp && !a.steppedDown && k < TIER_ORDER.length - 1) {
@@ -3164,9 +3225,10 @@ export class Scene3D {
     // over the closing lid); the block's shadows are drawn once the camera lands
     if (this.shadowDirty > 0 && !(this.blockView && this.cam.flight)) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true; }
     this.updateTilt(rawDt);
-    if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
     this.renderer.info.reset();
-    if (this.post) this.post.render(); else this.renderer.render(this.scene, this.camera);
+    this.updateStill(rawDt);
+    if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
+    if (this.post) { try { this.post.render(); } catch (e) { if (!this.post.still) throw e; this.dropStill(e); } } else this.renderer.render(this.scene, this.camera);
     this.renderOverlay();
   }
 
@@ -3598,7 +3660,7 @@ export class Scene3D {
     let I = FI.get(key);
     if (!I) {
       I = new THREE.InstancedMesh(m.geometry, m.material, FACE_MAX);
-      I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0; I.visible = false;
+      live(I); I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0; I.visible = false;
       this.floor.add(I);
       FI.set(key, I);
     }
