@@ -207,6 +207,8 @@ export function createLayout(A) {
     setTimeout(() => { if (ui.want === 'reply' && !order.contains(document.activeElement) && !$('prompt').value.trim() && !$('optResume').checked && document.hasFocus()) { ui.want = ''; sync(); } }, 160);
   });
   order.addEventListener('submit', () => setTimeout(() => { if (ui.want === 'reply') { ui.want = ''; $('prompt').blur(); sync(); } }, 0));
+  // the order is on its way: the box folds and lets go of the keys, so the floor is bright and the shortcuts work at once
+  order.addEventListener('sent', () => { ui.want = ''; $('prompt').blur(); sync(); });
   $('optResume').addEventListener('change', () => { if (!$('optResume').checked) { ui.want = ''; $('prompt').blur(); sync(); } });
   addEventListener('resize', () => { freeKey = ''; sync(); });
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => push()).observe(order);

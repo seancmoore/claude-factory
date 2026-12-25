@@ -4068,7 +4068,8 @@ export class Scene3D {
   renderShellLabels(scale) {
     LOTS.forEach((l, i) => {
       const E = this.shellEls[i], info = this.info[i];
-      const p = this.lift[i] < 0.5 && this.projWorld(l.x, this.shells[i].height + 0.25, l.z);
+      // a busy building's sign is taller (faces, a word): it points at the front half of the roof, clear of the billboard
+      const p = this.lift[i] < 0.5 && this.projWorld(l.x, this.shells[i].height + 0.25, l.z + (E.moreHtml ? H * S * 0.3 : 0));
       // nothing under the building chips and live tabs at the top of the panel: they say the same thing
       if (!p || p[1] < (this.cw <= NARROW_PANEL ? TOP_STRIP_NARROW : TOP_STRIP)) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
       if (!E.on) { E.on = true; E.el.style.display = ''; }

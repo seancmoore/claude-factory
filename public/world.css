@@ -314,7 +314,7 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
   [data-order="compose"] .actions { flex-wrap: wrap; } [data-order="compose"] .actions .spacer { display: none; } [data-order="compose"] #btnSend { flex: 1 1 100%; order: -1; }
   [data-order="status"] .order { gap: .5rem; } .lc-h small, #btnMsg kbd { display: none; }
   .puck, .floor-tools { bottom: calc(var(--gap) * 2 + var(--oh, 4rem)); } [data-order="compose"] .floor-tools { opacity: 0; visibility: hidden; }
-  .rail { top: 44%; } .replay { flex-wrap: wrap; height: auto; border-radius: var(--r-l); padding: .5rem; } .caption { left: var(--gap); max-width: calc(100vw - 2 * var(--gap)); bottom: calc(var(--gap) * 2 + var(--oh, 4rem) + 3.4rem); }
+  .rail { top: 44%; } [data-left="talk"] :is(.rail, .floor-tools), [data-left="read"] :is(.rail, .floor-tools), [data-left="talk"] .puck, [data-left="read"] .puck { opacity: 0; visibility: hidden; } .replay { flex-wrap: wrap; height: auto; border-radius: var(--r-l); padding: .5rem; } .caption { left: var(--gap); max-width: calc(100vw - 2 * var(--gap)); bottom: calc(var(--gap) * 2 + var(--oh, 4rem) + 3.4rem); }
   body > .sheet > .sheet-card { width: 100vw; height: calc(100vh - 2.5rem); border-radius: 1.6rem 1.6rem 0 0; } .sheet-card .panel-head { padding: 1.1rem 1.1rem .7rem; flex-wrap: wrap; } .tabs { overflow-x: auto; max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; transition-delay: 0s !important; } }
@@ -347,6 +347,7 @@ body.typing .floor .overlay3d > .f3-label.shell:not(.picked) { opacity: 0 !impor
 .words .entry.result { background: none; box-shadow: none; padding: .4rem 0 .6rem; border-radius: 0; } .words .entry.result.bad { background: none; box-shadow: none; } .words .entry.result.bad .who-t b { color: var(--bad); }
 .words .entry.result .who { border: 0; padding: 0; margin-bottom: .7rem; } .words .entry.result .who canvas.av.fmini { width: 2.5rem; height: 2.5rem; }
 .words .result-meta { border-color: var(--hair); }
+.words .wait-note { flex: none; } /* panels.css gives it a full row of a wrapping line; in this column that would be the full height */
 .wait-note { margin: 0 1rem .5rem; }
 
 /* the reading page: the newest answer always has the room to start at the top */
@@ -386,7 +387,7 @@ body > .sheet > .tx-card { width: min(100vw - 5rem, 62rem); }
 .floor .overlay3d > .f3-label.shell.big { width: 260px; padding: 12px 15px 12px 14px; border-radius: 22px; }
 .floor .overlay3d > .f3-label.shell.big > b { font-size: 15px; line-height: 20px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .floor .overlay3d > .f3-label.shell.big > span { font-size: 12.5px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .floor .overlay3d > .f3-label.shell.big > .f3-badge { display: none; }
 .f3-label.shell .sg { grid-column: 2 / -1; display: flex; align-items: center; min-height: 26px; margin-top: 7px; font-size: 12px; color: var(--soft); } .f3-label.shell .sg.hidden { display: none; } .f3-label.shell .sg:not(:has(canvas)) { min-height: 0; margin-top: 2px; } .f3-label.shell .sg:not(:has(canvas)) > span { display: none; } .f3-label.shell .sg:not(:has(canvas)) strong { margin-left: 0; font-weight: 500; color: var(--soft); }
-.f3-label.shell .sg > span { display: flex; padding-left: 6px; } .f3-label.shell .sg canvas.av { width: 26px; height: 26px; margin-left: -6px; --av-ring: rgb(var(--s0)); } .f3-label.shell .sg small { margin-left: 5px; font-size: 11.5px; color: var(--faint); }
+.f3-label.shell .sg > span { display: flex; padding-left: 6px; } .f3-label.shell .sg canvas.av { position: relative; inset: auto; cursor: inherit; /* not the floor's own canvas */ width: 26px; height: 26px; margin-left: -6px; --av-ring: rgb(var(--s0)); } .f3-label.shell .sg small { margin-left: 5px; font-size: 11.5px; color: var(--faint); }
 .f3-label.shell .sg strong { margin-left: auto; font-weight: 620; color: var(--text); }
 
 /* ---------- Hiring hall, Saved crew: the whole crew on one stage, the editor under it ---------- */

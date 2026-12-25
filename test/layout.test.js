@@ -44,3 +44,10 @@ test('every id app.js and the add-ons take from the page is in the page', () => 
   const missing = [...new Set([...read('app.js').matchAll(/\$\('([\w-]+)'\)/g), ...read('layout.js').matchAll(/\$\('([\w-]+)'\)/g)].map((m) => m[1]))].filter((id) => !have.has(id));
   assert.deepEqual(missing, []);
 });
+
+test('a sent order folds the box, the note under an answer keeps its own height, a sign\'s faces are not the floor\'s canvas', () => {
+  assert.equal([...read('app.js').matchAll(/new Event\('sent'\)/g)].length, 2, 'Send and New shift');
+  assert.match(read('layout.js'), /addEventListener\('sent', \(\) => \{ ui\.want = ''; \$\('prompt'\)\.blur\(\); sync\(\); \}\)/);
+  assert.match(read('world.css'), /\.words \.wait-note \{ flex: none; \}/);
+  assert.match(read('world.css'), /\.f3-label\.shell \.sg canvas\.av \{ position: relative; inset: auto;/);
+});

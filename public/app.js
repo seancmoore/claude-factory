@@ -662,7 +662,7 @@ function buildingInfo(b) {
   // a shift the owner stopped is finished, not failed
   const status = s === 'running' || s === 'waiting' || s === 'done' ? s : s === 'stopped' ? 'done' : 'failed';
   const wait = waitOf(tr);
-  return { status: wait && wait.kind === 'busy' ? 'running' : status, title: clip(titleOf(tr).replace(/\s+/g, ' '), 28), replay: tr.replay, wait };
+  return { status: wait && wait.kind === 'busy' ? 'running' : status, title: clip(titleOf(tr).replace(/\s+/g, ' '), 52), replay: tr.replay, wait };
 }
 const lastInfo = [];
 function syncBuildings() {
@@ -2328,6 +2328,7 @@ $('composer').addEventListener('submit', async (e) => {
     await startShift(prompt);
     $('prompt').value = '';
     $('optResume').checked = false;
+    $('composer').dispatchEvent(new Event('sent'));
   } catch (err) {
     logEntry('err', esc(err.message));
   } finally {
@@ -2342,7 +2343,7 @@ $('btnNew').onclick = async () => {
   if (!prompt) { $('prompt').focus(); $('prompt').placeholder = 'Write the order for the new shift, then press New shift'; return; }
   sending = true;
   $('btnSend').disabled = true;
-  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
+  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; $('composer').dispatchEvent(new Event('sent')); } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
 };
 // ?seed=123 in the address bar makes every demo started from this tab repeatable.
 const urlSeed = new URLSearchParams(location.search).get('seed');
