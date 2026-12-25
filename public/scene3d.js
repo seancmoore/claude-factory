@@ -335,7 +335,7 @@ function roomLit(m) {
         reflectedLight.indirectDiffuse *= mix( 1.0, uBLK.y * blO, blIn );
         reflectedLight.indirectSpecular *= mix( 1.0, blO, blIn );
         #ifdef CREW_LIT
-          blE = mix( blE, vec3( dot( blE, vec3( 0.33 ) ) ), 0.35 ) * 0.64 + uBLK.w;
+          blE = mix( blE, vec3( dot( blE, vec3( 0.33 ) ) ), 0.35 ) * 0.64 + uBLK.w; blE /= 1.0 + 0.24 * blE; // eases off under a key lamp, so pale skin and the tiara keep their shape
           blO = 1.0;
         #endif
         reflectedLight.directDiffuse += vRLK * blD * blO * blE * BRDF_Lambert( material.diffuseColor );

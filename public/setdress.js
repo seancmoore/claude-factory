@@ -7,7 +7,6 @@
 // (between Archive, Office and Radio Room, and between Test Lab, Assembly Line and Engine Room).
 
 import * as THREE from './vendor/three.module.js';
-import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import { W, H, UA, LA, CORRIDORS, ROOMS, PROPS, doorOf } from './sim.js';
 import { assetMaps } from './textures.js';
 import { LOOK, LANTERNS } from './roomlook.js';
@@ -18,17 +17,57 @@ const DOOR_HALF = 36;
 
 const cache = new Map();
 const once = (key, make) => { let g = cache.get(key); if (!g) { g = make(); cache.set(key, g); } return g; };
-const rbox = (w, h, d, r) => once(`b${[w, h, d, r].map((v) => v.toFixed(3))}`, () => new RoundedBoxGeometry(w, h, d, Math.max(w, h, d) > 0.45 ? 2 : 1, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)));
+// A box with bevelled edges in 44 triangles. Every corner keeps the normal of its flat side, so the light rolls round the
+// bevel as if it were round (three's RoundedBoxGeometry needs 108 to 300 for the same look at this size).
+export function bevelBox(w, h, d, r) {
+  const H3 = [w / 2, h / 2, d / 2], pos = [], nor = [], n = [0, 0, 0];
+  const at = (a, s) => { const q = H3.map((v, i) => s[i] * (i === a ? v : v - r)), m = [0, 0, 0]; m[a] = s[a]; return [q, m]; };
+  const tri = (A, B, C) => {
+    const [a, b, c] = [A[0], B[0], C[0]], u = b.map((v, i) => v - a[i]), v = c.map((k, i) => k - a[i]);
+    n[0] = u[1] * v[2] - u[2] * v[1]; n[1] = u[2] * v[0] - u[0] * v[2]; n[2] = u[0] * v[1] - u[1] * v[0];
+    const out = n[0] * (a[0] + b[0] + c[0]) + n[1] * (a[1] + b[1] + c[1]) + n[2] * (a[2] + b[2] + c[2]) > 0;
+    for (const q of out ? [A, B, C] : [A, C, B]) { pos.push(...q[0]); nor.push(...q[1]); }
+  };
+  const quad = (A, B, C, D) => { tri(A, B, C); tri(A, C, D); }, sg = (a, va, b, vb, c, vc) => { const s = []; s[a] = va; s[b] = vb; s[c] = vc; return s; };
+  for (let a = 0; a < 3; a++) {
+    const b = (a + 1) % 3, c = (a + 2) % 3;
+    for (const s of [-1, 1]) quad(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at(a, sg(a, s, b, x, c, y))));
+    for (const x of [-1, 1]) for (const y of [-1, 1]) { const e = (v) => sg(a, v, b, x, c, y); quad(at(b, e(-1)), at(b, e(1)), at(c, e(1)), at(c, e(-1))); } // the edges along a
+  }
+  for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) tri(at(0, [x, y, z]), at(1, [x, y, z]), at(2, [x, y, z]));
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return g;
+}
+const rbox = (w, h, d, r) => once(`b${[w, h, d, r].map((v) => v.toFixed(3))}`, () => bevelBox(w, h, d, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)));
+// round things get the segments their size on screen deserves (r in metres); a caller's seg is only an upper bound
+const segs = (want, r, lo, k) => Math.min(want, Math.round(lo + r * k));
 const BOX = new THREE.BoxGeometry(1, 1, 1), FLAT = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), FACE = new THREE.PlaneGeometry(1, 1);
 const cylG = (top, seg, open) => once(`c${top},${seg},${open}`, () => new THREE.CylinderGeometry(top, 1, 1, seg, 1, open));
-const ballG = (seg) => once('s' + seg, () => new THREE.SphereGeometry(1, seg, Math.max(6, Math.round(seg * 0.7))));
-const torusG = (t, seg) => once(`t${t.toFixed(3)},${seg}`, () => new THREE.TorusGeometry(1, t, 6, seg));
+const ballG = (seg) => once('s' + seg, () => new THREE.SphereGeometry(1, seg, Math.max(4, Math.round(seg * 0.66))));
+const torusG = (t, seg) => once(`t${t.toFixed(3)},${seg}`, () => new THREE.TorusGeometry(1, t, 5, seg));
 const discG = (seg) => once('d' + seg, () => new THREE.CircleGeometry(1, seg));
 const rand = (seed) => () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const mix = (a, b, k) => '#' + new THREE.Color(a).lerpColors(new THREE.Color(a), new THREE.Color(b), k).getHexString();
 
 const mtx = new THREE.Matrix4(), quat = new THREE.Quaternion(), eul = new THREE.Euler(), pv = new THREE.Vector3(), sv = new THREE.Vector3();
 const M = (x, y, z, sx = 1, sy = 1, sz = 1, rx = 0, ry = 0, rz = 0) => mtx.clone().compose(pv.set(x, y, z), quat.setFromEuler(eul.set(rx, ry, rz)), sv.set(sx, sy, sz));
+
+// Moves a part into place and drops the triangles that look straight down: the camera's flattest tilt is 13 degrees above
+// the floor (cam.phi 1.35), so nobody ever sees them. The props cast from both sides of their skin to make up for it.
+export function upper(g, m) {
+  if (m) g.applyMatrix4(m);
+  const P = g.attributes.position.array, A = Object.values(g.attributes); let o = 0;
+  for (let i = 0; i < P.length; i += 9) {
+    const ax = P[i + 3] - P[i], ay = P[i + 4] - P[i + 1], az = P[i + 5] - P[i + 2], bx = P[i + 6] - P[i], by = P[i + 7] - P[i + 1], bz = P[i + 8] - P[i + 2];
+    const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx, l = Math.hypot(nx, ny, nz);
+    if (l < 1e-12 || ny < -0.975 * l) continue;
+    if (o !== i) for (const a of A) { const k = a.itemSize; a.array.copyWithin((o / 3) * k, (i / 3) * k, (i / 3 + 3) * k); }
+    o += 9;
+  }
+  if (o < P.length) for (const [name, a] of Object.entries(g.attributes)) g.setAttribute(name, new THREE.BufferAttribute(a.array.slice(0, (o / 3) * a.itemSize), a.itemSize));
+  return g;
+}
 
 // A pen that draws into one merged mesh. World metres; y is the bottom of cylinders and lathes, the centre of boxes and
 // balls. A colour is '#rrggbb' or [night, day]; k multiplies it (over 1 = a light that blooms).
@@ -37,18 +76,17 @@ class Pen {
   in(x, y, z, ry = 0) { this.base = M(x, y, z, 1, 1, 1, 0, ry, 0); return this; }
   out() { this.base = null; return this; }
   add(geo, m, c, k = 1, a = 1) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    g.applyMatrix4(this.base ? this.base.clone().multiply(m) : m);
+    const g = upper(geo.index ? geo.toNonIndexed() : geo.clone(), this.base ? this.base.clone().multiply(m) : m);
     const [n, d] = Array.isArray(c) ? c : [c, c];
     this.parts.push({ g, n: new THREE.Color(n).multiplyScalar(k), d: new THREE.Color(d).multiplyScalar(k), a });
     return this;
   }
   box(x, y, z, w, h, d, c, o = {}) { const g = o.r === 0 || Math.min(w, h, d) < 0.03 ? null : rbox(w, h, d, o.r ?? 0.012); return this.add(g || BOX, M(x, y, z, g ? 1 : w, g ? 1 : h, g ? 1 : d, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
-  cyl(x, y, z, r, h, c, o = {}) { return this.add(cylG(o.top ?? 1, o.seg || 18, !!o.open), M(x, y + (o.mid ? 0 : h / 2), z, r, h, o.rz2 ?? r, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
-  ball(x, y, z, r, c, o = {}) { const [a, b, d] = Array.isArray(r) ? r : [r, r, r]; return this.add(ballG(o.seg || 14), M(x, y, z, a, b, d, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
-  torus(x, y, z, R, t, c, o = {}) { return this.add(torusG(t / R, o.seg || 28), M(x, y, z, R, R, R, o.rx ?? Math.PI / 2, o.ry || 0, o.rz || 0), c, o.k, o.a); }
-  lathe(x, y, z, pts, c, o = {}) { return this.add(new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), o.seg || 24), M(x, y, z, 1, 1, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
-  tube(pts, r, c, o = {}) { return this.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), o.seg || 16, r, o.rad || 6, false), M(0, 0, 0), c, o.k, o.a); }
+  cyl(x, y, z, r, h, c, o = {}) { return this.add(cylG(o.top ?? 1, segs(o.seg || 18, Math.max(r, r * (o.top ?? 1)), 7, 60), !!o.open), M(x, y + (o.mid ? 0 : h / 2), z, r, h, o.rz2 ?? r, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
+  ball(x, y, z, r, c, o = {}) { const [a, b, d] = Array.isArray(r) ? r : [r, r, r]; return this.add(ballG(segs(o.seg || 14, Math.max(a, b, d), 5, 65)), M(x, y, z, a, b, d, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
+  torus(x, y, z, R, t, c, o = {}) { return this.add(torusG(t / R, segs(o.seg || 28, R, 10, 60)), M(x, y, z, R, R, R, o.rx ?? Math.PI / 2, o.ry || 0, o.rz || 0), c, o.k, o.a); }
+  lathe(x, y, z, pts, c, o = {}) { return this.add(new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), segs(o.seg || 24, Math.max(...pts.map((q) => q[0])), 8, 60)), M(x, y, z, 1, 1, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
+  tube(pts, r, c, o = {}) { return this.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), Math.round((o.seg || 16) * 0.8), r, Math.min(o.rad || 6, r < 0.016 ? 4 : 6), false), M(0, 0, 0), c, o.k, o.a); }
   flat(x, y, z, w, d, c, o = {}) { return this.add(FLAT, M(x, y, z, w, 1, d, 0, o.ry || 0, 0), c, o.k, o.a); }
   disc(x, y, z, r, c, o = {}) { return this.add(discG(o.seg || 32), M(x, y, z, r, r, 1, o.rx ?? -Math.PI / 2, o.ry || 0, 0), c, o.k, o.a); }
   face(x, y, z, w, h, c, o = {}) { return this.add(FACE, M(x, y, z, w, h, 1, o.rx || 0, o.ry || 0, o.rz || 0), c, o.k, o.a); }
@@ -99,11 +137,14 @@ function hallFloor(t) {
   const y = HALL, P = 30, q = Math.SQRT1_2, r = rand(5);
   const rooms = Object.values(ROOMS), hidden = (x, z, m) => rooms.some((o) => x > o.x + m && x < o.x + o.w - m && z > o.y + m && z < o.y + o.h - m);
   // diamond tiles with a small dark key tile where four corners meet
+  // nothing is laid where a runner covers it whole (runners(): the same rectangles, in floor px)
+  const runs = [[50, UA - 30, 1750, UA + 30], [50, LA - 33, 1750, LA + 33], ...CORRIDORS.map((c) => [c - 21, UA + 35, c + 21, LA - 38])];
+  const under = (x, z, m) => runs.some(([a, b, c, d]) => x - m > a + 5 && x + m < c - 5 && z - m > b && z + m < d);
   for (let j = 0, z = -20; z <= H + 20; j++, z += P / 2) for (let x = -20 + (j % 2) * (P / 2); x <= W + 20; x += P) {
     if (x < -14 || x > W + 14 || z < -14 || z > H + 14 || hidden(x, z, 14)) continue;
     const v = 0.93 + r() * 0.14, c = j % 2 ? HALL_C.a : HALL_C.b;
-    t.flat(X(x), y, Z(z), P * q * S - 0.009, P * q * S - 0.009, c, { ry: Math.PI / 4, k: v });
-    if (j % 2 === 0 && !hidden(x + P / 2, z, 4)) t.flat(X(x + P / 2), y + 0.0006, Z(z), 0.042, 0.042, HALL_C.dot, { ry: Math.PI / 4 });
+    if (!under(x, z, P / 2)) t.flat(X(x), y, Z(z), P * q * S - 0.009, P * q * S - 0.009, c, { ry: Math.PI / 4, k: v });
+    if (j % 2 === 0 && !hidden(x + P / 2, z, 4) && !under(x + P / 2, z, 3)) t.flat(X(x + P / 2), y + 0.0006, Z(z), 0.042, 0.042, HALL_C.dot, { ry: Math.PI / 4 });
   }
   // a dark band and a pale inlaid line follow every wall, open at the doors
   const line = (x0, z0, x1, z1, w, c, dy) => t.flat(X((x0 + x1) / 2), y + dy, Z((z0 + z1) / 2), Math.max(Math.abs(x1 - x0), w) * S, Math.max(Math.abs(z1 - z0), w) * S, c);
@@ -166,7 +207,7 @@ function roomFloors(t) {
     const o = ROOMS[key], x0 = o.x + inset, z0 = o.y + inset, nx = Math.round((o.w - 2 * inset) / size), nz = Math.round((o.h - 2 * inset) / size), tw = (o.w - 2 * inset) / nx, td = (o.h - 2 * inset) / nz, r = rand(o.x + 7);
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) t.flat(X(x0 + (i + 0.5) * tw), Y, Z(z0 + (j + 0.5) * td), tw * S - 0.008, td * S - 0.008, (i + j) % 2 ? a : b, { k: 0.92 + r() * 0.16 });
   };
-  const ring = (x, z, R, w, c, dy = 0) => t.add(once(`ring${R},${w}`, () => new THREE.RingGeometry(R - w, R, 56).rotateX(-Math.PI / 2)), M(X(x), Y + dy, Z(z)), c);
+  const ring = (x, z, R, w, c, dy = 0) => t.add(once(`ring${R},${w}`, () => new THREE.RingGeometry(R - w, R, 44).rotateX(-Math.PI / 2)), M(X(x), Y + dy, Z(z)), c);
   const border = (key, off, w, c, dy = 0.0004) => { const o = ROOMS[key], a = o.x + off, b = o.x + o.w - off, p = o.y + off, u = o.y + o.h - off; for (const z of [p, u]) t.flat(X((a + b) / 2), Y + dy, Z(z), (b - a + w) * S, w * S, c); for (const x of [a, b]) t.flat(X(x), Y + dy, Z((p + u) / 2), w * S, (u - p) * S, c); };
   checker('engine', 36, ['#a9c0b0', '#dcebdf'], ['#73998a', '#a9cbb9']);
   border('engine', 17, 16, ['#3e5348', '#3d6b57']); border('engine', 27, 2.4, ['#d6cdb0', '#f4eed4'], 0.0008);
@@ -463,7 +504,7 @@ export function buildSet(scene) {
   for (const [x, y] of LANTERNS) lantern(props, glow, beam, x, y);
 
   const tileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 });
-  const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66 });
+  const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, shadowSide: THREE.DoubleSide });
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.16, roughness: 0.12, depthWrite: false, side: THREE.DoubleSide });
@@ -476,9 +517,9 @@ export function buildSet(scene) {
   const live = [];
   const liveMesh = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.userData.live = true; m.userData.dyn = true; world.add(m); live.push(m); return m; };
   const f = fp('archive', 'low bookcase');
-  const globe = liveMesh(new THREE.SphereGeometry(0.205, 36, 24), new THREE.MeshStandardMaterial({ map: globeTex(), emissiveMap: globeTex(), emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.5 }), f.x + 0.12, 1.16, f.z);
+  const globe = liveMesh(new THREE.SphereGeometry(0.205, 28, 18), new THREE.MeshStandardMaterial({ map: globeTex(), emissiveMap: globeTex(), emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.5 }), f.x + 0.12, 1.16, f.z);
   globe.castShadow = true; globe.rotation.z = -0.41;
-  const ring = liveMesh(new THREE.TorusGeometry(0.31, 0.009, 8, 48).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(GLOW.teal).multiplyScalar(1.9) }), X(270), 0.6, Z(888));
+  const ring = liveMesh(new THREE.TorusGeometry(0.31, 0.009, 5, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(GLOW.teal).multiplyScalar(1.9) }), X(270), 0.6, Z(888));
 
   const set = {
     meshes: [...all, ...live],

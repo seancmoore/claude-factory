@@ -25,7 +25,7 @@ import * as THREE from './vendor/three.module.js';
 import { ROOMS, STATIONS, W, H, DESK_AISLE_Y, DESKS, PROPS, FRONT_DESK, doorOf, mix } from './sim.js';
 import { LOOK } from './roomlook.js';
 import { assetMaps } from './textures.js';
-import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
+import { bevelBox, upper } from './setdress.js';
 
 const S = 0.01; // floor pixels -> meters (scene3d.js)
 const X = (x) => (x - W / 2) * S;
@@ -508,6 +508,7 @@ class Batch {
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (uvFn) { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const [u, v] = uvFn(uv.getX(i), uv.getY(i), p.getX(i), p.getY(i), p.getZ(i)); uv.setXY(i, u, v); } }
     g.applyMatrix4(m);
+    if (this.fromAbove) upper(g); // set dressing: what looks straight down is never seen
     this.parts.push({ g, color: color ? new THREE.Color(color) : null, alpha, ao, flag: this.flag || 0 });
   }
   // flags: also write each part's `flag` (the batch's flag when it was added) as a float attribute aFlag, which a
@@ -639,7 +640,7 @@ const DRESSING = [
 const FL = FLOOR_TOP - 0.001; // where floor-standing clutter stands
 const gcache = new Map();
 const cached = (key, make) => { let g = gcache.get(key); if (!g) { g = make(); gcache.set(key, g); } return g; };
-const rbox = (w, h, d, r) => cached(`rb${w.toFixed(3)},${h.toFixed(3)},${d.toFixed(3)},${r.toFixed(3)}`, () => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)));
+const rbox = (w, h, d, r) => cached(`rb${w.toFixed(3)},${h.toFixed(3)},${d.toFixed(3)},${r.toFixed(3)}`, () => bevelBox(w, h, d, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)));
 const cylG = (top = 1, seg = 12, open = false) => cached(`cy${top},${seg},${open}`, () => new THREE.CylinderGeometry(top, 1, 1, seg, 1, open));
 const ballG = (seg = 8) => cached('ball' + seg, () => new THREE.SphereGeometry(1, seg, Math.max(4, seg - 2)));
 const torusG = (t, seg = 16) => cached(`to${t},${seg}`, () => new THREE.TorusGeometry(1, t, 5, seg));
@@ -985,7 +986,7 @@ export function buildDecor(scene) {
   const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.wainscot, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   // visual round 8 materials: clutter (vertex colour x baked AO, casts), pendant shades and their lit lips (not room
   // lit, so the room lamp never blows them out), cords that fade out upward, warm floor pools, window panes
-  const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.clutter, roughness: 0.74 });
+  const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.clutter, roughness: 0.74, shadowSide: THREE.DoubleSide });
   // Polish round 3 (WS4): shades, lit lips and cords are one draw. Shades (aFlag 0) are lit with a warm emissive;
   // lips and cords (aFlag 1) are unlit, their colour in the vertex colours (the lips over 1, for the glow, rewritten
   // on a theme change). The cords fade out upward through vertex alpha, so the lamp draws in the transparent pass,
@@ -1221,6 +1222,11 @@ export function buildDecor(scene) {
   persian(270, 226, 2.5, 1.02, '#9aaad0', '#6c7cab', '#f0dcbe', 0.14, ['#f0dcbe', '#c47e70']);
   persian(900, 196, 3.7, 1.86, '#b57a80', '#8a5862', '#efcfb2', 0.4);
   for (const x of [1392, 1668]) persian(x, 206, 1.16, 1.36, '#b9a4c4', '#8d78a8', '#efd9e4', 0.1);
+  // the radio mats carry a woven signal: three waves, tone on tone, tallest in the middle
+  for (const x of [1392, 1668]) for (const [dz, amp, c] of [[-0.36, 0.05, '#d3bfd8'], [0, 0.13, '#efd9e4'], [0.36, 0.05, '#d3bfd8']]) {
+    const N = 32, at = (i) => { const u = i / N; return [X(x) + (u - 0.5) * 0.88, Z(206) + dz + Math.sin(u * Math.PI * 6) * amp * Math.sin(u * Math.PI)]; };
+    for (let i = 0; i < N; i++) { const [ax, az] = at(i), [bx, bz] = at(i + 1), l = Math.hypot(bx - ax, bz - az); mats.add(GEO.flat, M((ax + bx) / 2, MY + MT / 2 + 0.0037, (az + bz) / 2, l + 0.012, 1, 0.022, 0, -Math.atan2(bz - az, bx - ax), 0), c, 1, fabUV); }
+  }
   ovalRug(1530, 155, 0.62, 0.62, [[1, '#cdb9e4'], [0.95, '#8d78a8'], [0.8, '#b9a4c4']]);
   // --- painted working floor over the laid tiles (setdress.js roomFloors()): warning bands, drains, work mats
   const hazard = (x0, x1, y, depth, a = 0.95) => { // a band of 45 degree stripes, x0..x1 along x at row y (px)
@@ -1241,6 +1247,7 @@ export function buildDecor(scene) {
 
   // --- visual round 8: clutter, wall-hung things, windows, pendants
   const clutter = new Batch(), shades = new Batch(), cords = new Batch(), pools = new Batch(), rims = cords;
+  clutter.fromAbove = true;
   cords.flag = 1; // lips and cords: the unlit look of the lamp material
   const kC = new Kit(clutter), kF = new Kit(frames, false), kP = new Kit(prints, false);
   buildClutter(kC, prints);
