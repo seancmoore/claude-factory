@@ -502,9 +502,10 @@ export class Post {
   }
   syncTone() {
     const r = this.renderer;
-    if (this.toneMapping !== r.toneMapping) {
-      this.toneMapping = r.toneMapping;
-      const name = { [THREE.AgXToneMapping]: 'AGX', [THREE.NeutralToneMapping]: 'NEUTRAL', [THREE.ACESFilmicToneMapping]: 'ACES_FILMIC' }[r.toneMapping];
+    const tone = r.sceneTone ?? r.toneMapping; // (scene3d.js setTone: the sign of the exposure is the scene shaders' switch)
+    if (this.toneMapping !== tone) {
+      this.toneMapping = tone;
+      const name = { [THREE.AgXToneMapping]: 'AGX', [THREE.NeutralToneMapping]: 'NEUTRAL', [THREE.ACESFilmicToneMapping]: 'ACES_FILMIC' }[tone];
       this.grade.defines = name ? { [name + '_TONE_MAPPING']: '' } : {};
       this.grade.needsUpdate = true;
     }
@@ -512,7 +513,7 @@ export class Post {
   render() {
     const r = this.renderer, u = this.grade.uniforms;
     this.syncTone();
-    u.toneMappingExposure.value = r.toneMappingExposure;
+    u.toneMappingExposure.value = Math.abs(r.toneMappingExposure);
     r.setRenderTarget(this.sceneRT);
     r.clear();
     // the kept picture (still.js): all there is behind the live things once it is up, laid over the normal frame while

@@ -112,3 +112,10 @@ test('a name on the billboard: any 24 characters stay inside the neon line', asy
   assert.ok(2 * 84 * 1.04 < 240 - 2 * 24, 'two lines fit between the neon lines');
   assert.ok(w - margin > 850);
 });
+
+test('a neighbour\'s billboard steps out of the way of an open floor to the north of it, and only then', () => {
+  const scene = fs.readFileSync(path.join(__dirname, '..', 'public', 'scene3d.js'), 'utf8');
+  assert.match(scene, /setBoardDown\(key === 'floor' && i !== this\.shown && l\.z > LOTS\[this\.shown\]\.z\)/);
+  const shell = fs.readFileSync(path.join(__dirname, '..', 'public', 'shell.js'), 'utf8');
+  assert.match(shell, /vLidZ < uLow\.x && vLidY > uLow\.y/);
+});

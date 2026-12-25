@@ -1629,3 +1629,14 @@ then on a frame is that picture (one quad that also writes depth) plus what move
   not link or a draw that throws: `dropStill()` warns once and the normal path goes on.
 - Auto never steps up because of a finished picture and ignores frames that take samples.
 - A window without the focus draws every second frame of a 60 Hz screen (24 ms gate in the loop).
+
+### Landing the next look (2026-12-25)
+
+- Tone curves: the scene renderer always uses `CustomToneMapping`; `setTone()` in scene3d.js writes the exposure, and its
+  SIGN picks the curve (negative: AgX, night). Never set `renderer.toneMapping` per theme again: on Low the curve is part of
+  every material, and the switch rebuilt 57 programs (17 s frozen on an integrated card; 0.8 s now). post.js reads `sceneTone`.
+- `Shell.setBoardDown()`: the billboard of a neighbour south of the open floor fades out (it filled the lower left corner).
+- `#liveTabs` only shows shifts that wait for a building; seated ones have their tab in `#bldgBar` (class `seated`, still in
+  the DOM, attention.js and palette.js click them there).
+- The composer fires `sent` when an order went out; layout.js folds the box and lets go of the keys.
+- README pictures are stills now (demo, buildings and replay were GIFs of the old shell).

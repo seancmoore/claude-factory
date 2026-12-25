@@ -188,7 +188,7 @@ function buildCommands() {
       const j = jobs.find((x) => x.id === id) || { id, title: id };
       add('Go to', `Watch: ${titleOf(j)}`, () => {
         const tab = document.querySelector(`#liveTabs [data-id="${CSS.escape(id)}"]`);
-        if (usable(tab)) tab.click(); else viaShiftLog('watch', id);
+        if (tab) tab.click(); else viaShiftLog('watch', id); // (a seated shift's tab is there but not shown)
       }, { keywords: 'live shift' });
     }
     const past = jobs.filter((j) => j && j.id && !live.has(j.id)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, SHIFTS_MAX);

@@ -1860,7 +1860,8 @@ function renderLiveTabs() {
     const on = id === S.viewing && S.mode === 'live';
     const tr = tracks.get(id), b = tr ? tr.b : -1; // no track yet: the page just loaded and has not seated it
     const wait = waitOf(tr), done = !!wait && wait.kind !== 'busy';
-    return `<button class="lt ${on ? 'on' : ''}${done ? ' fin' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · ' + esc(factoryName(b)) : tr ? ' · waiting for a building' : ''}${wait ? `. ${esc(wait.title)}. ${esc(wait.closes)}.` : ''}"><i class="${done ? 'waiting' : 'running'}">${done && wait.kind === 'finished' ? CHECK_SVG : ''}</i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${done ? esc(wait.word) : b >= 0 ? esc(clip(factoryName(b), 14)) : tr ? 'no building yet' : ''}</em></button>`;
+    // a shift with a building has its tab up there already: only one still waiting for a building shows here
+    return `<button class="lt ${b >= 0 ? 'seated ' : ''}${on ? 'on' : ''}${done ? ' fin' : ''}" data-id="${esc(id)}" title="${esc(j.title)}${b >= 0 ? ' · ' + esc(factoryName(b)) : tr ? ' · waiting for a building' : ''}${wait ? `. ${esc(wait.title)}. ${esc(wait.closes)}.` : ''}"><i class="${done ? 'waiting' : 'running'}">${done && wait.kind === 'finished' ? CHECK_SVG : ''}</i><span>${esc(clip(j.title || 'shift', 28))}</span><em>${done ? esc(wait.word) : b >= 0 ? esc(clip(factoryName(b), 14)) : tr ? 'no building yet' : ''}</em></button>`;
   }).join(''));
 }
 $('liveTabs').addEventListener('click', (e) => {

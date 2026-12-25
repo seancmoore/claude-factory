@@ -220,7 +220,7 @@ const U = { uGlowI: { value: 1 } };
 // shell's own frame) and dissolve in a soft dithered wipe from front to back (uWipe, a z in the shell's frame); everything else (walls, windows on them)
 // dissolves from the top down below a cut height uCut with a soft dithered band. No material ever turns transparent,
 // so a half-open building never shows a flat 50 % ghost, and nothing needs sorting.
-function lidUniforms() { return { uLidM: { value: new THREE.Matrix4() }, uCut: { value: 99 }, uWipe: { value: 99 } }; }
+function lidUniforms() { return { uLidM: { value: new THREE.Matrix4() }, uCut: { value: 99 }, uWipe: { value: 99 }, uLow: { value: new THREE.Vector3(-99, 99, 0) } }; }
 function lidPatch(sh, L, normals) {
   Object.assign(sh.uniforms, L);
   sh.vertexShader = sh.vertexShader
@@ -233,12 +233,14 @@ attribute float aLid; uniform mat4 uLidM; varying float vLid; varying float vLid
   if ( aLid > 0.5 ) objectNormal = mat3( uLidM ) * objectNormal;`);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', `#include <common>
-uniform float uCut; uniform float uWipe; varying float vLid; varying float vLidY; varying float vLidZ;`)
+uniform float uCut; uniform float uWipe; uniform vec3 uLow; varying float vLid; varying float vLidY; varying float vLidZ;`)
     .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
   {
     float ign = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
     // the lid wipes away from its front (south) edge to the back; the walls from the top down; soft dithered edges
     float vis = vLid > 0.5 ? clamp( ( uWipe - vLidZ ) / 0.9 + 0.5, 0.0, 1.0 ) : clamp( ( uCut - vLidY ) / 0.45 + 0.5, 0.0, 1.0 );
+    // the billboard of a neighbour that stands in front of the open floor (setBoardDown)
+    if ( vLid > 0.5 && vLidZ < uLow.x && vLidY > uLow.y ) vis = min( vis, 1.0 - uLow.z );
     if ( ign >= vis ) discard;
   }`);
 }
@@ -1251,6 +1253,7 @@ export class Shell {
     this.dingT = -99; this.dustT = -99; this.settleT = -99; this.closing = false;
     this.truckPrev = 0; this.revT = -99; this.moveT = -99;
     this.tmp = new THREE.Color(); this.tmp2 = new THREE.Color(); this.top = new THREE.Color(); this.bot = new THREE.Color(); this.fc = new THREE.Color();
+    this.boardDown = false; this.lowK = 0; this.lowOpen = -1;
     this.v = new THREE.Vector3(); this.eul = new THREE.Euler(); this.lidM = this.LU.uLidM.value;
     this.setActivity(0, false);
     this.update(0, 0, 0, true);
@@ -1456,6 +1459,10 @@ float gPool( vec2 p ) { vec2 q = ( fract( p / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2
   // A point in this shell's frame that rides on the lid -> world, into this.v (no allocation)
   roofPt(x, y, z) { return this.v.set(x, y, z).applyMatrix4(this.lidM).add(this.group.position); }
 
+  // The billboard faces the town camera, so from a floor to the north of it it is a wall of light across the view:
+  // it fades out while that floor is open and is back before the town is (scene3d.js says which).
+  setBoardDown(on) { this.boardDown = !!on; }
+
   // open: 0 = closed building, 1 = lid gone (the open floor is shown in its place). truckX: meters driven east.
   update(t, open, truckX, showTruck) {
     const dt = this.lastT < 0 ? 0 : Math.max(0, Math.min(0.1, t - this.lastT));
@@ -1492,6 +1499,14 @@ float gPool( vec2 p ) { vec2 q = ( fract( p / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2
       this.beaconMat.opacity = this.lidVis(g.mast[2]);
       this.poolMat.opacity = this.poolBase * k;
       this.shadeMat.opacity = this.shadeBase * k * k;
+    }
+    const lowTo = this.boardDown ? 1 : 0;
+    if (this.lowK !== lowTo || this.lowOpen !== open) {
+      this.lowK = lowTo > this.lowK ? Math.min(1, this.lowK + dt / 0.4) : Math.max(0, this.lowK - dt / 0.4);
+      this.lowOpen = open;
+      this.LU.uLow.value.set(g.boardZ + 0.62, g.rt + 0.12, this.lowK);
+      this.signMat.opacity = this.lidVis(g.boardZ) * (1 - this.lowK);
+      this.sign.visible = this.signMat.opacity > 0.01;
     }
     // ----- the truck: exhaust while it moves, amber hazards blinking while it reverses -----
     this.truck.visible = showTruck;

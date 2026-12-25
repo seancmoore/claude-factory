@@ -12,13 +12,13 @@
 
 You give an order to the foreman (the main Claude Code agent). It splits the job up and hires a crew of axolotl workers (subagents). Every tool call is a trip across the floor. Reading files sends a worker to the Archive, shell commands go to the Engine Room, and web searches go to the Radio Room. When a worker finishes, it carries its report back to the foreman's inbox, and the final answer ships out on the truck.
 
-![The whole app in the middle of a rush hour shift: the Foreman's plan and hires in the terminal on the left, the 3D floor in the middle, the crew cards with their tool calls on the right](docs/floor.jpg)
+![The conversation open during a rush hour shift: the Foreman's plan and hires on the left, twelve workers on the 3D floor, their faces along the right edge](docs/floor.jpg)
 
 There are three factory buildings on one city block, so up to three shifts can each have a floor of their own at the same time.
 
 It runs on your machine on top of the real `claude` CLI, so you see what your agents are actually doing, live.
 
-![A demo shift from the first click: the order goes in, the Foreman explains his plan, hires his saved shopping crew and they walk to their stations](docs/demo.gif)
+![The first seconds of a demo shift: the Foreman says how he splits the work and the first workers clock in at the Lobby](docs/demo.jpg)
 
 **Contents:** [Quick start](#quick-start) · [Update](#update-to-a-new-version) · [Tutorial](#tutorial) · [Keyboard shortcuts](#keyboard-shortcuts) · [Features](#features) · [Access levels](#access-levels) · [Saved workers](#saved-workers-explained) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
 
@@ -79,11 +79,11 @@ Every picture below comes from demo shifts, so you can follow along without spen
 
 Run `npm start`. The page opens over the town, with a sign over each of your three factories and one box at the bottom for your order. Everything else is folded away until you need it: the conversation opens on the left, the crew on the right, and **Menu** at the top right holds the rest (Hiring hall, Shift log, Reports, Insights, Settings, sound, day or night). Click a sign to choose the factory, click one of the sample orders to put it in the box, or press Watch a demo shift.
 
-![The start screen](docs/start.jpg)
+![The start screen: the town at night with a neon sign over each factory and the order box at the bottom](docs/start.jpg)
 
 ### 2. Watch a demo shift
 
-Click **Watch a demo shift**. The foreman reads the order, says how it will split the work, and hires a crew. Each worker clocks in at the lobby, picks up a ticket and walks to the room that matches its tool call. The recording near the top of this page shows the first few seconds.
+Click **Watch a demo shift**. The foreman reads the order, says how it will split the work, and hires a crew. Each worker clocks in at the lobby, picks up a ticket and walks to the room that matches its tool call. The picture near the top of this page shows the first few seconds.
 
 For a busier floor, type `rush hour` in the order box and press **Demo** (twelve workers), or type `find me a winter jacket` and press **Demo** (the saved shopping crew).
 
@@ -126,7 +126,7 @@ The speech bubble over a worker is the tool call it is making right now, and the
 
 Click a worker on the floor, or a face at the right edge of the window. **W** opens the whole crew list. The camera follows the worker, and a card on the right shows its job ticket, every tool call it has made, its tokens and its estimated cost.
 
-![Following one worker: the camera on the floor and its panel with the job ticket, tool calls, tokens and cost](docs/worker.jpg)
+![Following one worker into the Archive: the camera on the floor and a card with the job ticket, tool calls, tokens and cost](docs/worker.jpg)
 
 Click the foreman to see what the main agent has been doing: turns, tokens, who it hired, recent activity and its latest answer.
 
@@ -137,7 +137,7 @@ Click the foreman to see what the main agent has been doing: turns, tokens, who 
 Press **New shift** while one is running to start another next to it. Each live shift gets its own building. The tabs at the top left show each building's name, status and worker count. Click a tab, a building or the sign over it to go there, and press **B** (or **Town**) to see the whole town.
 
 <p>
-  <img src="docs/buildings.gif" width="44%" alt="Two shifts running: pulling back from building 1 to the block view, then flying into building 2">
+  <img src="docs/buildings.jpg" width="44%" alt="Inside Factory 2 while the other two factories have shifts of their own">
   <img src="docs/block.jpg" width="54%" alt="The block view at dusk with three factories, each labelled with its shift and worker count">
 </p>
 
@@ -158,7 +158,7 @@ The **Blueprint** button at the bottom right swaps the 3D floor for a flat plan 
 
 Open the **Shift log** (or press **H**). Every shift is saved there. You can search by order text, filter by status, press **Run again** to load an old order back into the order box, or press **Replay** to watch the shift again at 1× to 8× and drag the bar to any moment.
 
-![Opening the Shift log, replaying a finished shift and speeding it up to 4x](docs/replay.gif)
+![The Shift log with four demo shifts, each ready to watch or replay](docs/replay.jpg)
 
 ### 9. Save workers and build factories
 

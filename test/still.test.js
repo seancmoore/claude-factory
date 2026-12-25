@@ -2,6 +2,7 @@
 // The kept picture (public/still.js): who counts as moving, and how the samples spread.
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const load = (f) => import(pathToFileURL(path.join(__dirname, '..', 'public', f)).href);
@@ -209,4 +210,11 @@ test('the skyline stays put while the kept picture moves the camera a hair', asy
   assert.deepStrictEqual(s.mesh.matrixWorld.toArray(), was);
   cam.matrixWorldAutoUpdate = true; s.face(cam);
   assert.notDeepStrictEqual(s.mesh.matrixWorld.toArray(), was);
+});
+
+test('day and night share one set of shaders: the tone curve is picked by a number, never compiled in', () => {
+  const s = fs.readFileSync(path.join(__dirname, '..', 'public', 'scene3d.js'), 'utf8');
+  assert.equal([...s.matchAll(/renderer\.toneMapping = /g)].length, 1);
+  assert.match(s, /renderer\.toneMapping = THREE\.CustomToneMapping/);
+  assert.equal([...s.matchAll(/toneMappingExposure = /g)].length, 1, 'only setTone writes it, with its sign');
 });

@@ -57,6 +57,14 @@ const CLEAR = FOOT.front + 1; // floor pixels kept between where a worker stands
 // and south of it; 1 and 2 are stacked on the east side. Every truck leaves east from its dock: building 0's runs
 // down the cross street between 1 and 2, theirs run on to the ring road. TRUCK_REACH is how far past the lot edge
 // a truck's nose ever gets (sim: truck.x peaks at 2.4^2 * 160 px), and the ring road lies east of that.
+// Night and day grade through different curves. On Low there is no grading pass, so the curve is part of every material's
+// shader, and changing renderer.toneMapping at the theme switch rebuilt all of them (57 programs, 17 s frozen on an
+// integrated card). One custom curve holds both; the sign of the exposure picks (negative: AgX, the night).
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(/vec3 CustomToneMapping\([^}]*\}/, '') + `
+vec3 CustomToneMapping( vec3 color ) { return toneMappingExposure < 0.0 ? AgXToneMapping( - color ) : NeutralToneMapping( color ); }
+`;
+function setTone(r, tone, exposure) { r.sceneTone = tone; r.toneMappingExposure = tone === THREE.AgXToneMapping ? -exposure : exposure; }
+
 export const LOTS = [{ x: -11.5, z: 0 }, { x: 11.5, z: -7.8 }, { x: 11.5, z: 7.8 }];
 const LOT_HALF = { x: (W / 2 + 35) * S, z: (H / 2 + 35) * S }; // the floor plus its base slab
 const TRUCK_REACH = (8 + 2.4 * 2.4 * 160) * S + 1.9 - 0.35;
@@ -554,7 +562,7 @@ export class Scene3D {
     // polish round 5: reading every new program's log blocks the page until the driver has linked it (1.5 s of the
     // first shift's opening on ANGLE); ?debug turns the shader checks back on
     this.renderer.debug.checkShaderErrors = /[?&]debug\b/.test(location.search);
-    this.renderer.toneMapping = THREE.AgXToneMapping; // per theme, see applyTheme()
+    this.renderer.toneMapping = THREE.CustomToneMapping; // both themes' curves in one shader, see setTone()
     if (this.auto) this.quality = integratedGPU(this.renderer) ? 'balanced' : 'high';
     this.renderer.shadowMap.enabled = !!TIERS[this.quality].shadow;
     // textures.js (WS3): Balanced drops normal maps, Low roughness maps too. It applies to maps made after the call, so
@@ -2300,9 +2308,8 @@ export class Scene3D {
     this.scene.fog.near = T.fogNear; this.scene.fog.far = T.fogFar;
     this.hemi.color.set(T.hemiSky); this.hemi.groundColor.set(T.hemiGround); this.hemi.intensity = T.hemi;
     this.sun.color.set(T.sun); this.sun.intensity = T.sunI;
-    this.renderer.toneMappingExposure = T.exposure;
+    setTone(this.renderer, T.tone, T.exposure);
     // AgX keeps dusk purples and lamp ambers apart at night; by day it greys the cream, so day uses Neutral
-    if (this.renderer.toneMapping !== T.tone) { this.renderer.toneMapping = T.tone; this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); }
     const set = (k, c, o = {}) => { const m = this.tm(k); m.color.set(c); if (o.rough != null) m.roughness = o.rough; if (o.metal != null) m.metalness = o.metal; if (o.emissive) { m.emissive.set(o.emissive); m.emissiveIntensity = o.ei ?? 1; } };
     set('ground', T.ground); set('base', T.base, { rough: 0.6, emissive: T.floorGlow }); set('aisle', T.aisle, { rough: 0.7, emissive: T.floorGlow });
     // the asphalt speckle is fine in the dark but reads as noise in daylight: day gets smooth paving
@@ -3250,6 +3257,7 @@ export class Scene3D {
     const box = this.tmpBox2 || (this.tmpBox2 = new THREE.Box3());
     LOTS.forEach((l, i) => {
       const sh = this.shells[i];
+      sh.setBoardDown(key === 'floor' && i !== this.shown && l.z > LOTS[this.shown].z);
       box.min.set(l.x - SHELL.w / 2 - 1, -0.1, l.z - SHELL.d / 2 - 1);
       // polish round 2: in the floor view only the walls and mast count (a neighbour whose truck run alone grazes a
       // corner of the frame cost 29k triangles for a few street pixels); the block view and flights keep the truck run
@@ -3314,7 +3322,7 @@ export class Scene3D {
     this.floorTilt = fwant > fcur ? Math.min(fwant, fcur + (rawDt / 0.8) * FLOOR_TILT) : Math.max(fwant, fcur - rawDt / 0.35);
     // the block view's own exposure (a share of the theme's); without post tiltAmt eases to 0, so it lets go by itself
     const TH = THEMES[this.themeName];
-    if (TH) this.renderer.toneMappingExposure = TH.exposure * (1 + (((TH.blockPost && TH.blockPost.exposure) || 1) - 1) * this.tiltAmt);
+    if (TH) setTone(this.renderer, TH.tone, TH.exposure * (1 + (((TH.blockPost && TH.blockPost.exposure) || 1) - 1) * this.tiltAmt));
     if (!this.post) return;
     const block = this.tiltAmt >= this.floorTilt;
     const amt = block ? this.tiltAmt : this.floorTilt;

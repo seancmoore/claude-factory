@@ -133,7 +133,7 @@ header.top { display: contents; }
 .live-tabs:empty { display: none; }
 .lt { display: flex; align-items: center; gap: .5rem; height: 2.2rem; padding: 0 .9rem; border-radius: var(--pill); background: var(--surface); box-shadow: var(--sh1), var(--rim); font-size: var(--fs-s); font-weight: 560; }
 .lt em { font-style: normal; color: var(--faint); font-weight: 500; }
-.lt-h { display: none; }
+.lt-h, .lt.seated { display: none; }
 .floor-note { position: fixed; z-index: 4; left: 50%; top: var(--under-top); transform: translateX(-50%); max-width: min(40rem, 90vw); padding: .7rem 1.2rem; border-radius: var(--r-l); font-size: var(--fs-s); color: var(--soft); text-wrap: balance; } .floor-note b { color: var(--text); }
 .legend { position: fixed; z-index: 7; right: var(--gap); bottom: calc(var(--gap) + 3.6rem); width: 19rem; max-height: calc(100vh - 11rem); overflow: auto; border-radius: var(--r-l); padding: 1rem 1.15rem; display: grid; gap: .6rem; box-shadow: var(--sh2), var(--rim); }
 .legend > div { display: flex; gap: .7rem; } .legend i { width: .6rem; height: .6rem; border-radius: 50%; flex: none; margin-top: .35rem; } .legend b { display: block; font-size: var(--fs-s); } .legend span { font-size: var(--fs-s); color: var(--soft); }
