@@ -1575,3 +1575,23 @@ call. Its own lines keep the `parent_tool_use_id` of the Agent call that first h
 - `/transcript?worker=` takes either id. `test/woken-helpers.test.js` has the real event shape.
 Crew cards: the step in plain words (a command's own `description`), the helper's last line under it (`.says`). Reports:
 "Latest update from the Foreman" while a shift works (`progressOf`, read from the page's own events).
+## Visual round 12: the factory floor as a film set (2026-12-24)
+Everything inside the outer wall. It replaces the loop over ten room lamps, the painted aisles with their lane arrows and the round 8 floor zones.
+- `public/roomlook.js` (pure data): the colour script and the lamp plan, one row per room (`LOOK`: cap, paper, dado, outer, floor, amb, lamps, spill),
+  plus `LANTERNS` and `NOOKS` for the corridors. A prop that seems to give light needs a row here, or its glow stops at the prop.
+- `public/bakelight.js`: `bakeLight()` paints one picture of the floor from above, once, on the CPU: rgb = the light that reaches the spot (pools, light
+  falling out through doors, lanterns), alpha = how open it is (dark along walls, soft lamp shadows behind `PROPS`). scene3d.js `roomLit()` reads it in every
+  material on the open floor; two more reads give the slope, which is where the lamp stands. No shadow maps, nothing per frame. If furniture moves in
+  `PROPS`, its shadow follows; the height comes from `TALL`.
+- Strengths live in `THEMES`: `lampI`, `hall` (corridors), `fill` (sky light indoors), `sunIn`, `crew`. The crew use `crewLit()`: they keep some light of
+  their own, so a worker is the brightest thing in a dark corner.
+- `public/setdress.js`: `buildSet(scene)`: laid tiles and wool runners in the corridors, the machine rooms' tiles, one hero object per room (lit
+  bookcases and a globe, tape racks and a neon wave, the cord beam, the dial scale, the test chamber, inspection arches, the firebox), the office windows'
+  frames and drapes, the lab's pinned papers and try-out pads, wall lanterns, and the four alcoves nobody walks through. `Pen` merges by material; a colour is
+  `'#hex'` or `[night, day]`, `k` over 1 glows. Things may stand only inside a `PROPS` footprint, on a wall or in an alcove; on the floor only flat things.
+- What moves by itself there (the globe, the chamber's ring) has `userData.live = true`.
+- Trap, fixed here: never copy the `onBeforeCompile` of a floor material (`scene.roomMats`) onto anything else. It also multiplies by the room's floor
+  tint; decor.js did that and every wall, rug and print was a muddy version of its floor. `roomLit()` over the whole world is enough.
+- By day decor.js washes paper and rugs toward cream (`wash()`), or the shaded walls read as dark slabs.
+- `officeWindow(day)` (scene3d.js) paints what the office looks out on, one picture per theme.
+- Tests: `test/inside-r12.test.js`.

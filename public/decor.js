@@ -22,9 +22,10 @@
 // The printed things (plaques, prints, clock faces, pegboard, corkboard, notice) share ONE canvas atlas.
 
 import * as THREE from './vendor/three.module.js';
-import { ROOMS, STATIONS, W, H, UA, LA, CORRIDORS, SLOTS, OVERFLOW, DESK_AISLE_Y, DESKS, PROPS, FRONT_DESK, doorOf, mix } from './sim.js';
+import { ROOMS, STATIONS, W, H, DESK_AISLE_Y, DESKS, PROPS, FRONT_DESK, doorOf, mix } from './sim.js';
+import { LOOK } from './roomlook.js';
 import { assetMaps } from './textures.js';
-import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
+import { bevelBox, upper } from './setdress.js';
 
 const S = 0.01; // floor pixels -> meters (scene3d.js)
 const X = (x) => (x - W / 2) * S;
@@ -43,10 +44,10 @@ const SIGN_TINT = { office: '#b98a92', dock: '#9fb0a6', lobby: '#a9a2b8', pods: 
 const signTint = (key) => SIGN_TINT[key] || mix(STATIONS[key].tint, '#8e8aa0', 0.25);
 
 const THEME = {
-  night: { plaque: '#f4ecdc', ink: '#1f1b33', paint: 0.5, paintMul: '#ffffff', base: '#c6bed6', wainscot: '#d6d0e2', mat: 1, frame: '#3a3550', emissive: 0.5,
-    clutter: '#f2eef6', shadeE: 0.55, rim: '#ffcf96', pool: 0.45, winPane: ['#53639a', '#3a4672'], winOut: ['#2a2440', 1.15, 0.35, 0] },
-  day: { plaque: '#fdfaf3', ink: '#24212f', paint: 0.42, paintMul: '#bdb2a6', base: '#e0d6c4', wainscot: '#fbf6ee', mat: 1.08, frame: '#4a4458', emissive: 0.06,
-    clutter: '#ffffff', shadeE: 0.08, rim: '#f3e6cf', pool: 0.06, winPane: ['#e9f1f8', '#d4e2ef'], winOut: ['#b9cadb', 0.04, 0.25, 0.15] },
+  night: { plaque: '#f4ecdc', ink: '#1f1b33', paint: 0.5, paintMul: '#ffffff', base: '#c6bed6', wainscot: '#ffffff', mat: 1, frame: '#3a3550', emissive: 0.5,
+    clutter: '#f2eef6', shadeE: 0.55, rim: '#ffcf96', pool: 0.1, winPane: ['#53639a', '#3a4672'], winOut: ['#2a2440', 1.15, 0.35, 0] },
+  day: { plaque: '#fdfaf3', ink: '#24212f', paint: 0.42, paintMul: '#bdb2a6', base: '#e0d6c4', wainscot: '#ffffff', mat: 1.08, frame: '#4a4458', emissive: 0.06,
+    clutter: '#ffffff', shadeE: 0.08, rim: '#f3e6cf', pool: 0.03, winPane: ['#e9f1f8', '#d4e2ef'], winOut: ['#b9cadb', 0.04, 0.25, 0.15] },
 };
 
 // ---------- the atlas ----------
@@ -507,6 +508,7 @@ class Batch {
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (uvFn) { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const [u, v] = uvFn(uv.getX(i), uv.getY(i), p.getX(i), p.getY(i), p.getZ(i)); uv.setXY(i, u, v); } }
     g.applyMatrix4(m);
+    if (this.fromAbove) upper(g); // set dressing: what looks straight down is never seen
     this.parts.push({ g, color: color ? new THREE.Color(color) : null, alpha, ao, flag: this.flag || 0 });
   }
   // flags: also write each part's `flag` (the batch's flag when it was added) as a float attribute aFlag, which a
@@ -574,26 +576,6 @@ function roundSlab(w, d, r, t) {
   slabCache.set(key, g);
   return g;
 }
-// A painted walkway arrow lying on the floor, pointing +x: a short shaft into a broad head, every corner rounded
-// (visual round 9; the lane marks are soft cream paint, not road strokes). About 0.2 m long, 0.15 m wide.
-let arrowG = null;
-function arrowGeo() {
-  if (arrowG) return arrowG;
-  const s = new THREE.Shape(), r = 0.012;
-  const pts = [[-0.11, -0.024], [-0.005, -0.024], [-0.005, -0.072], [0.09, 0], [-0.005, 0.072], [-0.005, 0.024], [-0.11, 0.024]];
-  // rounded polygon: cut each corner by r and bend through it
-  const n = pts.length, P = pts.map(([x, y]) => new THREE.Vector2(x, y));
-  for (let i = 0; i < n; i++) {
-    const a = P[(i + n - 1) % n], b = P[i], c = P[(i + 1) % n];
-    const ka = Math.min(r, a.distanceTo(b) / 2), kc = Math.min(r, c.distanceTo(b) / 2);
-    const p0 = b.clone().add(a.clone().sub(b).setLength(ka)), p1 = b.clone().add(c.clone().sub(b).setLength(kc));
-    if (i === 0) s.moveTo(p0.x, p0.y); else s.lineTo(p0.x, p0.y);
-    s.quadraticCurveTo(b.x, b.y, p1.x, p1.y);
-  }
-  s.closePath();
-  arrowG = new THREE.ShapeGeometry(s, 3).rotateX(-Math.PI / 2); // shape y becomes -z; the arrow lies face up
-  return arrowG;
-}
 // Plaque: an enamel tile with rounded corners, a little bevel, front face mapped to its atlas cell.
 function plaqueGeo() {
   const w = PLAQUE_W, h = PLAQUE_H, r = PLAQUE_R, s = new THREE.Shape();
@@ -658,7 +640,7 @@ const DRESSING = [
 const FL = FLOOR_TOP - 0.001; // where floor-standing clutter stands
 const gcache = new Map();
 const cached = (key, make) => { let g = gcache.get(key); if (!g) { g = make(); gcache.set(key, g); } return g; };
-const rbox = (w, h, d, r) => cached(`rb${w.toFixed(3)},${h.toFixed(3)},${d.toFixed(3)},${r.toFixed(3)}`, () => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)));
+const rbox = (w, h, d, r) => cached(`rb${w.toFixed(3)},${h.toFixed(3)},${d.toFixed(3)},${r.toFixed(3)}`, () => bevelBox(w, h, d, Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4, d / 2 - 1e-4)));
 const cylG = (top = 1, seg = 12, open = false) => cached(`cy${top},${seg},${open}`, () => new THREE.CylinderGeometry(top, 1, 1, seg, 1, open));
 const ballG = (seg = 8) => cached('ball' + seg, () => new THREE.SphereGeometry(1, seg, Math.max(4, seg - 2)));
 const torusG = (t, seg = 16) => cached(`to${t},${seg}`, () => new THREE.TorusGeometry(1, t, 5, seg));
@@ -821,50 +803,7 @@ function buildClutter(k, kp) {
     }
   }
 
-  // Test Lab: an island bench with cupboards, a rack of flasks, two laptops, a microscope and a tray of samples
-  {
-    const f = fpOf('planning', 'lab bench');
-    if (f) {
-      const w = f.w * 0.94, d = f.d * 0.5, H = 0.36, cz = f.cz + f.d * 0.04, top = FL + H + 0.024;
-      k.box(f.cx, FL + 0.03, cz, w - 0.16, 0.06, d - 0.16, PAL.steelDk);
-      k.box(f.cx, FL + 0.06 + (H - 0.06) / 2, cz, w - 0.08, H - 0.06, d - 0.08, '#fbf6ec', { r: 0.02 });
-      k.box(f.cx, FL + H + 0.012, cz, w, 0.024, d, '#f6fbf4', { r: 0.01 });
-      for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { // cupboard fronts and their handles
-        const x = f.cx + (i - 1.5) * ((w - 0.1) / 4), z = cz + s * (d / 2 - 0.036);
-        k.box(x, FL + 0.2, z, (w - 0.1) / 4 - 0.02, 0.22, 0.012, i % 2 ? '#a9d6c4' : '#ffffff', { r: 0.006 });
-        k.box(x, FL + 0.285, z + s * 0.01, 0.07, 0.01, 0.01, PAL.steelDk);
-      }
-      // glassware along the back: round-bottomed and conical flasks in the lab's colours, a rack of tubes in the middle
-      const rz = cz - d * 0.24, liquid = ['#ff9d8c', '#7fe3b0', '#8fb4ff', '#ffd28a', '#c9a8ff'];
-      for (let i = 0; i < 4; i++) {
-        const x = f.cx + [-0.4, -0.25, 0.25, 0.4][i] * w, c = liquid[i];
-        if (i % 2) k.ball(x, top + 0.058, rz, 0.06, 0.058, 0.06, c, { seg: 20 }); else k.cyl(x, top + 0.05, rz, 0.064, 0.1, c, { top: 0.34, seg: 22 });
-        k.cyl(x, top + 0.13, rz, 0.02, 0.07, '#f4fbff', { seg: 20 });
-        k.cyl(x, top + 0.167, rz, 0.027, 0.012, '#ffffff', { seg: 20 });
-      }
-      k.box(f.cx, top + 0.055, rz, 0.3, 0.014, 0.07, '#e2b98d', { r: 0.004 });
-      k.box(f.cx, top + 0.008, rz, 0.3, 0.016, 0.08, '#e2b98d', { r: 0.004 });
-      for (const o of [-1, 1]) k.box(f.cx + o * 0.146, top + 0.034, rz, 0.012, 0.06, 0.07, '#e2b98d');
-      for (let i = 0; i < 5; i++) { const x = f.cx + (i - 2) * 0.054; k.cyl(x, top + 0.075, rz, 0.017, 0.12, liquid[(i * 2 + 1) % 5], { seg: 16 }); k.cyl(x, top + 0.145, rz, 0.019, 0.022, '#ffffff', { seg: 16 }); }
-      for (const [s, ry, on] of [[-1, 0.22, '#8fe0ab'], [1, -0.2, '#9dbdf2']]) { // laptops, their screens toward the room's south side
-        const x = f.cx + s * w * 0.32, z = cz + d * 0.2, q = new Kit(k.b).at(M(x, top, z, 1, 1, 1, 0, ry, 0));
-        q.box(0, 0.007, 0, 0.23, 0.012, 0.15, '#c9c6d4', { r: 0.004 });
-        q.box(0, 0.0145, 0.012, 0.19, 0.002, 0.075, PAL.steelDk);
-        q.box(0, 0.085, -0.085, 0.23, 0.15, 0.008, '#c9c6d4', { rx: -0.2 });
-        q.box(0, 0.086, -0.0795, 0.21, 0.13, 0.003, '#2b2f45', { rx: -0.2 });
-        for (let j = 0; j < 4; j++) q.box(-0.03 + (j % 2) * 0.012, 0.127 - j * 0.026, -0.0855 + j * 0.0053, 0.12 - (j % 3) * 0.02, 0.01, 0.003, on, { rx: -0.2 });
-      }
-      { // microscope
-        const x = f.cx + 0.02, z = cz + d * 0.22;
-        k.cyl(x, top + 0.01, z, 0.055, 0.02, '#8a86a6', { seg: 18 });
-        k.box(x, top + 0.085, z - 0.036, 0.026, 0.15, 0.026, '#e6e1ec', { r: 0.008 });
-        k.box(x, top + 0.05, z + 0.004, 0.075, 0.01, 0.07, PAL.steelDk);
-        k.cyl(x, top + 0.135, z + 0.006, 0.019, 0.1, '#e6e1ec', { rx: 0.35, seg: 14 });
-        k.cyl(x, top + 0.195, z + 0.028, 0.013, 0.035, PAL.slate, { rx: 0.35, seg: 12 });
-      }
-    }
-  }
-
+  // Test Lab: the island bench and the test chamber on the same footprint are setdress.js (visual round 12)
   // Test Lab: a flip chart on an easel, turned toward the bench (its page is an atlas print)
   {
     const f = fpOf('planning', 'flip chart');
@@ -1047,7 +986,7 @@ export function buildDecor(scene) {
   const wallMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.wainscot, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   // visual round 8 materials: clutter (vertex colour x baked AO, casts), pendant shades and their lit lips (not room
   // lit, so the room lamp never blows them out), cords that fade out upward, warm floor pools, window panes
-  const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.clutter, roughness: 0.74 });
+  const clutterMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: th0.clutter, roughness: 0.74, shadowSide: THREE.DoubleSide });
   // Polish round 3 (WS4): shades, lit lips and cords are one draw. Shades (aFlag 0) are lit with a warm emissive;
   // lips and cords (aFlag 1) are unlit, their colour in the vertex colours (the lips over 1, for the glow, rewritten
   // on a theme change). The cords fade out upward through vertex alpha, so the lamp draws in the transparent pass,
@@ -1096,11 +1035,9 @@ export function buildDecor(scene) {
     ['#include <opaque_fragment>', 'if ( vFlag > 0.5 ) outgoingLight = diffuseColor.rgb;\n#include <opaque_fragment>'],
   ]);
 
-  // Take each room's lamp like everything else on the floor. scene3d.js patches every material in the world with its
-  // room light (roomLit) before merging; when decor is built after that pass (or from the console), borrow the same
-  // shader patch from a floor material that already has it.
-  const lit = Object.values(scene.roomMats || {}).find((m) => m && m.userData && m.userData.roomLit);
-  if (lit) for (const m of [printMat, paintMat, matMat, wallMat, clutterMat]) { if (m.userData.roomLit) continue; m.onBeforeCompile = lit.onBeforeCompile; m.customProgramCacheKey = lit.customProgramCacheKey; m.userData.roomLit = true; m.needsUpdate = true; }
+  // The baked room light comes from scene3d.js: its roomLit pass runs over the whole world right after this. Never borrow
+  // the hook of a floor material here (visual round 12): that hook also multiplies by the room's floor tint, which is
+  // what had turned every wall, rug and print in a room into a muddy version of its floor.
   // Polish round 3 (WS4): the outside window panes (aFlag 1) draw with the prints: their own colour, a stronger
   // glow from the atlas window cell, their own roughness and metalness (each theme's winOut)
   const winU = { uWinCol: { value: new THREE.Color(th0.winOut[0]) }, uWinE: { value: th0.winOut[1] }, uWinRM: { value: new THREE.Vector2(th0.winOut[2], th0.winOut[3]) } };
@@ -1165,7 +1102,8 @@ export function buildDecor(scene) {
   const desat = (hex, k) => mix(hex, '#a8a2b4', k);
   for (const key of Object.keys(ROOMS)) {
     const r = ROOMS[key], gp = wallGaps(key), i0 = 9, tint = STATIONS[key].tint;
-    const col = mix(desat(tint, 0.5), '#5f5878', 0.32), line = mix(col, '#2a2540', 0.18), rail = mix(desat(tint, 0.55), '#f3ece0', 0.55);
+    const L = LOOK[key], col = L.dado, line = mix(col, '#1a1428', 0.35), rail = mix(L.paper, '#f3e6d2', 0.5);
+    void tint;
     const yb = FLOOR_TOP, ym = yb + DADO / 2;
     // one panelled run in a wall frame: base -> the face's own frame (local x along, z out of the face)
     const runIn = (base, len, from = yb, color = col) => {
@@ -1176,6 +1114,11 @@ export function buildDecor(scene) {
       for (let i = 1; i < n; i++) wallp.add(GEO.plane, base.clone().multiply(M(-len / 2 + (i / n) * len, from + h / 2 + 0.006, 0.0024, 0.005, h - 0.03, 1)), line);
       wallp.add(GEO.plane, base.clone().multiply(M(0, yb + DADO - 0.014, 0.0024, len, 0.004, 1)), line);
       wallp.add(GEO.rod, base.clone().multiply(M(0, yb + DADO + RAIL / 2, 0.004, RAIL / 2, len, RAIL * 0.75, 0, 0, Math.PI / 2)), rail);
+      // visual round 12: the wall above the rail is papered in the room's colour, with a quiet stripe
+      const y0 = yb + DADO + RAIL, ph = 0.452 - y0, n2 = Math.max(1, Math.round(len / 0.11));
+      if (key === 'pods' && base.elements[14] > Z(ROOMS.pods.y + 100)) return; // its south wall is a low curb
+      wallp.add(GEO.plane, base.clone().multiply(M(0, y0 + ph / 2, 0.0012, len, ph, 1)), color === col ? L.paper : L.outer);
+      for (let i = 0; i < n2; i += 2) wallp.add(GEO.plane, base.clone().multiply(M(-len / 2 + ((i + 0.5) / n2) * len, y0 + ph / 2, 0.0018, len / n2, ph, 1)), color === col ? L.stripe : mix(L.outer, L.outerLo, 0.16));
     };
     const face = (side, along) => wallFrame(key, side, along);
     for (const [a, b] of spans(r.x + i0, r.x + r.w - i0, gp.n)) runIn(face('n', (a + b) / 2), (b - a) * S);
@@ -1184,8 +1127,10 @@ export function buildDecor(scene) {
     for (const [a, b] of spans(r.y + i0, r.y + r.h - i0, gp.e)) runIn(face('e', (a + b) / 2), (b - a) * S);
     // the outside of the south wall (what the default camera sees most of): the same panelling in a quieter mix,
     // from the aisle or base slab up, so the long front walls are not flat slabs either
-    const outer = mix(desat(tint, 0.6), '#8d86a2', 0.45);
+    const outer = L.outerLo;
     for (const [a, b] of spans(r.x + 4, r.x + r.w - 4, gp.s)) runIn(face('s', (a + b) / 2), (b - a) * S, 0.045, outer);
+    for (const [a, b] of spans(r.y + 4, r.y + r.h - 4, gp.w)) runIn(face('wo', (a + b) / 2), (b - a) * S, 0.045, outer);
+    for (const [a, b] of spans(r.y + 4, r.y + r.h - 4, gp.e)) runIn(face('eo', (a + b) / 2), (b - a) * S, 0.045, outer);
     void ym;
   }
 
@@ -1217,52 +1162,6 @@ export function buildDecor(scene) {
     if (len < 0.02) return;
     decals.add(GEO.flat, M(X((x0 + x1) / 2), y, Z((y0 + y1) / 2), horiz ? len : wm, 1, horiz ? wm : len), color, alpha);
   };
-  for (const key of Object.keys(ROOMS)) {
-    if (key === 'office') continue; // the office has its big rug
-    const r = ROOMS[key], gp = wallGaps(key), tint = mix(STATIONS[key].tint, '#f3ece0', 0.25), inset = 24;
-    const pad = 16;
-    const bx0 = r.x + inset, bx1 = r.x + r.w - inset, by0 = r.y + inset, by1 = r.y + r.h - inset;
-    for (const [a, b] of spans(bx0, bx1, gp.n, pad)) stripe(a, by0, b, by0, 0.022, tint, 0.9);
-    for (const [a, b] of spans(bx0, bx1, gp.s, pad)) stripe(a, by1, b, by1, 0.022, tint, 0.9);
-    for (const [a, b] of spans(by0, by1, gp.w, pad)) stripe(bx0, a, bx0, b, 0.022, tint, 0.9);
-    for (const [a, b] of spans(by0, by1, gp.e, pad)) stripe(bx1, a, bx1, b, 0.022, tint, 0.9);
-    // working area: corner marks around every standing spot of the station
-    const pts = [...(SLOTS[key] || []), ...(OVERFLOW[key] || [])];
-    if (pts.length > 1) {
-      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-      for (const [px, py] of pts) { x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); }
-      const m = 36;
-      x0 = Math.max(r.x + inset + 10, x0 - m); x1 = Math.min(r.x + r.w - inset - 10, x1 + m); y0 = Math.max(r.y + inset + 10, y0 - m); y1 = Math.min(r.y + r.h - inset - 10, y1 + m);
-      const L = 16, cw = 0.026;
-      for (const [cx, cy, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) {
-        stripe(cx, cy, cx + sx * L, cy, cw, tint, 1);
-        stripe(cx, cy + sy * 1.3, cx, cy + sy * L, cw, tint, 1);
-      }
-    }
-  }
-  // dock: soft diagonal hatching inside the roll-up door (the loading zone)
-  {
-    const r = ROOMS.dock, x1 = r.x + r.w - 22, x0 = x1 - 30;
-    for (let y = DOCK_GAP[0] + 8; y < DOCK_GAP[1] - 8; y += 14) decals.add(GEO.flat, M(X((x0 + x1) / 2), DY, Z(y), 0.3, 1, 0.03, 0, -0.6, 0), '#c9c3b5', 0.75);
-  }
-  // keep-right lane arrows on the aisles and corridors (eastbound walks the south lane, southbound the west lane):
-  // soft cream painted walkway arrows with rounded corners, about 35 % opaque (vertex alpha 0.7 x paint 0.5), never
-  // yellow and never thin road strokes
-  const doorsOn = (aisle) => Object.keys(ROOMS).filter((k) => ROOMS[k].aisle === aisle).map((k) => doorOf(k).x);
-  const AG = arrowGeo();
-  const chevron = (x, y, dirx, diry) => {
-    decals.add(AG, M(X(x), AISLE_TOP + 0.0008, Z(y), 1, 1, 1, 0, -Math.atan2(diry, dirx), 0), '#efe7da', 0.7);
-  };
-  for (const [aisle, ay] of [['U', UA], ['L', LA]]) {
-    const avoid = [...doorsOn(aisle), ...CORRIDORS];
-    for (let x = 150; x < W - 120; x += 240) {
-      if (avoid.some((d) => Math.abs(d - x) < 70)) continue;
-      chevron(x, ay + 22, 1, 0);
-      chevron(x + 30, ay - 22, -1, 0);
-    }
-  }
-  for (const cx of CORRIDORS) { const my = (UA + LA) / 2; chevron(cx - 22, my + 12, 0, 1); chevron(cx + 22, my - 12, 0, -1); }
-
   // --- door mats inside every doorway, and a woven runner down the Crew Desks walkway
   const MY = FLOOR_TOP + 0.002, MT = 0.004;
   const fabUV = (u, v, x, y, z) => [x * 3, z * 3];
@@ -1273,8 +1172,7 @@ export function buildDecor(scene) {
   for (const key of Object.keys(ROOMS)) {
     const r = ROOMS[key], door = doorOf(key), south = door.y !== r.y;
     const dy = south ? r.y + r.h - 4 - WALL_HALF / S - 17 : r.y + 4 + WALL_HALF / S + 17;
-    const w = key === 'pods' ? 0.44 : 0.6;
-    mat(door.x, dy, w, 0.3, mix(STATIONS[key].tint, '#a8a0b4', 0.6), mix(STATIONS[key].tint, '#f3ece0', 0.5));
+    mat(door.x, dy, key === 'pods' ? 0.44 : 0.6, 0.3, mix(LOOK[key].paper, '#f3e2cc', 0.3), mix(LOOK[key].paper, '#fbeeda', 0.75));
   }
   // Visual round 8: rugs with soft rounded corners and a border (a long runner down the Crew Desks walkway, an
   // entry runner across the Lobby, a round rug under the Radio Room dish, a big oval under the Planning table)
@@ -1297,160 +1195,59 @@ export function buildDecor(scene) {
     // visual round 9: the Crew Desks runner is 60 % of its old width, with a woven border (cream and plum ticks
     // like a selvedge) and a field of small diamonds, so the walkway reads as a rug, not a lavender wash
     const pr = ROOMS.pods, x0 = pr.x + 40, x1 = pr.x + pr.w - 50, cx = (x0 + x1) / 2, L = (x1 - x0) * S, D = 0.38;
-    rug(cx, DESK_AISLE_Y, L, D, '#b3a9c2', '#7d7396', { r: 0.06, fringe: '#e6dccb' });
+    rug(cx, DESK_AISLE_Y, L, D, '#a9a67f', '#6e6a4c', { r: 0.06, fringe: '#e6dccb' });
     const top = MY + MT / 2 + 0.0012, bw = 0.035, zc = Z(DESK_AISLE_Y);
     // woven border: short ticks across both long border bands, alternating cream and dusty plum
     for (const sz of [-1, 1]) for (let i = 0, n = Math.floor((L - 0.1) / 0.045); i < n; i++) {
       const xx = X(x0) + 0.05 + (i + 0.5) * ((L - 0.1) / n);
-      mats.add(GEO.flat, M(xx, top, zc + sz * (D / 2 - bw / 2), 0.022, 1, bw * 0.62), i % 2 ? '#e7dccb' : '#9a8eae', 1, fabUV);
+      mats.add(GEO.flat, M(xx, top, zc + sz * (D / 2 - bw / 2), 0.022, 1, bw * 0.62), i % 2 ? '#e7dccb' : '#8d8660', 1, fabUV);
     }
     // a cream inner line just inside the border, then the diamond field
     for (const sz of [-1, 1]) mats.add(GEO.flat, M(X(cx), top, zc + sz * (D / 2 - bw - 0.012), L - 0.16, 1, 0.008), '#e2d6c6', 1, fabUV);
     for (let i = 0, n = Math.floor((L - 0.3) / 0.24); i <= n; i++) {
       const xx = X(cx) + (i - n / 2) * 0.24;
-      mats.add(GEO.flat, M(xx, top, zc, 0.085, 1, 0.085, 0, Math.PI / 4, 0), i % 2 ? '#8f86a8' : '#d8cab6', 1, fabUV);
-      if (i < n) for (const sz of [-1, 1]) mats.add(GEO.flat, M(xx + 0.12, top, zc + sz * 0.05, 0.022, 1, 0.022, 0, Math.PI / 4, 0), '#cbbfd6', 1, fabUV);
+      mats.add(GEO.flat, M(xx, top, zc, 0.085, 1, 0.085, 0, Math.PI / 4, 0), i % 2 ? '#b26f5c' : '#e2d4ba', 1, fabUV);
+      if (i < n) for (const sz of [-1, 1]) mats.add(GEO.flat, M(xx + 0.12, top, zc + sz * 0.05, 0.022, 1, 0.022, 0, Math.PI / 4, 0), '#e2d4ba', 1, fabUV);
     }
   }
   rug(198, 527, 2.62, 0.52, '#c6b6a8', '#8f7f8f', { band: '#ead9c4', r: 0.12 });
-  for (const x of [1396, 1664]) rug(x, 202, 1.12, 1.56, '#a49bbd', '#7e76a0', { band: '#c6bfd6', r: 0.1 });
-  ovalRug(1530, 155, 0.8, 0.72, [[1, '#7d7aa2'], [0.93, '#b3aacb'], [0.8, '#8f88b0'], [0.76, '#b3aacb']]);
-  ovalRug(270, 925, 1.2, 0.68, [[1, '#a87e72'], [0.94, '#dcc3ae'], [0.8, '#b98d7c'], [0.77, '#dcc3ae'], [0.45, '#cfa892']]);
-  // soft standing mats where each station's crew stand (one run per row of spots), so a busy room shows where work
-  // happens even when it is empty. Not in the Archive (reading rug) or the office (big rug).
-  for (const key of ['antenna', 'planning', 'workbench', 'engine', 'switchboard']) {
-    const pts = [...(SLOTS[key] || []), ...(OVERFLOW[key] || [])].map(([x, y]) => [x, y]).sort((a, b) => a[1] - b[1] || a[0] - b[0]);
-    const rows = [];
-    for (const p of pts) { const row = rows.find((r) => Math.abs(r.y - p[1]) < 10); if (row) row.xs.push(p[0]); else rows.push({ y: p[1], xs: [p[0]] }); }
-    const col = mix(STATIONS[key].tint, '#d6cdc0', 0.72), edge = mix(STATIONS[key].tint, '#efe7da', 0.4);
-    let k = 0;
-    for (const r of rows) {
-      r.xs.sort((a, b) => a - b);
-      let a = r.xs[0], b = a;
-      const flush = () => { const w = (b - a + 52) * S; mats.add(roundSlab(w, 0.42, 0.09, MT * 0.6), M(X((a + b) / 2), MY - MT / 2 - 0.0008 + (k++ % 3) * 0.0002, Z(r.y + 2)), col, 1, fabUV); void edge; };
-      for (const x of r.xs.slice(1)) { if (x - b <= 80) b = x; else { flush(); a = b = x; } }
-      flush();
-    }
+  // visual round 12: one bordered carpet per room in its own colour (the corridors' runners are setdress.js)
+  const persian = (x, y, w, d, field, border, line, r, medal) => { // border, pale line, field, a row of lozenges
+    rug(x, y, w, d, field, border, { r, band: line });
+    const top = MY + MT / 2 + 0.0037, n = Math.max(1, Math.round((w - 0.5) / 0.34));
+    if (medal) for (let i = 0; i <= n; i++) { const k = 1 - Math.abs(i - n / 2) / (n / 2 + 1), q = 0.1 + 0.12 * k; mats.add(GEO.flat, M(X(x) + (i - n / 2) * 0.34, top, Z(y), q, 1, q, 0, Math.PI / 4, 0), medal[0], 1, fabUV); mats.add(GEO.flat, M(X(x) + (i - n / 2) * 0.34, top + 0.0007, Z(y), q * 0.55, 1, q * 0.55, 0, Math.PI / 4, 0), medal[1], 1, fabUV); }
+    const m = Math.floor((w - 0.12) / 0.07);
+    for (const s of [-1, 1]) for (let i = 0; i < m; i++) if (i % 2) mats.add(GEO.flat, M(X(x) + (i + 0.5 - m / 2) * 0.07, MY + 0.0006 - MT / 2 + 0.0012 + 0.0005, Z(y) + s * (d / 2 - 0.018), 0.035, 1, 0.012), line, 1, fabUV);
+  };
+  persian(270, 226, 2.5, 1.02, '#9aaad0', '#6c7cab', '#f0dcbe', 0.14, ['#f0dcbe', '#c47e70']);
+  persian(900, 196, 3.7, 1.86, '#b57a80', '#8a5862', '#efcfb2', 0.4);
+  for (const x of [1392, 1668]) persian(x, 206, 1.16, 1.36, '#b9a4c4', '#8d78a8', '#efd9e4', 0.1);
+  // the radio mats carry a woven signal: three waves, tone on tone, tallest in the middle
+  for (const x of [1392, 1668]) for (const [dz, amp, c] of [[-0.36, 0.05, '#d3bfd8'], [0, 0.13, '#efd9e4'], [0.36, 0.05, '#d3bfd8']]) {
+    const N = 32, at = (i) => { const u = i / N; return [X(x) + (u - 0.5) * 0.88, Z(206) + dz + Math.sin(u * Math.PI * 6) * amp * Math.sin(u * Math.PI)]; };
+    for (let i = 0; i < N; i++) { const [ax, az] = at(i), [bx, bz] = at(i + 1), l = Math.hypot(bx - ax, bz - az); mats.add(GEO.flat, M((ax + bx) / 2, MY + MT / 2 + 0.0037, (az + bz) / 2, l + 0.012, 1, 0.022, 0, -Math.atan2(bz - az, bx - ax), 0), c, 1, fabUV); }
   }
-
-  // --- visual round 8: painted floor in the machine rooms (work zones, hazard chevrons, pallet bays, walkway
-  // dashes, drains), so their big slabs read as a working floor
-  const fill = (x0, y0, x1, y1, color, alpha) => decals.add(GEO.flat, M(X((x0 + x1) / 2), DY - 0.0002, Z((y0 + y1) / 2), (x1 - x0) * S, 1, (y1 - y0) * S), color, alpha);
-  // visual round 9 floor pattern: a painted zone laid as tiles about 0.4 m, alternate tiles fainter, hairline joints
-  const tiles = (x0, y0, x1, y1, color, alpha, size = 40) => {
-    const nx = Math.max(1, Math.round((x1 - x0) / size)), ny = Math.max(1, Math.round((y1 - y0) / size));
-    const tw = (x1 - x0) / nx, td = (y1 - y0) / ny;
-    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-      const a = alpha * ((i + j) % 2 ? 0.55 : 0.85) * (0.92 + 0.08 * Math.sin(i * 1.7 + j * 2.3));
-      decals.add(GEO.flat, M(X(x0 + (i + 0.5) * tw), DY - 0.0002, Z(y0 + (j + 0.5) * td), tw * S - 0.012, 1, td * S - 0.012), color, a);
-    }
-  };
-  // worn edges on a rubber work mat: broken lighter scuffs along its border band and rubbed corners
-  const worn = (x, y, w, d, edge, seed, lift = -0.004) => {
-    const r = mulberry(seed), top = MY + lift + MT / 2 + 0.0006, c = mix(edge, '#efe6d8', 0.45);
-    const run = (along, len, fixed, horiz) => {
-      let t = 0.06;
-      while (t < len - 0.08) {
-        const l = 0.05 + r() * 0.22, gap = 0.04 + r() * 0.2;
-        if (r() < 0.65) {
-          const p = -len / 2 + t + l / 2, wd = 0.006 + r() * 0.01;
-          mats.add(GEO.flat, horiz ? M(X(x) + p, top, Z(y) + fixed, l, 1, wd) : M(X(x) + fixed, top, Z(y) + p, wd, 1, l), c, 1, fabUV);
-        }
-        t += l + gap;
-      }
-      void along;
-    };
-    for (const s of [-1, 1]) { run('x', w, s * (d / 2 - 0.016), true); run('z', d, s * (w / 2 - 0.016), false); }
-    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) mats.add(GEO.flat, M(X(x) + sx * (w / 2 - 0.05), top, Z(y) + sz * (d / 2 - 0.04), 0.07, 1, 0.03, 0, sx * sz * 0.7, 0), c, 1, fabUV);
-  };
+  ovalRug(1530, 155, 0.62, 0.62, [[1, '#cdb9e4'], [0.95, '#8d78a8'], [0.8, '#b9a4c4']]);
+  // --- painted working floor over the laid tiles (setdress.js roomFloors()): warning bands, drains, work mats
   const hazard = (x0, x1, y, depth, a = 0.95) => { // a band of 45 degree stripes, x0..x1 along x at row y (px)
-    fill(x0, y - depth / S / 2, x1, y + depth / S / 2, '#ece3d2', a * 0.85);
+    decals.add(GEO.flat, M(X((x0 + x1) / 2), DY + 0.0008, Z(y), (x1 - x0) * S, 1, depth), '#f0dcc0', a);
     const sh = new THREE.Matrix4().makeShear(0, 1, 0, 0, 0, 0), sw = 0.045;
-    for (let x = X(x0) + depth / 2 + sw; x < X(x1) - depth / 2 - sw / 2; x += sw * 2) decals.add(GEO.flat, M(x, DY + 0.0002, Z(y)).multiply(sh).multiply(M(0, 0, 0, sw, 1, depth)), '#4a465e', a);
+    for (let x = X(x0) + depth / 2 + sw; x < X(x1) - depth / 2 - sw / 2; x += sw * 2) decals.add(GEO.flat, M(x, DY + 0.0012, Z(y)).multiply(sh).multiply(M(0, 0, 0, sw, 1, depth)), '#3a2c3c', a);
   };
-  const bay = (x0, y0, x1, y1, color, a = 0.9) => { // pallet bay: an outline with corner ticks
-    const wm = 0.02;
-    stripe(x0, y0, x1, y0, wm, color, a); stripe(x0, y1, x1, y1, wm, color, a); stripe(x0, y0, x0, y1, wm, color, a); stripe(x1, y0, x1, y1, wm, color, a);
-  };
-  const dashes = (x, y0, y1, color, a = 0.8) => { for (let y = y0; y < y1 - 6; y += 22) stripe(x, y, x, Math.min(y1, y + 12), 0.02, color, a); };
   const drain = (x, y) => {
-    decals.add(roundSlab(0.11, 0.11, 0.02, 0.001), M(X(x), DY, Z(y)), '#4a465e', 0.95);
-    for (let i = -2; i <= 2; i++) decals.add(GEO.flat, M(X(x) + i * 0.018, DY + 0.0012, Z(y), 0.008, 1, 0.08), '#a9a3bd', 0.9);
+    decals.add(roundSlab(0.12, 0.12, 0.02, 0.001), M(X(x), DY + 0.0004, Z(y)), '#2a2438', 0.95);
+    for (let i = -2; i <= 2; i++) decals.add(GEO.flat, M(X(x) + i * 0.018, DY + 0.0018, Z(y), 0.008, 1, 0.08), '#a9a3bd', 0.9);
   };
-  {
-    const tA = mix(desat(STATIONS.workbench.tint, 0.5), '#efe6d8', 0.45);
-    tiles(642, 838, 1158, 996, tA, 0.9);
-    // rubber work mats either side of the middle aisle (the standing mats of the middle column stay on top)
-    rug(726, 919, 1.8, 1.5, '#6f6680', '#9d93ac', { r: 0.06, lift: -0.004, band: '#5f5772' });
-    rug(1074, 919, 1.8, 1.5, '#6f6680', '#9d93ac', { r: 0.06, lift: -0.004, band: '#5f5772' });
-    worn(726, 919, 1.8, 1.5, '#9d93ac', 61); worn(1074, 919, 1.8, 1.5, '#9d93ac', 62);
-    bay(642, 838, 1158, 996, mix(tA, '#ffffff', 0.4), 0.8);
-    hazard(655, 858, 836, 0.085); hazard(942, 1145, 836, 0.085);
-    dashes(884, 738, 830, '#efe6d8'); dashes(916, 738, 830, '#efe6d8');
-    bay(624, 938, 696, 1004, '#efe6d8'); bay(1104, 938, 1176, 1004, '#efe6d8');
-    drain(900, 1000 - 14);
-  }
-  // Polish round 1 (WS4): the two big outer rooms read as one flat wash at the default fit, so each gets a second
-  // tone. A darker inlay band runs inside the walls (broken at the doors), Planning gets a lighter parquet field
-  // under its table and a bordered runner from the door, Assembly's middle walkway gets two-tone worn tiles.
-  const inlay = (key, color, alpha, w = 16) => {
-    const r = ROOMS[key], gp = wallGaps(key), e = 7, wm = w * S;
-    for (const [a, b] of spans(r.x + e, r.x + r.w - e, gp.n, 4)) fill(a, r.y + e, b, r.y + e + w, color, alpha);
-    for (const [a, b] of spans(r.x + e, r.x + r.w - e, gp.s, 4)) fill(a, r.y + r.h - e - w, b, r.y + r.h - e, color, alpha);
-    for (const [a, b] of spans(r.y + e + w, r.y + r.h - e - w, gp.w, 4)) fill(r.x + e, a, r.x + e + w, b, color, alpha);
-    for (const [a, b] of spans(r.y + e + w, r.y + r.h - e - w, gp.e, 4)) fill(r.x + r.w - e - w, a, r.x + r.w - e, b, color, alpha);
-    void wm;
-  };
-  {
-    // Test Lab: walnut inlay, a pale parquet square under the bench (alternate 0.5 m squares a shade apart),
-    // and a peach entry runner from the north door toward the table
-    inlay('planning', '#4a3428', 1, 22);
-    const px0 = 150, px1 = 390, py0 = 852, py1 = 998;
-    const nx = 6, ny = 4, tw = (px1 - px0) / nx, td = (py1 - py0) / ny;
-    fill(px0 - 5, py0 - 5, px1 + 5, py1 + 5, '#553d2e', 1);
-    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
-      decals.add(GEO.flat, M(X(px0 + (i + 0.5) * tw), DY, Z(py0 + (j + 0.5) * td), tw * S - 0.014, 1, td * S - 0.014), (i + j) % 2 ? '#f2dfca' : '#c9a487', 1);
-    }
-    rug(270, 812, 0.8, 0.64, '#d6b6a0', '#9a7464', { r: 0.07, band: '#efdcc8' });
-  }
-  {
-    // Assembly: the walkway between the two rubber mats in two tones (rose grey and cream), with a few scuffed tiles
-    const c1 = mix(desat(STATIONS.workbench.tint, 0.75), '#7f788e', 0.55), c2 = mix(desat(STATIONS.workbench.tint, 0.6), '#f3ebe0', 0.6);
-    inlay('workbench', mix(c1, '#4f4860', 0.3), 0.7, 16);
-    const x0 = 824, x1 = 976, y0 = 846, y1 = 978, n = 6, m = 5, tw = (x1 - x0) / n, td = (y1 - y0) / m, rr = mulberry(71);
-    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
-      const dark = (i + j) % 2 === 0;
-      decals.add(GEO.flat, M(X(x0 + (i + 0.5) * tw), DY + 0.0001, Z(y0 + (j + 0.5) * td), tw * S - 0.016, 1, td * S - 0.016), dark ? c1 : c2, dark ? 0.75 : 0.85);
-      if (rr() < 0.25) decals.add(GEO.flat, M(X(x0 + (i + 0.3 + rr() * 0.4) * tw), DY + 0.0003, Z(y0 + (j + 0.3 + rr() * 0.4) * td), 0.05 + rr() * 0.08, 1, 0.012, 0, rr() * 3, 0), '#f6efe4', 0.6);
-    }
-  }
-  {
-    const tE = mix(desat(STATIONS.engine.tint, 0.5), '#e8efe8', 0.5);
-    tiles(1330, 858, 1730, 1000, tE, 0.8);
-    rug(1530, 932, 3.6, 1.36, '#748a85', '#a3b6b0', { r: 0.06, lift: -0.004, band: '#667b76' });
-    worn(1530, 932, 3.6, 1.36, '#a3b6b0', 63);
-    hazard(1332, 1482, 826, 0.08); hazard(1604, 1736, 790, 0.08);
-    bay(1690, 940, 1746, 1004, '#efe6d8'); bay(1314, 950, 1378, 1004, '#efe6d8');
-    dashes(1515, 734, 850, '#efe6d8'); dashes(1545, 734, 850, '#efe6d8');
-    drain(1610, 912); drain(1450, 912);
-  }
-  {
-    const tS = mix(desat(STATIONS.switchboard.tint, 0.5), '#e3ecef', 0.45);
-    rug(1260, 548, 2.3, 1.12, '#71839a', '#a2b3c0', { r: 0.06, lift: -0.004, band: '#64758b' });
-    worn(1260, 548, 2.3, 1.12, '#a2b3c0', 64);
-    void tS;
-    hazard(1124, 1190, 491, 0.06); hazard(1330, 1396, 491, 0.06);
-  }
-  {
-    fill(1610, 562, 1744, 604, '#ece3d2', 0.7);
-    bay(1646, 436, 1736, 506, '#efe6d8'); bay(1500, 560, 1606, 606, '#efe6d8');
-    dashes(1532, 440, 516, '#efe6d8'); dashes(1588, 440, 516, '#efe6d8');
-    hazard(1612, 1748, 514, 0.05);
-    drain(1560, 586);
-  }
+  for (const x of [750, 1050]) rug(x, 926, 1.7, 1.0, '#8f8396', '#6c6076', { r: 0.08, band: '#e2c4ac' });
+  hazard(655, 858, 838, 0.09); hazard(942, 1145, 838, 0.09);
+  hazard(1332, 1482, 832, 0.09); hazard(1604, 1736, 792, 0.09); drain(1610, 912); drain(1450, 912);
+  persian(1530, 930, 2.3, 0.96, '#86ac96', '#5c8270', '#ecdfc0', 0.12, ['#ecdfc0', '#c47e60']);
+  persian(1260, 546, 1.9, 0.78, '#8cb8bf', '#5c8f9a', '#efe8d2', 0.12, ['#efe8d2', '#d08a6c']);
+  hazard(1612, 1748, 516, 0.06); drain(1560, 588);
 
   // --- visual round 8: clutter, wall-hung things, windows, pendants
   const clutter = new Batch(), shades = new Batch(), cords = new Batch(), pools = new Batch(), rims = cords;
+  clutter.fromAbove = true;
   cords.flag = 1; // lips and cords: the unlit look of the lamp material
   const kC = new Kit(clutter), kF = new Kit(frames, false), kP = new Kit(prints, false);
   buildClutter(kC, prints);
@@ -1541,7 +1338,7 @@ export function buildDecor(scene) {
     for (const s of [-1, 1]) { k.box(s * (WIN_W / 2 + bar / 2), WIN_Y, mid, bar, WIN_H + bar * 2, WT + 0.012, fc); k.box(0, WIN_Y + s * (WIN_H / 2 + bar / 2), mid, WIN_W, bar, WT + 0.012, fc); }
     k.box(0, WIN_Y, mid, 0.009, WIN_H, WT + 0.006, fc); k.box(0, WIN_Y, mid, WIN_W, 0.009, WT + 0.006, fc);
     k.box(0, WIN_Y - WIN_H / 2 - bar - 0.004, mid, WIN_W + 0.06, 0.012, WT + 0.05, '#e4dccd', { r: 0.004 }); // sills
-    prints.flag = 1; prints.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, 0.0015, WIN_W, WIN_H, 1)), null, 1, intoCell('winOut')); prints.flag = 0;
+    prints.flag = 1; prints.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, 0.0055, WIN_W, WIN_H, 1)), null, 1, intoCell('winOut')); prints.flag = 0;
     prints.add(GEO.plane, b.clone().multiply(M(0, WIN_Y, -WT - 0.003, WIN_W, WIN_H, 1, 0, Math.PI, 0)), null, 1, intoCell('winIn'));
   };
   for (const x of [125, 190, 350, 415]) windowAt('planning', 's', x);
@@ -1555,7 +1352,7 @@ export function buildDecor(scene) {
   // Pendant lamps over the hero props: a small matte shade opening downward with a softly lit lip (no bulb in
   // sight), a cord that fades out above, and a warm pool on the floor under it.
   const PEND = [
-    ['planning', 245, 905, 'drum'], ['planning', 300, 950, 'drum'], ['workbench', 750, 905, 'dome'], ['workbench', 1050, 905, 'dome'],
+    ['planning', 215, 966, 'drum'], ['planning', 330, 966, 'drum'], ['workbench', 750, 905, 'dome'], ['workbench', 1050, 905, 'dome'],
     ['engine', 1560, 880, 'cage'], ['switchboard', 1157, 486, 'cage'], ['switchboard', 1363, 486, 'cage'], ['lobby', FRONT_DESK.x - 12, FRONT_DESK.y + 22, 'none'], // the lobby's light pool is over the front desk
     ['dock', 1600, 520, 'cage'],
   ];
@@ -1595,7 +1392,7 @@ export function buildDecor(scene) {
   const plaques = put(prints.mesh(printMat, { flags: true }), { receive: true });
   const wallMesh = put(wallp.mesh(wallMat, { colors: true }));
   const decalMesh = put(decals.mesh(paintMat, { colors: true, alpha: true }), { order: 1 });
-  put(mats.mesh(matMat, { colors: true }));
+  const matsMesh = put(mats.mesh(matMat, { colors: true }));
   clutter.parts.push(...frames.parts); frames.parts = []; // frames (prints, clocks, shelves, windows) draw with the clutter
   // the clock hands are the last boxes of the clutter mesh: setHands() rewrites their positions and normals once a
   // second (a small upload range), their colour is the ink over the clutter colour (themeRuns)
@@ -1623,6 +1420,10 @@ export function buildDecor(scene) {
     paintRun(lampMesh, lips0 + rim0, lips0 + rim1, tmpC.set(th.rim).multiplyScalar(1.6));
     paintRun(clutterMesh, hand0, hand1, over(tmpC.set(th.ink), tmpD.set(th.clutter)));
   };
+  // By day paper, panelling and wool are the same colours washed toward cream, or the shaded walls read as dark slabs
+  const washed = [[wallMesh, 0.2], [matsMesh, 0.2]].filter(([m]) => m).map(([m, k]) => ({ m, k, night: m.geometry.attributes.color.array.slice() }));
+  const wash = (day) => { const c = tmpC.set('#ffe6c8'); for (const { m, k, night } of washed) { const a = m.geometry.attributes.color, o = a.array, q = day ? k : 0; for (let i = 0; i < o.length; i += 3) { o[i] = night[i] + (c.r - night[i]) * q; o[i + 1] = night[i + 1] + (c.g - night[i + 1]) * q; o[i + 2] = night[i + 2] + (c.b - night[i + 2]) * q; } a.needsUpdate = true; } };
+  wash(scene.themeName === 'day');
   themeRuns(th0);
   // clock hands: unit box vertices (non-indexed, as Batch stores them) moved by each hand's matrix
   const boxG = GEO.box.index ? GEO.box.toNonIndexed() : GEO.box;
@@ -1669,6 +1470,7 @@ export function buildDecor(scene) {
       paint(th);
       printMat.emissiveIntensity = th.emissive;
       wallMat.color.set(th.wainscot);
+      wash(name === 'day');
       themeRuns(th);
       paintMat.opacity = th.paint;
       paintMat.color.set(th.paintMul);

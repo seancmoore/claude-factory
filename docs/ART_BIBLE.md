@@ -614,3 +614,7 @@ harder to read, and tests are green.
 - 2026-12-24 visual round 12: section 4d gains "The opening shot": billboards, a hall behind the roof glass, an afterglow
   sky, streets as ribbons of light, a park market and a big wheel. Because the night block was one dark navy value without
   a focal point, and the day streets were a grey sheet.
+- 2026-12-24 visual round 12: the inside of the factory is a film set. Each room has one colour, one hero object and its own lamps, and its corners are
+  allowed to go dark; light falls out through the doors onto the corridor. Corridor tiles and runners stay tone on tone and lower in contrast than any
+  crew, tag or label; checked floors keep their two tiles close in value. By day walls and rugs are washed toward cream. Lantern light is amber, props are
+  never gold. Because every room had the same even light and the corridors were flat brown.
