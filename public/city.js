@@ -19,7 +19,7 @@ const TAU = Math.PI * 2;
 // polish round 7: the aerial tint far streets lean to, and the colour the ground dissolves into at the backdrop's foot
 // (the sky's own colour at the horizon, skyline.js), per theme; the town is built to TOWN_FULL m round the block
 // centre, so every heading of an orbit looks at a town, and past EDGE the ground itself melts into the foot colour
-const AIR = { night: '#2f2a52', day: '#a9bfd6' }, FOOT = { night: '#332b58', day: '#d7e4ee' };
+const AIR = { night: '#3b3f72', day: '#a9c6e2' }, FOOT = { night: '#7d4a5e', day: '#d7e4ee' }; // round 12: at night a blue veil over the far bank, and the rose of the afterglow where the ground ends
 const TOWN_FULL = 67;
 const KERB_LIFT = [0.32, 0.28, 0.12]; // floor view at night: how much brighter the street furniture and truck roads, are (r g b, liftStreets)
 const CULL_PAD = 6; // block view: metres round the frame that stay drawn (cullBlock)
@@ -48,13 +48,13 @@ export const PAL = {
     cab: '#c9a55c', van: '#7f93a6', carPaint: '#d0cac0', cabDark: '#2a2934', headlight: '#ffe2b0', tail: '#ff5a4a',
     carTints: ['#8e5f5c', '#5f7187', '#7d8a78', '#b7b0a6'],
     tugHull: '#6a3f3d', tugCab: '#d8cfc0', boatWood: '#8a6248', houseboat: '#5f7183', boatRoof: '#46445a', boatWin: '#ffcf96',
-    tire: '#22222c',
+    tire: '#22222c', stallLit: '#ffb06a', craneA: '#b4543f', craneB: '#d8cbb4',
     ferry: '#e4ddd0', ferryDeck: '#b9876b',
     // round 10: far-bank chimneys, festoon bulbs (warm white, peach, pale blue; never the UI gold), the far ground's
     // street lamp light (pool, core)
     bandRoof: '#7a4f4c', bandTrim: '#cfc4b2', bandPost: '#d8cfbf', sand: '#6d6458', playA: '#8a5f68', playB: '#5d7590', playC: '#6f8a72',
     yard: '#4a5e48', awnA: '#7a4f55', awnB: '#4f6466', awnC: '#5c5470', farLeaf: '#41685c',
-    chim: '#6a4c4c', festA: '#ffe2bc', festB: '#ffc6b4', festC: '#d4e2ff', farPool: [255, 196, 132], farCore: [255, 232, 196],
+    chim: '#6a4c4c', festA: '#ffe2bc', festB: '#ffc6b4', festC: '#d4e2ff', fairA: '#ff9a7c', fairB: '#8fc0ff', farPool: [255, 196, 132], farCore: [255, 232, 196],
     // polish round 2 (WS3): the near-bank residential streets (hedges, front lawns, painted pavements)
     hedge: '#486e55', hedgeTop: '#5a8266', lawnF: '#4d6b4b', nearRoad: '#65585b', nearWalk: '#8d807e', nearCurb: '#a0928c',
     homeTints: ['#afa4b4', '#bba6a6', '#a5a9b8', '#bdb09f', '#a8b1b2', '#b5a5b4'],
@@ -73,11 +73,11 @@ export const PAL = {
     cab: '#dcbc6e', van: '#9fb2c2', carPaint: '#f1ede6', cabDark: '#3a3946', headlight: '#fff6e0', tail: '#e0574a',
     carTints: ['#c98a84', '#8ea4bd', '#a9b79e', '#ece6dc'],
     tugHull: '#9a5a55', tugCab: '#f3ede2', boatWood: '#b98d68', houseboat: '#8ea4b8', boatRoof: '#7d7a8c', boatWin: '#f6e6c4',
-    tire: '#2c2c36',
+    tire: '#2c2c36', stallLit: '#f3d9b0', craneA: '#dc6a4e', craneB: '#f4ead6',
     ferry: '#f6f1e6', ferryDeck: '#d9a07e',
     bandRoof: '#c48a78', bandTrim: '#f4ede0', bandPost: '#f8f2e6', sand: '#e6d6b8', playA: '#d59aa2', playB: '#93acc8', playC: '#a3bf98',
     yard: '#b9cba0', awnA: '#c98a8c', awnB: '#88a6a3', awnC: '#a59bb8', farLeaf: '#84af79',
-    chim: '#b47c6c', festA: '#fff4e2', festB: '#f6d6cc', festC: '#dfe8f6', farPool: [0, 0, 0], farCore: [0, 0, 0],
+    chim: '#b47c6c', festA: '#fff4e2', festB: '#f6d6cc', festC: '#dfe8f6', fairA: '#e88a70', fairB: '#86aede', farPool: [0, 0, 0], farCore: [0, 0, 0],
     hedge: '#6f9a64', hedgeTop: '#86ad74', lawnF: '#a8c890', nearRoad: '#c2c3c9', nearWalk: '#ebe5da', nearCurb: '#f5f0e7',
     homeTints: ['#e6d3c2', '#d6dccb', '#cdd6e0', '#ead9bd', '#dccdd6', '#d0dcd6'],
   },
@@ -130,7 +130,7 @@ const CYL = new THREE.CylinderGeometry(1, 1, 1, 14), BALL = new THREE.SphereGeom
 const CYL6 = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true), CYL10 = new THREE.CylinderGeometry(1, 1, 1, 10), CYL8 = new THREE.CylinderGeometry(1, 1, 1, 8), TAPER = new THREE.CylinderGeometry(0.62, 1, 1, 8, 1, true);
 // round 9 (triangle budget): small street parts use the cheap shapes; BOX is a plain box for parts too small to show
 // a rounded edge from any camera (bench slats and legs, shelter posts)
-const BOX = new THREE.BoxGeometry(1, 1, 1), CYL6C = new THREE.CylinderGeometry(1, 1, 1, 6), BUD = new THREE.SphereGeometry(1, 5, 3);
+const BOX = new THREE.BoxGeometry(1, 1, 1), CYL6C = new THREE.CylinderGeometry(1, 1, 1, 6), BUD = new THREE.SphereGeometry(1, 5, 3), OCT6 = new THREE.OctahedronGeometry(1, 0);
 const DOME6 = new THREE.SphereGeometry(1, 6, 2, 0, TAU, 0, Math.PI / 2), TIRE = new THREE.TorusGeometry(0.05, 0.022, 4, 8);
 const TAPER6 = new THREE.CylinderGeometry(0.62, 1, 1, 6, 1, true), CONE6 = new THREE.ConeGeometry(1, 1, 6, 1, true);
 const DOME = new THREE.SphereGeometry(1, 12, 6, 0, TAU, 0, Math.PI / 2), DOME8 = new THREE.SphereGeometry(1, 8, 3, 0, TAU, 0, Math.PI / 2), BALL6 = new THREE.SphereGeometry(1, 8, 6), BALL4 = new THREE.SphereGeometry(1, 6, 4);
@@ -280,11 +280,11 @@ function markTexture(round = false) {
 }
 // gentle ripples for the river: a tangent-space normal map from smooth noise, scrolled slowly in update()
 function rippleNormalTexture() {
-  const N = 128, h = valueNoise(N, 41, [[8, 0.5], [16, 0.35], [32, 0.15]]), c = document.createElement('canvas');
+  const N = 256, h = valueNoise(N, 41, [[8, 0.42], [16, 0.33], [32, 0.17], [64, 0.08]]), c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d'), img = g.createImageData(N, N), H = (x, y) => h[((y + N) % N) * N + ((x + N) % N)];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const dx = (H(x + 1, y) - H(x - 1, y)) * 3, dy = (H(x, y + 1) - H(x, y - 1)) * 3, l = Math.hypot(dx, dy, 1), i = (y * N + x) * 4;
+    const dx = (H(x + 1, y) - H(x - 1, y)) * 6, dy = (H(x, y + 1) - H(x, y - 1)) * 6, l = Math.hypot(dx, dy, 1), i = (y * N + x) * 4;
     img.data[i] = (-dx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (-dy / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
@@ -293,29 +293,27 @@ function rippleNormalTexture() {
   return t;
 }
 
-// Long soft reflections of the lit far bank: v = 1 is the far bank, streaks fade toward the viewer.
-function reflectionTexture(seed, warm) {
-  const w = 1024, h = 256, c = document.createElement('canvas');
+// Round 12: the lights on the water, painted once for the whole river (140 m along u, near wall v = 0 to far wall v = 1):
+// under every lamp of the far quay a long soft streak in its own warm white, thinner ones for the windows behind it, a
+// short one under each lamp of the near bank and the bridge, and under the moored boats. rows: [x, from v, length, half width m, strength, colour]
+function lightsTexture(rows) {
+  const w = 2048, h = 128, c = document.createElement('canvas');
   c.width = w; c.height = h;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d'), k = w / 140;
   g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
-  const rnd = mulberry(seed);
-  const band = g.createLinearGradient(0, 0, 0, h);
-  band.addColorStop(0, 'rgba(255,190,130,0.16)'); band.addColorStop(0.35, 'rgba(255,170,120,0.05)'); band.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = band; g.fillRect(0, 0, w, h);
-  g.filter = 'blur(2px)';
-  for (let i = 0; i < 26; i++) {
-    const x = 30 + rnd() * (w - 60), sw = 5 + rnd() * 9, len = h * (0.4 + rnd() * 0.5), a = 0.14 + rnd() * 0.26;
-    const col = rnd() < warm ? [255, 200 + (rnd() * 25 | 0), 140 + (rnd() * 40 | 0)] : [184, 198, 255];
-    const gr = g.createLinearGradient(0, 0, 0, len);
-    gr.addColorStop(0, `rgba(${col},${a})`); gr.addColorStop(0.5, `rgba(${col},${a * 0.4})`); gr.addColorStop(1, `rgba(${col},0)`);
-    g.fillStyle = gr;
-    for (let y = 0; y < len; y += 5) { const k = y / len; if (rnd() < k * 0.5) continue; const ww = sw * (0.7 + rnd() * 0.5 + k * 0.7); g.fillRect(x + (rnd() - 0.5) * (1.5 + k * 6) - ww / 2, y, ww, 2.5); }
+  g.globalCompositeOperation = 'lighter';
+  for (const [x, v, len, half, a, col] of rows) {
+    const px = (x + 70) * k, y0 = (1 - v) * h, L = len * h, s = Math.max(1.1, half * k), n = Math.max(8, Math.round(Math.abs(L) / 1.5));
+    // slices: narrow and bright at the light, wider and fainter along the water
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, ww = s * (0.75 + 1.5 * t), gr = g.createLinearGradient(px - ww, 0, px + ww, 0), al = a * Math.pow(1 - t, 1.5) * (0.55 + 0.45 * Math.min(1, t * 8));
+      gr.addColorStop(0, `rgba(${col},0)`); gr.addColorStop(0.5, `rgba(${col},${al.toFixed(4)})`); gr.addColorStop(1, `rgba(${col},0)`);
+      g.fillStyle = gr; g.fillRect(px - ww, Math.min(y0 + t * L, y0 + t * L - 1), 2 * ww, Math.abs(L) / n + 0.6);
+    }
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = 4;
   return t;
 }
 
@@ -422,28 +420,45 @@ function cullSet(m, keep) {
   if (!keep) u.full = null; // back in full: the next cull snapshots afresh (a repaint may come in between)
 }
 
-// The river (round 11): deep water with three scales of slow ripples that bend the sky, the moon or sun on it and the far
-// bank's lights; paler and foam-edged where it meets the quay walls. One quad, one draw.
-const WATER_FRAG = `uniform sampler2D tN; uniform sampler2D tA; uniform sampler2D tB; uniform float uTime; uniform vec4 uBank; uniform vec3 uDeep; uniform vec3 uShal; uniform vec3 uSkyC; uniform vec3 uZen; uniform vec3 uKeyC; uniform vec3 uKeyDir; uniform float uNight; uniform vec2 uHazeC; uniform vec2 uHazeF; varying vec3 vW;
+// The river. Round 12: no repeating ripple. Three reads of one ripple tile, each turned to its own angle and scale and
+// bent by a slow wide swell, never line up again inside the picture; seen flat they stretch along the river. On that:
+// deep water, the sky by its height (rose at the far wall, indigo near), the far bank's own lamps and windows as long
+// soft streaks (lightsTexture, painted where the lamps really stand), and the moon's path straight below the moon.
+const WATER_FRAG = `uniform sampler2D tN; uniform sampler2D tA; uniform float uTime; uniform vec4 uBank; uniform vec3 uDeep; uniform vec3 uShal; uniform vec3 uSkyC; uniform vec3 uZen; uniform vec3 uGlowC; uniform vec3 uKeyC; uniform vec3 uKeyDir; uniform float uNight; uniform vec2 uMoonP; uniform vec2 uHazeC; uniform vec2 uHazeF; varying vec3 vW;
 ${FOOT_GLSL}
 void main() {
   vec2 w = vW.xz; float t = uTime;
-  vec3 a = texture2D( tN, w * 0.21 + t * vec2( 0.012, 0.007 ) ).xyz - 0.5, b = texture2D( tN, w * vec2( 0.62, 0.8 ) + t * vec2( -0.022, 0.018 ) ).xyz - 0.5, c = texture2D( tN, w * vec2( 1.5, 2.1 ) + t * vec2( 0.05, -0.036 ) ).xyz - 0.5;
-  vec2 rp = a.xy * 1.1 + b.xy * 0.9 + c.xy * 0.5;
-  vec3 N = normalize( vec3( rp.x * 0.85, 1.0, rp.y * 0.85 ) ), V = normalize( cameraPosition - vW ), R = reflect( -V, N );
+  vec2 sw = vec2( sin( w.x * 0.083 + w.y * 0.31 + t * 0.05 ), cos( w.x * 0.061 - w.y * 0.27 - t * 0.04 ) ) * 1.7;
+  vec2 q = vec2( w.x * 0.52, w.y ) + sw;
+  vec3 a = texture2D( tN, mat2( 0.921, 0.39, -0.39, 0.921 ) * q * 0.127 + t * vec2( 0.009, 0.006 ) ).xyz - 0.5;
+  vec3 b = texture2D( tN, mat2( 0.788, -0.616, 0.616, 0.788 ) * ( q - sw * 0.45 ) * 0.371 + t * vec2( -0.017, 0.013 ) + a.xy * 0.12 ).xyz - 0.5;
+  vec3 c = texture2D( tN, mat2( 0.99, 0.139, -0.139, 0.99 ) * w * vec2( 0.71, 1.63 ) + t * vec2( 0.034, -0.027 ) + b.xy * 0.1 ).xyz - 0.5;
+  vec2 rp = a.xy * 1.0 + b.xy * 0.85 + c.xy * 0.4;
+  vec3 N = normalize( vec3( rp.x * 0.7, 1.0, rp.y * 0.7 ) ), V = normalize( cameraPosition - vW ), R = reflect( -V, N );
   float F = 0.1 + 0.9 * pow( 1.0 - max( dot( N, V ), 0.0 ), 3.0 );
   float d = min( uBank.x - w.y, w.y - uBank.y ), shore = 1.0 - smoothstep( 0.0, 1.3, d + rp.x * 0.5 );
-  vec3 col = mix( uDeep, uShal, shore * 0.7 + 0.28 * smoothstep( 0.05, 0.42, rp.x + rp.y + 0.2 ) );
+  float fv = clamp( ( uBank.x - w.y ) / ( uBank.x - uBank.y ), 0.0, 1.0 ); // 0 at the near wall, 1 at the far one
+  vec3 col = mix( uDeep, uShal, shore * 0.6 + 0.3 * smoothstep( 0.05, 0.5, rp.x + rp.y + 0.2 ) );
   col = mix( col, mix( uSkyC, uZen, smoothstep( 0.35, 0.95, R.y ) ), F );
-  // the far bank's lights, drawn long and broken by the ripples
-  vec2 ru = vec2( w.x / 35.0 + rp.x * 0.012, 1.0 - ( w.y - uBank.y ) / ( uBank.x - uBank.y ) + rp.y * 0.1 );
-  col += ( texture2D( tA, ru ).rgb * 0.55 + texture2D( tB, ru * vec2( 0.8, 1.0 ) + 0.3 ).rgb * 0.35 ) * uNight * ( 0.75 + rp.x );
+  // painted, not measured: the last light lies on the far half of the water, broken by the swell
+  col = mix( col, uGlowC, smoothstep( 0.25, 1.1, fv + rp.y * 0.55 ) * 0.5 );
+  // the far bank's lights: long, soft, swaying a little, thinning toward the viewer
+  vec2 lu = vec2( ( w.x + rp.x * ( 0.32 + 0.6 * ( 1.0 - fv ) ) ) / 140.0 + 0.5, fv + rp.y * 0.09 );
+  col += texture2D( tA, lu ).rgb * ( 0.8 + 1.1 * rp.x );
+  // the moon's path: a column of broken silver from the far wall to the near one, under wherever the moon hangs now
+  if ( uNight > 0.0 ) {
+    vec2 md = normalize( uMoonP - cameraPosition.xz ), pw = w - cameraPosition.xz;
+    float off = abs( pw.x * md.y - pw.y * md.x + rp.x * 0.5 ), wide = 0.6 + 0.8 * ( 1.0 - fv );
+    float col1 = exp( - off * off / ( wide * wide ) ), gl = texture2D( tN, w * vec2( 0.045, 0.21 ) + t * vec2( 0.004, -0.011 ) + b.xy * 0.03, -2.0 ).y - 0.5; // long flat strokes, sharp however far away
+    float sp = smoothstep( 0.02, 0.16, gl + b.x * 0.4 );
+    col += vec3( 1.0, 0.88, 0.8 ) * col1 * ( 0.1 + 1.15 * sp ) * uNight;
+  }
   // glints: the key light caught on the small ripples
   float g = max( dot( normalize( vec3( ( rp.x + c.y ) * 1.4, 1.0, ( rp.y + c.x ) * 1.4 ) ), normalize( V + uKeyDir ) ), 0.0 );
-  col += uKeyC * ( pow( g, 260.0 ) * 2.2 + pow( g, 24.0 ) * 0.07 );
+  col += uKeyC * ( pow( g, 260.0 ) * mix( 2.2, 0.7, uNight ) + pow( g, 24.0 ) * mix( 0.07, 0.02, uNight ) );
   // a thread of foam along the walls, lapping
   float lap = 0.07 + 0.035 * sin( w.x * 2.3 + t * 0.9 ) + 0.09 * a.x, fm = smoothstep( 0.045, 0.0, abs( d - 0.18 - lap ) ) + 0.6 * smoothstep( 0.03, 0.0, abs( d - 0.4 - lap * 1.6 ) );
-  col += mix( vec3( 0.55 ), vec3( 0.1, 0.12, 0.2 ), uNight ) * fm * smoothstep( -0.06, 0.12, b.y + 0.05 );
+  col += mix( vec3( 0.55 ), vec3( 0.07, 0.08, 0.13 ), uNight ) * fm * smoothstep( -0.06, 0.12, b.y + 0.05 );
   gl_FragColor = vec4( mix( col, uFootC, townFoot( w ) ), 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -498,6 +513,7 @@ export class City {
     this.buildRiver();
     this.layoutFar();
     this.layoutNear();
+    this.bigWheel();
     this.padNear();
     this.buildStreets();
     this.buildTown();
@@ -506,6 +522,8 @@ export class City {
     this.buildLife();
     // bounds for every static instanced set (from its matrices), so the frustum culls them; moving ones opt out
     this.group.traverse((o) => { if (o.isInstancedMesh && o.frustumCulled) o.computeBoundingSphere(); });
+    // what moves by itself (still.js keeps the rest as one finished picture)
+    for (const m of [this.cabBodies, this.cabLights, this.boats, this.ferry, this.decals, this.walkers.mesh]) m.userData.live = true;
     this.view = 'block';
     this.cullF = new THREE.Vector2(0, -1);
     loadModels().then((m) => { if (m) this.useModels(m); });
@@ -526,7 +544,8 @@ export class City {
     this.skyNight = this.gradient(['#141128', '#191630', '#221e42', '#2a2550']);
     this.skyDay = this.gradient(['#b9c6d8', '#c9d3e0', '#dde3ea', '#eef1f5']);
     // the far skyline is a painted backdrop all the way around (see skyline.js), wide enough for the whole block
-    this.skyline = new Skyline(this.scene, { radius: BACKDROP, height: 40, haze: U.uFootC, heading: U.uHazeF, foot: U.uFootD });
+    this.moonP = { value: new THREE.Vector2(0, -BACKDROP) }; // where the moon stands over the far bank right now (skyline.js face())
+    this.skyline = new Skyline(this.scene, { radius: BACKDROP, height: 40, haze: U.uFootC, heading: U.uHazeF, foot: U.uFootD, moon: this.moonP });
   }
   gradient(stops) {
     const c = document.createElement('canvas');
@@ -690,9 +709,9 @@ export class City {
   buildStreetMesh() {
     const old = this.streetMesh;
     if (old) { this.painted.splice(this.painted.indexOf(old.geometry), 1); this.group.remove(old); old.geometry.dispose(); }
-    const cut = this.river.far + 0.6, near = [], far = [];
+    const cut = this.river.far + 0.6, garden = this.nearTown.park.z0, near = [], far = []; // (no floor view reaches the garden south of the lane)
     // (polish round 7: and the quay's rails, bulbs and benches further along than any floor view reaches)
-    for (const p of this.street) (p[1].elements[14] < cut || Math.abs(p[1].elements[12]) > LOD_X ? far : near).push(p);
+    for (const p of this.street) (p[1].elements[14] < cut || p[1].elements[14] > garden || Math.abs(p[1].elements[12]) > LOD_X ? far : near).push(p);
     this.streetMesh = this.vc(near.concat(far));
     this.streetMesh.receiveShadow = true;
     this.streetMesh.userData.nearVerts = near.reduce((n, [g]) => n + (g.index ? g.index.count : g.attributes.position.count), 0);
@@ -728,7 +747,7 @@ export class City {
         for (let k = 0; k < 34; k++) { const u = (rnd() - 0.5) * 0.84, v = (rnd() - 0.5) * 0.36, r = 0.026 + rnd() * 0.02; parts.push([BUD, TM(fx + u, 0.165 - Math.abs(v) * 0.12, fz + v, r, r * 0.8, r), ['flowerA', 'flowerB', 'flowerC'][(((u + 0.42) / 0.28 | 0) + pi) % 3]]); }
       }
       // benches facing the long path, planters at the path ends
-      for (const u of [-0.3, 0.3]) for (const s of [-1, 1]) parts.push(...benchParts(cx + u * w, 0.045, cz + s * 0.6, s > 0 ? Math.PI : 0));
+      if (!pi) for (const u of [-0.3, 0.3]) for (const s of [-1, 1]) parts.push(...benchParts(cx + u * w, 0.045, cz + s * 0.6, s > 0 ? Math.PI : 0));
       for (const [px, pz] of [[cx - w / 2 + 0.3, cz], [cx + w / 2 - 0.3, cz], [cx, cz - d / 2 + 0.3], [cx, cz + d / 2 - 0.3]]) {
         pen.tube(px, 0.02, pz, 0.15, 0.21, 0.17, 10, STONE); disc(pen, px, pz, 0.18, 0.18, 0.2, 'soil', 10);
         this.bushAt.push([px, 0.16, pz, 0.62, rnd(), rnd()]);
@@ -762,7 +781,7 @@ export class City {
         for (let k = 0, got = 0; k < 30 && got < want && n < 21; k++) {
           const x = ux + (rnd() - 0.5) * 2, z = uz + (rnd() - 0.5) * 1.6, s = 0.85 + rnd() * 0.45;
           if (x < p.x0 + 0.8 || x > p.x1 - 0.8 || z < p.z0 + 0.8 || z > p.z1 - 0.8) continue;
-          if (Math.abs(z - cz) < 1.0 || Math.abs(x - cx) < 0.9 || Math.hypot(x - cx, z - cz) < 2.7 || Math.hypot(x - fx, z - fz) < 1.7) continue;
+          if (Math.abs(z - cz) < (pi ? 2.0 : 1.0) || Math.abs(x - cx) < 0.9 || Math.hypot(x - cx, z - cz) < 2.7 || Math.hypot(x - fx, z - fz) < 1.7) continue;
           if (this.treeAt.some((t) => Math.hypot(t[0] - x, t[2] - z) < 0.95)) continue;
           this.treeAt.push([x, 0.045, z, s, rnd(), rnd()]);
           n++; got++;
@@ -854,6 +873,9 @@ export class City {
       F.lots.push(L);
       for (const [a, b] of span) cells.set(`${a},${b}`, L);
     }
+    // round 12: the lot of the big wheel (bigWheel), right of the middle, by the water
+    F.fair = F.lots.filter((L) => !L.ext && L.row === 0 && L.w > 4).sort((p, q) => Math.abs(p.x - cx - 18) - Math.abs(q.x - cx - 18))[0];
+    if (F.fair) { F.fair.kind = 'fair'; for (const [u, k] of [[0, 2.3], [-1.9, 1.2], [1.9, 1.2]]) F.pools.push([F.fair.x + u, F.fair.z + 0.6, k, true, F.fair.ang]); }
     // centre dashes of the grid's east-west streets
     F.dashes = [];
     for (let r = 0; r <= ROWS_ALL; r++) for (let c = -15; c <= 15; c++) for (let u = E.get(c) + 0.9; u < E.get(c + 1) - 0.8; u += 1.0) { const f = frame(u, RV[r] + STZ / 2); if (inTown(f.x, f.z, 3) && f.z < zr - 0.5) F.dashes.push([f.x, f.z, f.ang]); }
@@ -924,28 +946,35 @@ export class City {
         // bends, flower beds and dense tree clumps on both sides, lamps along the walk. It is the postcard's foreground
         const P = (N.park = { z0: laneZ + HALF, z1: zFront + 2.4, ponds: [], beds: [] });
         P.walk = (x) => P.z0 + 1.95 + 0.62 * Math.sin((x - cx) * 0.42) + 0.22 * Math.sin((x - cx) * 0.97 + 1.3);
-        for (let x = cx - 33.4, k = 0; x < cx + 34; x += 8.4 + rnd() * 2.6, k++) P.ponds.push([x, P.walk(x) + (k % 2 ? 1.45 : -1.05), 1.15 + rnd() * 0.45, 0.42 + rnd() * 0.12]);
-        const inPond = (x, z, m) => P.ponds.some(([px, pz, a, b]) => ((x - px) / (a + m)) ** 2 + ((z - pz) / (b + m)) ** 2 < 1);
-        for (let x = cx - 34; x < cx + 34; x += 1.5 + rnd() * 1.6) { const z = P.walk(x) + (rnd() < 0.5 ? -0.42 : 0.42); if (!inPond(x, z, 0.35)) P.beds.push([x, z, 0.26 + rnd() * 0.2, (rnd() * 3) | 0]); }
-        // polish round 7: a second walk through the garden's southern half, with its own tree clumps, beds and lamps: an
-        // orbit or a pan looked down on 5 m of bare lawn there
-        P.walk2 = (x) => P.z0 + 5.5 + 0.8 * Math.sin((x - cx) * 0.31 + 2.1) + 0.25 * Math.sin((x - cx) * 0.83);
-        const r2 = mulberry(5151);
-        for (let x = cx - 60; x < cx + 60; x += 2.2 + r2() * 1.9) {
-          const side = r2() < 0.5 ? -1 : 1, n = 2 + ((r2() * 3) | 0), zc = P.walk2(x) + side * (0.95 + r2() * 0.55);
-          for (let i = 0; i < n; i++) { const tx = x + (r2() - 0.5) * 1.5, tz = zc + (r2() - 0.5) * 0.9; if (Math.abs(tz - P.walk2(tx)) > 0.5 && tz < P.z1 - 0.3 && Math.abs(tz - P.walk(tx)) > 0.6 && !inPond(tx, tz, 0.4) && hz(tx, tz) < 0.97) this.farTreeAtNear.push([tx, 0.004, tz, 0.75 + r2() * 0.55, r2(), r2()]); }
-          if (r2() < 0.6) P.beds.push([x + 1.1, P.walk2(x + 1.1) - side * 0.42, 0.26 + r2() * 0.22, (r2() * 3) | 0]);
+        // Round 12: composed like a film foreground, not scattered. Left of centre a lake with the moon's sky in it, right of
+        // centre strings of bulbs along the walk, and at both bottom corners a few big dark crowns
+        // that frame the picture. World x, because the block camera looks at x 0.75.
+        const Z1 = P.z1, ell = (x, z, m) => P.ponds.some(([px, pz, a, b]) => ((x - px) / (a + m)) ** 2 + ((z - pz) / (b + m)) ** 2 < 1);
+        P.walk2 = (x) => P.z0 + 5.9 + 0.7 * Math.sin((x - cx) * 0.31 + 2.1) + 0.2 * Math.sin((x - cx) * 0.83);
+        P.ponds.push([-3.6, P.z0 + 3.55, 3.3, 0.82], [-37, P.z0 + 4.1, 3.4, 0.9], [38, P.z0 + 4.1, 3.6, 0.9]);
+        P.picnics = [[6.2, 3.7, 0.3], [11.4, 4.2, -0.25], [15.2, 3.4, 0.5]]; // [x, metres south of the lane's kerb, turn]
+        const tree = (list, x, z, s) => { if (z > P.z0 + 0.25 && !P.picnics.some(([a, b]) => Math.hypot(a - x, P.z0 + b - z) < 0.7 + 0.4 * s) && Math.abs(z - P.walk(x)) > 0.45 + 0.1 * s && Math.abs(z - P.walk2(x)) > 0.4 + 0.1 * s && !ell(x, z, 0.3) && hz(x, z) < 0.97) list.push([x, 0.004, z, s, rnd(), rnd()]); };
+        // the two corner groups, tallest at the outside, stepping down to the open middle
+        for (const [x, dz, s] of [[-24.5, 3.9, 3.0], [-21.4, 4.6, 3.5], [-18.6, 3.8, 2.7], [-15.4, 4.7, 3.1], [-12.2, 4.3, 2.5], [-9.6, 5.0, 2.9], [19.0, 4.5, 2.5], [21.2, 3.9, 3.3], [23.8, 4.7, 3.0], [26.6, 3.8, 3.2]]) this.treeAt.push([x, 0.004, P.z0 + dz, s, rnd(), rnd()]);
+        // willows and shrubs round the lake, groves elsewhere
+        for (const [x, dz, s] of [[-7.6, 3.2, 1.6], [-6.7, 2.7, 1.1], [0.5, 3.6, 1.4], [1.0, 4.4, 1.0], [-5.6, 4.7, 0.9], [-1.4, 4.8, 0.85]]) tree(this.treeAt, x, P.z0 + dz, s);
+        for (let x = cx - 58; x < cx + 58; x += 1.7 + rnd() * 2.6) {
+          const n = 1 + ((rnd() * 3) | 0), back = rnd() < 0.45, zc = back ? P.z0 + 0.75 : P.walk2(x) + (rnd() < 0.5 ? -1 : 1) * (0.85 + rnd() * 0.6), s0 = 0.8 + rnd() * 0.75;
+          for (let i = 0; i < n; i++) tree(Math.abs(x) < 26 ? this.treeAt : this.farTreeAtNear, x + (rnd() - 0.5) * 1.6, zc + (rnd() - 0.5) * 0.7, s0 * (0.75 + rnd() * 0.45));
         }
-        for (let x = cx - 58, k = 0; x < cx + 58; x += 4.4, k++) N.pools.push([x, P.walk2(x) + (k % 2 ? 0.3 : -0.3), 1.6]);
-        for (let x = cx - 33, k = 0; x < cx + 33; x += 3.7, k++) N.pools.push([x, P.walk(x) + (k % 2 ? 0.3 : -0.3), 1.7]);
-        for (let x = cx - 31; x < cx + 31; x += 1.3 + rnd() * 1.2) {
-          const back = rnd() < 0.62, n = 2 + ((rnd() * 3) | 0), zc = back ? P.z0 + 0.45 + rnd() * 0.75 : P.walk(x) + 0.8 + rnd() * 1.3;
-          for (let i = 0; i < n; i++) {
-            const tx = x + (rnd() - 0.5) * 1.5, tz = zc + (rnd() - 0.5) * (back ? 0.3 : 1.0);
-            if (tz < P.z0 + 0.3 || Math.abs(tz - P.walk(tx)) < 0.55 || inPond(tx, tz, 0.35)) continue;
-            (Math.abs(x - cx) < 24 && rnd() < 0.4 ? this.treeAt : this.farTreeAtNear).push([tx, 0.004, tz, 0.75 + rnd() * 0.5, rnd(), rnd()]);
-          }
+        for (let x = cx - 34; x < cx + 34; x += 1.3 + rnd() * 1.5) { const w2 = rnd() < 0.5, z = (w2 ? P.walk2(x) : P.walk(x)) + (rnd() < 0.5 ? -0.44 : 0.44); if (!ell(x, z, 0.35)) P.beds.push([x, z, 0.26 + rnd() * 0.24, (rnd() * 3) | 0]); }
+        for (let x = cx - 58, k = 0; x < cx + 58; x += 4.8, k++) { N.pools.push([x, P.walk2(x) + (k % 2 ? 0.3 : -0.3), 1.5]); N.pools.push([x + 2, P.walk(x + 2) + (k % 2 ? 0.3 : -0.3), 1.5]); }
+        this.festoon(Array.from({ length: 8 }, (_, k) => { const x = 2.4 + k * 2.2; return [x, P.walk(x) + (k % 2 ? 1 : -1) * 0.8]; }));
+        for (let x = 3; x < 18; x += 1.5) N.pools.push([x, P.walk(x), 1.3]); // the walk lies in the light of its bulbs
+        for (const [x, dz, r] of P.picnics) {
+          const z = P.z0 + dz, c = Math.cos(r), q = Math.sin(r), at = (u, v) => [x + u * c + v * q, z - u * q + v * c];
+          for (let k = 0; k < 4; k++) { const [a, b] = at(-0.33 + k * 0.22, 0); this.street.push([BOX, TM(a, 0.045, b, 0.22, 0.02, 0.66, r), k % 2 ? 'flowerC' : 'playA']); }
+          for (const [u, v, h] of [[-0.3, -0.24, 'playB'], [0.28, -0.2, 'playC'], [0.02, 0.28, 'flowerA']]) { const [a, b] = at(u, v); this.street.push([CYL6C, TM(a, 0.12, b, 0.06, 0.13, 0.06), h], [BALL6, TM(a, 0.23, b, 0.05, 0.055, 0.05), 'flowerC']); }
+          const [a, b] = at(0.05, 0); this.street.push([rbox(0.17, 0.1, 0.12, 0.02, 1), TM(a, 0.1, b, 1, 1, 1, r), 'boatWood']);
         }
+        for (const [x, dz, r] of [[-4.6, 3.35, 0.3], [-2.4, 3.8, -0.5]]) this.street.push([slab(0.72, 0.3, 0.12, 0.13, 0.03, 3, 1), TM(x, 0.07, P.z0 + dz, 1, 1, 1, r), 'boatWood'], [BOX, TM(x, 0.2, P.z0 + dz, 0.07, 0.02, 0.26, r), 'tugCab'], [CYL6C, TM(x + 0.12, 0.27, P.z0 + dz, 0.05, 0.14, 0.05), x < -3 ? 'playA' : 'playB'], [BALL6, TM(x + 0.12, 0.39, P.z0 + dz, 0.045, 0.05, 0.045), 'flowerC']);
+        { const [lx, lz, a, b] = P.ponds[0]; for (let k = 0; k < 16; k++) { const t = (k / 16) * TAU, x = lx + Math.cos(t) * (a + 0.22), z = lz + Math.sin(t) * (b + 0.2); this.street.push([CYL6C, TM(x, 0.12, z, 0.025, 0.16, 0.025), 'iron'], [BALL6, TM(x, 0.24, z, 0.07, 0.08, 0.07), 'lampHead', 1.7]); N.pools.push([x, z, 0.75]); } }
+        this.marketStreet();
         return;
       }
       const zHedge = zFront - face * 0.12, ry = face > 0 ? 0 : Math.PI, H = this.homes;
@@ -1015,6 +1044,119 @@ export class City {
     }
   }
 
+  // Round 12: bulbs strung from post to post: posts [x, z], each strand sagging between two of them.
+  festoon(posts) {
+    const parts = this.street, OCT = new THREE.OctahedronGeometry(1, 0), n = 13;
+    posts.forEach(([x, z], i) => {
+      parts.push([CYL6, TM(x, 0.62, z, 0.024, 1.24, 0.024), 'iron'], [BALL6, TM(x, 1.26, z, 0.04, 0.04, 0.04), 'iron']);
+      if (!i) return;
+      const [a, b] = posts[i - 1];
+      for (let k = 1; k < n; k++) { const t = k / n; parts.push([OCT, TM(a + (x - a) * t, 1.2 - 0.86 * t * (1 - t), b + (z - b) * t, 0.045, 0.05, 0.045), k % 5 === 2 ? 'festB' : k % 7 === 4 ? 'festC' : 'festA', 1.9]); }
+    });
+  }
+
+  // Round 12: the evening market on the long path of the park south of Building 1, in the sharp middle of the block view:
+  // striped stalls facing each other across the walk, either side of the fountain, bulbs over it, people between them.
+  marketStreet() {
+    const p = this.parks[1];
+    if (!p) return;
+    const parts = this.street, N = this.nearTown, rnd = mulberry(808), cx = (p.x0 + p.x1) / 2, cz = (p.z0 + p.z1) / 2;
+    let k = 0;
+    for (const side of [-1, 1]) for (const dx of [-6.3, -4.7, -3.1, 3.1, 4.7, 6.3]) {
+      if (side > 0 && dx < -4) continue; // the playground stands there
+      const x = cx + dx, z = cz + side * 0.98;
+      this.homes.add('stall', x, z, side < 0 ? 0 : Math.PI, rnd, { s: 1.5, y: 0.055, scheme: (k++ * 5 + (side > 0 ? 2 : 0)) % 12, hero: true });
+      N.pools.push([x, cz + side * 0.35, 1.25]);
+      // the lit stall: a warm back wall over the goods, seen from the walk, and its lantern
+      parts.push([BOX, TM(x, 0.53, z + side * 0.07, 0.82, 0.3, 0.02), 'stallLit', 0.8], [BALL6, TM(x, 0.69, z - side * 0.33, 0.05, 0.055, 0.05), 'lampHead', 1.6]);
+    }
+    this.festoon([-7.5, -5.4, -3.3, -1.3, 1.3, 3.3, 5.4, 7.5].map((dx, i) => [cx + dx, cz + (i % 2 ? 1 : -1) * 1.5]));
+    // people: a coat and a head
+    for (let i = 0; i < 26; i++) {
+      const side = i % 2 ? 1 : -1, x = cx + side * (1.35 + rnd() * 6), z = cz + (rnd() - 0.5) * 0.75, s2 = 0.9 + rnd() * 0.25;
+      parts.push([CYL6C, TM(x, 0.05 + 0.1 * s2, z, 0.045 * s2, 0.17 * s2, 0.045 * s2), ['playA', 'playB', 'playC', 'flowerA', 'flowerB'][i % 5]], [BALL6, TM(x, 0.05 + 0.235 * s2, z, 0.045 * s2, 0.05 * s2, 0.045 * s2), 'flowerC']);
+    }
+  }
+
+  // Round 12: the fair across the water: a big wheel of coloured bulbs turning once a minute against the afterglow, the
+  // tall light on the right as the moon is on the left. The frame stands in the street mesh; what turns is two small
+  // meshes of their own (the wheel, and its cabins that stay upright), hidden in the floor view with the rest of the bank.
+  bigWheel() {
+    const L = this.far.fair;
+    if (!L) return;
+    const R = 2.9, y = R + 0.8, ry = -0.32, n = 12, OCT = new THREE.OctahedronGeometry(1, 0), g = (this.wheel = new THREE.Group());
+    g.position.set(L.x, 0, L.z); g.rotation.y = ry;
+    const stand = [], bar = (to, a, b, r, role) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), l = d.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); to.push([BOX, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, l, r)), role]); };
+    for (const e of [-1, 1]) for (const q of [-1, 1]) bar(stand, [q * 1.35, 0, e * 0.62], [0, y, e * 0.34], 0.11, 'craneB');
+    stand.push([CYL10, TM(0, y, 0, 0.13, 0.86, 0.13, 0, Math.PI / 2), 'craneA'], [rbox(3.4, 0.14, 1.7, 0.05, 1), TM(0, 0.1, 0), 'craneB'], [rbox(0.62, 0.52, 0.5, 0.05, 1), TM(1.95, 0.3, 0.72), 'craneA'], [BOX, TM(1.95, 0.36, 0.975, 0.4, 0.2, 0.01), 'boatWin', 1.3]);
+    const frame = TM(L.x, 0, L.z, 1, 1, 1, ry);
+    for (const q of stand) { q[1].premultiply(frame); this.street.push(q); }
+    const wheel = [], at = (k, m, r, z) => [Math.cos((k / m) * TAU) * r, Math.sin((k / m) * TAU) * r, z];
+    for (const z of [-0.22, 0.22]) {
+      for (let k = 0; k < 24; k++) { bar(wheel, at(k, 24, R, z), at(k + 1, 24, R, z), 0.075, 'craneA'); if (k % 2) bar(wheel, at(k, 24, R * 0.62, z), at(k + 2, 24, R * 0.62, z), 0.045, 'craneA'); }
+      for (let k = 0; k < n; k++) bar(wheel, [0, 0, z], at(k, n, R, z), 0.04, 'craneB');
+    }
+    for (let k = 0; k < 48; k++) { const p = at(k, 48, R + 0.02, 0.27); wheel.push([OCT, TM(p[0], p[1], p[2], 0.075, 0.075, 0.075), ['festA', 'fairA', 'festA', 'fairB'][(k >> 2) % 4], 1.9]); }
+    for (let k = 0; k < n; k++) for (const r of [0.28, 0.46, 0.8]) { const p = at(k, n, R * r, 0.27); wheel.push([OCT, TM(p[0], p[1], p[2], 0.055, 0.055, 0.055), k % 2 ? 'fairA' : 'festA', 1.7]); }
+    wheel.push([BALL6, TM(0, 0, 0.36, 0.2, 0.2, 0.08), 'festA', 1.6]);
+    const rotor = this.vc(wheel);
+    rotor.position.y = y;
+    const cabin = mergeParts([[rbox(0.44, 0.26, 0.42, 0.08, 1), TM(0, -0.36, 0), 'tugCab'], [BOX, TM(0, -0.12, 0, 0.36, 0.2, 0.34), 'boatWin', 0.9], [new THREE.ConeGeometry(0.32, 0.18, 8), TM(0, 0.07, 0), 'tugCab']]);
+    this.painted.push(cabin);
+    const cabins = new THREE.InstancedMesh(cabin, this.vcMat, n), tint = ['#d9705c', '#e8d6b0', '#6da0d0', '#e8d6b0'];
+    for (let k = 0; k < n; k++) cabins.setColorAt(k, tmpC.set(tint[k % 4]));
+    cabins.position.y = y; cabins.frustumCulled = false;
+    g.add(rotor, cabins); this.group.add(g);
+    for (const m of [rotor, cabins]) { m.userData.live = m.userData.noCast = true; m.castShadow = false; }
+    this.wheelParts = { rotor, cabins, n, R, m: new THREE.Matrix4() };
+    this.turnWheel(0);
+  }
+  turnWheel(t) {
+    const w = this.wheelParts;
+    if (!w || !this.wheel.visible) return;
+    const a = -t * 0.105;
+    w.rotor.rotation.z = a;
+    for (let k = 0; k < w.n; k++) { const b = a + (k / w.n) * TAU; w.cabins.setMatrixAt(k, w.m.makeTranslation(Math.cos(b) * w.R, Math.sin(b) * w.R, 0)); }
+    w.cabins.instanceMatrix.needsUpdate = true;
+  }
+
+  // Round 12: the quay crane, the tall shape between the two factories: a portal over the promenade, a slewed cabin with a
+  // lit window, a lattice jib reaching over a barge of crates, bulbs along its back.
+  quayCrane(x, boats) {
+    const parts = this.street, near = this.river.near, zc = near + 0.5, OCT = new THREE.OctahedronGeometry(1, 0);
+    const first = parts.length, firstB = boats.length;
+    const bar = (a, b, r, role, to = parts) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); to.push([BOX, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, L, r)), role]); };
+    const W = 0.8, D = 0.4, H = 2.1, top = 0.34;
+    for (const s of [-1, 1]) for (const e of [-1, 1]) {
+      bar([x + s * W, 0.02, zc + e * D], [x + s * top, H, zc + e * top * 0.8], 0.1, 'craneA');
+      parts.push([BOX, TM(x + s * W, 0.07, zc + e * D, 0.22, 0.13, 0.17), 'iron']);
+      bar([x + s * W * 0.93, 0.35, zc + e * D * 0.95], [x - s * (W * 0.62), 1.3, zc + e * D * 0.88], 0.04, 'craneB');
+    }
+    for (const e of [-1, 1]) bar([x - W * 0.62, 1.3, zc + e * D * 0.88], [x + W * 0.62, 1.3, zc + e * D * 0.88], 0.06, 'craneA');
+    parts.push([CYL10, TM(x, H + 0.05, zc, 0.5, 0.1, 0.5), 'iron'], [rbox(1.15, 0.6, 0.66, 0.06, 1), TM(x + 0.22, H + 0.42, zc), 'craneA'], [rbox(1.25, 0.07, 0.76, 0.03, 1), TM(x + 0.22, H + 0.75, zc), 'craneB'], [BOX, TM(x + 0.2, H + 0.46, zc + 0.335, 0.62, 0.26, 0.02), 'boatWin', 1.25], [BOX, TM(x - 0.365, H + 0.46, zc, 0.02, 0.26, 0.4), 'boatWin', 1.25]);
+    // the jib: two chords and lacing, up and out to the north-west; its stay runs over a mast to the counterweight
+    const foot = [x - 0.25, H + 0.55, zc - 0.05], tip = [x - 3.3, H + 3.1, near - 1.5], mast = [x + 0.35, H + 2.0, zc], n = 9;
+    const at = (t, up) => [foot[0] + (tip[0] - foot[0]) * t, foot[1] + (tip[1] - foot[1]) * t + up * 0.3 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1)), foot[2] + (tip[2] - foot[2]) * t];
+    for (let k = 0; k < n; k++) { const a = k / n, b = (k + 1) / n; bar(at(a, 0), at(b, 0), 0.055, 'craneA'); bar(at(a, 1), at(b, 1), 0.055, 'craneA'); bar(at(a, k % 2), at(b, 1 - (k % 2)), 0.032, 'craneB'); }
+    bar([x + 0.35, H + 0.75, zc], mast, 0.08, 'craneA'); bar(mast, at(0.96, 1), 0.024, 'iron'); bar(mast, [x + 0.95, H + 0.75, zc], 0.03, 'iron');
+    parts.push([rbox(0.4, 0.4, 0.6, 0.05, 1), TM(x + 0.95, H + 0.4, zc), 'iron']);
+    for (let k = 0; k <= 16; k++) { const p = at(k / 16, 1); parts.push([OCT, TM(p[0], p[1] + 0.08, p[2], 0.045, 0.05, 0.045), 'festA', 1.8]); }
+    parts.push([BALL6, TM(tip[0], tip[1] + 0.14, tip[2], 0.085, 0.085, 0.085), 'tail', 2.2]);
+    // the hook, a crate in its slings, and the barge that waits for it
+    const drop = 1.75;
+    bar([tip[0], tip[1], tip[2]], [tip[0], drop + 0.42, tip[2]], 0.02, 'iron');
+    for (const s of [-1, 1]) bar([tip[0], drop + 0.42, tip[2]], [tip[0] + s * 0.24, drop, tip[2]], 0.016, 'iron');
+    parts.push([rbox(0.56, 0.38, 0.4, 0.03, 1), TM(tip[0], drop - 0.18, tip[2]), 'playC']);
+    const bx = tip[0] + 0.5, bz = near - 1.35;
+    boats.push([slab(4.4, 0.95, 0.24, 0.3, 0.05, 4, 2), TM(bx, -0.05, bz), 'tugHull'], [rbox(0.6, 0.42, 0.6, 0.06, 1), TM(bx + 1.7, 0.36, bz), 'tugCab'], [BOX, TM(bx + 1.7, 0.42, bz + 0.306, 0.36, 0.13, 0.01), 'boatWin', 1.3], [rbox(0.7, 0.05, 0.7, 0.02, 1), TM(bx + 1.7, 0.59, bz), 'boatRoof']);
+    for (const [u, w, r, h2] of [[-1.7, -0.18, 'playA', 0], [-1.7, 0.2, 'playB', 0], [-1.12, 0, 'playC', 0], [-1.65, 0, 'boatWood', 1], [0.35, -0.16, 'playB', 0], [0.4, 0.22, 'boatWood', 0], [0.95, 0, 'playA', 0], [0.7, 0, 'playC', 1]]) boats.push([rbox(0.5, 0.32, 0.35, 0.03, 1), TM(bx + u, 0.36 + h2 * 0.33, bz + w), r]);
+    // built at a handy size, then half as big again about its own feet
+    const K = 1.4, grow = new THREE.Matrix4().makeTranslation(x, 0.02, zc).multiply(new THREE.Matrix4().makeScale(K, K, 1.15)).multiply(new THREE.Matrix4().makeTranslation(-x, -0.02, -zc));
+    for (let i = first; i < parts.length; i++) parts[i][1].premultiply(grow);
+    for (let i = firstB; i < boats.length; i++) boats[i][1].premultiply(new THREE.Matrix4().makeTranslation((tip[0] - x) * (K - 1), 0, 0));
+    return [bx + (tip[0] - x) * (K - 1), bz, 4.4];
+  }
+
   // The near town's pads (round 11): between the streets of its grid each plot is a raised pad with a kerb, a flagged
   // pavement and a lawn; the cross streets stop at the garden south of the lane.
   padNear() {
@@ -1031,8 +1173,12 @@ export class City {
         pad(p, N.x0 - 2, za, N.x1 + 2, zb, 0.012, 'walk', { r: 0.1 }); patchOn(p, N.x0 - 1.5, za + 0.4, N.x1 + 1.5, zb - 0.4, 0.028, 'lawn');
         for (const [f, h] of [[PK.walk, 0.26], [PK.walk2, 0.24]]) { ribbon(p, f, N.x0, N.x1, h + 0.05, 0.044, 'kerb'); ribbon(p, f, N.x0, N.x1, h, 0.058, 'path'); }
         for (const [k, x] of N.cross.entries()) { const g = (z) => x + 0.25 * Math.sin(z * 2 + k), z0 = za + 0.2, z1 = PK.walk(x), z2 = PK.walk2(x), z3 = zb - 0.2; for (const [a, b] of [[z0, z1], [k % 2 ? z1 : z2, k % 2 ? z2 : z3]]) for (let q = 0; q < 5; q++) { const u = a + ((b - a) * q) / 5, v = a + ((b - a) * (q + 1)) / 5; p.poly([[g(v) - 0.17, 0.056, v], [g(v) + 0.17, 0.056, v], [g(u) + 0.17, 0.056, u], [g(u) - 0.17, 0.056, u]], GROUND.path); } }
-        for (const [x, z, a, b] of PK.ponds) { disc(p, x, z, a + 0.12, b + 0.12, 0.06, 'stone', 22); disc(p, x, z, a, b, 0.075, { layer: LAYER.render, tone: [0.26, 0.47, 0.56] }, 22); }
-        for (const [x, z, r] of PK.beds) disc(p, x, z, r + 0.06, r * 0.45 + 0.05, 0.06, 'soil', 10);
+        for (const [x, z, a, b] of PK.ponds) { disc(p, x, z, a + 0.12, b + 0.12, 0.06, 'stone', 22); disc(p, x, z, a, b, 0.075, { layer: LAYER.render, tone: [0.26, 0.47, 0.56] }, 30); }
+        for (const [x, z, r, c] of PK.beds) {
+          disc(p, x, z, r + 0.06, r * 0.45 + 0.05, 0.06, 'soil', 10);
+          p.blob(x, 0.06, z, r * 0.95, 0.1, r * 0.42, { layer: LAYER.grass, tone: [0.2, 0.36, 0.12] }, 6);
+          if (Math.abs(x - C.x) < 24) for (let q = 0; q < 6; q++) { const a = q * 2.4, d = Math.sqrt((q + 0.5) / 6); this.street.push([OCT6, TM(x + Math.cos(a) * d * r * 0.85, 0.2 - d * 0.07, z + Math.sin(a) * d * r * 0.4, 0.062, 0.05, 0.062), ['flowerA', 'flowerB', 'flowerC'][(c + (q % 3 === 0)) % 3]]); }
+        }
         continue;
       }
       for (let i = 0; i < xs.length; i += 2) {
@@ -1122,6 +1268,8 @@ export class City {
     for (let i = 0; i < 260; i++) { const x = x0 + rnd() * w, z = z0 + rnd() * w, r = 1.5 + rnd() * 5, l = rnd() < 0.5, gr = g.createRadialGradient(x, z, 0, x, z, r); gr.addColorStop(0, l ? 'rgba(255,248,232,0.09)' : 'rgba(20,20,45,0.1)'); gr.addColorStop(1, l ? 'rgba(255,248,232,0)' : 'rgba(20,20,45,0)'); g.fillStyle = gr; g.fillRect(x - r, z - r, 2 * r, 2 * r); }
     // mown stripes in the parks and the garden
     for (const p of [...this.parks, ...(N.park ? [{ x0, x1: x0 + w, z0: N.park.z0, z1: N.park.z1 }] : [])]) for (let x = p.x0 + 0.2, k = 0; x < p.x1 - 0.2; x += 0.55, k++) { g.fillStyle = k % 2 ? 'rgba(255,255,235,0.075)' : 'rgba(0,20,0,0.06)'; g.fillRect(x, p.z0 + 0.2, 0.55, p.z1 - p.z0 - 0.4); }
+    // still water in the garden: no mowing on it, one long pale reflection of the sky
+    for (const [x, z, a, b] of N.park ? N.park.ponds : []) { g.fillStyle = night ? '#dcdcdc' : '#7c7c7c'; g.beginPath(); g.ellipse(x, z, a, b, 0, 0, TAU); g.fill(); for (const [u, v, l] of [[-0.2, -0.45, 0.6], [0.15, -0.1, 0.75], [-0.1, 0.3, 0.5]]) { g.fillStyle = 'rgba(255,255,255,0.2)'; g.beginPath(); g.ellipse(x + u * a, z + v * b, a * l, b * 0.09, 0, 0, TAU); g.fill(); } }
     // the shade along both kerbs of the ring road and the lane, and tyre-worn lanes
     const lane = (x, z, a, b) => { g.fillStyle = 'rgba(255,250,240,0.05)'; for (const o of [-0.42, -0.2, 0.2, 0.42]) (a ? g.fillRect(x, z + o - 0.05, a, 0.1) : g.fillRect(x + o - 0.05, z, 0.1, b)); }, R = this.ring;
     lane(R.x0, R.z0, R.x1 - R.x0); lane(R.x0, R.z1, R.x1 - R.x0); lane(R.x0, R.z0, 0, R.z1 - R.z0); lane(R.x1, R.z0, 0, R.z1 - R.z0);
@@ -1150,7 +1298,21 @@ export class City {
     if (night) {
       e.globalCompositeOperation = 'lighter';
       const [pr, pg, pb] = PAL.night.farPool, pool = (x, z, rx, rz, a, ang = 0) => { e.save(); e.translate(x, z); e.rotate(ang); e.scale(1, rz / rx); const gr = e.createRadialGradient(0, 0, 0, 0, 0, rx); gr.addColorStop(0, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(0.35, `rgba(${pr},${pg},${pb},${a * 0.55})`); gr.addColorStop(1, `rgba(${pr},${pg},${pb},0)`); e.fillStyle = gr; e.fillRect(-rx, -rx, 2 * rx, 2 * rx); e.restore(); };
+      // round 12: every main street a ribbon of lamp light, so the plan of the town reads at night as light, not as navy
+      // (the brighter of two wins where they meet: added up, a crossing was a white spot)
+      e.globalCompositeOperation = 'lighten';
+      const glow = (x, z, w2, d2, a) => { const along = w2 > d2, h = along ? d2 : w2, gr = along ? e.createLinearGradient(0, z - h, 0, z + h) : e.createLinearGradient(x - h, 0, x + h, 0); gr.addColorStop(0, `rgba(${pr},${pg},${pb},0)`); gr.addColorStop(0.3, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(0.7, `rgba(${pr},${pg},${pb},${a})`); gr.addColorStop(1, `rgba(${pr},${pg},${pb},0)`); e.fillStyle = gr; e.fillRect(x - w2, z - d2, 2 * w2, 2 * d2); };
+      const RM = [(R.x0 + R.x1) / 2, (R.z0 + R.z1) / 2, (R.x1 - R.x0) / 2 + 1, (R.z1 - R.z0) / 2 + 1];
+      for (const z of [R.z0, R.z1]) glow(RM[0], z, RM[2], 1.7, 0.3);
+      for (const x of [R.x0, R.x1]) glow(x, RM[1], 1.7, RM[3], 0.3);
+      for (const s of this.streets) glow(s.x, RM[1], 2.3, RM[3], 0.34);
+      for (const r of this.roads) glow((r.xa + r.xb) / 2, r.z, (r.xb - r.xa) / 2 + 0.6, 1.3, 0.34);
+      for (const s of N.streets) { if (s.z > this.clear.z1 - 0.5) glow(C.x, s.z, 60, s.main ? 1.6 : 1.3, s.main ? 0.31 : 0.25); else for (const [a, b] of [[C.x - 60, this.clear.x0], [this.clear.x1, C.x + 60]]) glow((a + b) / 2, s.z, (b - a) / 2, 1.3, 0.26); }
+      glow(C.x, (F.zq + F.zr) / 2, 60, 1.3, 0.3); glow(C.x, this.river.near + 0.5, 60, 0.9, 0.27);
+      e.globalCompositeOperation = 'lighter';
       for (const [x, z, , , noPool, k = 1, dir = 0] of this.lampAt) if (!noPool) pool(x, z, 1.7 * Math.sqrt(k), 1.25 * Math.sqrt(k), 0.72 * (k < 1 ? 0.85 : 1), dir ? Math.PI / 2 : 0);
+      // light falling out of the factories' windows on their pavements, a pool to every other window
+      for (const l of this.lots) { for (let x = l.x0 + 1.2; x < l.x1 - 0.8; x += 2.4) { pool(x, l.z1 + 0.55, 1.15, 0.7, 0.5); pool(x, l.z0 - 0.45, 1.1, 0.6, 0.36); } for (let z = l.z0 + 1.4; z < l.z1 - 1; z += 2.4) { pool(l.x0 - 0.5, z, 0.7, 1.1, 0.36); pool(l.x1 + 0.5, z, 0.7, 1.1, 0.36); } }
       for (const [x, z, k, along = 0] of N.pools) pool(x, z, 1.25 * k, 0.9 * k, 0.6, along ? Math.PI / 2 : 0);
       for (const [x, z, k, , ang] of F.pools) pool(x, z, 1.35 * k, 0.95 * k, 0.6, ang || 0);
       for (const h of this.homes.list) { const c = Math.cos(h.ry), s = Math.sin(h.ry), q = h.d / 2 + 0.22; if (h.shop) pool(h.x + s * q, h.z + c * q, h.w * 0.6, 0.55, 0.8, -h.ry); else if ((h.seed * 7) % 1 < 0.4) pool(h.x + s * q, h.z + c * q, 0.45, 0.35, 0.42, -h.ry); }
@@ -1205,7 +1367,7 @@ export class City {
       const tree = (lx, lz, s) => { if (!dry(lx, lz, 0.2, 0.2)) return; const [x, z] = P(lx, lz); if (!this.inTown(x, z, 1) || (L.ext && rnd() < 0.3)) return; farTrees.push([x, 0.03, z, s, rnd(), rnd()]); };
       const B = (kind, lx, lz, o = {}) => { const K = KINDS[kind], s = o.s ?? 1, [x, z] = P(lx, lz); if (!dry(lx, lz, (K.w * s) / 2, (K.d * s) / 2)) return null; return H.add(kind, x, z, ry + (o.turn || 0), rnd, { far: true, set, ...o }); };
       // the pad: kerb, pavement, and inside it gardens or paving
-      const paved = ['market', 'works', 'corner', 'flats', 'hall'].includes(L.kind);
+      const paved = ['market', 'works', 'corner', 'flats', 'hall', 'fair'].includes(L.kind);
       pen.push(L.x, 0, L.z, ry);
       padPoly(pen, cut(outline(-W / 2, -D / 2, W / 2, D / 2, 0.3)), 0.012, 'walk');
       const ins = paved ? 0.5 : 0.4, G = (kind, x, z, w, d, r = 0.12, y = 0.044) => { const q = cut(outline(x - w / 2, z - d / 2, x + w / 2, z + d / 2, r)); if (q.length > 2) pen.poly(q.map(([a, b]) => [a, y, b]), GROUND[kind]); };
@@ -1217,6 +1379,10 @@ export class City {
           G('lawn', -W * 0.3, D * 0.3, W * 0.3, D * 0.26, 0.2); G('lawn', W * 0.3, D * 0.3, W * 0.3, D * 0.26, 0.2);
           B('hall', 0, Math.min(-0.2, z0 + 1.2), { hero: true, scheme: 4 });
           for (const u of [x0 + 0.2, x1 - 0.2]) tree(u, z1 - 0.4, 0.9);
+          break;
+        case 'fair': // booths either side of the big wheel
+          for (const u of [x0 + 0.35, x1 - 0.35]) for (const v of [-0.7, 0.35]) B('stall', u, v, { turn: u < 0 ? Math.PI / 2 : -Math.PI / 2, scheme: 2 + ((v > 0) + (u > 0)) * 3 });
+          for (const [u, v] of [[x0 + 0.1, z0 + 0.1], [x1 - 0.1, z0 + 0.1], [x0 + 1.2, z0 + 0.1], [x1 - 1.2, z0 + 0.1]]) tree(u, v, 0.9);
           break;
         case 'terrace':
           street(1, L.district === 'old' ? 'old' : 'terrace');
@@ -1318,6 +1484,7 @@ export class City {
           meshes[k] = m;
         }
         this.carMeshes = Object.values(meshes);
+        for (const m of this.carMeshes) m.userData.live = true;
         this.group.remove(this.cabBodies);
         this.cabBodies.visible = false;
       }
@@ -1334,8 +1501,9 @@ export class City {
     const { near, far } = this.river, R = this.ring;
     const mid = (near + far) / 2, width = near - far, wide = 140;
     this.ripple = rippleNormalTexture();
-    this.waterU = { tN: { value: this.ripple }, tA: { value: reflectionTexture(31, 0.85) }, tB: { value: reflectionTexture(48, 0.6) }, uBank: { value: new THREE.Vector4(near - 0.22, far + 0.22, 0, 0) }, uDeep: { value: new THREE.Color() }, uShal: { value: new THREE.Color() }, uZen: { value: new THREE.Color() }, uTime: U.uTime, uSkyC: U.uSkyC, uKeyC: U.uKeyC, uKeyDir: U.uKeyDir, uNight: U.uNight, uHazeC: U.uHazeC, uHazeF: U.uHazeF, uFootD: U.uFootD, uFootW: U.uFootW, uFootC: U.uFootC };
+    this.waterU = { tN: { value: this.ripple }, tA: { value: null }, uBank: { value: new THREE.Vector4(near - 0.22, far + 0.22, 0, 0) }, uDeep: { value: new THREE.Color() }, uShal: { value: new THREE.Color() }, uZen: { value: new THREE.Color() }, uGlowC: { value: new THREE.Color() }, uMoonP: this.moonP, uTime: U.uTime, uSkyC: U.uSkyC, uKeyC: U.uKeyC, uKeyDir: U.uKeyDir, uNight: U.uNight, uHazeC: U.uHazeC, uHazeF: U.uHazeF, uFootD: U.uFootD, uFootW: U.uFootW, uFootC: U.uFootC };
     this.waterMat = new THREE.ShaderMaterial({ uniforms: this.waterU, vertexShader: 'varying vec3 vW; void main() { vW = ( modelMatrix * vec4( position, 1.0 ) ).xyz; gl_Position = projectionMatrix * viewMatrix * vec4( vW, 1.0 ); }', fragmentShader: WATER_FRAG });
+    this.waterMat.userData.live = true; // it moves inside its shader
     const water = new THREE.Mesh(new THREE.PlaneGeometry(wide, width).rotateX(-Math.PI / 2), this.waterMat);
     water.renderOrder = 2;
     water.position.set(0, 0.003, mid); // over the street ground (-0.014)
@@ -1430,8 +1598,9 @@ export class City {
     for (const s of [-1, 1]) boats.push([BOX, TM(cx2 - 0.15, 0.29, cz2 + s * 0.192, 0.4, 0.07, 0.01), 'boatWin', 1.2]);
     boats.push([CYL6, TM(cx2 + 0.15, 0.75, cz2, 0.014, 1.0, 0.014), 'iron']);
     bulbs([[cx2 - 0.72, 0.18, cz2], [cx2 + 0.15, 1.24, cz2], [cx2 + 0.74, 0.18, cz2]], 14);
+    const barge = this.quayCrane(1.7, boats);
     this.boats = this.vc(boats);
-    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6]]; // ripple rings round the moored boats (decals)
+    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6], barge]; // ripple rings round the moored boats (decals)
     // a little ferry crossing the river: a cream hull, a cabin with a lit window band, a wheelhouse and string lights
     // from bow to stern over a short mast (round 10; was a glowing box)
     const fp = [[slab(1.7, 0.56, 0.22, 0.26, 0.05, 4, 2), TM(0, -0.05, 0), 'ferry'], [rbox(1.1, 0.24, 0.44, 0.07, 2), TM(-0.12, 0.28, 0), 'tugCab'], [rbox(1.2, 0.04, 0.5, 0.02, 1), TM(-0.12, 0.42, 0), 'ferryDeck']];
@@ -1441,28 +1610,21 @@ export class City {
     const ferry = this.vc(fp);
     ferry.position.set(-20, -0.05, mid + width * 0.1);
     this.ferry = ferry;
-    // the lamps mirrored on the water: soft vertical streaks under every quay and bridge lamp, plus a few loose ones
-    this.streakAt = [];
-    // round 10: 140 of them (was 80): the far quay's lamps and its festoons, the moored boats' lights, each with its
-    // own strength (instance colour), long and thin like light on slow water
-    const NS = 140, st = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), footFade(new THREE.MeshBasicMaterial({ map: cookieTexture(), color: '#ffcf96', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })), NS);
-    this.streaks = st;
-    this.streakLayout = () => {
-      const o = new THREE.Object3D(), rnd = mulberry(77), rows = [];
+    // the lamps mirrored on the water: painted into one texture the ripples bend (lightsTexture), no mesh of their own
+    this.paintLights = () => {
+      const rnd = mulberry(77), rows = [], W = near - far, V = (z) => (near - z) / W, WARM = '255,190,118', PALE = '255,222,176', ROSE = '255,164,120', COOL = '186,204,255';
       for (const [x, z, gy] of this.lampAt) {
-        if (Math.abs(z - (near + 0.3)) < 0.05) rows.push([x, near - 0.95, 0.5, 1.7, 1]);
-        else if (Math.abs(z - (far - 0.3)) < 0.05) { rows.push([x, far + 1.05, 0.36, 1.9, 1.1]); rows.push([x + 2.1, far + 0.75, 0.16, 1.1, 0.55]); }
-        else if (gy > 0.3) rows.push([x + Math.sign(x - this.bridgeX) * 0.4, z, 0.4, 1.0, 1]);
+        if (Math.abs(z - (far - 0.3)) < 0.05) rows.push([x, 1, 0.82 + 0.14 * rnd(), 0.17, 0.95, WARM], [x, 1, 0.4, 0.4, 0.3, WARM]);
+        else if (Math.abs(z - (near + 0.3)) < 0.05) rows.push([x, 0.0, -0.24, 0.2, 0.5, WARM]);
+        else if (gy > 0.3) rows.push([x + Math.sign(x - this.bridgeX) * 0.5, V(z), 0.3, 0.2, 0.55, PALE]);
       }
-      for (const [bx2, bz2, s] of this.boatAt || []) if (bz2 < (near + far) / 2) rows.push([bx2, bz2 + 0.75, 0.22 * s, 1.1, 0.8]);
-      // and the far bank's windows, faint and thin, in the far half of the river
-      while (rows.length < NS) { const zz = far + 0.6 + rnd() * width * 0.4; rows.push([-30 + rnd() * 70, zz, 0.08 + rnd() * 0.16, 0.6 + rnd() * 0.7, 0.2 + 0.35 * rnd()]); }
-      rows.slice(0, NS).forEach(([x, z, sx, sz, k], i) => { o.position.set(x, 0.008, z); o.scale.set(sx, 1, sz); o.updateMatrix(); st.setMatrixAt(i, o.matrix); st.setColorAt(i, tmpC.setScalar(k)); });
-      st.instanceMatrix.needsUpdate = true;
-      st.instanceColor.needsUpdate = true;
+      for (const [bx2, bz2, s] of this.boatAt || []) rows.push([bx2, V(bz2 + 0.3), 0.24, 0.3 * s, 0.4, PALE]);
+      for (let x = -62; x < 62; x += 0.7 + rnd() * 1.5) rows.push([x, 1, 0.25 + 0.5 * rnd() * rnd(), 0.09 + 0.1 * rnd(), 0.16 + 0.3 * rnd(), rnd() < 0.14 ? COOL : rnd() < 0.3 ? ROSE : WARM]);
+      if (this.far.fair) for (const [u, len, half, a, c] of [[0, 0.95, 1.5, 0.5, ROSE], [-1.6, 0.7, 0.4, 0.5, COOL], [1.5, 0.8, 0.4, 0.55, PALE], [0.2, 0.9, 0.5, 0.5, WARM]]) rows.push([this.far.fair.x + u, 1, len, half, a, c]);
+      const old = this.waterU.tA.value;
+      this.waterU.tA.value = lightsTexture(this.night ? rows : []);
+      if (old) old.dispose();
     };
-    st.renderOrder = 2;
-    this.group.add(st);
   }
 
   buildCabs() {
@@ -1473,7 +1635,6 @@ export class City {
     const pts = [[r.x0 - lane, r.z0 - lane], [r.x1 + lane, r.z0 - lane], [r.x1 + lane, r.z1 + lane], [r.x0 - lane, r.z1 + lane]];
     this.loop = pts;
     this.loopLen = pts.reduce((L, p, i) => L + Math.hypot(pts[(i + 1) % 4][0] - p[0], pts[(i + 1) % 4][1] - p[1]), 0);
-    this.streakLayout();
     this.carLen = { taxi: 0.7, sedan: 0.68, van: 0.76 };
     this.carMat = lam({ vertexColors: true }, { glow: true });
     // stand-in until the models arrive: a rounded body and cabin
@@ -1540,17 +1701,17 @@ export class City {
     // polish round 4: aerial perspective, not translucency. The haze now starts nearer and ramps longer, and by day it
     // takes at most half of a colour (uHazeMax 0.5, was 0.72): the back streets go cooler and lower in contrast but
     // stay solid buildings, never pale ghosts of themselves
-    U.uHazeB.value.set(night ? 33 : 32, BACKDROP + 0.6);
+    U.uHazeB.value.set(night ? 24 : 32, BACKDROP + 0.6); // round 12: at night the veil starts at the far quay, so the whole far bank is one soft plane
     U.uHazeL.value.set(night ? 37 : 39, BACKDROP + 2);
     // finishing pass: by day the haze never quite swallows the far bank's back streets, which meet the backdrop's
     // painted town (skyline.js carries its nearest row below the horizon), so no flat band of haze lies between them
-    U.uHazeMax.value = night ? 0.5 : 0.3; // polish round 7: only the aerial tint; the melt at the horizon is townFoot's
-    U.uHaze.value.set(AIR[THEME]); U.uFootC.value.set(FOOT[THEME]); U.uFootW.value = night ? 9 : 8;
+    U.uHazeMax.value = night ? 0.62 : 0.24; // polish round 7: only the aerial tint; the melt at the horizon is townFoot's
+    U.uHaze.value.set(AIR[THEME]); U.uFootC.value.set(FOOT[THEME]); U.uFootW.value = night ? 11 : 6;
     this.paintGround();
     U.uHazeR.value.copy(U.uHazeB.value);
     const W = this.waterU;
-    W.uDeep.value.set(night ? '#0c1836' : '#5b93ab'); W.uShal.value.set(night ? '#1d3358' : '#93c4c8'); W.uZen.value.set(night ? '#222a5c' : '#9cc4e2');
-    this.streaks.material.color.set(night ? '#ffcf96' : '#fff6e2');
+    W.uDeep.value.set(night ? '#07142b' : '#4f98b4'); W.uShal.value.set(night ? '#122b49' : '#8fcbcf'); W.uZen.value.set(night ? '#1a2550' : '#93c6ea'); W.uGlowC.value.set(night ? '#5b3a58' : '#b5dcee');
+    this.paintLights();
     if (view === 'floor') this.setView('floor', lot);
   }
 
@@ -1578,7 +1739,7 @@ export class City {
   }
   applyView(lot) {
     const floor = lot !== null;
-    for (const m of [this.boats, this.ferry, this.farGround, ...(this.farTrees || []), this.marks]) if (m) m.visible = !floor;
+    for (const m of [this.boats, this.ferry, this.wheel, this.farGround, ...(this.farTrees || []), this.marks]) if (m) m.visible = !floor;
     // (p8: the lane marks too: from the floor camera the ring road's centre dashes were lone white slashes at the panel's edge)
     this.streetMesh.geometry.setDrawRange(0, floor ? this.streetMesh.userData.nearVerts : Infinity);
     let keep = null, keepTree = null;
@@ -1629,7 +1790,8 @@ export class City {
     this.liftK = k;
     const lift = (m, base, L) => m && m.color.set(base).multiply(tmpC.setRGB(1 + L[0] * k, 1 + L[1] * k, 1 + L[2] * k));
     // at night the floor view's paving steps well back behind the lit rooms; the block view's a little
-    this.groundMat.color.setRGB(...(this.night ? [0.78 - 0.26 * k, 0.69 - 0.24 * k, 0.56 - 0.2 * k] : [1, 1, 1]));
+    this.groundMat.color.setRGB(...(this.night ? [0.6 - 0.1 * k, 0.6 - 0.16 * k, 0.6 - 0.23 * k] : [1, 1, 1]));
+    this.gndU.uGndGlowI.value = this.night ? 1 - 0.4 * k : 0; // and their lamp light with them
     lift(this.vcMat, '#ffffff', KERB_LIFT);
   }
 
@@ -1638,6 +1800,7 @@ export class City {
     const t = this.time;
     // polish round 3: by day the floor view's distance fog takes only half (the far corner of the panel was washed
     // toward white); at night it stays whole, the dusk eats the town
+    U.uFore.value = this.night ? 0.1 * (1 - U.uFogK.value) : 0;
     U.uFogK.value += ((this.view === 'floor' ? (this.night ? 1 : 0.5) : 0) - U.uFogK.value) * Math.min(1, dt * 2);
     this.liftStreets();
     const C = this.cabs, o = this.cabO, touched = this.touched || (this.touched = new Set());
@@ -1658,9 +1821,9 @@ export class City {
     }
     for (const m of touched) m.instanceMatrix.needsUpdate = true;
     this.cabLights.instanceMatrix.needsUpdate = true;
-    this.streaks.material.opacity = (this.night ? 0.2 : 0.06) + Math.sin(t * 1.7) * 0.03;
     if (this.boats) this.boats.position.y = Math.sin(t * 1.1) * 0.008;
     if (this.ferry) { this.ferry.position.x = -18 + ((t * 0.5) % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.012; }
+    this.turnWheel(t);
     U.uTime.value = t;
     // floor view: an orbit turned the camera more than about 25 degrees since the last cull, so cull again
     if (this.view === 'block') this.cullBlock();

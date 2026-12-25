@@ -236,6 +236,21 @@ This section wins over 4a wherever they differ on what the town is made of.
   stay dark. The floor view's paving steps back behind the lit rooms.
 - **No shimmer.** Relief fades before its detail is smaller than a pixel; everything else is mipmapped.
 
+### The opening shot (visual round 12)
+
+The block view is composed like the first frame of an animated film, in three planes, and every plane has its own light.
+
+- **Far.** The last ember line of the day, rose to indigo, the moon left of centre and the big wheel right of it. The far
+  bank is one soft blue plane; only its lamps, its windows and the wheel are warm.
+- **Middle.** The three factories are the brightest and warmest things in the picture: billboards, a lit hall behind the
+  roof glass, light falling out of the windows. Nothing outside may be brighter than they are.
+- **Near.** Streets are ribbons of lamp light between dark blocks, so the plan of the town reads at night. The park market
+  is the small story. The garden at the bottom edge is only a frame: big crowns, a lake, a few strings of bulbs, because
+  the tilt-shift blurs it. Never put detail there that has to be read. At night it still needs one bright shape, or the
+  strip turns to mud: the lake holds the sky and has a ring of lanterns.
+- **Day is after the rain.** Pale dry asphalt, clear blue, crisp shadows. No lamp glows by day.
+- **Bulbs are warm white**, one in five peach or pale blue. Never the interface gold.
+
 ## 5. Shape language
 
 - Proportions are chunky and toy-like: thick walls (cap visibly rounded), fat desk tops, short stubby lamp posts.
@@ -596,3 +611,6 @@ harder to read, and tests are green.
 - 2026-12-24 the world is the page: section 7 rewritten. Three glass columns became a full-window floor with floating,
   folding panels, solid surfaces instead of blurred glass, one order box in four shapes, and a type scale in rem.
   Because the floor is the product and had under two thirds of the window, and blur cost a pass per panel.
+- 2026-12-24 visual round 12: section 4d gains "The opening shot": billboards, a hall behind the roof glass, an afterglow
+  sky, streets as ribbons of light, a park market and a big wheel. Because the night block was one dark navy value without
+  a focal point, and the day streets were a grey sheet.
