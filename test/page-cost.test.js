@@ -27,17 +27,15 @@ test('endless animations move opacity and transform only', () => {
   const all = css.map(read).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const endless = new Set([...all.matchAll(/animation:\s*([\w-]+)[^;}]*infinite/g)].map((m) => m[1]));
   assert.ok(endless.size > 5);
-  const known = new Set(['av-breathe']); // a dot painted in a canvas's background; stands still while the crew panel is folded away
   for (const name of endless) {
     const at = all.indexOf(`@keyframes ${name} {`);
     assert.ok(at >= 0, name);
     let depth = 0, i = all.indexOf('{', at);
     const from = i;
     do { depth += all[i] === '{' ? 1 : all[i] === '}' ? -1 : 0; i++; } while (depth);
-    if (known.has(name)) continue;
     for (const [, prop] of all.slice(from + 1, i).matchAll(/([\w-]+)\s*:/g)) assert.ok(['opacity', 'transform', 'translate', 'scale', 'rotate', 'animation-timing-function'].includes(prop), `${name} animates ${prop}`);
   }
-  assert.match(all, /body:not\(\[data-right="crew"\]\) #crew canvas\.av \{ animation-play-state: paused; \}/);
+  assert.match(all, /body:not\(\[data-right="crew"\]\) #crew \.pw::after \{ animation-play-state: paused; \}/);
 });
 
 test('a page nobody touches rests at 30 frames a second, a hand on it wakes it at once', async () => {

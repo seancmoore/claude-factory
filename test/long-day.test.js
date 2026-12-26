@@ -97,3 +97,10 @@ test('a sheet that is closed does not keep what it read', () => {
   assert.match(fnSource(read('transcript.js'), 'closeTranscript'), /st\.data = null; \$q\('#txBody'\)\.replaceChildren\(\);/);
   assert.match(read('changes.js'), /if \(state\.cache\.size > 4\) state\.cache\.delete\(/);
 });
+
+test('the breathing dot of a worker is a layer of its own, not a canvas painted again every frame', () => {
+  const css = read('panels.css');
+  assert.doesNotMatch(css, /canvas\.av[^{}]*\[data-st="working"\][^{}]*\{[^}]*animation/);
+  assert.match(css, /\.pw\.run::after \{[^}]*animation: cf-breathe/);
+  assert.equal(APP.match(/<i class="pw\$\{breathes\(w\)\}"><canvas/g).length, 2, 'the crew list and the Foreman\'s hires');
+});

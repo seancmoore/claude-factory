@@ -1653,7 +1653,7 @@ function renderRoster(working, st, opening) {
     const cls = `wcard ${w.status !== 'working' ? 'done' : ''} ${S.selected === id ? 'sel' : ''} ${w.hire ? 'hire' : ''}`;
     if (c.cls !== cls) { c.el.className = cls; c.cls = cls; }
     const role = `${esc(w.hire ? w.title || w.type : w.type)}${w.background ? ' · background' : ''}${w.parent ? ' · sub-hire' : ''}`;
-    const head = `<div class="row1"><canvas class="av rc" ${avAttrs(w)}></canvas><div class="who"><div class="nm">${esc(w.name)}${w.hire ? icon('sparkle', 'saved') : ''}</div><div class="ty">${role}</div></div>${statusHtml(crewPhase(w.status, isDesk(w) ? undefined : bodyOf(w)) === 'arriving' ? 'arriving' : w.status)}</div>`;
+    const head = `<div class="row1"><i class="pw${breathes(w)}"><canvas class="av rc" ${avAttrs(w)}></canvas></i><div class="who"><div class="nm">${esc(w.name)}${w.hire ? icon('sparkle', 'saved') : ''}</div><div class="ty">${role}</div></div>${statusHtml(crewPhase(w.status, isDesk(w) ? undefined : bodyOf(w)) === 'arriving' ? 'arriving' : w.status)}</div>`;
     if (setHTML(c.headEl, head)) paintAvatars(c.headEl);
     const tools = w.tools.filter((t) => t.kind === 'tool');
     const mini = tools.slice(-24).map((t) => `<i class="${t.status === 'error' ? 'e' : ''}" style="background:${(STATIONS[t.station] || STATIONS.switchboard).tint}"></i>`).join('');
@@ -1803,6 +1803,9 @@ function tintVars(morph) { const T = portraitTint(morph); return `--h-hi:${T.hi}
 const isDesk = (w) => isFrontDeskType(w.type);
 const hatOf = (w) => (isDesk(w) ? FRONT_DESK_LOOK.hat : w.hat || HAT_OF_TYPE[w.type] || 'hardhat');
 const avAttrs = (w, status = w.status) => `data-morph="${esc(isDesk(w) ? FRONT_DESK_LOOK.morph : w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"${isDesk(w) ? ' data-dress="1"' : ''}`;
+// The breathing dot of somebody at work is a layer of its own over their portrait (panels.css .pw): in the canvas's
+// background it restyled and repainted every face on every frame.
+const breathes = (w) => (w.status === 'working' || w.status === 'running' ? ' run' : '');
 const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
 
 function renderStatus() {
@@ -1945,7 +1948,7 @@ function renderWaitNote(wait) {
   const ic = wait.kind === 'finished' ? CHECK_SVG : icon({ busy: 'users', paused: 'pause', error: 'warning' }[wait.kind]);
   setHTML(el, `<span class="wn-ic">${ic}</span><span class="wn-t"><b>${esc(wait.title)}</b><span>${esc(wait.kind === 'paused' && wait.min != null ? 'The crew picks this up again on its own' : wait.closes)}</span></span>`);
 }
-setInterval(() => { if (S.meta && !S.ended && S.mode === 'live') { renderStatus(); markDirty(); } }, 1000);
+setInterval(() => { if (S.meta && !S.ended && S.mode === 'live') markDirty(); }, 1000);
 
 function renderLiveTabs() {
   const box = $('liveTabs');
@@ -2204,7 +2207,7 @@ function renderForemanDetail(box) {
       <div class="sec" data-p="answer"></div>
     </div>`;
   if (!paintPanel(box, html, kv, S.foreman.items, foremanLook(), '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>', {
-    hired: `<h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}${f.hires > f.hired.length ? ` · ${f.hires - f.hired.length} more by the crew` : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}`,
+    hired: `<h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}${f.hires > f.hired.length ? ` · ${f.hires - f.hired.length} more by the crew` : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><i class="pw${breathes(w)}"><canvas class="av" ${avAttrs(w)}></canvas></i><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}`,
     answer: f.answer ? `<h4>Latest answer</h4><div class="report mdx">${mdOnce(f.answer)}</div>` : '',
   })) return false;
   wireTranscript(box, { worker: 'foreman', title: STAFF.foreman.name, color: '#e2bd6a' });
