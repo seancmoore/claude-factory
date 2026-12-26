@@ -21,6 +21,7 @@ const standingLib = require('./standing');
 const namesLib = require('./names');
 const { buildMarkdown, KINDS: EXPORT_KINDS } = require('./export');
 const history = require('./history');
+const { openLog } = require('./log');
 const guardLib = require('./guard');
 const staffLib = require('./staff');
 const frontDeskLib = require('./front-desk');
@@ -216,7 +217,7 @@ const flushing = new Map(); // jobId -> promise for an ended shift whose events 
 // Resolves once every event emitted so far is on disk.
 function eventsOnDisk(id) {
   const run = live.get(id);
-  if (run && !run.eventsStream.writableEnded) return new Promise((r) => run.eventsStream.write('', () => r()));
+  if (run && !run.ended) return new Promise((r) => run.eventsStream.synced(r));
   return flushing.get(id) || Promise.resolve();
 }
 let shuttingDown = false;
@@ -345,16 +346,15 @@ function modeArgs(mode) {
 }
 
 function startRun(meta, extraCreated = {}) {
+  const logTrouble = (e) => console.error(`shift ${meta.id} log write failed:`, e.message);
   const run = {
     meta, seq: 0, t0: Date.now(), timers: [], proc: null, norm: new Normalizer(), hiresSeen: new Set(),
-    eventsStream: fs.createWriteStream(path.join(JOBS, meta.id + '.events.jsonl')),
-    rawStream: fs.createWriteStream(path.join(JOBS, meta.id + '.raw.jsonl')),
+    eventsStream: openLog(eventsFile(meta.id), { onError: logTrouble }),
+    rawStream: openLog(rawFile(meta.id), { onError: logTrouble }),
     turnActive: true, idleTimer: null,
     pendingTurns: 0, // user lines written whose `result` has not come back yet
     guardTally: guardLib.createTally(), guardMs: 0, guardAt: Date.now(), guardTimer: null, guardStopped: false,
   };
-  // A log file that cannot be written (its folder deleted, disk full) must not take the whole server down.
-  for (const s of [run.eventsStream, run.rawStream]) s.on('error', (e) => console.error(`shift ${meta.id} log write failed:`, e.message));
   if (meta.guard) armGuardClock(run);
   live.set(meta.id, run);
   jobs.unshift(meta);
