@@ -123,8 +123,8 @@ function kitOf(s) {
     if (!ref.userData.roomLit) return m;
     const own = m.onBeforeCompile, ownKey = m.customProgramCacheKey;
     const roleHook = own !== THREE.Material.prototype.onBeforeCompile ? own : null;
-    m.onBeforeCompile = roleHook ? function (sh, r) { ref.onBeforeCompile.call(this, sh, r); roleHook.call(this, sh, r); } : ref.onBeforeCompile;
-    m.customProgramCacheKey = roleHook ? function () { return ref.customProgramCacheKey.call(this) + '|' + ownKey.call(this); } : ref.customProgramCacheKey;
+    m.onBeforeCompile = roleHook ? function (sh, r) { roleHook.call(this, sh, r); ref.onBeforeCompile.call(this, sh, r); } : ref.onBeforeCompile; // in this order: the same shader as the interior's roles
+    m.customProgramCacheKey = roleHook ? function () { return ownKey.call(this) + '|roomlight'; } : ref.customProgramCacheKey;
     m.userData.roomLit = true;
     return m;
   };
@@ -453,7 +453,7 @@ function waveRings(rect) {
   geo.setIndex(ix);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2.7); // the largest ring (scale 2.6)
   const U = { uClip: { value: new THREE.Vector4(...rect) }, uWS: { value: [1, 1, 1] }, uWA: { value: [0, 0, 0] } };
-  const m = new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
