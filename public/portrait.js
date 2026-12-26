@@ -33,6 +33,7 @@ import * as THREE from './vendor/three.module.js';
 import * as AXO from './axo3d.js';
 import { morphOf, FRONT_DESK_LOOK } from './sim.js';
 import { drawAxoPreview } from './scene2d.js';
+import { breathe } from './slices.js';
 
 const DPR = 2; // portraits are always drawn for a 2x screen; a 1x screen downsamples them crisply
 const FACES = { working: 'focus', completed: 'happy', done: 'happy', failed: 'sad', error: 'sad', stopped: 'sad', interrupted: 'sad' };
@@ -94,6 +95,14 @@ function discTint(morph, th) {
 let ST = null;
 const RIM_DEFAULT = '#ffc79a';
 function stage() {
+  const st = bareStage();
+  if (!st.failed && !st.lit) { // the studio's light, made at the first use or ahead of it (openPortraits)
+    st.lit = true;
+    try { st.scene.environment = AXO.studioEnvironment(st.renderer, '#ffd9ae', '#aab3ec', st.pmrem); st.scene.environmentIntensity = 0.55; } catch { /* no env: lights alone */ }
+  }
+  return st;
+}
+function bareStage() {
   if (ST) return ST;
   let renderer;
   try {
@@ -107,7 +116,6 @@ function stage() {
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); ST.lost = true; });
   renderer.domElement.addEventListener('webglcontextrestored', () => { ST.lost = false; regen(); });
   const scene = new THREE.Scene();
-  try { scene.environment = AXO.studioEnvironment(renderer, '#ffd9ae', '#aab3ec'); scene.environmentIntensity = 0.55; } catch { /* no env: lights alone */ }
   // A soft key from the upper left, a sky fill, a warm rim from the back right (tinted per look) and a faint cool
   // kicker from the back left, so both edges of the head separate from the disc.
   const key = new THREE.DirectionalLight('#ffe6c8', 2.5); key.position.set(-1.7, 2.3, 1.7);
@@ -119,6 +127,20 @@ function stage() {
   const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 10);
   ST = { renderer, scene, camera, ortho, lights: { key, fill, rim, rim2 } };
   return ST;
+}
+// Make the renderer now, in two steps, while the graphics process is idle: what it answers at once then costs seconds
+// behind the floor's shaders. The looks themselves still wait for releasePortraits().
+export async function openPortraits() {
+  await breathe();
+  const st = bareStage();
+  if (st.failed) return;
+  fitBuffer(st, 32, 32);
+  await breathe();
+  if (st.lit) return;
+  st.pmrem = new THREE.PMREMGenerator(st.renderer);
+  await AXO.linkStudio(st.renderer, st.pmrem);
+  stage();
+  st.pmrem.dispose(); st.pmrem = null;
 }
 export function portraitsAvailable() { return !stage().failed; }
 

@@ -5,7 +5,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
-import { buildAxo, buildCard, setCarry, studioEnvironment, AXO_LOOK } from './axo3d.js';
+import { buildAxo, buildCard, setCarry, studioEnvironment, linkStudio, AXO_LOOK } from './axo3d.js';
 import { createAnim, animateWorker, animateForeman, animateFrontDesk, callEnv, cardCarry, cardFlight, CARD_FLY, deskCard, dressCrew, OPEN_HEADING } from './axoanim.js';
 import { factoryName } from './names.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
@@ -113,6 +113,7 @@ const COLLAR = { night: '#96706a', day: '#bb8f78' }; // the pneumatic runs: dull
 // from vertical, 40 degrees above the floor)
 const CLOSE_PHI = 0.87, CLOSE_ZOOM = 2.3, CLOSE_MIN = 0.42;
 const ENV_WAIT = 20; // seconds the sky's lighting may wait for its shader (loadEnv); the studio light stands in
+const DRAW_LAYER = 31; // the camera layer that picks the meshes of a warm-up draw (drawPart)
 const LINK_MAX = 20; // seconds the first frame may wait for its shaders (linkFirst)
 // the arrival flight on first load (startArrival): seconds, and the high block-ish pose it starts from (distance x the
 // fitted one, tilt from vertical, yaw added)
@@ -566,6 +567,7 @@ export class Scene3D {
     this.renderer.toneMapping = THREE.CustomToneMapping; // both themes' curves in one shader, see setTone()
     if (this.auto) this.quality = integratedGPU(this.renderer) ? 'balanced' : 'high';
     this.renderer.shadowMap.enabled = !!TIERS[this.quality].shadow;
+    this.sizeCanvas(); // now, while the graphics process has nothing to do: behind a queue of shaders it took 0.3 s
     // textures.js (WS3): Balanced drops normal maps, Low roughness maps too. It applies to maps made after the call, so
     // the starting tier decides it for this page (a later step keeps the maps it has)
     TX.setTextureDetail?.(this.quality);
@@ -720,7 +722,7 @@ export class Scene3D {
     this.scene.add(this.hemi, this.sun, this.sun.target);
     // one generator for the studio light and every sky (loadEnv): a second one built the same shaders again (round 8)
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    yield;
+    yield linkStudio(this.renderer, this.pmrem);
     this.studioEnv = studioEnvironment(this.renderer, undefined, undefined, this.pmrem);
     this.scene.environment = this.studioEnv;
     this.envs = {};
@@ -736,7 +738,9 @@ export class Scene3D {
     const r = this.renderer, pm = this.pmrem, prev = r.getRenderTarget(), rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     try { r.setRenderTarget(rt); pm.compileEquirectangularShader(); } catch { /* built at its first use instead */ } finally { r.setRenderTarget(prev); rt.dispose(); }
     // the whole queue, not only its own shader: a draw with a new one waits for everything the driver still has to build
-    const linked = () => { try { return (this.linked || !this.active) && r.info.programs.every((p) => !p.isReady || p.isReady()); } catch { return true; } };
+    const linked = () => { try { return (this.linked || this.queueDone || !this.active) && r.info.programs.every((p) => !p.isReady || p.isReady()); } catch { return true; } };
+    let lit;
+    this.envLit = new Promise((res) => { lit = res; });
     new THREE.TextureLoader().load(ENV_FILES[name], (t) => {
       t.mapping = THREE.EquirectangularReflectionMapping;
       t.colorSpace = THREE.SRGBColorSpace;
@@ -746,9 +750,10 @@ export class Scene3D {
         this.envs[name] = this.pmrem.fromEquirectangular(t).texture;
         t.dispose();
         if (this.themeName === name) this.scene.environment = this.envs[name];
+        lit();
       };
       use();
-    }, undefined, () => {});
+    }, undefined, () => lit());
   }
 
   // Themed materials are shared so a theme switch is just a recolor.
@@ -2545,15 +2550,25 @@ export class Scene3D {
   }
 
   // ---------- camera ----------
-  resize() {
+  // The canvas at the panel's size, touched only when that changed (setting it flushes the whole graphics queue).
+  sizeCanvas() {
     const el = this.canvas.parentElement;
     this.cw = el.clientWidth; this.ch = el.clientHeight;
-    if (!this.cw || !this.ch) return;
+    if (!this.cw || !this.ch) return 0;
     // High renders through the post stack with 4x MSAA at device resolution (capped at 1.5x); Balanced and Low at
     // most 1x. Dynamic resolution scales only the post stack's passes (post.setScale), never the canvas or overlay.
     const dpr = Math.min(TIERS[this.quality].dpr, this.quality === 'high' ? Math.max(1, window.devicePixelRatio || 1) : window.devicePixelRatio || 1);
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(this.cw, this.ch, false);
+    const key = `${this.cw}|${this.ch}|${dpr}`;
+    if (key !== this.sizeKey) {
+      this.sizeKey = key;
+      this.renderer.setPixelRatio(dpr);
+      this.renderer.setSize(this.cw, this.ch, false);
+    }
+    return dpr;
+  }
+  resize() {
+    const dpr = this.sizeCanvas();
+    if (!dpr) return;
     if (this.post) this.post.setSize(this.cw, this.ch, dpr);
     this.canvas.style.width = this.cw + 'px';
     this.canvas.style.height = this.ch + 'px';
@@ -3000,10 +3015,78 @@ export class Scene3D {
   // crew) while the arrival flies, through KHR_parallel_shader_compile where there is one, so the first switch to
   // the block or another building never stalls on a shader compile. Once a page; a failure is only a slower switch.
   prewarm() {
-    if (this.prewarmed || !this.renderer.compileAsync) return;
+    if (this.prewarmed) return;
+    if (!this.renderer.compileAsync) { this.settled = true; return; }
     this.prewarmed = true;
-    this.compileFor(this.scene).catch(() => {}); // a failure: the first switch compiles instead
+    const all = [];
+    this.scene.traverse((o) => { if (o.material) all.push(o); });
+    // a few meshes at a time (the whole scene in one go held the page for 0.35 s); a failure: the first switch compiles instead
+    // (the sky's light first, if it is still on its way: it waits for an empty queue)
+    Promise.race([this.envLit, new Promise((res) => setTimeout(res, 3000))]).then(() => inSlices(this.compileParts(all), 8)).catch(() => {}).then(() => { this.settled = true; });
     this.settlePrograms();
+  }
+  *compileParts(list) {
+    const root = new THREE.Object3D(), r = this.renderer;
+    let part;
+    root.traverse = root.traverseVisible = (f) => part.forEach(f);
+    for (let i = 0; i < list.length; i += 4) {
+      part = list.slice(i, i + 4);
+      const prev = r.getRenderTarget();
+      const n = r.info.programs.length;
+      try { r.setRenderTarget((this.post && this.post.sceneRT) || null); r.compile(root, this.camera, this.scene); } finally { r.setRenderTarget(prev); }
+      // new shaders go to the driver a handful at a time: with all of them in its queue every frame waited behind them
+      // (3 s without a picture, just as the veil lifted)
+      if (r.info.programs.length > n) yield this.programsIdle(); else yield;
+    }
+  }
+  programsIdle() {
+    const t0 = performance.now();
+    return new Promise((res) => { const look = () => { if (this.idlePrograms() || performance.now() - t0 > LINK_MAX * 1000) res(); else setTimeout(look, 30); }; setTimeout(look, 30); });
+  }
+  // Nothing left in the driver's queue: whoever draws now does not wait for somebody else's shader.
+  idlePrograms() { try { return (this.renderer.info.programs || []).every((p) => !p.isReady || p.isReady()); } catch { return true; } }
+  // A mesh's first draw sends its buffers to the graphics card, reads its program's uniforms and, on Direct3D, builds the
+  // real shader. All of the floor's in one first frame froze the page for 0.7 to 1.4 s, so each mesh is drawn once ahead
+  // of that, a few at a time, into one pixel of the target the floor draws into, with its shadow.
+  *drawOnce(list) {
+    for (let i = 0; i < list.length; i += 3) { this.drawPart(list.slice(i, i + 3)); yield; }
+    this.shadowDirty = Math.max(this.shadowDirty, 1);
+  }
+  drawPart(list) {
+    const r = this.renderer, rt = (this.post && this.post.sceneRT) || null, prev = r.getRenderTarget();
+    const cam = this.warmCam || (this.warmCam = this.camera.clone()), shown = [], culled = [];
+    cam.copy(this.camera, false);
+    cam.layers.set(DRAW_LAYER);
+    // the lights are on that layer too, or every material would be built again for a scene without them
+    if (!this.lightsOn) { this.lightsOn = true; this.scene.traverse((o) => { if (o.isLight) o.layers.enable(DRAW_LAYER); }); }
+    const auto = r.autoClear, reset = r.info.autoReset, was = rt && [rt.scissor.clone(), rt.scissorTest];
+    try {
+      for (const o of list) {
+        o.layers.enable(DRAW_LAYER);
+        if (o.frustumCulled) { o.frustumCulled = false; culled.push(o); }
+        for (let p = o; p; p = p.parent) if (!p.visible) { p.visible = true; shown.push(p); }
+      }
+      r.autoClear = false;
+      if (r.shadowMap.enabled) this.sun.shadow.needsUpdate = r.shadowMap.needsUpdate = true;
+      if (rt) { rt.scissor.set(0, 0, 1, 1); rt.scissorTest = true; } else { r.setScissor(0, 0, 1, 1); r.setScissorTest(true); }
+      r.setRenderTarget(rt);
+      r.render(this.scene, cam);
+    } finally {
+      for (const o of list) o.layers.disable(DRAW_LAYER);
+      for (const o of culled) o.frustumCulled = true;
+      for (const o of shown) o.visible = false;
+      if (rt) { rt.scissor.copy(was[0]); rt.scissorTest = was[1]; } else r.setScissorTest(false);
+      r.autoClear = auto; r.info.autoReset = reset;
+      r.setRenderTarget(prev);
+      this.shadowDirty = Math.max(this.shadowDirty, 1); // the map holds only this part's shadows now
+    }
+  }
+  // Meshes that are not on screen now: closed floors, rings, everything that only shows on a click.
+  hiddenMeshes() {
+    const seen = new Set(), out = [];
+    this.scene.traverseVisible((o) => seen.add(o));
+    this.scene.traverse((o) => { if (!seen.has(o) && o.material && o.geometry && (!o.isInstancedMesh || o.count)) out.push(o); });
+    return out;
   }
   // Polish round 6: three reads a program's uniforms at its first draw, and that read waits for the link. Read them
   // ahead of time, one linked program every 60 ms, so a hire's first frame finds them done (one read cost 430 ms there).
@@ -3036,7 +3119,13 @@ export class Scene3D {
       if (!this.renderer.compileAsync) { this.linked = true; return false; }
       this.updateCamera(0); this.updateShells(0); this.updateView();
       const t0 = this.linkT0, done = () => { if (this.linkT0 !== t0) return; this.linked = true; this.linkInfo = { ms: Math.round(performance.now() - this.linkT0), programs: this.renderer.info.programs.length }; };
-      Promise.all([this.compileFor(this.firstSeen()), this.post ? this.post.compileAsync() : null]).then(done, done);
+      const first = async () => {
+        // the sky's own light is in the first picture when its file is here: it used to change the town's colours later
+        this.queueDone = true;
+        await Promise.race([this.envLit, new Promise((res) => setTimeout(res, 1000))]);
+        const list = []; this.firstSeen().traverseVisible((o) => { if (o.material && o.geometry) list.push(o); }); return inSlices(this.drawOnce(list), 8);
+      };
+      Promise.all([this.compileFor(this.firstSeen()), this.post ? this.post.compileAsync() : null]).then(first).then(done, done);
     }
     if (performance.now() - this.linkT0 > LINK_MAX * 1000) this.linked = true;
     return !this.linked;

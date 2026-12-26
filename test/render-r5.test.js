@@ -35,7 +35,7 @@ test('first frame: shaders are linked for the target the floor draws into, befor
 });
 
 test('warm-ups stay out of the first frame and out of a shift\'s opening', () => {
-  assert.match(APP, /function liftVeil\(\) \{[\s\S]*?releasePortraits\(\);/, 'portraits start once the floor has drawn');
+  assert.match(APP, /function liftVeil\(\) \{[\s\S]*?whenSettled\(\(\) => \{ releasePortraits\(\);/, 'portraits start once the floor has drawn and its shaders are through');
   assert.match(POR, /setTimeout\(releasePortraits, HOLD_MAX\)/, 'and at the latest after HOLD_MAX');
   assert.match(APP, /afterHiring\(prewarmFloorPrograms\)/);
   assert.match(APP, /afterHiring\(\(\) => \{ drawHiddenOnce\(parts\.splice\(0, HIDDEN_SLICE\)\)/, 'hidden parts a few at a time');

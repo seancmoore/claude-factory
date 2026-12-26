@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff, onTheFloor, crewPhase, tallyCrew, firstSteps, stationOf } from './sim.js';
 import { Scene2D } from './scene2d.js';
-import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, releasePortraits } from './portrait.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, openPortraits, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
@@ -149,7 +149,8 @@ async function open3D() {
   const was = { quality: savedQuality(), staff: S.staff };
   for (const id of ['canvas3d', 'overlay3d']) $(id).style.display = view === '3d' ? '' : 'none';
   try {
-    const mod = await import('./scene3d.js');
+    // the portraits' own renderer first: made later, behind the floor's shaders, it froze the page for 0.7 to 3.6 s
+    const [mod] = await Promise.all([import('./scene3d.js'), openPortraits()]);
     if (!mod.webglAvailable()) throw new Error('WebGL is not available');
     const s3 = await mod.Scene3D.open($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: was.quality, theme: store.get('theme', 'night') });
     if (!Array.isArray(s3.sims) || s3.sims.length < BUILDINGS) { s3.setActive && s3.setActive(false); throw new Error('this 3D floor has no buildings to feed (scene.sims)'); }
@@ -3422,30 +3423,24 @@ function liftVeil() {
   const v = $('floorVeil');
   if (!v || v.dataset.state) return;
   v.dataset.state = 'out';
-  releasePortraits();
-  prefetchCrewLooks();
+  // the portraits' shaders wait until the floor's are through: two queues at once made each one freeze the page
+  whenSettled(() => { releasePortraits(); prefetchCrewLooks(); });
   setTimeout(() => v.remove(), 900);
 }
-// Polish round 3: link every floor shader in the background once the arrival has landed, for the target the floor
-// really draws into (the post stack's scene target when there is one; a program compiled for the canvas is a
-// different variant). Parts that only show on a click (the Foreman's selection ring, hover rings) then never link in
+// f, once the 3D floor's background linking is done (SETTLE_MAX ms at most), or at once without a 3D floor.
+const SETTLE_MAX = 9000;
+function whenSettled(f) {
+  const t0 = performance.now();
+  const tick = () => { if (view !== '3d' || !scene3d || scene3d.settled || performance.now() - t0 > SETTLE_MAX) f(); else setTimeout(tick, 120); };
+  tick();
+}
+// Polish round 3: every floor shader is linked in the background once the arrival has landed (scene3d.js prewarm). Parts that only show on a click (the Foreman's selection ring, hover rings) then never link in
 // the click's frame: that was most of the long frame on opening the Foreman panel. Idle time only, once a page.
 let floorWarm = false;
 function prewarmFloorPrograms() {
   if (floorWarm || !scene3d || !scene3d.renderer || !scene3d.renderer.compileAsync) return;
-  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
-  idle(() => {
-    if (floorWarm) return;
-    floorWarm = true;
-    const r = scene3d.renderer, prev = r.getRenderTarget();
-    let p = null;
-    try {
-      r.setRenderTarget((scene3d.post && scene3d.post.sceneRT) || null);
-      p = r.compileAsync(scene3d.scene, scene3d.camera);
-    } catch { /* the first click compiles instead */ }
-    r.setRenderTarget(prev);
-    Promise.resolve(p).catch(() => {}).then(drawHiddenSliced);
-  }, { timeout: 4000 });
+  floorWarm = true;
+  whenSettled(drawHiddenSliced);
 }
 // Polish round 5: the warm-up keeps out of a shift's opening (hires, walk-ins and panels need those frames), so it
 // waits until nobody has been hired for HIRING_QUIET_MS.
@@ -3462,8 +3457,7 @@ function drawHiddenSliced() {
   const s = scene3d;
   if (!s || !s.scene) return;
   const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
-  const parts = [];
-  s.scene.traverseVisible((o) => { for (const c of o.children) if (!c.visible) parts.push(c); });
+  const parts = s.hiddenMeshes();
   const next = () => {
     if (!parts.length) return;
     afterHiring(() => { drawHiddenOnce(parts.splice(0, HIDDEN_SLICE)); setTimeout(() => idle(next, { timeout: 1000 }), 60); });
@@ -3471,25 +3465,9 @@ function drawHiddenSliced() {
   idle(next, { timeout: 4000 });
 }
 function drawHiddenOnce(parts) {
-  const s = scene3d, r = s && s.renderer;
-  if (!r || !s.scene || !s.camera) return;
-  const shown = parts.filter((o) => !o.visible && o.parent);
-  const flipped = [];
-  for (const o of shown) o.traverse((c) => { if (!c.visible) { c.visible = true; flipped.push(c); } });
-  const prev = r.getRenderTarget(), auto = r.autoClear, sm = r.shadowMap.autoUpdate;
-  const rt = (s.post && s.post.sceneRT) || null;
-  // a render target carries its own scissor; the canvas uses the renderer's
-  const rtSc = rt && [rt.scissor.clone(), rt.scissorTest];
-  try {
-    r.autoClear = false; r.shadowMap.autoUpdate = false;
-    if (rt) { rt.scissor.set(0, 0, 1, 1); rt.scissorTest = true; } else { r.setScissor(0, 0, 1, 1); r.setScissorTest(true); }
-    r.setRenderTarget(rt);
-    r.render(s.scene, s.camera);
-  } catch { /* the first click draws it instead */ }
-  if (rt) { rt.scissor.copy(rtSc[0]); rt.scissorTest = rtSc[1]; } else r.setScissorTest(false);
-  r.autoClear = auto; r.shadowMap.autoUpdate = sm;
-  r.setRenderTarget(prev);
-  for (const c of flipped) c.visible = false;
+  const s = scene3d;
+  if (!s || !s.active) return;
+  try { s.drawPart(parts.filter((o) => o.parent)); } catch { /* the first click draws it instead */ }
 }
 function veilAfterFirstFrame() {
   const t0 = performance.now();
