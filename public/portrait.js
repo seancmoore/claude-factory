@@ -34,6 +34,7 @@ import * as AXO from './axo3d.js';
 import { morphOf, FRONT_DESK_LOOK } from './sim.js';
 import { drawAxoPreview } from './scene2d.js';
 import { breathe } from './slices.js';
+import { whiten } from './programs.js';
 
 const DPR = 2; // portraits are always drawn for a 2x screen; a 1x screen downsamples them crisply
 const FACES = { working: 'focus', completed: 'happy', done: 'happy', failed: 'sad', error: 'sad', stopped: 'sad', interrupted: 'sad' };
@@ -170,6 +171,9 @@ function build(spec, tier = 'L') {
   // wave (visual round 10): the right arm up and out beside the head, the hand turned toward the viewer (the exit
   // wave of axoanim.js held at its top)
   if (spec.wave && parts.arms && parts.arms[1]) parts.arms[1].piv.rotation.set(-1.15, 0, 1.25);
+  // never drawn here, but the warm-up built their shaders too
+  for (const m of [parts.blob, parts.ring, parts.beam]) if (m) m.removeFromParent();
+  parts.root.traverse((m) => { if (m.isMesh && !Array.isArray(m.material)) { whiten(m.geometry); m.material = AXO.studioTwin(m.material); } });
   return parts;
 }
 function dropParts(parts) {
