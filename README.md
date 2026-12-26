@@ -267,6 +267,15 @@ The factory cannot keep a sleeping computer working, so for a full night of work
 
 To turn all of this off, use *Pick shifts back up by themselves* in Hiring hall, Settings. **Stop** always ends a shift for good, and the Shift log lists every shift that is waiting, with **Resume now** and a cancel button.
 
+### Standing orders: work that repeats until you stop it
+
+A standing order runs in rounds. Every round is a fresh, cheap session that reads a short state file, does one batch, saves and writes down what is next; then the next round starts by itself. It survives usage limits, lost connections and restarts, and backs off when rounds fail or nothing is left to do. Your orders sit at the top of the **Shift log** with a **Stop** button. For now they are created with a request:
+
+```bash
+curl -X POST http://127.0.0.1:8795/api/standing -H "x-factory: 1" -H "content-type: application/json" \
+  -d "{\"title\":\"Tidy the docs\",\"prompt\":\"Improve the docs, one page at a time.\",\"cwd\":\"/path/to/project\",\"stateFile\":\"/path/to/project/STATE.md\",\"mode\":\"edits\",\"maxWorkers\":2}"
+```
+
 ## Access levels
 
 Each shift runs with one of three access levels:

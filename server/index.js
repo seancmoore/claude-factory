@@ -16,6 +16,7 @@ const crewLib = require('./crew');
 const { buildTranscript, listWorkers } = require('./transcript');
 const { parseReset } = require('./limits');
 const overnight = require('./overnight');
+const standingLib = require('./standing');
 const namesLib = require('./names');
 const { buildMarkdown } = require('./export');
 const guardLib = require('./guard');
@@ -33,6 +34,7 @@ const INDEX = path.join(JOBS, 'index.json');
 const CONFIG = path.join(DATA, 'config.json');
 const CREW = path.join(DATA, 'crew.json');
 const SCHEDULE = path.join(DATA, 'schedule.json');
+const STANDING = path.join(DATA, 'standing.json');
 const DEFAULT_CWD = process.env.FACTORY_WORKSPACE || path.join(ROOT, 'workspace');
 const KEEP_JOBS = Number(process.env.FACTORY_KEEP_SHIFTS || 200);
 const IS_WIN = process.platform === 'win32';
@@ -130,6 +132,7 @@ const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: con
 let crew = crewLib.loadCrew(CREW);
 if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
+let standing = standingLib.load(readJSON(STANDING, [])); // orders that repeat until the owner stops them (standing.js)
 // Shifts the last server was still running. The ones cut off in the middle of their work carry on (see carryOn below).
 const lastSeen = (j) => { try { return fs.statSync(path.join(JOBS, j.id + '.events.jsonl')).mtimeMs; } catch { return j.createdAt || 0; } };
 const interrupted = config.autoResume ? overnight.cutOff(jobs, schedule, lastSeen) : [];
@@ -146,6 +149,7 @@ const saveConfig = () => writeJSONAtomic(CONFIG, () => config);
 // 'close' listener, took the whole server down. A failed save is logged and retried on the next save.
 const saveCrew = () => writeJSONAtomic(CREW, () => crew);
 const saveSchedule = () => writeJSONAtomic(SCHEDULE, () => schedule);
+const saveStanding = () => writeJSONAtomic(STANDING, () => standing);
 
 // Resolves when the shift's files are gone (errors such as a file still open on Windows are ignored).
 function removeShiftFiles(id) {
@@ -176,7 +180,7 @@ function broadcast(obj) {
   for (const res of clients) res.write(data);
 }
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);
-const publicState = () => ({ jobs, live: [...live.keys()], schedule });
+const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder) });
 const pushJobs = () => broadcast({ type: 'jobs', ...publicState() });
 
 // ---------- running shifts ----------
@@ -412,6 +416,7 @@ function onTurnEnd(run, ev) {
   try { turnEnd(run, ev); } finally { flushCrewStats(run); }
 }
 function turnEnd(run, ev) {
+  run.last = { isError: !!ev.isError, result: ev.result };
   if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt, ev.result);
   else if (ev.isError && !ev.limitHit && overnight.isConnectionTrouble(ev.result || run.turnErr)) scheduleRetry(run);
   else if (!ev.limitHit) {
@@ -457,9 +462,11 @@ function noteBackground(run, tasks) {
 // A background task may be silent for long (a render, a download, a sleep), but one that says nothing for this long is
 // taken for forgotten, such as a dev server nobody stopped, and no longer holds the shift open.
 const BG_QUIET_MS = Number(process.env.FACTORY_BG_QUIET_MS || 45 * 60000);
+const ROUND_CLOSE_MS = Number(process.env.FACTORY_ROUND_CLOSE_MS || 30000); // a finished round makes room for the next one
 function armIdle(run) {
   clearTimeout(run.idleTimer);
-  const mins = Number(config.idleMinutes) || 0;
+  const round = !!run.meta.standing && !run.meta.pausedUntil;
+  const mins = Number(config.idleMinutes) || (run.meta.standing ? 10 : 0);
   if (mins <= 0) return;
   // A limit-paused shift closes sooner; the scheduled resume reopens it with --resume.
   const ms = (run.meta.pausedUntil ? Math.min(mins, 5) : mins) * 60000;
@@ -471,8 +478,8 @@ function armIdle(run) {
     const open = !run.meta.pausedUntil && [...run.norm.workers.values()].some((w) => !w.done);
     if (open && quiet < ms) return armIdle(run);
     if (run.bgTasks > 0 && !run.meta.pausedUntil && quiet < Math.max(ms, BG_QUIET_MS)) return armIdle(run);
-    endShift(run.meta.id, 'idle');
-  }, ms);
+    endShift(run.meta.id, round ? 'round' : 'idle');
+  }, round ? Math.min(ms, ROUND_CLOSE_MS) : ms);
 }
 
 function endRun(run, status, extra = {}) {
@@ -500,6 +507,7 @@ function endRun(run, status, extra = {}) {
   saveIndex();
   pushJobs();
   flushCrewStats(run);
+  if (run.meta.standing && !shuttingDown) roundEnded(run, status);
 }
 
 function userLine(text) {
@@ -517,6 +525,7 @@ function runReal(body, extra = {}) {
   const meta = newMeta(body, false);
   if (config.crewModel) meta.model = config.crewModel;
   if (extra.title) meta.title = String(extra.title).slice(0, 90);
+  if (extra.standing) { meta.standing = extra.standing; meta.effort = extra.effort || ''; }
   if (extra.resumedFromJob) meta.resumedFromJob = extra.resumedFromJob;
   for (const k of ['resumeAttempt', 'netAttempt', 'restarts']) if (extra[k]) meta[k] = extra[k];
   const cwd = meta.cwd;
@@ -530,6 +539,7 @@ function runReal(body, extra = {}) {
   // again. With no model picked, resume on the user's current default model instead.
   const model = meta.model || (meta.resumeFrom ? defaultModel() : '');
   if (model) args.push('--model', model);
+  if (meta.effort) args.push('--effort', meta.effort);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
     fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff: config.staff }));
@@ -549,6 +559,8 @@ function runReal(body, extra = {}) {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
+  // Every step sends the whole conversation again, so a round summarises itself at 200k tokens instead of growing on.
+  if (meta.standing && !env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '200000';
   // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
   // and a model the Foreman asks for on a hire.
   if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
@@ -672,10 +684,10 @@ function stopRun(id) {
 const scheduleTimers = new Map();
 // Forget any pending auto-resume for a shift (stopped, deleted, or continued by hand).
 function cancelSchedule(jobId) {
-  const gone = schedule.filter((s) => s.jobId === jobId);
+  const gone = schedule.filter((s) => s.jobId === jobId && s.kind !== 'round'); // a planned round belongs to its order, not to the last shift
   if (!gone.length) return false;
   for (const s of gone) { clearTimeout(scheduleTimers.get(s.id)); scheduleTimers.delete(s.id); }
-  schedule = schedule.filter((s) => s.jobId !== jobId);
+  schedule = schedule.filter((s) => !gone.includes(s));
   saveSchedule();
   pushJobs();
   return true;
@@ -711,7 +723,7 @@ function entryFor(meta, kind, at) {
     id: 'r-' + crypto.randomBytes(3).toString('hex'), kind, at, jobId: meta.id, sessionId: meta.sessionId,
     title: meta.title, cwd: meta.cwd, mode: meta.mode, model: meta.model, profileId: meta.profileId,
     maxWorkers: meta.maxWorkers, delegate: meta.delegate, guard: meta.guard,
-    netAttempt: meta.netAttempt || 0, restarts: meta.restarts || 0,
+    netAttempt: meta.netAttempt || 0, restarts: meta.restarts || 0, ...(meta.standing ? { standing: meta.standing.id } : {}),
   };
 }
 // A turn lost to the connection: try again soon, and later each time. fireSchedule waits until Claude can be reached, so a
@@ -811,6 +823,10 @@ function fireSchedule(entry) {
     sendMessage(entry.jobId, msg, { auto: true });
     run.meta.resumeAttempt = attempt;
     run.meta.netAttempt = entry.netAttempt || 0;
+  } else if (entry.standing) {
+    // A round cut off by a limit, the network or a restart is not resumed: a new session reads the state file instead.
+    const o = standing.find((x) => x.id === entry.standing);
+    if (o && o.on) startRound(o, { resumeAttempt: attempt, netAttempt: entry.netAttempt, restarts: entry.restarts });
   } else {
     const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
     runReal(
@@ -830,6 +846,53 @@ interrupted.forEach((j, i) => {
   armSchedule(e);
 });
 if (interrupted.length) saveSchedule();
+
+// ---------- standing orders (logic in standing.js) ----------
+const roundLive = (o) => [...live.values()].some((r) => r.meta.standing?.id === o.id);
+function startRound(o, extra = {}) {
+  if (roundLive(o)) return;
+  const meta = runReal(
+    { prompt: standingLib.roundPrompt(o, o.round + 1), cwd: o.cwd, mode: o.mode, profileId: o.profileId, maxWorkers: o.maxWorkers, delegate: true, autoResume: true },
+    { ...extra, title: `${o.title} · round ${o.round + 1}`, standing: { id: o.id, round: o.round + 1 }, effort: o.effort },
+  );
+  o.round += 1;
+  o.lastJobId = meta.id;
+  saveStanding();
+  pushJobs();
+}
+function planRound(o, wait) {
+  dropRounds(o);
+  const entry = { id: 'r-' + crypto.randomBytes(3).toString('hex'), kind: 'round', at: Date.now() + wait, jobId: o.lastJobId, title: o.title, standing: o.id };
+  schedule.push(entry);
+  saveSchedule();
+  armSchedule(entry);
+}
+function dropRounds(o) { for (const s of schedule.filter((x) => x.standing === o.id)) dropEntry(s); }
+function setStanding(o, on) {
+  o.on = on;
+  dropRounds(o);
+  if (on) { o.weak = 0; o.idle = 0; if (!roundLive(o)) planRound(o, 0); }
+  saveStanding();
+  pushJobs();
+}
+function roundEnded(run, status) {
+  const o = standing.find((x) => x.id === run.meta.standing.id);
+  if (!o || !o.on) return;
+  // Stop and Clock out are the owner's word: the order rests until it is started again.
+  if ((status === 'stopped' && !run.guardStopped) || run.closing === 'user') return setStanding(o, false);
+  if (schedule.some((s) => s.standing === o.id)) return; // paused by a limit or the network: that entry starts the next one
+  const last = run.last || { isError: true };
+  const n = standingLib.next(o, { ...last, isError: last.isError || status === 'failed', ms: run.meta.durationMs });
+  o.weak = n.weak; o.idle = n.idle;
+  planRound(o, Math.max(n.wait * ROUND_GAP, 0));
+  saveStanding();
+  pushJobs();
+}
+const ROUND_GAP = Number(process.env.FACTORY_ROUND_GAP || 1); // tests shrink every wait
+// After a restart, and as a safety net: an order that is on always has a round working or planned.
+function keepStanding(wait) { for (const o of standing) if (o.on && !roundLive(o) && !schedule.some((s) => s.standing === o.id)) { planRound(o, wait); pushJobs(); } }
+keepStanding(RESTART_WAIT_MS);
+setInterval(() => { if (!shuttingDown) keepStanding(60000); }, 5 * 60000).unref();
 
 // ---------- raw stream reads ----------
 const SEQ_TAIL = /,"seq":(\d+),"t":-?\d+,"job":"[\w-]+"\}\s*$/;
@@ -992,7 +1055,10 @@ const server = http.createServer(async (req, res) => {
         if (s) return Number(s[1]);
         try { return Number(JSON.parse(l).seq) || 0; } catch { return 0; }
       };
-      const out = after > 0 ? lines.filter((l) => seqOf(l) > after) : lines;
+      let out = after > 0 ? lines.filter((l) => seqOf(l) > after) : lines;
+      // ?kinds=a,b: only those events (the Shift log's crew portraits need two kinds out of a history of megabytes)
+      const kinds = (url.searchParams.get('kinds') || '').split(',').filter((k) => /^[\w.]+$/.test(k));
+      if (kinds.length) out = out.filter((l) => kinds.some((k) => l.includes(`"kind":"${k}"`)));
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       return res.end('{"events":[' + out.join(',') + ']}');
     }
@@ -1055,6 +1121,26 @@ const server = http.createServer(async (req, res) => {
         saveIndex();
         pushJobs();
         return send(res, 200, { ok: true });
+      }
+      // Standing orders: create, change, start, stop ({ now: true } also stops the round that is working), delete.
+      if (p === '/api/standing' && req.method === 'POST') {
+        const o = standingLib.clean(await readBody(req));
+        if (!fs.existsSync(o.cwd) || !fs.statSync(o.cwd).isDirectory()) return send(res, 400, { error: `Folder not found: ${o.cwd}` });
+        standing.push(o);
+        setStanding(o, true);
+        return send(res, 200, { order: o });
+      }
+      if ((m = p.match(/^\/api\/standing\/([\w-]+)(?:\/(start|stop))?$/))) {
+        const o = standing.find((x) => x.id === m[1]);
+        if (!o) return send(res, 404, { error: 'not found' });
+        const body = await readBody(req);
+        if (m[2] && req.method === 'POST') {
+          setStanding(o, m[2] === 'start');
+          if (m[2] === 'stop' && body.now) for (const r of [...live.values()]) if (r.meta.standing?.id === o.id) stopRun(r.meta.id);
+          return send(res, 200, { order: o });
+        }
+        if (!m[2] && req.method === 'PUT') { Object.assign(o, standingLib.clean(body, o)); saveStanding(); pushJobs(); return send(res, 200, { order: o }); }
+        if (!m[2] && req.method === 'DELETE') { setStanding(o, false); standing = standing.filter((x) => x !== o); saveStanding(); pushJobs(); return send(res, 200, { ok: true }); }
       }
       if (p === '/api/crew' && req.method === 'PUT') {
         const body = await readBody(req);
@@ -1121,6 +1207,8 @@ const server = http.createServer(async (req, res) => {
       }
       if ((m = p.match(/^\/api\/schedule\/([\w-]+)$/)) && req.method === 'DELETE') {
         const e = schedule.find((s) => s.id === m[1]);
+        const so = e && e.standing && standing.find((x) => x.id === e.standing);
+        if (so) setStanding(so, false); // cancelling the next round stops the order
         clearTimeout(scheduleTimers.get(m[1]));
         scheduleTimers.delete(m[1]);
         schedule = schedule.filter((s) => s.id !== m[1]);
@@ -1153,10 +1241,16 @@ const server = http.createServer(async (req, res) => {
     try { rel = p === '/' ? 'index.html' : decodeURIComponent(p); } catch { res.writeHead(400); return res.end('bad request'); }
     const file = path.normalize(path.join(PUB, rel));
     if (!file.startsWith(PUB + path.sep) && file !== PUB) { res.writeHead(403); return res.end(); }
-    fs.readFile(file, (err, buf) => {
-      if (err) { res.writeHead(404); return res.end('not found'); }
-      res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' });
-      res.end(buf);
+    // no-cache: the page always asks, and gets a 304 without the bytes while the file is the same.
+    fs.stat(file, (e1, st) => {
+      if (e1 || !st.isFile()) { res.writeHead(404); return res.end('not found'); }
+      const head = { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache', etag: `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"` };
+      if (req.headers['if-none-match'] === head.etag) { res.writeHead(304, head); return res.end(); }
+      fs.readFile(file, (err, buf) => {
+        if (err) { res.writeHead(404); return res.end('not found'); }
+        res.writeHead(200, head);
+        res.end(buf);
+      });
     });
   } catch (e) {
     send(res, e.status || 500, { error: e.message });
@@ -1178,6 +1272,7 @@ function shutdown() {
   for (const id of live.keys()) stopRun(id);
   flushSync(INDEX, jobs);
   flushSync(SCHEDULE, schedule);
+  flushSync(STANDING, standing);
   flushSync(CREW, crew);
   setTimeout(() => process.exit(0), 300);
 }

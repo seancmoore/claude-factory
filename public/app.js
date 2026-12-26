@@ -741,8 +741,13 @@ function attachPanels(tr) {
   S.initLogged = false;
   S.meta = null;
   resetPanels();
-  S.instant = true;
-  try { for (const ev of tr.events) panelApply(tr, ev); } finally { S.instant = false; }
+  // Painting each line's portrait as it was added laid out the whole growing log hundreds of times: a long shift took
+  // 15 to 39 s to open. The canvases are collected and painted once.
+  S.instant = S.bulk = true;
+  try { for (const ev of tr.events) panelApply(tr, ev); } finally { S.instant = S.bulk = false; }
+  const faces = [...avQ].filter((c) => c.isConnected);
+  avQ.clear();
+  if (faces.length) prof.time('avatars', () => paintAvatarsNow(faces));
   $('log').scrollTop = $('log').scrollHeight;
   if (tr.startAt != null) S.stats.startAt = tr.startAt;
   markDirty();
@@ -1015,7 +1020,7 @@ function panelApply(tr, ev) {
       logEntry('sys pause', `${icon('pause')} ${ev.why === 'network' ? 'Lost the connection to Claude. The crew carries on by itself once it is back, first try at' : 'Paused for the usage limit. The crew picks this back up automatically at'} <b>${fmtClock(ev.resumeAt)}</b>.`);
       break;
     case 'job.closing':
-      logSys(ev.reason === 'idle' ? 'No new orders for a while, so the foreman clocked out. Press Continue to pick it back up.' : 'Clocking out after this turn…');
+      logSys(ev.reason === 'round' ? 'This round is finished. The next one starts by itself.' : ev.reason === 'idle' ? 'No new orders for a while, so the foreman clocked out. Press Continue to pick it back up.' : 'Clocking out after this turn…');
       break;
     case 'job.stderr':
       if (/error|fail|denied|not found|invalid/i.test(ev.text)) logEntry('err', esc(ev.text.slice(0, 600)));
@@ -1670,6 +1675,7 @@ const AV_BATCH = 2, AV_FRAME_MS = 3, AV_SLOW_MS = 16;
 function paintAvatars(root) {
   const cs = root.querySelectorAll('canvas.av');
   if (!cs.length) return;
+  if (S.instant && S.bulk) { for (const c of cs) avQ.add(c); return; } // attachPanels paints them in one go at the end
   if (S.instant) { prof.time('avatars', () => paintAvatarsNow([...cs])); return; }
   for (const c of cs) (c.closest('.hg-list') ? avLow : avQ).add(c);
   if (!avRaf) avRaf = requestAnimationFrame(pumpAvatars);
@@ -2073,7 +2079,7 @@ async function api(path, opts = {}) {
 function onJobs(msg) {
   S.jobs = nameShifts(msg.jobs);
   S.live = new Set(msg.live);
-  S.schedule = msg.schedule || [];
+  S.schedule = msg.schedule || []; S.standing = msg.standing || [];
   renderShifts();
   markDirty();
 }
@@ -2436,12 +2442,20 @@ $('btnCopyResult').onclick = async () => {
 };
 
 // ---------- shift log + replay ----------
+// An order that repeats until the owner stops it (server/standing.js).
+function standingRow(o) {
+  const job = S.jobs.find((j) => S.live.has(j.id) && j.standing && j.standing.id === o.id), plan = S.schedule.find((s) => s.standing === o.id);
+  const now = job ? `round ${job.standing.round} is ${job.pausedUntil ? `paused until ${fmtClock(job.pausedUntil)}` : 'working'}${o.on ? '' : ', then it stops'}`
+    : !o.on ? `stopped after round ${o.round}` : plan ? `round ${o.round + 1} starts at ${fmtClock(plan.at)}` : 'the next round is being planned';
+  return `<div class="srow sched-row"><span class="sr-ic">${icon(o.on ? 'replay' : 'pause')}</span><div class="tt"><b>${esc(o.title)}</b><span class="sr-meta">Repeats until you stop it · ${esc(now)}</span></div><div class="acts"><button class="ghost small" data-so="${o.on ? 'stop' : 'start'}" data-id="${esc(o.id)}">${o.on ? 'Stop' : 'Start again'}</button></div></div>`;
+}
 function renderShifts() {
   if ($('shifts').classList.contains('hidden')) return; // drawn when it opens
   const list = $('shiftList');
   const sch = $('schedList');
-  sch.classList.toggle('hidden', !S.schedule.length);
-  sch.innerHTML = S.schedule.map((s) => `<div class="srow sched-row"><span class="sr-ic">${icon('pause')}</span><div class="tt"><b>${s.offline ? 'Waiting for the connection' : `Auto-resume at ${esc(fmtClock(s.at))}`}</b><span class="sr-meta">${esc(s.title || '')} · ${s.offline ? 'carries on once Claude can be reached' : s.kind === 'network' ? 'the connection to Claude was lost' : s.kind === 'restart' ? 'the factory was restarted' : 'waiting for the usage limit to reset'}</span></div><div class="acts"><button class="ghost small" data-s="now" data-id="${esc(s.id)}">Resume now</button><button class="icon qb" data-s="del" data-id="${esc(s.id)}" title="Cancel" aria-label="Cancel">${icon('close')}</button></div></div>`).join('');
+  const orders = S.standing || [], plans = S.schedule.filter((s) => !s.standing);
+  sch.classList.toggle('hidden', !plans.length && !orders.length);
+  sch.innerHTML = orders.map(standingRow).join('') + plans.map((s) => `<div class="srow sched-row"><span class="sr-ic">${icon('pause')}</span><div class="tt"><b>${s.offline ? 'Waiting for the connection' : `Auto-resume at ${esc(fmtClock(s.at))}`}</b><span class="sr-meta">${esc(s.title || '')} · ${s.offline ? 'carries on once Claude can be reached' : s.kind === 'network' ? 'the connection to Claude was lost' : s.kind === 'restart' ? 'the factory was restarted' : 'waiting for the usage limit to reset'}</span></div><div class="acts"><button class="ghost small" data-s="now" data-id="${esc(s.id)}">Resume now</button><button class="icon qb" data-s="del" data-id="${esc(s.id)}" title="Cancel" aria-label="Cancel">${icon('close')}</button></div></div>`).join('');
   if (!S.jobs.length) {
     list.innerHTML = `<div class="sl-empty"><span class="sle-ic">${icon('clock')}</span><b>No shifts yet</b><span>Every shift lands here when it starts, so you can watch it again later. A demo is a quick way to fill the first page.</span><button type="button" class="soft small" id="slDemo">${icon('play')}Watch a demo shift</button></div>`;
     $('slDemo').onclick = () => { closeShifts(); startDemo(); };
@@ -2517,7 +2531,7 @@ function pumpCrews() {
     if (crewLooks.has(id)) continue;
     crewLooks.set(id, 'loading');
     crewBusy++;
-    api(`/api/jobs/${id}/events`).then(({ events }) => {
+    api(`/api/jobs/${id}/events?kinds=job.created,worker.spawn`).then(({ events }) => {
       const tmp = newTrack(id);
       for (const ev of events) if (ev.kind === 'job.created' || ev.kind === 'worker.spawn') note(tmp, ev);
       crewLooks.set(id, looksOfTrack(tmp));
@@ -2552,6 +2566,8 @@ $('shiftChips').addEventListener('click', (e) => {
   renderShifts();
 });
 $('schedList').addEventListener('click', async (e) => {
+  const so = e.target.closest('button[data-so]');
+  if (so) { try { await api(`/api/standing/${so.dataset.id}/${so.dataset.so}`, { method: 'POST', body: '{}' }); } catch (err) { alertInline(err); } return; }
   const b = e.target.closest('button[data-s]');
   if (!b) return;
   try {
@@ -3449,7 +3465,7 @@ function veilAfterFirstFrame() {
   setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
   try {
     const s = await stateP;
-    S.jobs = nameShifts(s.jobs); S.live = new Set(s.live); S.schedule = s.schedule || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
+    S.jobs = nameShifts(s.jobs); S.live = new Set(s.live); S.schedule = s.schedule || []; S.standing = s.standing || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
     applyStaff(s.staff);
     applyNames(s.factories);

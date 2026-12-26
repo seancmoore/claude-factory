@@ -1,7 +1,7 @@
 // Turns Claude Code `--output-format stream-json --verbose` lines into factory events.
 // One Normalizer per job. feed(rawObject) returns an array of factory events.
 //
-// Raw shapes (verified against claude 2.1.296, see CLAUDE.md):
+// Raw shapes (verified against claude 2.1.296, see docs/NOTES.md):
 //   system/init, system/thinking_tokens, system/task_started|task_progress|task_updated|task_notification,
 //   assistant {message.content[text|thinking|tool_use], parent_tool_use_id, agent_id}
 //   A helper woken with SendMessage (claude 2.1.354): a new task_started with the helper's old task_id, whose tool_use_id
