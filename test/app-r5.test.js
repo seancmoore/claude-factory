@@ -105,7 +105,8 @@ test('Staff tab: the sheet fits its cards (no empty band, no stray rule) and the
 test('avatars are painted a few a frame (no burst of dozens in one frame), and the live card\'s faces are kept in step', () => {
   const pa = fnSource(APP, 'paintAvatars');
   assert.match(pa, /if \(S\.instant\) \{/, 'a rebuild or replay scrub still paints at once');
-  assert.match(pa, /requestAnimationFrame\(pumpAvatars\)/);
+  assert.match(pa, /queueAvatar\(c\)/);
+  assert.match(fnSource(APP, 'queueAvatar'), /requestAnimationFrame\(pumpAvatars\)/);
   const pump = fnSource(APP, 'pumpAvatars');
   assert.match(pump, /AV_BATCH/);
   assert.match(pump, /AV_FRAME_MS/);

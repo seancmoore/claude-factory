@@ -95,8 +95,10 @@ export function createLayout(A) {
     if (f.worker && !last.worker) makeRoom();
     const left = f.meta && !f.block ? ui.left : '', right = f.block ? '' : f.worker ? 'worker' : ui.crew && f.meta ? 'crew' : '';
     const next = orderShape(f, ui.want, left), rail = f.crew > 0 && f.meta && !f.block;
+    const opens = right === 'crew' && B.dataset.right !== 'crew';
     set('left', left); set('right', right); set('where', f.block ? 'town' : 'floor'); set('rail', rail ? '1' : ''); set('shift', !f.meta ? 'none' : f.replay ? 'replay' : f.running ? 'running' : f.waiting ? 'waiting' : 'ended');
     $('words').inert = !left; $('crew').inert = right !== 'crew'; $('rail').inert = !rail;
+    if (opens) A.crewOpens?.();
     if (next !== shape) morph(next);
     const n = f.meta ? f.entries : 0;
     if (left || !f.meta) ui.seen = n;
@@ -121,6 +123,7 @@ export function createLayout(A) {
     ex.classList.toggle('hidden', !f.job); if (f.job && ex.dataset.id !== f.job) { ex.dataset.id = f.job; ex.href = `/api/jobs/${encodeURIComponent(f.job)}/export?format=md`; }
     $('tabProblems').classList.toggle('hidden', !pn); $('tabProblems').lastChild.textContent = pn;
     if (left === 'read' && wasLeft !== 'read' && f.answers) { A.toAnswer(); setTimeout(A.toAnswer, 660); }
+    if (left && !wasLeft) A.wordsOpen?.();
     wasLeft = left;
     push();
   }

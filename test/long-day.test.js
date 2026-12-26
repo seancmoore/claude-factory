@@ -37,3 +37,58 @@ test('portraits: the pictures kept are the ones used last, and no more than a se
   assert.equal(recent(m, 1), undefined);
   assert.doesNotMatch(POR, /\b(?:arts|cache|SKETCH)\.set\(/, 'every picture goes in through keep()');
 });
+
+test('no frame is asked for by a replay that is not playing, and the floor watch makes no text', () => {
+  const tick = fnSource(APP, 'replayTick');
+  assert.match(tick, /!R\.playing\) \{ replaying = false; return; \}/);
+  assert.doesNotMatch(APP, /\nrequestAnimationFrame\(replayTick\);/);
+  const watch = fnSource(APP, 'watchFloorCounts');
+  assert.doesNotMatch(watch, /\+=/);
+  assert.match(watch, /if \(moved\)/);
+});
+
+test('the folded crew list is left alone until somebody is hired or it opens', () => {
+  let reads = 0;
+  const S = { order: ['a', 'b'], workers: new Map([['a', {}], ['b', {}]]) };
+  const cards = new Map([['a', {}], ['b', {}]]), document = { body: { dataset: { right: '' } } };
+  const run = new Function('S', 'rosterCards', 'document', '$', `const crewShown = () => document.body.dataset.right === 'crew';${fnSource(APP, 'renderRoster')}return renderRoster;`)(S, cards, document, () => { reads++; throw new Error('drawn'); });
+  run(1, {});
+  assert.equal(reads, 0);
+  S.order.push('c'); // hired: Find and Problems look for the card
+  assert.throws(() => run(1, {}), /drawn/);
+  S.order.pop(); document.body.dataset.right = 'crew';
+  assert.throws(() => run(1, {}), /drawn/);
+  assert.match(read('layout.js'), /if \(opens\) A\.crewOpens\?\.\(\);/);
+});
+
+test('the folded conversation is neither measured, scrolled nor painted; it catches up as it opens', () => {
+  const src = fnSource(APP, 'logEntry');
+  let measured = 0, painted = [];
+  const log = { get scrollHeight() { measured++; return 900; }, get clientHeight() { measured++; return 300; }, scrollTop: 600, appendChild() {} };
+  const canvas = { closest: (q) => (q === '#log' ? log : null) };
+  const el = { style: {}, classList: { add() {} }, querySelector: () => canvas, querySelectorAll: () => [canvas], addEventListener() {} };
+  const document = { body: { dataset: { left: '' } }, createElement: () => el };
+  const make = new Function('document', '$', 'S', 'stagger', 'paintAvatarsNow', 'queueAvatar', 'prof', `let logPinned = true; const avLater = new Set(), avQ = new Set(), wordsShown = () => !!document.body.dataset.left;${src}${fnSource(APP, 'paintAvatars')}return { logEntry, avLater };`);
+  const page = make(document, () => (Object.assign(log, { classList: { add() {} } })), { instant: false }, () => {}, () => {}, (c) => painted.push(c), null);
+  page.logEntry('ret', '<canvas class="av">');
+  assert.equal(measured, 0);
+  assert.equal(painted.length, 0);
+  assert.deepEqual([...page.avLater], [canvas]);
+  document.body.dataset.left = 'talk';
+  page.logEntry('ret', '<canvas class="av">');
+  assert.ok(measured > 0);
+  assert.equal(painted.length, 1);
+  assert.match(fnSource(APP, 'openWords'), /if \(logPinned\) L\.scrollTop = L\.scrollHeight;/);
+  assert.match(fnSource(APP, 'resetPanels'), /avLater\.clear\(\);/, 'a shift that left the panels takes its faces along');
+  assert.match(read('layout.js'), /if \(left && !wasLeft\) A\.wordsOpen\?\.\(\);/);
+});
+
+test('a detail panel is not framed anew for what changes with every step', () => {
+  for (const f of ['renderForemanDetail', 'renderWorkerDetail']) {
+    const frame = fnSource(APP, f).match(/const html = `([\s\S]*?)`;\n/)[1];
+    assert.doesNotMatch(frame, /f\.answer|f\.hired|mdOnce|activityOf|w\.says/, f);
+    assert.match(frame, /data-p="/, f);
+  }
+  const status = fnSource(APP, 'renderStatus');
+  assert.doesNotMatch(status, /\.innerHTML =|\.textContent =/, 'words written again are a new text node and a new layout');
+});
