@@ -67,7 +67,7 @@ Code pass 2 (2026-12-14), behavior worth knowing:
 - CI: Linux and Windows on Node 18/22/24 gate; macOS on Node 22 is advisory; 10 min job timeout.
 Code pass 3 (2026-12-15), behavior worth knowing:
 - Server: `readBody` joins raw chunks before UTF-8 decoding; the cap is `BODY_MAX` = 2,000,000 bytes (one 413).
-  Ended shifts' parsed raw.jsonl lines are cached (`endedCache`, last 2 shifts, 60 s, checked by size + mtime).
+  The parsed raw.jsonl lines of the last 3 shifts asked for are kept 60 s (`rawLines()` in history.js, checked by size + mtime).
   Clock out during a usage-limit pause keeps the scheduled resume on purpose; Stop cancels it.
 - Normalizer: worker records keep their `parent`. A turn's `result` does not close foreground helpers under a still
   running background worker; that worker's task_notification closes any it left open. A launch ack after a fast
@@ -1648,3 +1648,10 @@ then on a frame is that picture (one quad that also writes depth) plus what move
 A limit, a lost connection or a restart starts the round over in a new session (`fireSchedule()`). Failures and rounds under 2 minutes back off 2 to 60 min; an answer with `ROUND: NOTHING LEFT` waits 30 min to 4 h. `keepStanding()` checks every 5 min that an order that is on has a round working or planned.
 Stop or Clock out on a round, Stop in the Shift log, or cancelling its planned round all stop the order. API: `POST /api/standing`, `PUT|DELETE /api/standing/:id`, `POST /api/standing/:id/start|stop` (`{ now: true }` also ends the working round). Test: `test/standing.test.js`.
 Same day: static files answer 304 by ETag, `/events?kinds=a,b` filters by kind, `attachPanels()` paints a history's portraits once at the end (`S.bulk`).
+
+## The server over weeks (2026-12-26)
+- `server/history.js`: a shift's files are read in 1 MB pieces and events pass through as bytes. Never read a whole `.events.jsonl` or `.raw.jsonl` into a text: single files pass 100 MB. A line is an event when it ends in `"job":"<id>"}`; one cut short by a crash is skipped. `/transcript?from=<n>` sends only the entries after the first n.
+- `server/log.js`: a shift's log opens again by itself after a failed write (full disk).
+- `/api/stream?rows=1`: a `jobs` message brings `rows` (changed ones) and `ids` (the order) instead of the whole list; `connect()` in app.js puts them together. Rows of ended shifts must not be changed after `endRun()`: pages have them already (`settled`).
+- `stopHung()`: a round that works and says nothing for 45 minutes is stopped, one that never said a word or does not end after its answer after 10 to 15. A session whose process ended counts as over after 10 s, also when a program it left behind still holds its output.
+- Restart without cutting work off: `POST /api/restart` (header `x-factory: 1`, from this computer only), `DELETE` takes it back, `/api/state` says `restarting: true` meanwhile and has the server's `pid`. Working shifts finish, nothing starts by itself, shifts that only wait for an order are clocked out after 10 minutes at most, then `tryRestart()` loads the new files once as a trial (`FACTORY_CHECK`) and hands over. Under `bin/claude-factory.js` the server ends with code 85 and is started again there; otherwise (launch-windows.ps1, `node server/index.js`) it starts the next one itself, hidden and without output.

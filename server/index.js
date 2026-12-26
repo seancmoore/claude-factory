@@ -26,6 +26,10 @@ const guardLib = require('./guard');
 const staffLib = require('./staff');
 const frontDeskLib = require('./front-desk');
 
+if (process.env.FACTORY_CHECK) process.exit(0); // every file loads: all that tryRestart() wants to know
+const LAUNCHED = process.env.FACTORY_LAUNCHER === '1';
+delete process.env.FACTORY_LAUNCHER; // not for the shifts: one may start a factory of its own
+
 const PORT = Number(process.env.FACTORY_PORT || 8795);
 const HOST = process.env.FACTORY_HOST || '127.0.0.1';
 const ROOT = path.join(__dirname, '..');
@@ -193,7 +197,7 @@ function broadcast(obj) {
   if (clients.size) tell(JSON.stringify(obj));
 }
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);
-const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder) });
+const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining ? { restarting: true } : {}) });
 // The shift list is a megabyte after some weeks, and one step of a shift changes it several times: so changes that follow
 // each other go out as one, and only the rows that can have changed: the live shifts, and each ended one once.
 const settled = new WeakSet(jobs); // rows every page has in their last form (a page starts with the whole list)
@@ -221,6 +225,7 @@ function eventsOnDisk(id) {
   return flushing.get(id) || Promise.resolve();
 }
 let shuttingDown = false;
+let draining = null; // a restart was asked for: { trying } (see "restart when idle")
 
 function emit(run, ev) {
   ev.seq = ++run.seq;
@@ -496,7 +501,7 @@ const ROUND_CLOSE_MS = Number(process.env.FACTORY_ROUND_CLOSE_MS || 5000); // a 
 function armIdle(run) {
   clearTimeout(run.idleTimer);
   const round = !!run.meta.standing && !run.meta.pausedUntil;
-  const mins = Number(config.idleMinutes) || (run.meta.standing ? 10 : 0);
+  const set = Number(config.idleMinutes) || (run.meta.standing || draining ? 10 : 0), mins = draining ? Math.min(set, 10) : set;
   if (mins <= 0) return;
   // A limit-paused shift closes sooner; the scheduled resume reopens it with --resume.
   const ms = (run.meta.pausedUntil ? Math.min(mins, 5) : mins) * 60000;
@@ -528,16 +533,19 @@ function endRun(run, status, extra = {}) {
   emit(run, { kind: 'job.end', status, ...extra });
   // Until the file is flushed, a read of its history waits for it (so it ends with job.end).
   const id = run.meta.id;
-  const flushed = new Promise((r) => run.eventsStream.end(r));
+  const flushed = Promise.all([run.eventsStream, run.rawStream].map((log) => new Promise((r) => log.end(r))));
   flushing.set(id, flushed);
   flushed.then(() => { if (flushing.get(id) === flushed) flushing.delete(id); });
-  run.rawStream.end();
   live.delete(run.meta.id);
   saveIndex();
   pushJobs();
   flushCrewStats(run);
   if (run.meta.standing && !shuttingDown) roundEnded(run, status);
+  if (draining) setImmediate(tryRestart);
 }
+
+const EXIT_WAIT_MS = Number(process.env.FACTORY_EXIT_WAIT_MS || 10000);
+const HUNG_TEXT = 'This round had said nothing for 45 minutes, so the factory stopped it. The next one starts by itself.';
 
 function userLine(text) {
   return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
@@ -594,7 +602,12 @@ function runReal(body, extra = {}) {
   // and a model the Foreman asks for on a hire.
   if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
 
-  const proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN });
+  let proc;
+  try { proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN }); } catch (e) {
+    // Out of memory, or refused by the system: the shift is on the list already, so it ends there (and a round is planned again).
+    endRun(run, 'failed', { error: `Could not start Claude Code (${CLAUDE}): ${e.message}` });
+    return meta;
+  }
   run.proc = proc;
   meta.pid = proc.pid;
 
@@ -614,16 +627,24 @@ function runReal(body, extra = {}) {
     emit(run, { kind: 'job.stderr', text: String(d).slice(0, 800) });
   });
   proc.on('error', (e) => endRun(run, 'failed', { error: `Could not start Claude Code (${CLAUDE}): ${e.message}` }));
-  proc.on('close', (code) => {
+  run.finish = (code) => {
+    if (run.ended) return;
     // A shift closed while it waits out a usage limit is not a failure: its scheduled resume picks it back up.
     // Clock out during a pause keeps the resume too (by design, see server-fixes-1); Stop is what cancels it.
     // The same goes for one that lost its connection, also when Claude Code went down without a last word.
-    if (code && run.turnActive && !run.stopping && !run.closing && !run.meta.pausedUntil && overnight.isConnectionTrouble(run.turnErr)) scheduleRetry(run);
+    if (code && run.turnActive && !run.stopping && !run.hung && !run.closing && !run.meta.pausedUntil && overnight.isConnectionTrouble(run.turnErr)) scheduleRetry(run);
     const limitPause = !!run.meta.pausedUntil && !run.stopping;
-    const status = run.stopping ? 'stopped' : limitPause ? 'done' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError ? 'done' : 'failed';
+    const status = run.stopping ? 'stopped' : limitPause ? 'done' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError && !run.hung ? 'done' : 'failed';
     const reason = limitPause ? (run.meta.pausedFor === 'network' ? 'network' : 'limit') : run.closing || undefined;
-    endRun(run, status, { code, reason, error: code && !run.stopping && !limitPause ? errBuf.trim().slice(-600) : undefined });
-  });
+    endRun(run, status, { code, reason, error: run.hung && !run.closing ? HUNG_TEXT : code && !run.stopping && !limitPause ? errBuf.trim().slice(-600) : undefined });
+  };
+  proc.on('close', run.finish);
+  // 'close' waits until nobody holds the output any more, and a program the shift left running can hold it for days.
+  proc.on('exit', (code) => setTimeout(() => {
+    if (run.ended) return;
+    for (const s of [proc.stdout, proc.stderr]) s.destroy();
+    run.finish(code);
+  }, EXIT_WAIT_MS).unref());
   proc.stdin.on('error', () => {});
   writeTurn(run, meta.prompt);
 
@@ -797,9 +818,10 @@ const ONLINE_EVERY_MS = Number(process.env.FACTORY_ONLINE_EVERY_MS || 20000);
 const ORPHAN_WAIT_MS = Number(process.env.FACTORY_ORPHAN_WAIT_MS || 3 * 60000); // not for ever: the number may belong to another program by now
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 async function fireWhenOnline(entry) {
+  if (draining) return; // the entry is saved: the next server starts it
   const waiting = entry.pid && Date.now() - entry.at < ORPHAN_WAIT_MS && alive(entry.pid);
   const ready = !waiting && await overnight.reachable();
-  if (!schedule.includes(entry) || shuttingDown) return; // fired by hand or cancelled meanwhile
+  if (!schedule.includes(entry) || shuttingDown || draining) return; // fired by hand or cancelled meanwhile
   if (!ready) {
     if (!waiting && !entry.offline) { entry.offline = true; console.log(`"${entry.title}" waits for the connection to come back`); pushJobs(); }
     clearTimeout(scheduleTimers.get(entry.id));
@@ -914,7 +936,63 @@ const ROUND_GAP = Number(process.env.FACTORY_ROUND_GAP || 1); // tests shrink ev
 // After a restart, and as a safety net: an order that is on always has a round working or planned.
 function keepStanding(wait) { for (const o of standing) if (o.on && !roundLive(o) && !schedule.some((s) => s.standing === o.id)) { planRound(o, wait); pushJobs(); } }
 keepStanding(RESTART_WAIT_MS);
-setInterval(() => { if (!shuttingDown) keepStanding(60000); }, 5 * 60000).unref();
+// A round that hangs would hold its order up for ever. One that is working and says nothing is stopped after HUNG_TICKS, one
+// that never said a word or has been told to end after 2. Counted in ticks, not by the clock: a laptop that slept is not a
+// round that hung. (A round that waits for a background command is not working: see armIdle.)
+const TICK_MS = Number(process.env.FACTORY_TICK_MS || 5 * 60000);
+const HUNG_TICKS = 9;
+function stopHung() {
+  for (const run of live.values()) {
+    if (!run.meta.standing || !run.proc || run.stopping || run.hung || !(run.turnActive || run.closing)) continue;
+    const at = `${run.lastRawAt} ${run.closing || ''}`;
+    if (run.tickAt !== at) { run.tickAt = at; run.quietTicks = 0; }
+    if (++run.quietTicks <= (run.closing || !run.lastRawAt ? 2 : HUNG_TICKS)) continue;
+    run.hung = true;
+    killTree(run.proc.pid);
+    run.timers.push(setTimeout(() => run.finish(1), 4000));
+  }
+}
+setInterval(() => { if (!shuttingDown) { stopHung(); keepStanding(60000); tryRestart(); } }, TICK_MS).unref();
+
+// ---------- restart when idle ----------
+// For an update: what is running finishes, nothing starts by itself meanwhile, then a new server takes over and goes on with
+// the plans. Shifts that only wait for an order are clocked out after 10 minutes at most (Continue picks them up again). An
+// order given by hand still starts, and the restart waits for it.
+const RESTART_CODE = 85; // tells a launcher (bin/claude-factory.js) to start the server again
+function askRestart(on) {
+  draining = on ? draining || {} : null;
+  for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing) armIdle(r);
+  if (on) setImmediate(tryRestart); else for (const e of schedule) armSchedule(e);
+  pushJobs();
+}
+async function tryRestart() {
+  const d = draining;
+  if (!d || d.trying || live.size || shuttingDown) return;
+  d.trying = true;
+  // An update that does not even load must not end the factory: the files are tried first.
+  const bad = await new Promise((r) => execFile(process.execPath, [__filename], { env: { ...process.env, FACTORY_CHECK: '1' }, windowsHide: true, timeout: 60000 }, (e, out, err) => r(e && (err || e.message))));
+  if (draining !== d) return; // taken back meanwhile
+  if (bad) { console.error('No restart, the new server does not load:', bad); return askRestart(false); }
+  d.trying = false;
+  if (live.size) return; // an order by hand came first
+  shuttingDown = true;
+  await Promise.all(flushing.values());
+  for (let i = 0; i < 100 && [...writers.values()].some((w) => w.busy); i++) await new Promise((r) => setTimeout(r, 50));
+  saveAll();
+  for (const res of clients) res.end();
+  const closed = new Promise((r) => server.close(r));
+  server.closeAllConnections?.();
+  await Promise.race([closed, new Promise((r) => setTimeout(r, 3000))]);
+  if (LAUNCHED) process.exit(RESTART_CODE);
+  const next = spawn(process.execPath, [...process.execArgv, __filename], { detached: true, stdio: 'ignore', windowsHide: true });
+  next.on('spawn', () => process.exit(0));
+  next.on('error', (e) => { // no memory for it, say: this one goes on
+    console.error('No restart, the new server did not start:', e.message);
+    shuttingDown = false;
+    server.listen(PORT, HOST);
+    askRestart(false);
+  });
+}
 
 // ---------- HTTP ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webp': 'image/webp', '.gif': 'image/gif' };
@@ -976,7 +1054,7 @@ const server = http.createServer(async (req, res) => {
         settings: publicSettings(),
         staff: config.staff, staffDefaults: staffLib.STAFF_DEFAULTS, factories: namesLib.publicFactories(config.factories),
         options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, staffHats: staffLib.STAFF_HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
-        platform: process.platform,
+        platform: process.platform, pid: process.pid,
       });
     }
     let m;
@@ -1023,6 +1101,13 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' || req.method === 'DELETE' || req.method === 'PUT') {
       if (!okMutation(req)) return send(res, 403, { error: 'forbidden' });
+      if (shuttingDown) return send(res, 503, { error: 'The factory is restarting. Try again in a moment.' });
+      // Restart once nothing is running (POST), or take that back (DELETE). From this computer only.
+      if (p === '/api/restart' && (req.method === 'POST' || req.method === 'DELETE')) {
+        if (!/^(::1$|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) return send(res, 403, { error: 'forbidden' });
+        askRestart(req.method === 'POST');
+        return send(res, 200, { restarting: !!draining, live: [...live.keys()] });
+      }
       if (p === '/api/jobs' && req.method === 'POST') {
         const body = await readBody(req);
         if (!body.demo && !String(body.prompt || '').trim()) return send(res, 400, { error: 'Prompt is empty' });
@@ -1192,18 +1277,25 @@ server.on('error', (e) => {
 server.listen(PORT, HOST, () => {
   console.log(`Claude Factory is open at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   console.log(`Using Claude Code at: ${CLAUDE}`);
+  process.send?.('listening');
 });
 
-function shutdown() {
-  shuttingDown = true;
-  for (const id of live.keys()) stopRun(id);
+function saveAll() {
+  clearTimeout(saveTimer);
   flushSync(INDEX, jobs);
   flushSync(SCHEDULE, schedule);
   flushSync(STANDING, standing);
   flushSync(CREW, crew);
+  flushSync(CONFIG, config);
+}
+function shutdown() {
+  shuttingDown = true;
+  for (const id of live.keys()) stopRun(id);
+  saveAll();
   setTimeout(() => process.exit(0), 300);
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+if (LAUNCHED) process.on('disconnect', shutdown); // the launcher is gone
 
 module.exports = { server };
