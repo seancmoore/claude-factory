@@ -42,6 +42,7 @@
 import * as THREE from './vendor/three.module.js';
 import { morphOf, mix } from './sim.js';
 import { surface } from './textures.js';
+import { white } from './programs.js';
 
 const TAU = Math.PI * 2;
 const SPOTTED = new Set(['wild', 'copper', 'melanoid']);
@@ -429,6 +430,7 @@ function clayTexture(body, belly, gill, spots) {
 // as emissive so they show under any light and in both themes: every worker keeps a soft bright outline against the
 // floor, and the shadow side reads as soft translucent clay instead of flat plastic.
 function addRim(mat, color, strength = 0.25, lift = 0.05, warm = '#ff9a8a') {
+  mat.userData.rim = [color, strength, lift, warm];
   const rimColor = new THREE.Color(color), warmColor = new THREE.Color(warm);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.rimColor = { value: rimColor };
@@ -446,6 +448,29 @@ function addRim(mat, color, strength = 0.25, lift = 0.05, warm = '#ff9a8a') {
   };
   mat.customProgramCacheKey = () => 'axoRim2';
   return mat;
+}
+
+// One shader for every material of a studio figure (portrait.js). The dozen clay, cloth, gloss and gold finishes were a
+// dozen of the heaviest shaders on the page, each built by the graphics driver on every visit (two thirds as much work as
+// the whole town). The twin has every feature switched on, and those the original lacks set to nothing: a white map, a flat
+// bump, no sheen, no coat, no rim. Same picture, one program (a second for the two-sided gold).
+const TWIN = new WeakMap();
+export function studioTwin(m) {
+  if (!m || !m.isMeshStandardMaterial) return m;
+  let t = TWIN.get(m);
+  if (t) return t;
+  t = new THREE.MeshPhysicalMaterial();
+  (m.isMeshPhysicalMaterial ? t : THREE.MeshStandardMaterial.prototype).copy.call(t, m);
+  t.defines = { STANDARD: '', PHYSICAL: '' };
+  t.map = t.map || white(); t.bumpMap = t.bumpMap || white();
+  t.vertexColors = true; // portrait.js whitens a mesh that has none
+  if (!(t.sheen > 0)) { t.sheen = 1e-6; t.sheenColor.set(0, 0, 0); }
+  if (!(t.clearcoat > 0)) t.clearcoat = 1e-6;
+  // solid ones as "replace what is there" instead of no blending: three.js builds another shader for the latter
+  if (!t.transparent) { t.blending = THREE.CustomBlending; t.blendSrc = THREE.OneFactor; t.blendDst = THREE.ZeroFactor; }
+  if (m.userData.rim) addRim(t, ...m.userData.rim); else addRim(t, '#000000', 0, 0, '#000000');
+  TWIN.set(m, t);
+  return t;
 }
 
 // The floor crew's soft outline (polish round 1): the silhouette band of the floor-detail skin and cloth (only
@@ -528,7 +553,7 @@ const VC = {
   // floor detail: overalls, hat, headset and clipboard in one skinned draw (the torso's cloth plus the outline)
   get floorMatte() { return cached('vc:floorMatte', () => addOutline(phys({ vertexColors: true, bumpMap: surface('fabric').bumpMap, bumpScale: 0.35, roughness: 0.74, sheen: 0.35, sheenColor: new THREE.Color('#ffffff'), sheenRoughness: 0.6 }))); },
   // glossy eye beads; the ink (mouth, arcs, brows, blush) is matte and transparent only so the blush fades at its edge
-  get face() { return cached('vc:face', () => phys({ vertexColors: true, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08 })); },
+  get face() { return cached('vc:face', () => phys({ vertexColors: true, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide })); }, // closed beads: two-sided only to share the crown's shader
   get ink() { return cached('vc:ink', () => std({ vertexColors: true, transparent: true, roughness: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); },
   get carry() { return cached('vc:carry', () => std({ vertexColors: true, roughness: 0.6, metalness: 0.05 })); },
   // hats are matte (no hot specular dot from above)

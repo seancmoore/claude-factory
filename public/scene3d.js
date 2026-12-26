@@ -22,6 +22,7 @@ import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometr
 import * as FX from './fx.js';
 import { paintPortrait } from './portrait.js';
 import { drain, inSlices } from './slices.js';
+import { shareShaders } from './programs.js';
 import { flat } from './flat.js';
 import { watched, skips } from './pace.js';
 import { MARK_COLOR,
@@ -636,6 +637,7 @@ export class Scene3D {
     this.placeFloor();
     this.resize();
     this.fit(true);
+    shareShaders(this.scene);
     // the arrival flight: the camera waits at its start pose until the third drawn frame (the first ones compile
     // the shaders), then flies; see startArrival
     this.warmK = 1;
@@ -3677,6 +3679,7 @@ export class Scene3D {
         if (cap.kind === 'crate') add(g, G.box, mat('#c49a68'), 0, 0, 0, 0.16);
         else if (cap.kind === 'letter') { add(g, G.box, mat('#fffaf0', { emissive: '#ffe7a8', ei: 0.4 }), 0, 0, 0, [0.16, 0.1, 0.02]); add(g, G.box, glow, 0, 0, 0.012, [0.05, 0.05, 0.01]); }
         else add(g, G.sphere, glow, 0, 0, 0, [0.07, 0.05, 0.05]);
+        shareShaders(g);
         this.floor.add(g);
         this.capsuleMeshes.set(cap, g);
         m = g;
