@@ -1,7 +1,14 @@
 name: CI
+# A push to a branch with an open pull request used to run everything twice, once for each event.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+# A newer push to the same pull request replaces the run that is still going; main always runs to the end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 jobs:
   test:
     # Hosted macOS runners are sometimes never acquired: a stuck leg must not hang for 18 minutes or turn the
@@ -39,4 +46,6 @@ jobs:
             sleep 1
           done
           if [ -z "$ok" ]; then cat "$RUNNER_TEMP/server.log"; exit 1; fi
-          curl -sf http://127.0.0.1:8799/ | grep -q "Claude Factory"
+          # to a file first: grep -q stops at the first match, and curl then calls the closed pipe an error (exit 23)
+          curl -sf http://127.0.0.1:8799/ -o "$RUNNER_TEMP/page.html"
+          grep -q "Claude Factory" "$RUNNER_TEMP/page.html"
