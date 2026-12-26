@@ -36,7 +36,7 @@ process.stdin.on('data', (d) => {
   }
   if (has('slow')) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
     busy = true;
-    return setTimeout(() => { busy = false; finished(); done(); if (eof) process.exit(0); }, ms('slow'));
+    return setTimeout(() => { busy = false; finished(); done(); if (eof && !has('deaf')) process.exit(0); }, ms('slow'));
   }
   if (has('bg')) { // answers, and a background worker (agent) or command goes on for so many ms without a word
     busy = true;
@@ -95,7 +95,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
       await r.until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
     },
     started: () => proc,
-    async adopt(p) { await r.until(() => proc.exitCode != null); pid = p; }, // the old one goes once the new one is sure to stay
+    async adopt(p) { await r.until(() => proc.exitCode != null); pid = p; }, // the old one ends once the new one has answered for 2 seconds
     async until(fn, ms = 30000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
   };
   t.after(async () => {

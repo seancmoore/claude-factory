@@ -28,7 +28,11 @@ const frontDeskLib = require('./front-desk');
 
 if (process.env.FACTORY_CHECK) process.exit(0); // every file loads: all that tryRestart() wants to know
 const LAUNCHED = process.env.FACTORY_LAUNCHER === '1';
-delete process.env.FACTORY_LAUNCHER; // not for the shifts: one may start a factory of its own
+let after = Number(process.env.FACTORY_AFTER) || 0; // the server this one takes over from (its process number)
+for (const k of ['FACTORY_LAUNCHER', 'FACTORY_AFTER']) delete process.env[k]; // not for the shifts: one may start a factory of its own
+// One server at a time owns the data and the orders: it alone writes the shared files, starts plans and takes orders. This
+// one does once it has its port and the server before it has ended (ownWhenAlone), and no longer once it hands over.
+let owner = false;
 
 const PORT = Number(process.env.FACTORY_PORT || 8795);
 const HOST = process.env.FACTORY_HOST || '127.0.0.1';
@@ -112,6 +116,7 @@ const writeJSONSync = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v,
 const SAVE_AGAIN = 10;
 const writers = new Map();
 function writeJSONAtomic(f, get) {
+  if (!owner) return; // a save that comes late must not overwrite the next server's files
   let w = writers.get(f);
   if (!w) writers.set(f, (w = { busy: false, again: false, fails: 0 }));
   if (w.busy) { w.again = true; return; }
@@ -128,7 +133,7 @@ function writeJSONAtomic(f, get) {
     renameRetry(tmp, f, done);
   });
 }
-const flushSync = (f, v) => { try { writeJSONSync(f, v); } catch (e) { console.error(`Could not save ${f}: ${e.message}`); } };
+const flushSync = (f, v) => { try { writeJSONSync(f, v); return true; } catch (e) { console.error(`Could not save ${f}: ${e.message}`); return false; } };
 let jobs = readJSON(INDEX, []);
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
@@ -139,7 +144,6 @@ const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !
 config.crewModel = cleanModel(config.crewModel);
 const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard, crewModel: config.crewModel });
 let crew = crewLib.loadCrew(CREW);
-if (!fs.existsSync(CREW)) flushSync(CREW, crew);
 let schedule = readJSON(SCHEDULE, []);
 let standing = standingLib.load(readJSON(STANDING, [])); // orders that repeat until the owner stops them (standing.js)
 // Shifts the last server was still running. The ones cut off in the middle of their work carry on (see carryOn below).
@@ -199,7 +203,7 @@ function broadcast(obj) {
   if (clients.size) tell(JSON.stringify(obj));
 }
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);
-const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining ? { restarting: true } : {}), ...(restartNote ? { restartNote } : {}) });
+const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining || !owner ? { restarting: true } : {}), ...(restartNote ? { restartNote } : {}) });
 // The shift list is a megabyte after some weeks, and one step of a shift changes it several times: so changes that follow
 // each other go out as one, and only the rows that can have changed: the live shifts, and each ended one once.
 const settled = new WeakSet(jobs); // rows every page has in their last form (a page starts with the whole list)
@@ -836,7 +840,7 @@ async function fireWhenOnline(entry) {
   if (draining) return; // the entry is saved: the next server starts it
   const waiting = entry.pid && Date.now() - entry.at < ORPHAN_WAIT_MS && alive(entry.pid);
   const ready = !waiting && await overnight.reachable();
-  if (!schedule.includes(entry) || shuttingDown || draining) return; // fired by hand or cancelled meanwhile
+  if (!schedule.includes(entry) || shuttingDown || !owner || draining) return; // fired by hand or cancelled meanwhile
   if (!ready) {
     if (!waiting && !entry.offline) { entry.offline = true; console.log(`"${entry.title}" waits for the connection to come back`); pushJobs(); }
     clearTimeout(scheduleTimers.get(entry.id));
@@ -909,15 +913,12 @@ function fireSchedule(entry) {
   dropEntry(entry);
   pushJobs();
 }
-for (const e of schedule) armSchedule(e);
 // After a restart, the shifts that were cut off carry on by themselves, a little apart from each other.
 const RESTART_WAIT_MS = Number(process.env.FACTORY_RESTART_WAIT_MS || 15000);
 interrupted.forEach((j, i) => {
   const e = { ...entryFor(j, 'restart', Date.now() + RESTART_WAIT_MS * (i + 1)), sessionId: j.sessionId || j.resumeFrom, pid: j.pid, attempt: j.resumeAttempt || 0, restarts: (j.restarts || 0) + 1 };
-  schedule.push(e);
-  armSchedule(e);
+  schedule.push(e); // ownWhenAlone() saves and arms it
 });
-if (interrupted.length) saveSchedule();
 
 // ---------- standing orders (logic in standing.js) ----------
 const roundOf = (o) => [...live.values()].find((r) => r.meta.standing?.id === o.id);
@@ -963,7 +964,6 @@ function roundEnded(run, status) {
 const ROUND_GAP = Number(process.env.FACTORY_ROUND_GAP || 1); // tests shrink every wait
 // After a restart, and as a safety net: an order that is on always has a round working or planned.
 function keepStanding(wait) { for (const o of standing) if (o.on && !roundOf(o) && !schedule.some((s) => s.standing === o.id)) { planRound(o, wait); pushJobs(); } }
-keepStanding(RESTART_WAIT_MS);
 // A session that hangs, or does not go when it is told to, would hold its order up for ever (standing.js stuck()).
 const openWork = (run) => run.bgTasks > 0 || [...run.norm.workers.values()].some((w) => !w.done);
 function endStuck() {
@@ -982,17 +982,29 @@ function killStuck(run, why) {
 }
 setInterval(() => {
   awake();
-  if (shuttingDown) return;
+  if (shuttingDown || !owner) return;
   endStuck();
   keepStanding(60000);
   tryRestart();
 }, TICK_MS).unref();
+// Called whenever this server has got its port. All it does by itself starts here.
+function ownWhenAlone() {
+  if (after && alive(after)) return setTimeout(ownWhenAlone, 100);
+  after = 0;
+  owner = true;
+  if (!fs.existsSync(CREW)) flushSync(CREW, crew);
+  if (interrupted.length) saveSchedule();
+  for (const e of schedule) armSchedule(e);
+  keepStanding(RESTART_WAIT_MS);
+  pushJobs();
+}
 
 // ---------- restart when idle ----------
 // For an update: what is running finishes, nothing starts by itself meanwhile, then a new server takes over and goes on with
 // the plans. Shifts that only wait for an order are clocked out after 10 minutes at most (Continue picks them up again). An
 // order given by hand still starts, and the restart waits for it, but not for ever: planned rounds stand still meanwhile.
-// This server ends only when the new one answers; until then, whatever goes wrong, it takes its port back and carries on.
+// This server stops owning, starts the new one and ends when that answers; only then does the new one own. If it fails, this one
+// makes sure that it is gone, takes the port back and carries on.
 const RESTART_CODE = 85; // tells the launcher (bin/claude-factory.js) that the new server has taken over
 const HANDOVER_MS = Number(process.env.FACTORY_HANDOVER_MS || 30000);
 const RESTART_LOG = path.join(DATA, 'restart.log'); // what a server that was started by its predecessor prints
@@ -1005,12 +1017,12 @@ function askRestart(on) {
   if (on) setImmediate(tryRestart); else for (const e of schedule) armSchedule(e);
   pushJobs();
 }
-function giveUpRestart(why, details = '') {
+async function giveUpRestart(why, details = '') {
   console.error(`Restart given up: ${why}.`, details);
-  if (shuttingDown) {
-    shuttingDown = false;
+  if (!owner) {
     listenTries = 120;
     server.listen(PORT, HOST);
+    await new Promise((r) => server.once('listening', r));
   }
   askRestart(false);
   restartNote = { text: why, at: Date.now() };
@@ -1018,7 +1030,7 @@ function giveUpRestart(why, details = '') {
 }
 async function tryRestart() {
   const d = draining;
-  if (!d || d.trying || shuttingDown) return;
+  if (!d || d.trying || shuttingDown || !owner) return;
   if (live.size) {
     const now = awake();
     d.alone = [...live.values()].some((r) => r.meta.standing) ? 0 : d.alone || now;
@@ -1027,7 +1039,7 @@ async function tryRestart() {
     return;
   }
   d.trying = true;
-  try { await handOver(d); } catch (e) { if (draining === d) giveUpRestart(e.message, e.details); }
+  try { await handOver(d); } catch (e) { if (draining === d) await giveUpRestart(e.message, e.details); }
   d.trying = false;
 }
 const trouble = (message, details) => Object.assign(new Error(message), { details });
@@ -1036,10 +1048,15 @@ async function handOver(d) {
   const bad = await new Promise((r) => execFile(process.execPath, [__filename], { env: { ...process.env, FACTORY_CHECK: '1' }, windowsHide: true, timeout: 60000 }, (e, out, err) => r(e && (err || e.message))));
   if (draining !== d || live.size) return; // taken back, or an order by hand came first
   if (bad) throw trouble('the new version does not load', bad);
-  shuttingDown = true;
+  owner = false; // nothing starts and nothing is written any more, but for the one last save
   await Promise.all(flushing.values());
-  for (let i = 0; i < 100 && [...writers.values()].some((w) => w.busy); i++) await pause(50);
-  saveAll();
+  const saving = () => [...writers.values()].some((w) => w.busy);
+  for (let i = 0; i < 100 && saving(); i++) await pause(50);
+  if (saving() || !saveAll()) {
+    owner = true;
+    for (const save of [saveIndex, saveSchedule, saveStanding, saveCrew, saveConfig]) save();
+    throw trouble('the lists could not be saved');
+  }
   for (const res of clients) res.end();
   const closed = new Promise((r) => server.close(r));
   server.closeAllConnections?.();
@@ -1047,8 +1064,12 @@ async function handOver(d) {
   const from = fs.existsSync(RESTART_LOG) ? fs.statSync(RESTART_LOG).size : 0;
   const next = startNext();
   try { await answering(next); } catch (e) {
-    if (next.pid && !next.gone) killTree(next.pid);
-    for (let i = 0; i < 50 && next.pid && alive(next.pid); i++) await pause(100);
+    // Ours again only once it is gone for certain: two servers would start every round twice.
+    for (let i = 0; !next.gone; i++) {
+      if (next.pid && i % 100 === 0) killTree(next.pid);
+      if (i === 100) console.error(`${e.message}, and it (process ${next.pid || 'unknown'}) has not ended yet. No round starts until it has.`);
+      await pause(100);
+    }
     if (!LAUNCHED) e.details = fs.readFileSync(RESTART_LOG).subarray(from).toString('utf8').trim().slice(-2000);
     throw e;
   }
@@ -1058,13 +1079,14 @@ async function handOver(d) {
 function startNext() {
   const next = { pid: 0, gone: '' };
   if (LAUNCHED) {
+    process.removeAllListeners('message');
     process.on('message', (m) => { if (m?.next) next.pid = m.next; if (m?.gone) next.gone = m.gone; });
     process.send({ start: true });
     return next;
   }
   const log = fs.openSync(RESTART_LOG, 'a');
   try {
-    const p = spawn(process.execPath, [...process.execArgv, __filename], { detached: true, stdio: ['ignore', log, log], windowsHide: true });
+    const p = spawn(process.execPath, [...process.execArgv, __filename], { detached: true, stdio: ['ignore', log, log], windowsHide: true, env: { ...process.env, FACTORY_AFTER: String(process.pid) } });
     next.pid = p.pid || 0;
     p.on('error', (e) => { next.gone = e.message; });
     p.on('exit', (code) => { next.gone = `it ended with code ${code}`; });
@@ -1072,7 +1094,8 @@ function startNext() {
   } finally { fs.closeSync(log); }
   return next;
 }
-// Waits until the new server answers on our port, and still does 2 seconds later, when its first plans have started.
+// Waits until the new server answers on our port, and still does 2 seconds later: one that falls over at once is caught while
+// it owns nothing yet.
 async function answering(next) {
   const host = { '0.0.0.0': '127.0.0.1', '::': '::1' }[HOST] || HOST;
   const pidOnPort = () => new Promise((r) => {
@@ -1106,6 +1129,7 @@ function okMutation(req) {
   if (!o) return true;
   try { return ALLOWED_HOSTS.has(new URL(o).host.toLowerCase()); } catch { return false; }
 }
+const RESTARTING = () => Object.assign(new Error('The factory is restarting. Try again in a moment.'), { status: 503 });
 const BODY_MAX = 2000000; // bytes (a 500k-character prompt of non-ASCII text still fits)
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -1121,6 +1145,7 @@ function readBody(req) {
     });
     req.on('end', () => {
       if (tooBig) return;
+      if (!owner) return reject(RESTARTING()); // the hand-over began while this was on its way
       const s = Buffer.concat(chunks).toString('utf8');
       let v;
       try { v = s ? JSON.parse(s) : {}; } catch (e) { return reject(Object.assign(e, { status: 400 })); }
@@ -1198,7 +1223,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' || req.method === 'DELETE' || req.method === 'PUT') {
       if (!okMutation(req)) return send(res, 403, { error: 'forbidden' });
-      if (shuttingDown) return send(res, 503, { error: 'The factory is restarting. Try again in a moment.' });
+      if (shuttingDown || !owner) throw RESTARTING();
       // Restart once nothing is running (POST), or take that back (DELETE). From this computer only.
       if (p === '/api/restart' && (req.method === 'POST' || req.method === 'DELETE')) {
         if (!/^(::1$|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '')) return send(res, 403, { error: 'forbidden' });
@@ -1373,24 +1398,22 @@ server.on('error', (e) => {
   else console.error(e);
   process.exit(1);
 });
-server.listen(PORT, HOST, () => {
+server.on('listening', () => {
   console.log(`Claude Factory is open at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   console.log(`Using Claude Code at: ${CLAUDE}`);
   process.send?.('listening');
+  ownWhenAlone();
 });
+server.listen(PORT, HOST);
 
 function saveAll() {
   clearTimeout(saveTimer);
-  flushSync(INDEX, jobs);
-  flushSync(SCHEDULE, schedule);
-  flushSync(STANDING, standing);
-  flushSync(CREW, crew);
-  flushSync(CONFIG, config);
+  return [[INDEX, jobs], [SCHEDULE, schedule], [STANDING, standing], [CREW, crew], [CONFIG, config]].map(([f, v]) => flushSync(f, v)).every(Boolean);
 }
 function shutdown() {
   shuttingDown = true;
   for (const id of live.keys()) stopRun(id);
-  saveAll();
+  if (owner) saveAll();
   setTimeout(() => process.exit(0), 300);
 }
 process.on('SIGINT', shutdown);

@@ -77,6 +77,92 @@ for (const script of ['server/index.js', 'bin/claude-factory.js']) {
   });
 }
 
+// Sessions of the order that started while another one still worked: with two servers at work every round comes twice.
+const overlaps = (r) => {
+  const end = new Map(r.finished().map((f) => [f.pid, f.t])), all = r.calls();
+  return all.flatMap((a) => all.filter((b) => b.pid !== a.pid && b.t > a.t && b.t < (end.get(a.pid) ?? Infinity)));
+};
+const there = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const answer = async (r) => { try { return await r.state(); } catch { return {}; /* nobody on the port for a moment */ } };
+
+for (const script of ['server/index.js', 'bin/claude-factory.js']) {
+  test(`one restart right after the other: one server at a time owns the orders (${script})`, async (t) => {
+    const r = await rig(t, [], {}, script), seen = [(await r.state()).pid];
+    r.set('slow', 1500);
+    await r.req('POST', '/api/standing', r.order);
+    await r.until(() => r.calls().length);
+    await r.req('POST', '/api/restart');
+    for (let i = 0; i < 2; i++) {
+      const s = await r.until(async () => { const x = await answer(r); return x.pid && !seen.includes(x.pid) && x; });
+      const old = seen.at(-1), n = r.calls().length;
+      seen.push(s.pid);
+      assert.equal(there(old), true, 'the old one watches the new one');
+      assert.equal(s.restarting, true);
+      assert.match((await r.req('POST', '/api/restart')).error, /restarting/, 'on standby it takes no orders, and no restart either');
+      await r.until(async () => { const x = await r.state(); assert.equal(x.pid, s.pid); if (there(old)) assert.equal(r.calls().length, n, 'nor does it start a round'); return !x.restarting; });
+      assert.equal(there(old), false, 'it owns the orders once the old one has ended');
+      if (!i) assert.equal((await r.req('POST', '/api/restart')).restarting, true, 'now it can be restarted itself');
+    }
+    if (script.startsWith('server')) await r.adopt(seen.at(-1)); else assert.equal(r.started().exitCode, null, 'the launcher stays');
+    const n = r.calls().length;
+    await r.until(() => r.calls().length >= n + 2);
+    assert.deepEqual(overlaps(r), []);
+    assert.equal((await r.state()).standing[0].round, r.calls().length);
+  });
+
+  test(`a new version that dies moments after it came up has started nothing (${script})`, async (t) => {
+    const c = copy(t), r = await rig(t, [], {}, path.join(c.app, script));
+    const { pid } = await r.state();
+    r.set('slow', 2500);
+    await r.req('POST', '/api/standing', r.order);
+    await r.until(() => r.calls().length);
+    c.atStart("setTimeout(() => { throw new Error('dies a little later'); }, 1900);");
+    await r.req('POST', '/api/restart');
+    await goesOn(r, pid);
+    assert.match(r.log(), /dies a little later/);
+    assert.deepEqual(overlaps(r), []);
+    assert.equal((await r.state()).standing[0].round, r.calls().length, 'every session is a round this server knows of');
+  });
+}
+
+test('a new version that is slow to go: the old one starts nothing until it is gone', async (t) => {
+  const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'slow-kill.js').replace(/\\/g, '/');
+  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  fs.writeFileSync(pre, `const cp = require('child_process'), run = cp.execFile, kill = process.kill;
+cp.execFile = function (c, ...a) { if (c !== 'taskkill') return run.call(cp, c, ...a); setTimeout(() => run.call(cp, c, ...a), 12000); };
+process.kill = (pid, s) => (s === 'SIGTERM' ? setTimeout(() => { try { kill.call(process, pid, s); } catch { /* gone */ } }, 12000) : kill.call(process, pid, s));`);
+  const c = copy(t), r = await rig(t, [], { FACTORY_HANDOVER_MS: '1500', NODE_OPTIONS: `--require "${pre}"` }, path.join(c.app, 'server/index.js'));
+  const { pid } = await r.state(), mark = path.join(r.dir, 'next.pid');
+  await r.req('POST', '/api/standing', r.order);
+  await r.until(() => r.calls().length);
+  c.atStart(`fs.writeFileSync(${JSON.stringify(mark)}, String(process.pid)); setInterval(() => {}, 1000); return;`);
+  await r.req('POST', '/api/restart');
+  const next = Number(await r.until(() => { try { return fs.readFileSync(mark, 'utf8'); } catch { return ''; } })), n = r.calls().length;
+  await r.until(() => { const on = there(next); if (on) assert.equal(r.calls().length, n); return !on; });
+  assert.match(r.log(), /has not ended yet\. No round starts until it has/);
+  await goesOn(r, pid);
+});
+
+test('a save that failed is not tried again once the new server has the files', async (t) => {
+  const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'no-rename.js').replace(/\\/g, '/');
+  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  // the ordinary save of the shift list always fails; the last one before the hand-over (renameSync) works
+  fs.writeFileSync(pre, `const fs = require('fs'), real = fs.rename;
+fs.rename = (a, b, cb) => { if (!String(b).endsWith('index.json')) return real(a, b, cb); fs.appendFileSync(__filename + '.log', process.pid + ' ' + Date.now() + '\\n'); cb(Object.assign(new Error('no'), { code: 'EIO' })); };`);
+  const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` });
+  const { pid } = await r.state();
+  await r.req('POST', '/api/jobs', { prompt: 'x', cwd: r.dir });
+  await r.until(async () => (await job(r, 0)).status === 'waiting');
+  const { id } = await job(r, 0);
+  await r.req('POST', '/api/restart');
+  await r.req('POST', `/api/jobs/${id}/end`);
+  const next = await r.until(async () => { const x = await answer(r); return x.pid !== pid && x.pid; }), up = Date.now();
+  assert.equal((await job(r, 0)).status, 'done', 'the last save was made');
+  await r.adopt(next);
+  const late = fs.readFileSync(pre + '.log', 'utf8').trim().split('\n').map((l) => l.split(' ').map(Number)).filter(([p, at]) => p === pid && at > up);
+  assert.deepEqual(late, []);
+});
+
 test('a new version that never answers is ended, and the old one goes on', async (t) => {
   const c = copy(t), r = await rig(t, [], { FACTORY_HANDOVER_MS: '3000' }, path.join(c.app, 'server/index.js'));
   const { pid } = await r.state(), mark = path.join(r.dir, 'next.pid');

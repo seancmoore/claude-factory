@@ -50,6 +50,17 @@ test('a round that works quietly is left alone, also when it was clocked out in 
   assert.equal((await lastEvent(r, j.id)).reason, 'user');
 });
 
+test('a clock out by hand stays one when the idle close comes after it', async (t) => {
+  const r = await rig(t, ['deaf'], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '1000' });
+  r.set('slow', 1500);
+  await r.req('POST', '/api/standing', r.order);
+  await r.until(async () => (await job(r, 0))?.sessionId);
+  const { id } = await job(r, 0);
+  await r.req('POST', `/api/jobs/${id}/end`);
+  await r.until(async () => !(await r.state()).live.length);
+  assert.equal((await lastEvent(r, id)).reason, 'user');
+});
+
 test('a round cut off after it was clocked out says that the factory did it', async (t) => {
   const r = await rig(t, ['hang', 'deaf'], { FACTORY_TICK_MS: '300', FACTORY_HUNG_MS: '3000', FACTORY_DEAD_MS: '60000' });
   await r.req('POST', '/api/standing', r.order);
