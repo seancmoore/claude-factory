@@ -45,13 +45,14 @@ export const STILL = {
   lens: 0.045, // m, the lens' radius: what stands well before or behind the point the camera looks at goes softly out of focus
   town: 1.9, // on the open floor the samples' shadow map reaches this much further than the normal one, and the town casts too
   crew: 0.62, // strength of the crew's own lamp shadows
-  beat: [3, 90], // s after a picture is finished it is taken once more: soon after a new view (fog and light still ease in then), then rarely (whatever the watch could not see)
+  beat: [3, 90], // s after a picture is finished it is taken once more: soon after a new view, if the haze was still easing in while it was taken (`ease`), then rarely (whatever the watch could not see)
   keep: 4, // s after the last sample its working memory is given back
 };
 const LIVE_HITS = 3, LIVE_WIN = 4, CALM = 5; // CALM: s a live thing must keep still to go back into the picture (three times longer each time)
 const CREW = 24;
 // layers: 0 stays on everything. Each mesh gets one of these on top (the per-frame path still draws layer 0)
 const L_STILL = 27, L_LIVE = 28, L_CAST = 29, L_NONE = 26, L_SHOW = 25;
+const LIT = (1 << L_STILL) | (1 << L_LIVE) | (1 << L_CAST) | (1 << L_NONE);
 const TILE = 512, COLS = 5, ROWS = 2, ROOMS = COLS * ROWS;
 
 // Samples are averaged tone-compressed (c / (1 + max c)) and expanded again when shown: an average of a lamp-lit wall
@@ -92,7 +93,7 @@ const AVG = { transparent: true, blending: THREE.CustomBlending, blendEquation: 
 
 // ---------- who moves ----------
 export class Watch {
-  constructor() { this.m = new WeakMap(); this.mats = new WeakMap(); this.frame = 0; this.landed = -1; this.changed = this.moved = this.was = 0; }
+  constructor() { this.m = new WeakMap(); this.mats = new WeakMap(); this.frame = 0; this.landed = -1; this.changed = this.moved = this.was = 0; this.tops = []; this.casts = []; this.seen = null; this.ball = new THREE.Sphere(); }
   // Walks the visible scene once and gives every mesh its layer. changed: still things that changed in any way since the
   // last scan; moved: those that would leave a ghost (they moved, came, went, or turned out to be live). settled: the
   // scene is not easing from one state into another, so a change on every frame does mean "alive".
@@ -101,19 +102,35 @@ export class Watch {
   // joins the picture once it has kept still, so things that come and go never disturb it.
   scan(scene, floor, now, settled = true, kept = false) {
     this.changed = this.moved = this.still = this.came = this.left = 0; this.frame++; this.now = now; this.settled = settled; this.kept = kept;
-    this.walk(scene, !!scene.userData.live, false, floor);
+    this.tops.length = this.casts.length = 0;
+    this.walk(scene, !!scene.userData.live, false, floor, false);
     // still things of the last scan that were not met again: hidden, removed, or under a hidden parent
     const gone = this.was + this.came - this.left - this.still;
     if (gone > 0) { this.changed += gone; this.moved += gone; }
     this.was = this.still;
     return this.changed;
   }
-  walk(o, live, inFloor, floor) {
-    if (o.userData.live) live = true;
+  // On the way it notes the lights and the topmost live things (tops): all that show() has to give three.js; and the
+  // lights and what throws lamp shadows (casts), for the ten small renders of the rooms.
+  // held: something above this one is on that list already
+  walk(o, live, inFloor, floor, held) {
+    if (o.userData.live) {
+      live = true;
+      // a figure whose room is off the screen (userData.reach: m around its feet): its skeleton can rest too
+      if (o.userData.reach && this.seen) { this.ball.center.setFromMatrixPosition(o.matrixWorld); this.ball.radius = o.userData.reach; if (!this.seen.intersectsSphere(this.ball)) return; }
+    }
     if (o === floor) inFloor = true;
-    if (o.isLight) { for (const l of [L_STILL, L_LIVE, L_CAST, L_NONE]) o.layers.enable(l); }
-    else if ((o.isMesh || o.isPoints || o.isSprite || o.isLine) && (o.layers.mask & 1)) this.sort(o, live, inFloor);
-    for (const c of o.children) if (c.visible) this.walk(c, live, inFloor, floor);
+    let top = false;
+    if (o.isLight) { o.layers.mask |= LIT; top = true; this.casts.push(o); }
+    else if (o.isMesh || o.isPoints || o.isSprite || o.isLine) {
+      if (o.layers.mask & 1) this.sort(o, live, inFloor);
+      top = (o.layers.mask & (1 << L_LIVE)) !== 0;
+      if (o.layers.mask & (1 << L_CAST)) this.casts.push(o);
+    }
+    else top = o.isGroup && o.renderOrder !== 0; // such a group sorts what is in it
+    if (top && !held) { this.tops.push(o); held = true; }
+    const C = o.children;
+    for (let i = 0; i < C.length; i++) if (C[i].visible) this.walk(C[i], live, inFloor, floor, held);
   }
   sort(o, flag, inFloor) {
     let s = this.m.get(o);
@@ -181,7 +198,7 @@ export class Still {
   constructor(renderer, scene, camera, o) {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('no float pictures on this machine');
     this.r = renderer; this.scene = scene; this.camera = camera; this.o = o;
-    this.watch = new Watch(); this.over = o.over || []; // materials with userData.over
+    this.watch = new Watch(); this.watch.seen = new THREE.Frustum(); this.seenM = new THREE.Matrix4(); this.over = o.over || []; // materials with userData.over
     this.on = true; this.size = [0, 0]; this.beatT = this.beats = this.idleT = 0; this.cool = STILL.cool[0]; this.openT = this.now = this.viewT = 0; this.lean = true;
     const half = (depth) => { const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: depth }); if (depth) { t.depthTexture = new THREE.DepthTexture(1, 1); t.depthTexture.type = THREE.UnsignedIntType; } return t; };
     this.sA = half(true); this.sB = half(true); // one sample: all light but the lamps; all light
@@ -327,7 +344,7 @@ export class Still {
     this.compose(); this.phase = 'again'; this.mix = 0; this.open();
   }
   open() { this.openT = this.now; this.begin(); }
-  begin() { this.n = this.stage = 0; this.dirty = this.urgent = false; this.from = this.watch.frame; }
+  begin() { this.n = this.stage = 0; this.dirty = this.urgent = false; this.from = this.watch.frame; this.eased = this.ease; }
   // Once per frame before drawing. rest: the camera and the lids stand still. look: anything whose change makes even the
   // last picture worthless (theme, tier, size); view: which part of the world is shown; near: small things that light the
   // scene. paced: the window draws half the frames, so there is room for more samples in each.
@@ -335,8 +352,11 @@ export class Still {
     const was = this.now, now = (this.now = performance.now() / 1000), c = this.camera;
     if (was) dt = Math.min(0.25, now - was); // the clock's own time: the caller's is capped, and a fade must not drag on a slow machine
     if (!this.on) { if (this.phase !== 'off' || this.n) this.free(); return; }
-    this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 4, this.phase !== 'off');
+    // on the frame that leaves for another view the picture is gone already: what turns up then is the new view, not alive
+    const stays = rest && look === this.look && view === this.view;
     c.updateMatrixWorld();
+    this.watch.seen.setFromProjectionMatrix(this.seenM.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse));
+    this.watch.scan(this.scene, this.o.floor, now, now - this.viewT > 4, stays && this.phase !== 'off');
     this.leaveK = Math.max(0, this.leaveK - dt / STILL.leave);
     let moved = false;
     const e = c.matrixWorld.elements, p = c.projectionMatrix.elements, last = this.last || (this.last = new Float64Array(32));
@@ -360,7 +380,7 @@ export class Still {
     // what changed while the first samples were taken is in some of them only: start over, unless it never stops
     else if (this.dirty && this.phase !== 'up' && this.n < STILL.first && now - this.openT < 1.5) this.begin();
     if (this.phase === 'up') {
-      if (this.n >= STILL.samples) { this.beatT += dt; if (this.beatT > STILL.beat[Math.min(this.beats, 1)]) { this.beats++; this.dirty = true; } } else this.beatT = 0;
+      if (this.n >= STILL.samples) { this.beatT += dt; if (this.beatT > STILL.beat[Math.min(this.beats, 1)]) { this.dirty = this.beats > 0 || this.ease !== this.eased; this.beats++; this.beatT = 0; } } else this.beatT = 0;
       if (this.dirty && now - this.openT > (this.urgent ? Math.min(3, this.cool) : this.cool)) this.again();
     }
     if ((this.phase === 'off' || this.phase === 'again') && this.n >= STILL.first) { this.phase = 'in'; if (!this.kept) this.watch.landed = this.from; }
@@ -368,8 +388,8 @@ export class Still {
     // one part of a sample a frame, two where the frames are quick; every second frame while change follows on change (the
     // picture will hardly be finished before the next one)
     this.pace += (dt - this.pace) * 0.15;
-    const quick = dt < 0.02 || (paced && dt < 0.037), row = (this.cool > 1.5 || this.pace > STILL.slow) && w.frame % 2;
-    for (let i = this.phase === 'off' ? 1 : quick ? 2 : row ? 0 : 1; i > 0 && this.n < STILL.samples; i--) this.step();
+    const quick = dt < 0.02 || (paced && dt < 0.037), row = this.cool > 1.5 || this.pace > STILL.slow;
+    for (let i = this.phase === 'off' ? 1 : row && this.n >= STILL.first ? w.frame % 2 : quick ? 2 : 1; i > 0 && this.n < STILL.samples; i--) this.step();
     if (this.n < STILL.samples) this.idleT = 0; else if ((this.idleT += dt) > STILL.keep && !this.lean) this.slim();
   }
   // the camera moves: the last picture stays a moment as a memory the first normal frames fade out of (post.js)
@@ -484,7 +504,9 @@ export class Still {
     r.setRenderTarget(this.lampRT); r.clear(); r.autoClear = false;
     const vp = this.lampRT.viewport, sc = this.lampRT.scissor;
     this.lampRT.scissorTest = true;
-    for (let i = 0; i < ROOMS; i++) {
+    const all = this.scene.children;
+    this.scene.children = this.watch.casts;
+    try { for (let i = 0; i < ROOMS; i++) {
       const P = L.pos[i], R = L.rect[i];
       if (!(R.z > 0)) { this.lampM[i].identity(); continue; }
       const x = P.x + j.lamp[0] * 2 * STILL.lampR, y = P.y + j.lamp[2] * STILL.lampR * 0.6, z = P.z + j.lamp[1] * 2 * STILL.lampR;
@@ -497,7 +519,7 @@ export class Still {
       const tx = (i % COLS) * TILE, ty = Math.floor(i / COLS) * TILE;
       vp.set(tx, ty, TILE, TILE); sc.set(tx, ty, TILE, TILE);
       r.setRenderTarget(this.lampRT); r.render(this.scene, cam);
-    }
+    } } finally { this.scene.children = all; }
     this.scene.overrideMaterial = null;
     const u = this.lampAddM.uniforms;
     u.tA.value = this.sA.texture; u.tB.value = this.sB.texture; u.tDepth.value = this.sA.depthTexture; u.uInv.value.copy(this.invVP); u.uNF.value.set(near, far);
@@ -533,7 +555,11 @@ export class Still {
     // against what stands a millimetre in front of it (the wainscot under a wall cap)
     const z = Math.max(1, this.o.focus ? this.o.focus() : 10), units = (0.0013 * c.near * c.far) / (c.far - c.near) / (z * z) * 2 ** 24;
     for (const m of this.over) { m.polygonOffset = true; m.polygonOffsetFactor = 1; m.polygonOffsetUnits = units; }
-    try { r.setRenderTarget(target); r.clear(); r.render(this.scene, c); } finally { c.layers.mask = mask; this.scene.background = bg; for (const m of this.over) m.polygonOffset = false; }
+    // three.js looks at every node it is given, so for this render the scene holds only the sheet, the lights and what lives.
+    // Not when the normal shadow map is due: whatever casts must be there then
+    const scene = this.scene, all = scene.children, due = this.o.sun.shadow.needsUpdate;
+    if (!due) { this.watch.tops.push(this.sheet); scene.children = this.watch.tops; }
+    try { r.setRenderTarget(target); r.clear(); r.render(scene, c); } finally { scene.children = all; if (!due) this.watch.tops.pop(); c.layers.mask = mask; scene.background = bg; for (const m of this.over) m.polygonOffset = false; }
   }
   // the still things alone, drawn the normal way (what the first picture fades in over)
   plain() {

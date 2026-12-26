@@ -218,3 +218,59 @@ test('day and night share one set of shaders: the tone curve is picked by a numb
   assert.match(s, /renderer\.toneMapping = THREE\.CustomToneMapping/);
   assert.equal([...s.matchAll(/toneMappingExposure = /g)].length, 1, 'only setTone writes it, with its sign');
 });
+
+// ---------- what a frame at rest costs (2026-12-26) ----------
+test('a frame at rest gives three.js the lights, the live things and the picture, not the whole town', async () => {
+  const seen = []; let S;
+  const { THREE, st, frame, box, sun } = await life({ onRender: () => { if (S) seen.push(S.children.slice()); } });
+  S = st.scene; const all = S.children, g = new THREE.Group(), a = new THREE.Mesh(box.geometry, box.material), b = new THREE.Mesh(box.geometry, box.material);
+  g.userData.live = true; g.add(a); a.add(b); S.add(g);
+  frame(210); seen.length = 0;
+  const target = new THREE.WebGLRenderTarget(1, 1); st.show(target);
+  assert.deepStrictEqual(seen.at(-1).map((o) => o.name || o.type), ['DirectionalLight', 'Mesh', 'keptPicture'], 'the live thing once, with what hangs on it');
+  assert.strictEqual(seen.at(-1)[1], a); assert.strictEqual(S.children, all, 'and the scene is whole again');
+  sun.shadow.needsUpdate = true; st.show(target);
+  assert.ok(seen.at(-1).includes(st.o.floor), 'everything when the normal shadow map is drawn in it');
+});
+
+test('a figure off the screen is not handed to three.js, and it is back the moment it is in view', async () => {
+  const { THREE, st, frame, box } = await life(), root = new THREE.Group(), m = new THREE.Mesh(box.geometry, box.material);
+  root.userData.live = true; root.userData.reach = 1.6; root.add(m); st.o.floor.add(root);
+  frame(210); assert.ok(st.watch.tops.includes(m));
+  root.position.x = 90; frame(); assert.ok(!st.watch.tops.includes(m)); assert.ok(st.done, 'nor does the picture care');
+  root.position.x = 0; frame(); assert.ok(st.watch.tops.includes(m)); assert.ok(st.done);
+});
+
+test('what is new on the frame that leaves for another view belongs to that view, it is not alive', async () => {
+  const { THREE, st, frame, box } = await life();
+  frame(210); assert.strictEqual(st.phase, 'up');
+  const house = new THREE.Mesh(box.geometry, new THREE.MeshStandardMaterial()); st.scene.add(house);
+  frame(1, { view: 'town' }); assert.strictEqual(st.phase, 'off');
+  frame(210, { view: 'town' }); assert.ok(house.layers.mask & STILL); assert.ok(!(house.layers.mask & LIVE));
+});
+
+test('a finished picture is only taken again early when something was still easing in while it was taken', async () => {
+  const { st, frame } = await life(); let again = 0; const f = st.again; st.again = function () { again++; return f.call(this); };
+  st.ease = '1'; frame(210); assert.ok(st.done); frame(250); assert.strictEqual(again, 0);
+  frame(1, { view: 'x' }); frame(60, { view: 'x' }); st.ease = '2'; frame(500, { view: 'x' }); assert.strictEqual(again, 1);
+});
+
+test('while change follows on change a picture that is up takes at most one part of a sample every second frame', async () => {
+  const { st, frame } = await life();
+  frame(210); st.beats = 1; st.cool = 6; st.openT = -1e9; st.again(); st.cool = 6;
+  let n = 0; frame(60); const step = st.step; st.step = function () { n++; return step.call(this); };
+  assert.ok(st.n < 32); st.cool = 6; frame(20); assert.ok(n <= 10, `${n} parts in 20 frames`); assert.ok(n > 5);
+});
+
+test('nothing in the town or on the floor makes three.js look a shader up on every frame', () => {
+  const src = (f) => fs.readFileSync(path.join(__dirname, '..', 'public', f), 'utf8');
+  // a see-through two-sided material drawn in two passes is marked for a rebuild twice a frame (WebGLRenderer.renderObject)
+  for (const f of ['shell.js', 'setdress.js', 'stations.js', 'axo3d.js', 'city.js', 'decor.js', 'town-kit.js', 'fx.js']) for (const l of src(f).split('\n')) {
+    if (/ShaderMaterial\(\{ transparent: true, depthWrite: false, blending: THREE\.AdditiveBlending/.test(l)) continue; // a ShaderMaterial is drawn in one pass anyway
+    for (const m of l.match(/Material\(\{[^}]*\}/g) || []) if (/side: THREE\.DoubleSide/.test(m) && /transparent: true/.test(m)) assert.match(m, /forceSinglePass: true/, f + ': ' + m.slice(0, 120));
+  }
+  // one material on plain and on instanced meshes, or on sets with and without instance colours, is rebuilt at every change of kind
+  const city = src('city.js');
+  assert.ok(!/InstancedMesh\([^;]*this\.vcMat,/.test(city)); assert.ok(!/instanceSet\(\w+, this\.vcMat,/.test(city));
+  assert.strictEqual((city.match(/whiten\(/g) || []).length, 3);
+});

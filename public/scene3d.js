@@ -282,6 +282,8 @@ G.disc.rotateX(-Math.PI / 2);
 // when the room is busy); uRLRect: world centre x/z + half size x/z of the room.
 // still.js: this object (and all below it) moves by itself, so it is never part of the kept picture
 const live = (o) => { if (o) o.userData.live = true; return o; };
+const REACH = 1.6; // m round a figure's feet that hold all of it, hat, tools and the Foreman's size included (still.js leaves out who is off the screen)
+const figure = (root) => { root.userData.reach = REACH; return live(root); };
 const RL_N = 10;
 const RL = {
   uRLPos: { value: Array.from({ length: RL_N }, () => new THREE.Vector4()) },
@@ -380,7 +382,7 @@ function mat(color, o = {}) {
   }
   return m;
 }
-const basic = (color, o = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o.opacity ?? 1, depthWrite: false, blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending, side: o.double ? THREE.DoubleSide : THREE.FrontSide });
+const basic = (color, o = {}) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o.opacity ?? 1, depthWrite: false, blending: o.add ? THREE.AdditiveBlending : THREE.NormalBlending, side: o.double ? THREE.DoubleSide : THREE.FrontSide, forceSinglePass: !!o.add });
 
 // Rounded slab: w x d footprint (meters), h tall, bottom at y=0. The top and bottom edges are bevelled too, so a
 // desk top or floor plate catches a soft highlight on its rim instead of ending in a razor edge.
@@ -1372,7 +1374,7 @@ export class Scene3D {
     parts.root.position.set(X(FRONT_DESK.x), 0.05, Z(FRONT_DESK.y));
     parts.root.rotation.y = Math.atan2(FRONT_DESK.face[0] - FRONT_DESK.x, FRONT_DESK.face[1] - FRONT_DESK.y);
     parts.ring.visible = false;
-    parts.root.userData.live = true;
+    figure(parts.root);
     this.floor.add(parts.root);
     this.deskParts = parts;
     this.deskAnim = createAnim('frontdesk', parts);
@@ -2022,7 +2024,7 @@ export class Scene3D {
     for (const v of this.vis.values()) { this.floor.remove(v.parts.root); v.tag.style.display = 'none'; this.paintBubble(v.bubble, null); v.bShown = false; }
     this.shown = i;
     this.clearEffects();
-    for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(live(this.ensureVis(i, w).parts.root));
+    for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(figure(this.ensureVis(i, w).parts.root));
     for (const h of this.sim.handoffs) h.seen3d = true; // arcs already under way are not replayed
     this.placeFloor();
   }
@@ -2064,7 +2066,7 @@ export class Scene3D {
       hand.add(mug);
       parts.mug = mug;
     }
-    parts.root.userData.live = true;
+    figure(parts.root);
     this.floor.add(parts.root);
     this.foremanParts = parts;
     this.foremanAnim = createAnim('foreman', parts);
@@ -2249,7 +2251,7 @@ export class Scene3D {
   simSpawn(i, w) {
     const ent = this.sims[i].workers.get(w.id);
     if (!ent || i !== this.shown || this.vises[i].has(w.id)) return;
-    this.floor.add(live(this.ensureVis(i, ent).parts.root));
+    this.floor.add(figure(this.ensureVis(i, ent).parts.root));
   }
 
   // Bursts the sim asks for: paper confetti with a soft ring (sub-hire arrivals, reports, shipments), an error's
@@ -2454,6 +2456,12 @@ export class Scene3D {
       const fog = this.scene.fog, env = this.scene.environment;
       const rest = this.lift.every((v) => v === 0 || v === 1) && !this.cam.flight && !this.arrival && !this.dragging && !this.camMovingUser;
       if (this.sun.shadow.needsUpdate) st.mark(); // something that casts has changed
+      // lamps that blink or brighten with their room's work: known to be alive, not found out by taking three pictures again
+      // for each. Looked at once more when the models have taken the stand-ins' place (stations.js)
+      if (this.glowArms !== this.robotArms || this.glowMast !== this.anim.mastLight) {
+        this.glowArms = this.robotArms; this.glowMast = this.anim.mastLight;
+        for (const o of [this.anim.archiveLamp, this.anim.dishTip, this.anim.mastLight, ...this.robotArms.map((a) => a.tip)]) if (o && o.material) o.material.userData.live = true;
+      }
       const list = this.stillCrew || (this.stillCrew = []);
       list.length = 0;
       if (this.floor.visible) {
@@ -2462,6 +2470,8 @@ export class Scene3D {
         put(this.foremanParts); put(this.deskParts);
       }
       st.setCrew(list);
+      // what eases into place inside shaders only, where the watch cannot see it: the haze over the streets, a billboard folding away
+      st.ease = `${this.city.uniforms.uFogK.value.toFixed(2)}|${(this.city.liftK || 0).toFixed(2)}|${this.shells.map((sh) => sh.lowK).join()}|${(this.warmK ?? 1).toFixed(2)}`;
       st.update(rawDt, rest, `${this.themeName}|${this.quality}|${this.renderScale}`, `${this.blockView}|${this.shown}|${this.focus}`, `${env && env.uuid}|${fog.near.toFixed(1)}|${fog.far.toFixed(1)}|${this.hoverBuilding}`, this.paced);
       if (!this.stillChecked && st.phase === 'up') { this.stillChecked = true; if (st.broken) throw new Error('a shader did not link'); }
     } catch (e) { this.dropStill(e); }
@@ -3046,7 +3056,8 @@ export class Scene3D {
   idlePrograms() { try { return (this.renderer.info.programs || []).every((p) => !p.isReady || p.isReady()); } catch { return true; } }
   // A mesh's first draw sends its buffers to the graphics card, reads its program's uniforms and, on Direct3D, builds the
   // real shader. All of the floor's in one first frame froze the page for 0.7 to 1.4 s, so each mesh is drawn once ahead
-  // of that, a few at a time, into one pixel of the target the floor draws into, with its shadow.
+  // of that, a few at a time, into one pixel of the target the floor draws into, with its shadow (into a small map of its
+  // own: in the real one every part made that map, and with it the kept picture, be drawn again: about 30 times at opening).
   *drawOnce(list) {
     for (let i = 0; i < list.length; i += 3) { this.drawPart(list.slice(i, i + 3)); yield; }
     this.shadowDirty = Math.max(this.shadowDirty, 1);
@@ -3059,6 +3070,7 @@ export class Scene3D {
     // the lights are on that layer too, or every material would be built again for a scene without them
     if (!this.lightsOn) { this.lightsOn = true; this.scene.traverse((o) => { if (o.isLight) o.layers.enable(DRAW_LAYER); }); }
     const auto = r.autoClear, reset = r.info.autoReset, was = rt && [rt.scissor.clone(), rt.scissorTest];
+    const sh = this.sun.shadow, map = sh.map, size = sh.mapSize.x, due = sh.needsUpdate, due2 = r.shadowMap.needsUpdate;
     try {
       for (const o of list) {
         o.layers.enable(DRAW_LAYER);
@@ -3066,7 +3078,7 @@ export class Scene3D {
         for (let p = o; p; p = p.parent) if (!p.visible) { p.visible = true; shown.push(p); }
       }
       r.autoClear = false;
-      if (r.shadowMap.enabled) this.sun.shadow.needsUpdate = r.shadowMap.needsUpdate = true;
+      if (r.shadowMap.enabled) { sh.map = this.warmMap || null; sh.mapSize.setScalar(16); sh.needsUpdate = r.shadowMap.needsUpdate = true; }
       if (rt) { rt.scissor.set(0, 0, 1, 1); rt.scissorTest = true; } else { r.setScissor(0, 0, 1, 1); r.setScissorTest(true); }
       r.setRenderTarget(rt);
       r.render(this.scene, cam);
@@ -3077,7 +3089,7 @@ export class Scene3D {
       if (rt) { rt.scissor.copy(was[0]); rt.scissorTest = was[1]; } else r.setScissorTest(false);
       r.autoClear = auto; r.info.autoReset = reset;
       r.setRenderTarget(prev);
-      this.shadowDirty = Math.max(this.shadowDirty, 1); // the map holds only this part's shadows now
+      if (r.shadowMap.enabled) { this.warmMap = sh.map; sh.map = map; sh.mapSize.setScalar(size); sh.needsUpdate = due; r.shadowMap.needsUpdate = due2; }
     }
   }
   // Meshes that are not on screen now: closed floors, rings, everything that only shows on a click.
@@ -3342,9 +3354,16 @@ export class Scene3D {
     if (this.shadowDirty > 0 && !(this.blockView && this.cam.flight)) { this.shadowDirty--; this.sun.shadow.needsUpdate = true; this.renderer.shadowMap.needsUpdate = true; }
     this.updateTilt(rawDt);
     this.renderer.info.reset();
-    this.updateStill(rawDt);
     if (this.post) this.post.ao = !(this.blockView && !this.cam.flight); // the block reads from its baked shading; AO only adds passes there
-    if (this.post) { try { this.post.render(); } catch (e) { if (!this.post.still) throw e; this.dropStill(e); } } else this.renderer.render(this.scene, this.camera);
+    // everything is put where it belongs once, here: three.js would walk the whole scene again before each of the frame's
+    // renders (up to six while the kept picture is taken). The open floor's 600 nodes rest while the town is shown
+    for (const o of this.scene.children) if (o !== this.floor || o.visible) o.updateMatrixWorld();
+    this.scene.matrixWorldAutoUpdate = false;
+    try {
+      if (this.floor.visible) this.crewInstances();
+      this.updateStill(rawDt);
+      if (this.post) { try { this.post.render(); } catch (e) { if (!this.post.still) throw e; this.dropStill(e); } } else this.renderer.render(this.scene, this.camera);
+    } finally { this.scene.matrixWorldAutoUpdate = true; }
     this.renderOverlay();
   }
 
@@ -3656,7 +3675,6 @@ export class Scene3D {
     this.renderWorkers();
     this.renderForeman();
     this.renderFrontDesk();
-    this.warmDraw();
     // measured here while nobody is on the floor, not in the first hire's first frame (42 ms; polish round 7)
     if (!this.propBoxes && this.prewarmed && this.ovFrame > 30 && !this.workers.size) this.occBoxes();
   }
@@ -3694,11 +3712,6 @@ export class Scene3D {
     this.animT = t;
     const k = this.charScale;
     let alive = 0, nb = 0;
-    // carried things (books, laptops, parcels...) draw as one instanced mesh per kind (polish round 1)
-    const CI = this.carryI || (this.carryI = new Map());
-    for (const I of CI.values()) I.n = 0;
-    this.floor.updateMatrixWorld();
-    const floorInv = (this.floorInv || (this.floorInv = new THREE.Matrix4())).copy(this.floor.matrixWorld).invert();
     for (const w of this.workers.values()) {
       const v = this.vis.get(w.id);
       if (!v) continue;
@@ -3720,7 +3733,6 @@ export class Scene3D {
       if (v.anim.turn) P.root.rotation.y = w.face + v.anim.turn;
       if (P.hat.userData.blink) P.hat.userData.blink.material.emissiveIntensity = Math.sin(t * 6) > 0 ? 2.5 : 0.4;
       if (P.beam) P.beam.visible = w.state === 'work' && !w.path.length;
-      if (P.carry.children.length) this.carryInstance(P, floorInv);
       const selected = w.id === this.selected, sel = selected || w.id === this.hover;
       // round 10: the crew's contact shadows draw as one instanced mesh (blobInstance), not one draw each
       if (P.blob) nb = this.blobInstance(P, nb);
@@ -3732,10 +3744,8 @@ export class Scene3D {
         P.ring.material.opacity = 0.75 + Math.sin(t * 3) * 0.15;
       }
     }
-    // the Foreman's contact shadow rides in the same instanced draw (it shares the crew blob's geometry and material)
-    if (this.foremanParts && this.foremanParts.blob && this.foremanParts.root.parent === this.floor) nb = this.blobInstance(this.foremanParts, nb);
-    for (const I of CI.values()) { I.count = I.n; I.visible = I.n > 0; if (I.n) { I.instanceMatrix.needsUpdate = true; I.computeBoundingSphere(); } }
-    this.faceInstances(floorInv);
+    // the Foreman's and the Secretary's contact shadows ride in the same instanced draw (they share the crew blob's geometry and material)
+    for (const P of [this.foremanParts, this.deskParts]) if (P && P.blob && P.root.parent === this.floor) nb = this.blobInstance(P, nb);
     if (this.blobs) { this.blobs.count = nb; this.blobs.visible = nb > 0; if (nb) this.blobs.instanceMatrix.needsUpdate = true; }
     // the whole crew has clocked out: the shift is done, a gentle confetti shower over the Foreman's office
     if (this.aliveSim === this.sim && this.lastAlive > 0 && alive === 0 && this.sim.order.length && this.sim.shift.state !== 'failed') {
@@ -3746,6 +3756,19 @@ export class Scene3D {
     }
     this.aliveSim = this.sim; this.lastAlive = alive;
   }
+  // Once everything has moved and stands where it belongs (render): carried things (books, laptops, parcels...) draw as
+  // one instanced mesh per kind (polish round 1), faces too.
+  crewInstances() {
+    const CI = this.carryI || (this.carryI = new Map()), floorInv = (this.floorInv || (this.floorInv = new THREE.Matrix4())).copy(this.floor.matrixWorld).invert();
+    for (const I of CI.values()) I.n = 0;
+    for (const w of this.workers.values()) {
+      const v = this.vis.get(w.id), P = v && v.parts;
+      if (P && P.root.visible && P.carry.children.length) this.carryInstance(P, floorInv);
+    }
+    for (const I of CI.values()) { I.count = I.n; I.visible = I.n > 0; if (I.n) { I.instanceMatrix.needsUpdate = true; I.computeBoundingSphere(); } }
+    this.faceInstances(floorInv);
+    this.warmDraw();
+  }
   // Polish round 5 (WS3, draw diet): every worker's eyes and face ink share one material each (axo3d.js) and one of a
   // few cached geometries (the face swaps geometry for blinks and moods), so they draw as one instanced mesh per
   // (geometry, material) instead of two draws a worker: about 16 draws fewer in rush hour. The worker's own mesh is
@@ -3754,19 +3777,21 @@ export class Scene3D {
     const FI = this.faceI || (this.faceI = new Map());
     for (const I of FI.values()) I.n = 0;
     const vis = (m) => { for (let o = m; o && o !== this.floor; o = o.parent) if (!o.visible) return false; return true; };
-    for (const w of this.workers.values()) {
-      if (w.gone || w.state === 'hidden') continue;
-      const v = this.vis.get(w.id);
-      if (!v || !v.parts.root.visible || v.parts.root.parent !== this.floor) continue;
-      const P = v.parts;
-      let upd = false;
-      for (const m of [P.face, P.ink]) {
+    // the Foreman and the Secretary too: beside the instanced crew, a plain mesh on the same material makes three.js look
+    // its shader up again, twice a frame
+    const all = this.faced || (this.faced = []);
+    all.length = 0;
+    all.push(this.foremanParts, this.deskParts);
+    for (const w of this.workers.values()) { const v = !w.gone && w.state !== 'hidden' && this.vis.get(w.id); if (v) all.push(v.parts); }
+    for (const P of all) {
+      if (!P || !P.root.visible || P.root.parent !== this.floor) continue;
+      for (let k = 0; k < 2; k++) {
+        const m = k ? P.ink : P.face;
         if (!m || !m.isMesh || m.isSkinnedMesh || Array.isArray(m.material)) continue;
         if (!m.userData.faceInst) { m.userData.faceInst = true; m.layers.set(FACE_LAYER); }
         if (!vis(m)) continue;
         const I = this.faceInst(m);
         if (I.n >= FACE_MAX) { m.layers.enableAll(); continue; }
-        if (!upd) { P.root.updateMatrixWorld(true); upd = true; }
         I.setMatrixAt(I.n++, (this.faceM || (this.faceM = new THREE.Matrix4())).multiplyMatrices(floorInv, m.matrixWorld));
       }
     }
@@ -3778,7 +3803,7 @@ export class Scene3D {
     if (!I) {
       I = new THREE.InstancedMesh(m.geometry, m.material, FACE_MAX);
       live(I); I.castShadow = false; I.receiveShadow = false; I.frustumCulled = false; I.renderOrder = m.renderOrder; I.count = 0; I.n = 0; I.visible = false;
-      this.floor.add(I);
+      this.floor.add(I); I.updateMatrixWorld(); // the frame's walk is over (render)
       FI.set(key, I);
     }
     return I;
@@ -3790,7 +3815,6 @@ export class Scene3D {
     const I = this.carryInst(m);
     if (I.n >= CARRY_MAX) { m.visible = true; return; }
     m.visible = false;
-    P.root.updateMatrixWorld(true);
     I.setMatrixAt(I.n++, this.carryM.multiplyMatrices(floorInv, m.matrixWorld));
   }
   carryInst(m) {
@@ -3799,7 +3823,7 @@ export class Scene3D {
     if (!I) {
       I = new THREE.InstancedMesh(m.geometry, roomLit(m.material), CARRY_MAX);
       I.castShadow = false; I.receiveShadow = false; I.count = 0; I.n = 0; I.visible = false;
-      this.floor.add(I);
+      this.floor.add(I); I.updateMatrixWorld();
       CI.set(m.geometry, I);
       this.carryM = this.carryM || new THREE.Matrix4();
     }
@@ -3834,7 +3858,7 @@ export class Scene3D {
     if (!ps || !ps.size) return;
     for (const p of ps.values()) if (p.isReady && !p.isReady()) return;
     L.shift();
-    if (m.isInstancedMesh) { m.setMatrixAt(0, (this.warmM || (this.warmM = new THREE.Matrix4())).makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true; m.count = 1; } else m.scale.setScalar(0);
+    if (m.isInstancedMesh) { m.setMatrixAt(0, (this.warmM || (this.warmM = new THREE.Matrix4())).makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true; m.count = 1; } else { m.scale.setScalar(0); m.updateMatrixWorld(); }
     m.visible = true;
     this.warmNow = m;
   }

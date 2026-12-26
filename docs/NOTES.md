@@ -1620,7 +1620,8 @@ then on a frame is that picture (one quad that also writes depth) plus what move
 - `update(dt, rest, look, view, near, paced)`: another `look` (theme, tier, scale) or size cuts to the normal path; another
   `view` or a moved camera leaves with `leaveK`, 0.28 s in which post.js's grade looks each pixel's point up in the old
   picture (`oldAt`, uniforms `uOld*`); `near` (sky light, fog, hovered building) takes the picture again. 3 s after a new view it
-  is taken once more, because fog and paving ease in; then every 90 s for whatever nobody could see.
+  is taken once more if fog or paving was still easing in while it was taken (`ease`, set in `updateStill()`); then every 90 s
+  for whatever nobody could see.
 - Room lamp light is a picture of its own (`accL`), multiplied by each room's present lamp level, and the crew's lamp shadows
   are worked out on it per pixel (two soft balls a figure, `setCrew`). They exist only in the kept picture.
 - The samples use their own sun shadow map (swapped in and out in `step()`), so live things always read the normal one;
@@ -1630,6 +1631,12 @@ then on a frame is that picture (one quad that also writes depth) plus what move
 - Off switch: `?still=0`, or `factory.scene3d.stillOff = true` for an A/B in one page. No float targets, a shader that does
   not link or a draw that throws: `dropStill()` warns once and the normal path goes on.
 - Auto never steps up because of a finished picture and ignores frames that take samples.
+- What a frame at rest costs (2026-12-26): `render()` works matrices out once and turns three.js's own walk off for the
+  frame's renders, so whatever is added or moved after that needs its own `updateMatrixWorld()`. `show()` gives three.js
+  `watch.tops` (lights, topmost live things) instead of the whole scene; the lights must always be in it, another set of
+  lights makes every shader be looked up again. A figure with `userData.reach` is left out while it is off the screen.
+- Shader lookups on every frame come from: a see-through two-sided material without `forceSinglePass`, one material on plain
+  and instanced (or skinned) meshes, instanced sets with and without instance colours on one material (`whiten()`, city.js).
 - A window without the focus draws every second frame of a 60 Hz screen (24 ms gate in the loop).
 
 ### Landing the next look (2026-12-25)
