@@ -205,13 +205,16 @@ function done(s, fb) {
 // over once it has swapped in; a microtask later (after every room's swap from the same load) all waiting nodes are
 // baked into world space and merged by material. Vertex colours carry the tint and baked shade, so nothing changes
 // on screen. Animated parts (flywheel, pistons, dish, cables, arms, parcels, truck, screens) are never handed over.
+// The floor is built in slices, so the rooms are no longer all swapped within one microtask: the merge waits for
+// scene.worldUp (scene3d.js buildWorld), or it came out as two to five meshes of each kind, by chance.
+const roomsUp = (s) => s.worldUp || Promise.resolve();
 const pendingMerge = new WeakMap();
 function mergeLater(s, node) {
   let list = pendingMerge.get(s);
   if (!list) {
     list = [];
     pendingMerge.set(s, list);
-    Promise.resolve().then(() => { pendingMerge.delete(s); mergeNodes(s, list); });
+    roomsUp(s).then(() => { pendingMerge.delete(s); mergeNodes(s, list); });
   }
   list.push(node);
 }
@@ -285,7 +288,7 @@ function skinLater(s, nodes) {
   if (!list) {
     list = [];
     pendingSkin.set(s, list);
-    Promise.resolve().then(() => { pendingSkin.delete(s); skinNodes(s, list); });
+    roomsUp(s).then(() => { pendingSkin.delete(s); skinNodes(s, list); });
   }
   list.push(...nodes);
 }

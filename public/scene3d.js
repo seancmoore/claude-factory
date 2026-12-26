@@ -815,6 +815,7 @@ export class Scene3D {
 
   *buildWorld() {
     const world = (this.world = new THREE.Group());
+    let up; this.worldUp = new Promise((res) => { up = res; }); // stations.js merges its rooms once they all stand
     this.floor.add(world);
     // the ground belongs to the block, the base slab to the floor
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), this.tm('ground'));
@@ -859,6 +860,7 @@ export class Scene3D {
     yield;
     yield* this.mergeStatic(world);
     yield* this.mergeStatic(this.lampGroup);
+    up();
   }
 
   // The rooms' light pools: one instanced draw (was ten). Additive blending adds colour x opacity, so the per-room

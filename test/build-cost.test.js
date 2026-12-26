@@ -40,3 +40,11 @@ test('the painted surfaces are the same pictures, bit for bit', async () => {
   } finally { globalThis.document = before; }
   assert.deepEqual(made, ['988ca63664de', 'da743f704e98', 'c6cdd5ac7104', 'af8525e658cc', 'd4ad80dda728', '709cf74b177c', 'd1eeba42c2ee', 'ce984c7b24f9', '257440784720', '261590a6bace']);
 });
+
+test('the machine rooms are merged once, when the whole floor stands', () => {
+  const st = fs.readFileSync(path.join(PUB, 'stations.js'), 'utf8').replace(/\r\n/g, '\n'), s3 = fs.readFileSync(path.join(PUB, 'scene3d.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(st.match(/roomsUp\(s\)\.then\(/g).length, 2, 'the still parts and the moving ones both wait');
+  assert.doesNotMatch(st, /Promise\.resolve\(\)\.then\(/, 'a microtask is over before the next room is built');
+  // resolved by the last line of buildWorld, or the rooms' models would never be merged at all
+  assert.match(s3, /\n  \*buildWorld\(\) \{[\s\S]*?this\.worldUp = new Promise[\s\S]*?\n    up\(\);\n  \}\n/);
+});
