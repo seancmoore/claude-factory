@@ -118,11 +118,19 @@ export class Scene2D {
   }
 
   invalidate() {
-    for (const h of [this.staticHold, this.detail, this.site]) if (h && h.bmp && h.bmp.close) { h.bmp.close(); h.bmp = null; h.ver = (h.ver || 0) + 1; }
-    this.static = null; this.staticHold = null; this.detail = null; this.site = null; this.stills = null;
+    this.letGo(this.staticHold);
+    this.static = null; this.staticHold = null;
+    this.dropView();
   }
+  letGo(h) { if (!h) return; h.ver = (h.ver || 0) + 1; if (h.bmp && h.bmp.close) h.bmp.close(); h.bmp = null; }
+  // The layers made for the panel's present size and zoom (about 20 MB in an ordinary window, twice that and more on a sharp screen).
+  dropView() { this.letGo(this.detail); this.letGo(this.site); this.detail = this.site = this.stills = null; }
   setTheme(name) { this.themeName = name; this.T = THEMES[name] || THEMES.night; this.invalidate(); this.stamps && this.stamps.clear(); }
-  setActive(on) { this.active = on; this.canvas.style.display = on ? '' : 'none'; if (on) { this.resize(); this.fit(true); } }
+  setActive(on) {
+    this.active = on; this.canvas.style.display = on ? '' : 'none';
+    if (on) { this.resize(); this.fit(true); }
+    else { this.dropView(); this.poses = null; this.poseBytes = 0; } // nobody looks (resize() makes the layers again anyway)
+  }
 
   // ---------- buildings ----------
   // Draw building i in full and move the camera onto it (a short push-in unless snap). Leaves the block view.
@@ -191,7 +199,7 @@ export class Scene2D {
     this.canvas.height = Math.round(this.ch * dpr);
     this.canvas.style.width = this.cw + 'px';
     this.canvas.style.height = this.ch + 'px';
-    this.detail = null; this.site = null;
+    this.dropView();
     if (this.cam.fitted) this.fit(true);
   }
   fit(snap) {

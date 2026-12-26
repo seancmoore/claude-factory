@@ -75,6 +75,17 @@ test('people standing at work cost a few copies a frame, not their whole drawing
   assert.ok(s.poseBytes < 12.1e6, `${s.poseBytes} bytes of kept poses`);
 });
 
+test('a Blueprint nobody looks at gives its layers and poses back', async () => {
+  const { s, play } = await blueprint();
+  play(2);
+  assert.ok(s.detail && s.poses.size > 0);
+  s.setActive(false);
+  assert.ok(!s.detail && !s.site && !s.stills && !s.poses && !s.poseBytes);
+  s.setActive(true);
+  play(1);
+  assert.ok(s.detail && s.poses.size > 0, 'and makes them again');
+});
+
 test('the boards, the inbox and the parked truck are copied, and painted again when they change', async () => {
   const { s, frame, play } = await blueprint();
   for (let i = 0; i < 8; i++) s.sims[0].pinResult(i % 3 > 0);
