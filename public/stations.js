@@ -450,7 +450,8 @@ function waveRings(rect) {
   geo.setIndex(ix);
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2.7); // the largest ring (scale 2.6)
   const U = { uClip: { value: new THREE.Vector4(...rect) }, uWS: { value: [1, 1, 1] }, uWA: { value: [0, 0, 0] } };
-  const m = new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const m = new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true });
+  m.userData.live = true; // the rings grow and fade in the shader
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>

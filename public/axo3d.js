@@ -1320,7 +1320,7 @@ function buildAxoAt(morphKey, hat, opts) {
   root.add(sel);
   parts.ring = sel;
   if (hat === 'explorer') {
-    const beam = new THREE.Mesh(geoOnce('beam', () => new THREE.ConeGeometry(1, 1, 16, 1, true)), cached('beam', () => new THREE.MeshBasicMaterial({ color: '#fff1b0', transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })));
+    const beam = new THREE.Mesh(geoOnce('beam', () => new THREE.ConeGeometry(1, 1, 16, 1, true)), cached('beam', () => new THREE.MeshBasicMaterial({ color: '#fff1b0', transparent: true, opacity: 0.035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true })));
     beam.scale.set(0.12, 0.6, 0.12);
     beam.rotation.x = -Math.PI / 2 - 0.25;
     beam.position.set(0, 0.06, 0.42);
