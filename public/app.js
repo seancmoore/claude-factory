@@ -2276,12 +2276,13 @@ async function resyncTrack(tr) {
   if (S.live.has(id)) {
     const hold = holdTrack(tr), b0 = tr.b;
     try {
-      const { events } = await api(`/api/jobs/${id}/events`);
+      const { events: missed } = await api(`/api/jobs/${id}/events?after=${tr.lastSeq}`);
       if (!hold.mine() || !alive()) return;
-      const missed = events.filter((e) => e.seq > tr.lastSeq);
       // moved into a building while this was loading (moveIn only cleared the floor): it needs the whole history
-      if (missed.length > RESYNC_REPLAY_MAX || tr.b !== b0) loadTrack(tr, events);
-      else for (const ev of missed) deliver(tr, ev);
+      if (missed.length > RESYNC_REPLAY_MAX || tr.b !== b0) {
+        const { events } = await api(`/api/jobs/${id}/events`);
+        if (hold.mine() && alive()) loadTrack(tr, events);
+      } else for (const ev of missed) deliver(tr, ev);
     } finally {
       hold.release();
     }

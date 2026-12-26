@@ -239,6 +239,9 @@ test('?after keeps an event whose tool input holds nested seq and t keys; transc
     const tx2 = (await s.req('GET', `/api/jobs/${id}/transcript?worker=foreman`)).body;
     const texts = tx2.items.filter((i) => i.kind === 'text').map((i) => i.text);
     assert.deepEqual(texts, ['working 1', 'working 2']);
+    const more = (await s.req('GET', `/api/jobs/${id}/transcript?worker=foreman&from=${tx1.items.length}`)).body; // what a refresh asks for
+    assert.deepEqual(tx1.items.concat(more.items), tx2.items);
+    assert.equal((await s.req('GET', `/api/jobs/${id}/transcript?worker=foreman&from=999`)).body.items.length, tx2.items.length, 'a page that knows more than there is starts over');
     // Ended shift: read whole from disk, same content.
     await s.req('POST', `/api/jobs/${id}/end`);
     await s.until(async () => (await s.job(id)).status === 'done');

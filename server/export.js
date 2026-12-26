@@ -42,6 +42,10 @@ const plain = (s) => String(s).replace(/([\\`*_[\]<>|])/g, '\\$1');
 // No em dashes in anything we write, including text that came from the crew.
 const noEmDash = (s) => s.replace(/\s*\u2014\s*/g, ', ');
 
+// The events a dossier is made of; the rest (thinking, tokens, progress) is most of a history.
+const KINDS = ['job.created', 'job.message', 'job.result', 'job.end', 'worker.spawn', 'worker.reopened', 'worker.handback', 'worker.done',
+  'worker.tool', 'foreman.tool', 'worker.toolResult', 'foreman.toolResult'];
+
 function buildMarkdown(meta = {}, events = []) {
   meta = meta || {};
   events = Array.isArray(events) ? events : [];
@@ -172,4 +176,4 @@ function buildMarkdown(meta = {}, events = []) {
   return noEmDash(out.join('\n'));
 }
 
-module.exports = { buildMarkdown, fmtWhen, stripSaves };
+module.exports = { KINDS, buildMarkdown, fmtWhen, stripSaves };

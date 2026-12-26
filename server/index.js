@@ -19,7 +19,8 @@ const { parseReset } = require('./limits');
 const overnight = require('./overnight');
 const standingLib = require('./standing');
 const namesLib = require('./names');
-const { buildMarkdown } = require('./export');
+const { buildMarkdown, KINDS: EXPORT_KINDS } = require('./export');
+const history = require('./history');
 const guardLib = require('./guard');
 const staffLib = require('./staff');
 const frontDeskLib = require('./front-desk');
@@ -152,9 +153,11 @@ const saveCrew = () => writeJSONAtomic(CREW, () => crew);
 const saveSchedule = () => writeJSONAtomic(SCHEDULE, () => schedule);
 const saveStanding = () => writeJSONAtomic(STANDING, () => standing);
 
+const eventsFile = (id) => path.join(JOBS, id + '.events.jsonl');
+const rawFile = (id) => path.join(JOBS, id + '.raw.jsonl');
 // Resolves when the shift's files are gone (errors such as a file still open on Windows are ignored).
 function removeShiftFiles(id) {
-  dropRawCache(id);
+  history.forget(rawFile(id));
   const rm = (f, o) => fs.promises.rm(f, { force: true, ...o }).catch(() => {});
   return Promise.all([
     ...['.events.jsonl', '.raw.jsonl'].map((ext) => rm(path.join(JOBS, id + ext))),
@@ -509,7 +512,6 @@ function endRun(run, status, extra = {}) {
   flushed.then(() => { if (flushing.get(id) === flushed) flushing.delete(id); });
   run.rawStream.end();
   live.delete(run.meta.id);
-  dropRawCache(run.meta.id);
   saveIndex();
   pushJobs();
   flushCrewStats(run);
@@ -893,87 +895,6 @@ function keepStanding(wait) { for (const o of standing) if (o.on && !roundLive(o
 keepStanding(RESTART_WAIT_MS);
 setInterval(() => { if (!shuttingDown) keepStanding(60000); }, 5 * 60000).unref();
 
-// ---------- raw stream reads ----------
-const SEQ_TAIL = /,"seq":(\d+),"t":-?\d+,"job":"[\w-]+"\}\s*$/;
-// The transcript sheet polls a live shift every few seconds, and a real raw.jsonl runs to tens of MB. A live shift's
-// parsed lines are cached and only the bytes written since the last read are read and parsed. The entry goes when
-// the shift ends, when its files are removed, or after RAW_CACHE_TTL without a read. Ended shifts: see endedCache.
-const rawCache = new Map(); // jobId -> { offset, partial: Buffer, lines: object[], chain: Promise, timer }
-const RAW_CACHE_TTL = 60000;
-// Ended shifts: the Files changed sheet asks for the foreman and then every worker of one shift, so the last
-// ENDED_CACHE_MAX parsed files are kept for RAW_CACHE_TTL after their last read, checked against the file's size and
-// mtime, and concurrent reads of one file share a single parse.
-const endedCache = new Map(); // jobId -> { size, mtimeMs, promise, timer } (Map order = least recently used first)
-const ENDED_CACHE_MAX = 2;
-function dropEndedCache(id, only) {
-  const e = endedCache.get(id);
-  if (e && (!only || e === only)) { clearTimeout(e.timer); endedCache.delete(id); }
-}
-function dropRawCache(id) {
-  const c = rawCache.get(id);
-  if (c) { clearTimeout(c.timer); rawCache.delete(id); }
-  dropEndedCache(id);
-}
-async function endedRawLines(id, f) {
-  const st = await fs.promises.stat(f);
-  let e = endedCache.get(id);
-  if (!e || e.size !== st.size || e.mtimeMs !== st.mtimeMs) {
-    dropEndedCache(id);
-    const entry = { size: st.size, mtimeMs: st.mtimeMs, timer: null, promise: null };
-    entry.promise = fs.promises.readFile(f).then((buf) => {
-      const out = [];
-      const rest = parseRawBuffer(buf, out);
-      parseRawBuffer(Buffer.concat([rest, Buffer.from('\n')]), out);
-      return out;
-    });
-    entry.promise.catch(() => dropEndedCache(id, entry));
-    e = entry;
-  }
-  endedCache.delete(id);
-  endedCache.set(id, e); // most recently used last
-  clearTimeout(e.timer);
-  e.timer = setTimeout(() => dropEndedCache(id, e), RAW_CACHE_TTL);
-  e.timer.unref?.();
-  while (endedCache.size > ENDED_CACHE_MAX) dropEndedCache(endedCache.keys().next().value);
-  return e.promise;
-}
-// Parses every complete line of buf into out; returns the unfinished last line.
-function parseRawBuffer(buf, out) {
-  let start = 0;
-  for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, start)) {
-    const s = dropPictures(buf.toString('utf8', start, i).trim()); // logs from before pictures were left out
-    start = i + 1;
-    if (!s) continue;
-    try { const v = JSON.parse(s); if (v && typeof v === 'object' && !Array.isArray(v)) out.push(v); } catch { /* skipped */ }
-  }
-  return buf.subarray(start);
-}
-async function rawLinesOf(id) {
-  const f = path.join(JOBS, id + '.raw.jsonl');
-  if (!live.has(id)) return endedRawLines(id, f);
-  let c = rawCache.get(id);
-  if (!c) rawCache.set(id, (c = { offset: 0, partial: Buffer.alloc(0), lines: [], chain: Promise.resolve(), timer: null }));
-  clearTimeout(c.timer);
-  c.timer = setTimeout(() => dropRawCache(id), RAW_CACHE_TTL);
-  c.timer.unref?.();
-  const step = c.chain.then(async () => {
-    const fh = await fs.promises.open(f, 'r');
-    try {
-      const { size } = await fh.stat();
-      if (size < c.offset) { c.offset = 0; c.partial = Buffer.alloc(0); c.lines = []; } // replaced: start over
-      if (size > c.offset) {
-        const buf = Buffer.alloc(size - c.offset);
-        const { bytesRead } = await fh.read(buf, 0, buf.length, c.offset);
-        c.offset += bytesRead;
-        c.partial = parseRawBuffer(Buffer.concat([c.partial, buf.subarray(0, bytesRead)]), c.lines);
-      }
-    } finally { await fh.close(); }
-    return c.lines;
-  });
-  c.chain = step.catch(() => {});
-  return step;
-}
-
 // ---------- HTTP ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json', '.webp': 'image/webp', '.gif': 'image/gif' };
 
@@ -1038,28 +959,12 @@ const server = http.createServer(async (req, res) => {
     }
     let m;
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/events$/)) && req.method === 'GET') {
-      const f = path.join(JOBS, m[1] + '.events.jsonl');
-      let text;
+      // ?after=<seq>: only what came after it. ?kinds=a,b: only those events (the Shift log's crew portraits need two kinds
+      // out of a history of megabytes, the Reports four).
       await eventsOnDisk(m[1]);
-      try { text = await fs.promises.readFile(f, 'utf8'); } catch { return send(res, 404, { error: 'not found' }); }
-      // Lines are already JSON: pass them through instead of parsing and re-serializing the whole history.
-      // Only the last line can be partial (still being written while the shift is live).
       const after = Number(url.searchParams.get('after')) || 0;
-      const lines = text.split('\n').filter(Boolean);
-      if (lines.length) { try { JSON.parse(lines[lines.length - 1]); } catch { lines.pop(); } }
-      // emit() appends the event's own seq, t and job last, so match them at the end of the line. (A first match
-      // anywhere could pick a nested {"seq":..,"t":..} from a tool's input and drop the event.)
-      const seqOf = (l) => {
-        const s = l.match(SEQ_TAIL);
-        if (s) return Number(s[1]);
-        try { return Number(JSON.parse(l).seq) || 0; } catch { return 0; }
-      };
-      let out = after > 0 ? lines.filter((l) => seqOf(l) > after) : lines;
-      // ?kinds=a,b: only those events (the Shift log's crew portraits need two kinds out of a history of megabytes)
       const kinds = (url.searchParams.get('kinds') || '').split(',').filter((k) => /^[\w.]+$/.test(k));
-      if (kinds.length) out = out.filter((l) => kinds.some((k) => l.includes(`"kind":"${k}"`)));
-      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      return res.end('{"events":[' + out.join(',') + ']}');
+      return await history.sendEvents(res, eventsFile(m[1]), m[1], { after, kinds });
     }
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/raw$/)) && req.method === 'GET') {
       const f = path.join(JOBS, m[1] + '.raw.jsonl');
@@ -1072,9 +977,11 @@ const server = http.createServer(async (req, res) => {
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/transcript$/)) && req.method === 'GET') {
       const worker = url.searchParams.get('worker') || '';
       if (!/^[\w-]+$/.test(worker)) return send(res, 400, { error: 'worker must be a tool use id or foreman' });
-      let lines;
-      try { lines = await rawLinesOf(m[1]); } catch { return send(res, 404, { error: 'not found' }); }
-      return send(res, 200, { ...buildTranscript(lines, { worker }), workers: listWorkers(lines) });
+      const lines = await history.rawLines(rawFile(m[1]));
+      const t = buildTranscript(lines, { worker });
+      // ?from=<n>: the page has the first n items already (it asks a live shift every few seconds)
+      const n = Number(url.searchParams.get('from')) || 0, from = n > 0 && n <= t.items.length ? n : 0;
+      return await history.sendList(res, { worker: t.worker, from, workers: listWorkers(lines) }, 'items', from ? t.items.slice(from) : t.items);
     }
     // The whole shift as a readable dossier (md) or as data (json). Live shifts export what exists so far.
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/export$/)) && req.method === 'GET') {
@@ -1083,10 +990,7 @@ const server = http.createServer(async (req, res) => {
       const meta = jobs.find((j) => j.id === m[1]);
       if (!meta) return send(res, 404, { error: 'not found' });
       await eventsOnDisk(m[1]);
-      let text = '';
-      try { text = await fs.promises.readFile(path.join(JOBS, m[1] + '.events.jsonl'), 'utf8'); } catch { /* no events yet */ }
-      const events = [];
-      for (const l of text.split('\n')) { if (l) { try { events.push(JSON.parse(l)); } catch { /* partial last line */ } } }
+      const events = await history.readEvents(eventsFile(m[1]), m[1], format === 'md' ? EXPORT_KINDS : []).catch(() => []); // no events yet
       const name = `claude-factory-${m[1]}.${format}`;
       const body = format === 'md' ? buildMarkdown(meta, events) : JSON.stringify({ meta, events }, null, 1);
       res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' });
@@ -1252,6 +1156,8 @@ const server = http.createServer(async (req, res) => {
       });
     });
   } catch (e) {
+    if (res.headersSent) return res.destroy(); // half an answer: the page sees a failed request, not a short history
+    if (e.code === 'ENOENT' && p.startsWith('/api/jobs/')) return send(res, 404, { error: 'not found' });
     send(res, e.status || 500, { error: e.message });
   }
 });

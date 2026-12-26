@@ -179,8 +179,10 @@ async function load({ quiet = false } = {}) {
   const body = $q('#txBody');
   if (!st.data) { body.innerHTML = '<div class="tx-state">Loading transcript…</div>'; $q('#txCount').textContent = ''; }
   try {
-    const res = await fetch(`/api/jobs/${encodeURIComponent(st.job)}/transcript?worker=${encodeURIComponent(st.worker)}`);
+    const have = quiet && st.data?.items || []; // a refresh asks only for what is new
+    const res = await fetch(`/api/jobs/${encodeURIComponent(st.job)}/transcript?worker=${encodeURIComponent(st.worker)}${have.length ? `&from=${have.length}` : ''}`);
     const data = await res.json().catch(() => ({}));
+    if (data.from) data.items = have.concat(data.items);
     if (!res.ok) throw new Error(data.error || res.statusText || 'HTTP ' + res.status);
     if (token !== st.token) return;
     const items = data.items || [];
