@@ -276,6 +276,8 @@ curl -X POST http://127.0.0.1:8795/api/standing -H "x-factory: 1" -H "content-ty
   -d "{\"title\":\"Tidy the docs\",\"prompt\":\"Improve the docs, one page at a time.\",\"cwd\":\"/path/to/project\",\"stateFile\":\"/path/to/project/STATE.md\",\"mode\":\"edits\",\"maxWorkers\":2}"
 ```
 
+Rounds are built to be cheap. They start with the everyday tools only (add `"allTools": true` if yours needs connectors, skills or others), use the 5 minute prompt cache, keep command output over 12,000 characters in a file, and never let one command run for more than 4.5 minutes, because after five idle minutes the whole conversation is paid for again.
+
 ## Access levels
 
 Each shift runs with one of three access levels:
