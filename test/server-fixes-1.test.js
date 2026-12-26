@@ -191,7 +191,7 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
 });
 
 test('a queued follow-up keeps the shift running until its own result', async (t) => {
-  const s = await startServer(t, { FAKE_TURN_MS: '2500', FACTORY_SETTLE_MS: '15000' });
+  const s = await startServer(t, { FAKE_TURN_MS: '1500', FACTORY_SETTLE_MS: '15000' });
   try {
     const id = await start(s);
     assert.equal((await s.req('POST', `/api/jobs/${id}/message`, { text: 'and a hat' })).status, 200);

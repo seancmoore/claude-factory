@@ -9,6 +9,7 @@
 import * as THREE from './vendor/three.module.js';
 import { W, H, UA, LA, CORRIDORS, ROOMS, PROPS, doorOf } from './sim.js';
 import { assetMaps } from './textures.js';
+import { flat } from './flat.js';
 import { LOOK, LANTERNS } from './roomlook.js';
 
 const S = 0.01, X = (x) => (x - W / 2) * S, Z = (y) => (y - H / 2) * S;
@@ -76,7 +77,7 @@ class Pen {
   in(x, y, z, ry = 0) { this.base = M(x, y, z, 1, 1, 1, 0, ry, 0); return this; }
   out() { this.base = null; return this; }
   add(geo, m, c, k = 1, a = 1) {
-    const g = upper(geo.index ? geo.toNonIndexed() : geo.clone(), this.base ? this.base.clone().multiply(m) : m);
+    const g = upper(flat(geo), this.base ? this.base.clone().multiply(m) : m);
     const [n, d] = Array.isArray(c) ? c : [c, c];
     this.parts.push({ g, n: new THREE.Color(n).multiplyScalar(k), d: new THREE.Color(d).multiplyScalar(k), a });
     return this;

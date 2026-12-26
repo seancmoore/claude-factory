@@ -35,7 +35,8 @@ function withAlpha(g) {
 }
 
 // The room-lit materials without a shader hook of their own (scene3d.js roomLit) under root. Skipped: the crew's, anything
-// with relief.
+// with relief. Called once for the whole floor; whatever is made later (a letter in the pipes) goes through it before it
+// is added, or its first frame waits for a shader of its own. A material that has been here is not built again.
 export function shareShaders(root) {
   const use = new Map();
   root.traverse((o) => {
@@ -47,10 +48,13 @@ export function shareShaders(root) {
   });
   let n = 0;
   for (const [m, list] of use) {
+    const been = m.userData.shared; // 'plain': it left its meshes' colours out
+    if (!been) m.userData.shared = m.vertexColors ? 'colours' : 'plain';
     for (const o of list) {
-      if (!m.vertexColors && o.geometry.attributes.color && !o.geometry.userData.white) o.geometry = plainTwin(o.geometry);
+      if (m.userData.shared === 'plain' && o.geometry.attributes.color && !o.geometry.userData.white) o.geometry = plainTwin(o.geometry);
       whiten(o.geometry); if (m.transparent) withAlpha(o.geometry);
     }
+    if (been) continue;
     // 1, not true: solid things ignore the colours' alpha, and three.js makes another shader for true with four-part colours
     m.vertexColors = m.transparent ? true : 1;
     m.defaultAttributeValues = { color: [1, 1, 1] }; // a mesh that gets this material later

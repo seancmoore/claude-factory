@@ -3,6 +3,7 @@
 // finishes that only lack a feature must not become a shader of their own (public/programs.js).
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -72,6 +73,24 @@ test('floor: plain, baked, glowing and textured materials share shaders without 
   assert.equal(mapped[0].material.map, tex); assert.equal(mapped[0].material.roughnessMap, white());
   assert.equal(crew.material.vertexColors, true); assert.equal(rough.material.vertexColors, false);
   assert.equal(hidden.geometry.attributes.color.getX(3), 1, 'colours a material leaves out stay out');
+});
+
+test('floor: things made during a shift use the shaders that are there', async () => {
+  const THREE = await mod('vendor/three.module.js'), { shareShaders } = await mod('programs.js');
+  const make = (o) => { const m = new THREE.MeshStandardMaterial(o); m.customProgramCacheKey = function () { return this.onBeforeCompile + '|roomlight'; }; return m; };
+  const coloured = () => { const g = new THREE.BoxGeometry(); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(72).fill(0.5), 3)); return g; };
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(), make({})), S = new THREE.Scene().add(floor);
+  shareShaders(S);
+  const late = new THREE.Group(), q = new THREE.Mesh(new THREE.BoxGeometry(), make({ emissive: '#ffe7a8' })), again = new THREE.Mesh(coloured(), floor.material);
+  late.add(q, again);
+  const built = floor.material.version;
+  assert.equal(shareShaders(late), 1, 'only the new material is worked on');
+  assert.equal(floor.material.version, built, 'the one in use is not built again');
+  assert.equal(shader(q.material, q.geometry), shader(floor.material, floor.geometry));
+  assert.equal(again.geometry.attributes.color.getX(3), 1, 'colours the material leaves out stay out');
+  // the letters, crates and tickets of a shift
+  const s = fs.readFileSync(path.join(__dirname, '..', 'public', 'scene3d.js'), 'utf8'), from = s.indexOf('  renderCapsules() {'), body = s.slice(from, s.indexOf('renderWorkers() {', from));
+  assert.ok(body.indexOf('shareShaders(g);') > 0 && body.indexOf('shareShaders(g);') < body.indexOf('this.floor.add(g);'));
 });
 
 test('floor: the interior and the stations draw their roles with the same shader', async () => {

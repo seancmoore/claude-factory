@@ -172,7 +172,7 @@ async function startServer(t, dataDir) {
   // These tests only run demos, which never start Claude Code: the stub proves it.
   const fake = noClaude(data);
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
-    env: { ...process.env, FACTORY_ONLINE_HOST: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin },
+    env: { ...process.env, FACTORY_ONLINE_HOST: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '20' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
@@ -218,7 +218,7 @@ test('a rush hour demo with a 50k token limit warns, then stops itself, and noth
   const s = await startServer(t);
   try {
     // seed 2: its usage goes 26k, 44k, 61k, so the 80 % warning (40k) and the stop come from two different lines
-    const job = await demo(s, { seed: 2, guard: { maxTokens: 50000 } });
+    const job = await demo(s, { seed: 2, speed: 8, guard: { maxTokens: 50000 } });
     assert.deepEqual(job.guard, { maxCostUsd: 0, maxTokens: 50000, maxMinutes: 0 });
     const end = await s.until(async () => (await s.events(job.id)).find((e) => e.kind === 'job.end'), 30000);
     assert.equal(end.status, 'stopped');
@@ -238,7 +238,7 @@ test('a rush hour demo with a 50k token limit warns, then stops itself, and noth
     assert.equal(row.stopReason, 'guard');
     assert.deepEqual(row.guard, { maxCostUsd: 0, maxTokens: 50000, maxMinutes: 0 });
     const n = evs.length;
-    await wait(1500);
+    await wait(600); // about 5 s of the demo
     assert.equal((await s.events(job.id)).length, n, 'nothing is emitted after job.end');
   } finally { await s.stop(); }
 });
@@ -246,10 +246,10 @@ test('a rush hour demo with a 50k token limit warns, then stops itself, and noth
 test('the same demo with no limit still finishes done, and raising a live limit lets it finish', async (t) => {
   const s = await startServer(t);
   try {
-    const plain = await demo(s, { speed: 4 });
+    const plain = await demo(s, { speed: 20 });
     assert.equal(plain.guard, null, 'a demo without a guard has none');
-    // rush hour uses about 880k tokens: raise from 50k to 2M right after it starts, long before 50k.
-    const raised = await demo(s, { speed: 4, guard: { maxTokens: 50000 } });
+    // rush hour uses about 980k tokens: raise from 600k to 2M right after it starts, long before its warning at 480k.
+    const raised = await demo(s, { speed: 20, guard: { maxTokens: 600000 } });
     const put = await s.req('PUT', `/api/jobs/${raised.id}/guard`, { guard: { maxTokens: 2000000 } });
     assert.equal(put.status, 200, JSON.stringify(put.body));
     assert.deepEqual(put.body.guard, { maxCostUsd: 0, maxTokens: 2000000, maxMinutes: 0 });
@@ -269,7 +269,7 @@ test('the same demo with no limit still finishes done, and raising a live limit 
 test('lowering a live limit below what is used stops the shift at once', async (t) => {
   const s = await startServer(t);
   try {
-    const job = await demo(s, { guard: {} });
+    const job = await demo(s, { speed: 8, guard: {} });
     await s.until(async () => (await s.events(job.id)).some((e) => e.kind === 'worker.usage'), 15000);
     await s.req('PUT', `/api/jobs/${job.id}/guard`, { maxTokens: 1000 });
     const end = await s.until(async () => (await s.events(job.id)).find((e) => e.kind === 'job.end'), 10000);
