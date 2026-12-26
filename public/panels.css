@@ -570,7 +570,7 @@ canvas.av[data-st] { --pip: var(--faint); }
 canvas.av[data-st="working"], canvas.av[data-st="running"] { --pip: var(--live); }
 .pw { position: relative; display: flex; flex: none; }
 .pw.run canvas.av { background: none !important; }
-.pw.run::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at calc(100% - 4.5px) calc(100% - 4.5px), var(--live) 0 3.6px, transparent 4.1px); animation: cf-breathe 2s ease-in-out infinite; pointer-events: none; }
+.pw.run::after { content: ""; position: absolute; right: 0; bottom: 0; width: 9px; height: 9px; /* whole pixels from the corner: it lands on the hole in the portrait however the layer is rounded */ background: radial-gradient(circle, var(--live) 0 3.6px, transparent 4.1px); animation: cf-breathe 2s ease-in-out infinite; pointer-events: none; }
 canvas.av[data-st="waiting"], canvas.av[data-st="open"] { --pip: var(--ok); }
 canvas.av[data-st="done"], canvas.av[data-st="completed"] { --pip: var(--ok); } /* the same green as the "done" text beside it */
 canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="interrupted"] { --pip: var(--bad); }
