@@ -11,6 +11,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn, execFile } = require('child_process');
 const { Normalizer } = require('./normalize');
+const { lineSplitter, dropPictures } = require('./lines');
 const { buildTimeline } = require('./demo');
 const crewLib = require('./crew');
 const { buildTranscript, listWorkers } = require('./transcript');
@@ -175,9 +176,13 @@ function pruneJobs() {
 
 // ---------- SSE ----------
 const clients = new Set();
+const CLIENT_MAX = 8e6; // a page that stopped reading (a sleeping tab) is let go at this many unsent bytes; it reconnects and catches up
 function broadcast(obj) {
+  if (!clients.size) return;
   const data = `data: ${JSON.stringify(obj)}\n\n`;
-  for (const res of clients) res.write(data);
+  for (const res of clients) {
+    if (res.writableLength > CLIENT_MAX) { clients.delete(res); res.destroy(); } else res.write(data);
+  }
 }
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);
 const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder) });
@@ -341,8 +346,9 @@ function startRun(meta, extraCreated = {}) {
   return run;
 }
 
-function handleRaw(run, raw) {
-  run.rawStream.write(JSON.stringify(raw) + '\n');
+// `line` is the same message as text, when it came from Claude (a demo has none).
+function handleRaw(run, raw, line = JSON.stringify(raw)) {
+  run.rawStream.write(line + '\n');
   run.lastRawAt = Date.now();
   if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
   // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
@@ -462,7 +468,7 @@ function noteBackground(run, tasks) {
 // A background task may be silent for long (a render, a download, a sleep), but one that says nothing for this long is
 // taken for forgotten, such as a dev server nobody stopped, and no longer holds the shift open.
 const BG_QUIET_MS = Number(process.env.FACTORY_BG_QUIET_MS || 45 * 60000);
-const ROUND_CLOSE_MS = Number(process.env.FACTORY_ROUND_CLOSE_MS || 30000); // a finished round makes room for the next one
+const ROUND_CLOSE_MS = Number(process.env.FACTORY_ROUND_CLOSE_MS || 5000); // a finished round makes room for the next one
 function armIdle(run) {
   clearTimeout(run.idleTimer);
   const round = !!run.meta.standing && !run.meta.pausedUntil;
@@ -540,6 +546,7 @@ function runReal(body, extra = {}) {
   const model = meta.model || (meta.resumeFrom ? defaultModel() : '');
   if (model) args.push('--model', model);
   if (meta.effort) args.push('--effort', meta.effort);
+  if (extra.lean) args.push(...standingLib.LEAN_ARGS);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
     fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff: config.staff }));
@@ -559,8 +566,7 @@ function runReal(body, extra = {}) {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
-  // Every step sends the whole conversation again, so a round summarises itself at 200k tokens instead of growing on.
-  if (meta.standing && !env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = '200000';
+  if (meta.standing) for (const [k, v] of Object.entries({ ...standingLib.ROUND_ENV, ...(extra.lean ? standingLib.LEAN_ENV : {}) })) env[k] ||= v;
   // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
   // and a model the Foreman asks for on a hire.
   if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
@@ -569,20 +575,13 @@ function runReal(body, extra = {}) {
   run.proc = proc;
   meta.pid = proc.pid;
 
-  let buf = '';
   proc.stdout.setEncoding('utf8');
-  proc.stdout.on('data', (chunk) => {
-    buf += chunk;
-    let i;
-    while ((i = buf.indexOf('\n')) !== -1) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line) continue;
-      let raw;
-      try { raw = JSON.parse(line); } catch { emit(run, { kind: 'job.stderr', text: line.slice(0, 500) }); continue; }
-      try { handleRaw(run, raw); } catch (e) { emit(run, { kind: 'job.stderr', text: 'normalize error: ' + e.message }); }
-    }
-  });
+  proc.stdout.on('data', lineSplitter((full) => {
+    const line = dropPictures(full);
+    let raw;
+    try { raw = JSON.parse(line); } catch { emit(run, { kind: 'job.stderr', text: line.slice(0, 500) }); return; }
+    try { handleRaw(run, raw, line); } catch (e) { emit(run, { kind: 'job.stderr', text: 'normalize error: ' + e.message }); }
+  }));
   let errBuf = '';
   proc.stderr.setEncoding('utf8');
   proc.stderr.on('data', (d) => {
@@ -853,7 +852,7 @@ function startRound(o, extra = {}) {
   if (roundLive(o)) return;
   const meta = runReal(
     { prompt: standingLib.roundPrompt(o, o.round + 1), cwd: o.cwd, mode: o.mode, profileId: o.profileId, maxWorkers: o.maxWorkers, delegate: true, autoResume: true },
-    { ...extra, title: `${o.title} · round ${o.round + 1}`, standing: { id: o.id, round: o.round + 1 }, effort: o.effort },
+    { ...extra, title: `${o.title} · round ${o.round + 1}`, standing: { id: o.id, round: o.round + 1 }, effort: o.effort, lean: !o.allTools },
   );
   o.round += 1;
   o.lastJobId = meta.id;
@@ -942,7 +941,7 @@ async function endedRawLines(id, f) {
 function parseRawBuffer(buf, out) {
   let start = 0;
   for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, start)) {
-    const s = buf.toString('utf8', start, i).trim();
+    const s = dropPictures(buf.toString('utf8', start, i).trim()); // logs from before pictures were left out
     start = i + 1;
     if (!s) continue;
     try { const v = JSON.parse(s); if (v && typeof v === 'object' && !Array.isArray(v)) out.push(v); } catch { /* skipped */ }

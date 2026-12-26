@@ -20,6 +20,7 @@ function clean(body, old = null) {
     effort: EFFORTS.includes(b.effort) ? b.effort : '',
     profileId: text(b.profileId, 80) || 'auto',
     maxWorkers: Math.max(0, Math.min(64, Number(b.maxWorkers) || 0)),
+    allTools: b.allTools === true, // also connectors (MCP), skills and every other tool: a dearer start for each round
     on: old ? old.on : true, round: old ? old.round : 0, weak: old ? old.weak : 0, idle: old ? old.idle : 0,
     lastJobId: old ? old.lastJobId : null, createdAt: old ? old.createdAt : Date.now(),
   };
@@ -31,6 +32,17 @@ function clean(body, old = null) {
   return o;
 }
 
+// What a round costs is mostly its conversation, sent again with every step. So: a small start, short waits, short outputs.
+const LEAN_TOOLS = ['Bash', 'PowerShell', 'Read', 'Edit', 'Write', 'Glob', 'Grep', 'Agent', 'SendMessage', 'TaskStop', 'WebSearch', 'WebFetch'];
+const LEAN_ARGS = ['--strict-mcp-config', '--disable-slash-commands', '--tools', LEAN_TOOLS.join(',')];
+const LEAN_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
+const ROUND_ENV = {
+  CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000', // it summarises itself here instead of growing on
+  CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', // the hour-long cache costs more to write and rounds rarely pause
+  BASH_MAX_TIMEOUT_MS: '270000', // a longer command moves on before the 5 minutes are over
+  BASH_MAX_OUTPUT_LENGTH: '12000', // characters; Claude Code keeps the rest in a file
+};
+
 const IDLE_WORD = 'ROUND: NOTHING LEFT';
 function roundPrompt(o, round) {
   return `${o.prompt}
@@ -40,7 +52,8 @@ This is round ${round} of a standing order. It repeats until the owner stops it,
 1. Read ${o.stateFile} first. It says what is done, what is next and what to avoid. Do not re-read old transcripts, whole logs or files it does not point to.
 2. Do ONE batch: the next items in it, sized to finish in about 30 to 60 minutes. Save results as you go, because a usage limit can cut a round off at any moment.
 3. Before you finish, rewrite ${o.stateFile} (under 6 KB, replace old news instead of adding to it): done, next steps in order, dead ends, anything only the owner can decide.
-4. Wait for every worker and background command, and close what you started (browsers, servers). Then answer in at most 6 lines: what changed, with numbers.
+4. No single command or wait over 4 minutes: run longer work in the background with its output in a file, and look at it in between. Print only what you need: count, grep or tail instead of whole outputs.
+5. Wait for every worker and background command, and close what you started (browsers, servers). Then answer in at most 6 lines: what changed, with numbers.
 Never wait for the owner: note the question in the state file and go on with something else. If there is truly nothing useful left to do now, end your answer with the line "${IDLE_WORD}".`;
 }
 
@@ -49,10 +62,10 @@ Never wait for the owner: note the question in the state file and go on with som
 function next(o, { isError, result, ms }) {
   if (!isError && String(result || '').includes(IDLE_WORD)) return { wait: Math.min(240, 30 * 2 ** o.idle) * MIN, weak: 0, idle: Math.min(8, o.idle + 1) };
   if (isError || ms < 2 * MIN) return { wait: Math.min(60, 2 * 2 ** o.weak) * MIN, weak: Math.min(8, o.weak + 1), idle: 0 };
-  return { wait: MIN, weak: 0, idle: 0 };
+  return { wait: 1000, weak: 0, idle: 0 };
 }
 
 const load = (list) => (Array.isArray(list) ? list : []).filter((o) => o && o.id && o.prompt && o.cwd && o.stateFile);
 const publicOrder = ({ prompt, ...o }) => o;
 
-module.exports = { clean, roundPrompt, next, load, publicOrder, IDLE_WORD };
+module.exports = { clean, roundPrompt, next, load, publicOrder, IDLE_WORD, LEAN_ARGS, LEAN_ENV, ROUND_ENV };

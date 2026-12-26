@@ -25,9 +25,14 @@ test('an order needs a prompt, a folder, a state file and the right to write it'
   assert.match(S.roundPrompt(o, 3), /round 3[\s\S]*STATE\.md/);
 });
 
+test('orders keep every tool only when asked', () => {
+  assert.equal(S.clean(base).allTools, false);
+  assert.equal(S.clean({ ...base, allTools: true }).allTools, true);
+});
+
 test('good rounds follow at once; failed, very short and empty ones back off', () => {
   const o = { weak: 0, idle: 0 }, long = 30 * 60000;
-  assert.equal(S.next(o, { result: 'ok', ms: long }).wait, 60000);
+  assert.equal(S.next(o, { result: 'ok', ms: long }).wait, 1000);
   const waits = []; let c = { ...o };
   for (let i = 0; i < 8; i++) { const n = S.next(c, { isError: true, ms: long }); waits.push(n.wait / 60000); c = n; }
   assert.deepEqual(waits, [2, 4, 8, 16, 32, 60, 60, 60]);
@@ -43,7 +48,7 @@ let buf = '';
 process.stdin.on('data', (d) => {
   buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
   const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
-  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], text }) + '\\n');
+  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
   out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
   if (fs.existsSync(path.join(__dirname, 'hang'))) return;
   if (fs.existsSync(path.join(__dirname, 'limit'))) { fs.rmSync(path.join(__dirname, 'limit')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + (Math.floor(Date.now() / 1000) - 100), session_id: 'x', usage: {} }); }
@@ -104,6 +109,10 @@ test('rounds follow each other in new sessions until the order is stopped', asyn
   await r.until(() => r.calls().length >= 3);
   assert.ok(r.calls().every((c) => !c.resume && c.effort === 'medium'));
   assert.match(r.calls()[2].text, /This is round 3/);
+  assert.ok(r.calls().every((c) => c.tools && c.ttl === '5m'), 'rounds start small and with the cheap cache');
+  assert.equal((await r.req('PUT', `/api/standing/${order.id}`, { allTools: true })).order.allTools, true);
+  const lean = r.calls().length;
+  await r.until(() => r.calls().slice(lean + 1).some((c) => !c.tools));
   await r.req('POST', `/api/standing/${order.id}/stop`, {});
   await r.until(async () => !(await r.state()).live.length);
   const n = r.calls().length;
