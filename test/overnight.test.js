@@ -103,7 +103,7 @@ async function rig(t, flags = []) {
     async boot() {
       let log = '';
       proc = spawn(process.execPath, [path.join(ROOT, 'server/index.js')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-        env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: `127.0.0.1:${online}`, FACTORY_ONLINE_EVERY_MS: '100', FACTORY_NET_RETRY_MS: '100', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500' } });
+        env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: `127.0.0.1:${online}`, FACTORY_ONLINE_EVERY_MS: '100', FACTORY_NET_RETRY_MS: '100', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50' } });
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
     },
