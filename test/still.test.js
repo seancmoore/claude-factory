@@ -107,8 +107,8 @@ async function life(o = {}) {
   const lamps = { pos: Array.from({ length: 10 }, (_, i) => new THREE.Vector4(0, 1, 0, i ? 0 : 5)), rect: Array.from({ length: 10 }, (_, i) => new THREE.Vector4(0, 0, i ? -1 : 2, i ? -1 : 2)), color: new THREE.Color('#ffc98a'), level: () => 4 };
   const st = new Still(r, scene, camera, { sun, floor, lamps, focus: () => 11, town: () => [tree] });
   st.setSize(64, 40);
-  const real = performance.now; let t = 1000;
-  const frame = (n = 1, a = {}) => { performance.now = () => t; try { for (let i = 0; i < n; i++) { t += 16; scene.updateMatrixWorld(true); st.update(0.016, a.rest !== false, a.look || 'night', a.view || 'floor', a.near || '', false); if (st.showing) st.show(st.sA); } } finally { performance.now = real; } };
+  let t = 1000; // (Node 18's performance.now can only be shadowed, not assigned)
+  const frame = (n = 1, a = {}) => { Object.defineProperty(performance, 'now', { value: () => t, configurable: true, writable: true }); try { for (let i = 0; i < n; i++) { t += 16; scene.updateMatrixWorld(true); st.update(0.016, a.rest !== false, a.look || 'night', a.view || 'floor', a.near || '', false); if (st.showing) st.show(st.sA); } } finally { delete performance.now; } };
   return { THREE, STILL, st, r, sun, box, tree, camera, lamps, frame, draws: () => draws };
 }
 

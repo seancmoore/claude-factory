@@ -18,12 +18,15 @@ test('inSlices gives the page back between steps, waits for promises and ends wi
     return (yield Promise.resolve(7)) || 'no wait';
   }
   assert.equal(drain(build('d')), 'no wait');
-  let others = 0, on = true;
-  (function other() { if (on) { others++; setImmediate(other); } })();
-  assert.equal(await inSlices(build('s'), 5), 7);
-  on = false;
+  // Each pause is one message to itself: a task of its own in a browser. Counted here and not by what else ran in between,
+  // because Node may answer several messages in a row before a timer or setImmediate gets its turn.
+  const Real = globalThis.MessageChannel;
+  let pauses = 0;
+  globalThis.MessageChannel = class { constructor() { const c = new Real(), post = c.port2.postMessage.bind(c.port2); c.port2.postMessage = (m) => { pauses++; post(m); }; return c; } };
+  const awake = setInterval(() => {}, 1000); // (the pauses alone do not keep Node running)
+  try { assert.equal(await inSlices(build('s'), 5), 7); } finally { globalThis.MessageChannel = Real; clearInterval(awake); }
   assert.deepEqual(log.slice(6), ['s0', 's1', 's2', 's3', 's4', 's5']);
-  assert.ok(others >= 2, 'other tasks ran in between');
+  assert.ok(pauses >= 2, `the page got its turn in between (${pauses} times)`);
   await assert.rejects(inSlices((function* () { yield; throw new Error('no floor'); })()), /no floor/);
 });
 
