@@ -131,7 +131,7 @@ export const TIERS = {
   low: { post: false, shadow: 0, dpr: 1, label: 'Low' },
 };
 const TIER_ORDER = ['low', 'balanced', 'high'];
-const AUTO = { upFps: 55, upAfter: 4, downFps: 40, downAfter: 3, grace: 1.5 };
+const AUTO = { upFps: 55, upAfter: 4, downFps: 40, restFps: 22, downAfter: 3, grace: 1.5 };
 // Dynamic resolution (High and Balanced): the post stack renders at one of these shares of the canvas resolution,
 // chosen from a smoothed frame time. Polish round 1: it steps down only while the camera moves (85 % after
 // DYN.downAfter s over DYN.slowMs, 72 % after DYN.deepAfter s under 24 fps) and always returns to 100 % DYN.settle s
@@ -648,6 +648,7 @@ export class Scene3D {
     const loop = (now) => {
       // a window nobody is in, or that nobody has touched for a while, draws 30 frames a second (pace.js)
       this.paced = !watched(now);
+      this.away = !document.hasFocus();
       if (skips(this.paced, now, this.last)) { requestAnimationFrame(loop); return; }
       // never negative: after a long task the first frame's timestamp can lie before the moment `last` was taken
       const realDt = (now - this.last) / 1000;
@@ -2511,15 +2512,15 @@ export class Scene3D {
         }
       }
     }
-    // Auto: frames that take samples for the kept picture (still.js) do extra work, and a paced window is slow on purpose:
+    // Auto: frames that take samples for the kept picture (still.js) do extra work, and a window in the background is slow on purpose:
     // neither counts. A finished picture is so cheap that it never argues for a step up, but if even that is slow, down
     const st = this.post && this.post.still, kept = !!st && st.done;
-    if (!this.auto || this.paced || (st && !kept && (st.n > 0 || st.showing))) return;
+    if (!this.auto || this.away || (st && !kept && (st.n > 0 || st.showing))) return;
     a.ema = a.ema ? a.ema + (dt - a.ema) * 0.08 : dt;
     if (a.hold > 0) { a.hold -= dt; return; }
     const fps = 1 / a.ema, k = TIER_ORDER.indexOf(this.quality);
     a.up = fps > AUTO.upFps && !kept ? a.up + dt : 0;
-    a.down = fps < AUTO.downFps ? a.down + dt : 0;
+    a.down = fps < (this.paced ? AUTO.restFps : AUTO.downFps) ? a.down + dt : 0; // (a page left alone aims at 30)
     // never oscillate: one step up per session at most, and none after a step down
     if (a.up >= AUTO.upAfter && !a.steppedUp && !a.steppedDown && k < TIER_ORDER.length - 1) {
       a.steppedUp = true; this.autoStep(TIER_ORDER[k + 1]);
