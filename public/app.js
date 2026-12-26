@@ -2,6 +2,7 @@ import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, 
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, openPortraits, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
+import { markOver } from './over.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
@@ -287,12 +288,13 @@ if (document.fonts) document.fonts.ready.then(() => placeSegPill($('viewSeg')));
 
 // Sheets (Hiring hall, Shift log) spring in (style.css) and fade out in 150 ms before they are hidden.
 const sheetTimers = new WeakMap();
-function showSheet(el) { clearTimeout(sheetTimers.get(el)); el.classList.remove('leaving', 'hidden'); }
+function showSheet(el) { clearTimeout(sheetTimers.get(el)); el.classList.remove('leaving', 'hidden'); markOver(); }
 function hideSheet(el) {
   if (el.classList.contains('hidden')) return;
   clearTimeout(sheetTimers.get(el));
-  if (reduceMotion()) { el.classList.add('hidden'); return; }
+  if (reduceMotion()) { el.classList.add('hidden'); markOver(); return; }
   el.classList.add('leaving');
+  markOver();
   sheetTimers.set(el, setTimeout(() => { el.classList.add('hidden'); el.classList.remove('leaving'); }, 150));
 }
 const sheetOpen = (el) => !el.classList.contains('hidden') && !el.classList.contains('leaving');
@@ -1296,6 +1298,8 @@ function markDirty() {
   requestAnimationFrame(() => { dirty = false; prof.time('panels', renderPanels); renderSigns(); if (layout) layout.sync(); });
 }
 
+// Text that is written on every pass: the same words again would still be a new text node, and a new layout with it.
+function say(el, text) { if (el.textContent !== text) el.textContent = text; }
 function renderPanels() {
   const working = S.order.filter((id) => S.workers.get(id).status === 'working').length; // the Crew panel's status words
   paintFloorCount();
@@ -1305,9 +1309,9 @@ function renderPanels() {
   if (stTools.textContent !== toolsText) stTools.textContent = toolsText;
   tickText($('stTokens'), [st.tokensOut + sumWorkerTokens()], ([n]) => fmtNum(n));
   const live = S.meta && !S.ended && S.meta.status === 'running';
-  if (S.meta?.demo) $('stCost').textContent = 'demo';
-  else if (st.cost != null && !live && !st.costTail) $('stCost').textContent = '$' + st.cost.toFixed(2);
-  else if (S.meta) { const est = Math.max(st.cost || 0, liveCostEstimate()); $('stCost').textContent = est ? '≈$' + est.toFixed(2) : '…'; }
+  if (S.meta?.demo) say($('stCost'), 'demo');
+  else if (st.cost != null && !live && !st.costTail) say($('stCost'), '$' + st.cost.toFixed(2));
+  else if (S.meta) { const est = Math.max(st.cost || 0, liveCostEstimate()); say($('stCost'), est ? '≈$' + est.toFixed(2) : '…'); }
   else $('stCost').textContent = '$0.00';
   paintLimitChip();
   renderStatus();
@@ -1792,11 +1796,11 @@ function renderStatus() {
     cls = s === 'done' ? 'done' : s;
     text = s === 'done' ? 'Shift complete' : s === 'stopped' ? 'Shift stopped' : s === 'interrupted' ? 'Interrupted' : 'Shift failed';
   }
-  pill.className = 'pill ' + cls;
-  pill.querySelector('b').textContent = text;
+  if (pill.className !== 'pill ' + cls) pill.className = 'pill ' + cls;
+  say(pill.querySelector('b'), text);
   renderWaitNote(S.mode === 'live' ? wait : null);
   const mj = m && S.jobs.find((x) => x.id === m.id);
-  $('shiftTitle').textContent = m ? (mj && mj.continued ? mj.title : m.prompt).replace(/\s+/g, ' ') : '';
+  say($('shiftTitle'), m ? (mj && mj.continued ? mj.title : m.prompt).replace(/\s+/g, ' ') : '');
   const open = S.mode === 'live' && m && !S.ended;
   const realOpen = open && !m.demo;
   $('btnStop').classList.toggle('hidden', !open || (!!wait && wait.kind !== 'busy')); // nothing left to stop: Clock out closes it
@@ -1838,7 +1842,7 @@ function renderStatus() {
   const ms = S.mode === 'replay' ? S.replay?.head || 0 : m ? (S.ended ? (st().endAt || Date.now()) : wait && wait.kind !== 'busy' ? st().startAt + (viewedTrack().waitT || 0) : Date.now()) - st().startAt - (viewedTrack()?.idleMs || 0) : 0; // a finished shift's clock stands still
   // a one-turn shift closes a moment after its answer: show the answer's own time, the number the card and the banner say
   const dMs = m && S.ended && S.mode !== 'replay' ? st().durationMs : null;
-  $('stTime').textContent = fmtDur(dMs && Math.abs(ms - dMs) < 3000 ? dMs : ms);
+  say($('stTime'), fmtDur(dMs && Math.abs(ms - dMs) < 3000 ? dMs : ms));
 }
 const st = () => S.stats || freshStats();
 // Continue: any real shift that has ended can go on in its own session, unless that session is already at work again.

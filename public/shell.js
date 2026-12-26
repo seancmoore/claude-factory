@@ -1168,6 +1168,7 @@ const FXC = {
 let shellCount = 0;
 const HOVER_TINT = '#ddd3cb'; // polish round 4: shell hover lift, a warm neutral (see setHover)
 const FAR_PX = 120; // below this many screen pixels across, a shell drops its small roof clutter
+const VIEW = new THREE.Vector2(); // (autoDetail)
 export class Shell {
   // dims (meters, relative to the lot centre): { w, d, dock: [z0, z1], door: [z0, z1], truckX, truckZ }
   // The style follows the lot: west = building 1 (brick, sawtooth), north-east = 2 (stucco, monitor), south-east = 3
@@ -1415,11 +1416,11 @@ float gPool( vec2 p ) { vec2 q = ( fract( p / vec2( 2.17, 1.9 ) ) - 0.5 ) * vec2
   }
   // The shell's footprint diagonal in screen pixels from this camera; under FAR_PX it goes 'far' (with a little
   // hysteresis so it never flickers at the edge). Shadow cameras are orthographic and are ignored.
-  autoDetail(renderer, cam) {
+  autoDetail(renderer, cam) { // (the renderer knows the canvas's size; asking the page for it lays the whole page out)
     if (this.detailPin || !cam.isPerspectiveCamera) return;
     const g = this.g, p = this.group.position, e = cam.matrixWorld.elements;
     const dist = Math.max(0.1, Math.hypot(e[12] - p.x, e[13] - g.top * 0.5, e[14] - p.z));
-    const px = (2 * Math.hypot(g.hw, g.hd) / dist) * (renderer.domElement.clientHeight || 600) / (2 * Math.tan((cam.fov * Math.PI) / 360));
+    const px = (2 * Math.hypot(g.hw, g.hd) / dist) * (renderer.getSize(VIEW).y || 600) / (2 * Math.tan((cam.fov * Math.PI) / 360));
     if (px < FAR_PX) this.applyDetail('far'); else if (px > FAR_PX * 1.2) this.applyDetail('full');
   }
 

@@ -5,6 +5,7 @@
 import { collectChanges, lineDiff, countEventPaths } from './changes-data.js';
 import { openTranscript } from './transcript.js';
 import { esc } from './md.js';
+import { markOver } from './over.js';
 
 // The Foreman's display name (Hiring hall, Staff tab; app.js puts the live staff on window.factory).
 const foremanName = () => window.factory?.staff?.foreman?.name || 'Foreman';
@@ -263,6 +264,7 @@ function open() {
   if (isOpen()) return;
   state.returnFocus = document.activeElement;
   sheet.classList.remove('hidden');
+  markOver();
   load(); // a live shift always refetches on open; an ended one comes from the cache
   document.querySelector('#changesSheet .ch-card').focus({ preventScroll: true });
 }
@@ -270,6 +272,7 @@ function close() {
   const sheet = $('changesSheet');
   if (!sheet || sheet.classList.contains('hidden')) return;
   sheet.classList.add('hidden');
+  markOver();
   state.token++; state.loading = false;
   const back = state.returnFocus;
   state.returnFocus = null;

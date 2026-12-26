@@ -6,6 +6,7 @@
 //   body[data-order]  compose | status | reply | slim | none    the four shapes of the order box
 //   body[data-where]  town | floor
 // app.js calls sync() after every repaint; nothing here runs per frame.
+import { watchOver } from './over.js';
 const $ = (id) => document.getElementById(id);
 const B = globalThis.document?.body, H = globalThis.document?.documentElement; // (no page in the tests)
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -140,10 +141,13 @@ export function createLayout(A) {
     }
   }
   // Tell the camera and the bottom row where the free middle is.
-  let ohSet = '';
-  function push() {
-    const r = rem(), zen = ui.zen, D = B.dataset;
-    const oh = order.offsetHeight, ph = $('replay').offsetHeight;
+  // The two heights come from an observer: asking the page itself on every pass made it lay itself out in mid-frame.
+  // They are asked for only when the box has just changed its shape or the window its size.
+  let ohSet = '', oh = 0, ph = 0, asked = '';
+  function push(fresh) {
+    const r = rem(), zen = ui.zen, D = B.dataset, ask = shape + '|' + innerWidth + 'x' + innerHeight;
+    if (!fresh && (ask !== asked || typeof ResizeObserver === 'undefined')) { oh = order.offsetHeight; ph = $('replay').offsetHeight; }
+    asked = ask;
     const f = freeArea({ w: innerWidth, h: innerHeight, r, left: zen ? '' : D.left, right: zen ? '' : D.right, rail: !zen && D.rail, order: shape, orderH: zen ? 0 : shape === 'none' ? ph : oh });
     if (zen) f.t = Math.round(1.2 * r);
     const key = Object.values(f).join() + innerWidth + 'x' + innerHeight;
@@ -169,6 +173,8 @@ export function createLayout(A) {
     c.classList.add('on');
     capT = setTimeout(() => c.classList.remove('on'), o.bad ? 14000 : 8000);
   }
+
+  watchOver(); // what lies over the picture, as marks on <body>
 
   // ---------- wiring ----------
   $('btnMenu').onclick = () => setMenu(!menu.classList.contains('on'));
@@ -216,8 +222,14 @@ export function createLayout(A) {
   // the order is on its way: the box folds and lets go of the keys, so the floor is bright and the shortcuts work at once
   order.addEventListener('sent', () => { ui.want = ''; $('prompt').blur(); sync(); });
   $('optResume').addEventListener('change', () => { if (!$('optResume').checked) { ui.want = ''; $('prompt').blur(); sync(); } });
-  addEventListener('resize', () => { freeKey = ''; sync(); });
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => push()).observe(order);
+  addEventListener('resize', () => { freeKey = asked = ''; sync(); });
+  if (typeof ResizeObserver !== 'undefined') {
+    const seen = new ResizeObserver((es) => {
+      for (const e of es) { const h = Math.round(e.borderBoxSize?.[0]?.blockSize ?? e.target.offsetHeight); if (e.target === order) oh = h; else ph = h; }
+      push(true);
+    });
+    seen.observe(order, { box: 'border-box' }); seen.observe($('replay'), { box: 'border-box' });
+  }
   // an error line nobody can see (the conversation is folded, or there is no shift yet) is said out loud over the order
   new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains('err') && !A.S.instant && !B.dataset.left) caption(n.textContent.trim(), { bad: true }); }).observe(log, { childList: true });
   // the live line of the pill keeps the newest row of the feed (app.js ticker) until the next one
@@ -255,5 +267,5 @@ export function createLayout(A) {
   // how many faces the rail can show in this window
   const railMax = () => Math.max(3, Math.floor((innerHeight - 15 * rem()) / (2.9 * rem())));
   sync();
-  return { ui, sync, refit() { freeKey = ''; sync(); }, esc, key, caption, setLeft, setCrew, setZen, setMenu, railMax, compose, write };
+  return { ui, sync, refit() { freeKey = asked = ''; sync(); }, esc, key, caption, setLeft, setCrew, setZen, setMenu, railMax, compose, write };
 }

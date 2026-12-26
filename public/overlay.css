@@ -102,12 +102,11 @@
    A soft ring round the colour dot for a line, a slow breath while thinking, peach-red for an error */
 .floor .overlay3d > .f3-tag i { transition: box-shadow .18s var(--ease-out, ease-out); }
 .floor .overlay3d > .f3-tag.pip-say i { box-shadow: 0 0 0 1.5px var(--ov-glass-hi), 0 0 0 3px color-mix(in srgb, var(--c) 75%, transparent); }
-.floor .overlay3d > .f3-tag.pip-think i { animation: ov-pip-think 1.6s ease-in-out infinite; }
+.floor .overlay3d > .f3-tag.pip-think i { position: relative; box-shadow: 0 0 0 1.5px var(--ov-glass-hi), 0 0 0 2px color-mix(in srgb, var(--c) 30%, transparent); }
+/* (the wide ring breathes by opacity over the narrow one: an animated box-shadow restyles and repaints every frame) */
+.floor .overlay3d > .f3-tag.pip-think i::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--ov-glass-hi), 0 0 0 3.5px color-mix(in srgb, var(--c) 70%, transparent); animation: ov-pip-think 1.6s ease-in-out infinite; }
 .floor .overlay3d > .f3-tag.pip-err i { background: var(--bad, #ff8a80); box-shadow: 0 0 0 1.5px var(--ov-glass-hi), 0 0 0 3px var(--ov-err); }
-@keyframes ov-pip-think {
-  0%, 100% { box-shadow: 0 0 0 1.5px var(--ov-glass-hi), 0 0 0 2px color-mix(in srgb, var(--c) 30%, transparent); }
-  50% { box-shadow: 0 0 0 1.5px var(--ov-glass-hi), 0 0 0 3.5px color-mix(in srgb, var(--c) 70%, transparent); }
-}
+@keyframes ov-pip-think { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
 /* a busy badge pulses once when its count changes (scene3d.js pulseBadge, Web Animations on transform) */
 .floor .overlay3d > .f3-label .f3-badge { display: inline-block; transform-origin: 50% 50%; }
 
@@ -249,7 +248,8 @@ body.view-2d .floor .tooltip .tt-name::before {
 
 @media (prefers-reduced-motion: reduce) {
   .floor .overlay3d > .f3-tag, .floor .ticker .tick,
-  .floor .overlay3d > .f3-tag.pip-think i, .floor .overlay3d > .f3-bubble.think .dots i { animation: none; }
+  .floor .overlay3d > .f3-tag.pip-think i::after, .floor .overlay3d > .f3-bubble.think .dots i { animation: none; }
+  .floor .overlay3d > .f3-tag.pip-think i::after { opacity: 0; }
 }
 
 /* ---------- gold diet (polish round 3) ----------
@@ -262,8 +262,8 @@ body.view-2d .floor .tooltip .tt-name::before {
 
 /* nothing from the floor reads through a sheet (Hiring hall, Shift log, transcript): the HTML labels over the 3D
    floor are hidden while one is open, so they can never be composited over the sheet's fields */
-body:has(> .sheet:not(.hidden)) .floor .overlay3d,
-body:has(> .sheet:not(.hidden)) .floor .ticker { visibility: hidden; }
+body[data-over][data-over] .floor .overlay3d,
+body[data-over][data-over] .floor .ticker { visibility: hidden; }
 
 /* Polish round 5 (WS3): the Lobby label carries the Secretary's name when her tag would sit right under it
    ("Lobby · Secretary", scene3d.js deskMerge); zoomed in they split again. Her dot keeps her colour. */

@@ -2,6 +2,7 @@
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
+import { watched, skips } from './pace.js';
 import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
@@ -91,6 +92,8 @@ export class Scene2D {
     }
     this.last = performance.now();
     const loop = (now) => {
+      this.paced = !watched(now);
+      if (skips(this.paced, now, this.last)) { requestAnimationFrame(loop); return; }
       const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); // never negative (see scene3d.js)
       this.last = now;
       if (!document.hidden) {
@@ -169,7 +172,7 @@ export class Scene2D {
     if (now - p.since < 1000) return;
     const fps = (p.frames * 1000) / (now - p.since);
     // a second with one long stall in it (a tab switch, a screenshot, a rebuild) is a hitch, not a slow machine
-    p.low = fps < 30 && p.gap < 200 ? p.low + (now - p.since) : 0;
+    p.low = fps < (this.paced ? 22 : 30) && p.gap < 200 ? p.low + (now - p.since) : 0;
     p.gap = 0;
     p.frames = 0; p.since = now;
     if (!this.dprCap && p.low > 3000 && (window.devicePixelRatio || 1) > 1) { this.dprCap = 1; this.invalidate(); this.resize(); }
