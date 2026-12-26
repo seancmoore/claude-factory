@@ -508,7 +508,7 @@ export function* setSteps(scene) { // a generator: each yield is a place to paus
   const tileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 });
   const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, shadowSide: THREE.DoubleSide });
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-  const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true }); // light adds up in any order: one draw
   const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.16, roughness: 0.12, depthWrite: false, side: THREE.DoubleSide });
   const fab = assetMaps('fabric', 3), woolMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: fab.map || null, normalMap: fab.normalMap || null, roughnessMap: fab.roughnessMap || null });
   const all = [];
