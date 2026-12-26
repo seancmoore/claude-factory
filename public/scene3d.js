@@ -215,7 +215,7 @@ const ENV_FILES = { night: 'assets/env/night_kloppenheim_02.jpg', day: 'assets/e
 
 // Surface texture per themed material: [kind, repeats per meter, bump]. Floors and walls use meter-based UVs.
 const TM_TEX = {
-  ground: ['asphalt', 22, 1.2], base: ['concrete', 0.45, 0.25], aisle: ['concrete', 0.7, 0.5], road: ['asphalt', 0.6, 1.4],
+  base: ['concrete', 0.45, 0.25], aisle: ['concrete', 0.7, 0.5],
   wall: ['plaster', 0.5, 0.1], wallTop: ['satin', 1.5, 0], furniture: ['satin', 1.2, 0], furnitureHi: ['satin', 1.2, 0],
   metal: ['brushed', 2, 0], wood: ['planks', 0.9, 0.8],
 };
@@ -1965,7 +1965,7 @@ export class Scene3D {
   buildOutside() {
     // New York around the block: skyline, streets, truck roads, parks, cabs and the river (see city.js)
     const lots = LOTS.map((l) => ({ x0: l.x - LOT_HALF.x, x1: l.x + LOT_HALF.x, z0: l.z - LOT_HALF.z, z1: l.z + LOT_HALF.z, roadZ: l.z + Z(533) }));
-    this.city = new City(this.scene, { lots, truckReach: TRUCK_REACH, streets: [{ x: (LOTS[0].x + LOTS[1].x) / 2 }], parks: PARKS }, { roadMat: this.tm('road') });
+    this.city = new City(this.scene, { lots, truckReach: TRUCK_REACH, streets: [{ x: (LOTS[0].x + LOTS[1].x) / 2 }], parks: PARKS });
     this.city.setTier?.(this.quality);
     // the ground runs out to the painted skyline
     this.ground.geometry.dispose();
@@ -2312,11 +2312,9 @@ export class Scene3D {
     // AgX keeps dusk purples and lamp ambers apart at night; by day it greys the cream, so day uses Neutral
     const set = (k, c, o = {}) => { const m = this.tm(k); m.color.set(c); if (o.rough != null) m.roughness = o.rough; if (o.metal != null) m.metalness = o.metal; if (o.emissive) { m.emissive.set(o.emissive); m.emissiveIntensity = o.ei ?? 1; } };
     set('ground', T.ground); set('base', T.base, { rough: 0.6, emissive: T.floorGlow }); set('aisle', T.aisle, { rough: 0.7, emissive: T.floorGlow });
-    // the asphalt speckle is fine in the dark but reads as noise in daylight: day gets smooth paving
-    for (const k of ['ground', 'road']) { const m = this.tm(k); if (m.userData.map === undefined) m.userData.map = m.map; const want = night ? m.userData.map : null; if (m.map !== want) { m.map = want; m.needsUpdate = true; } m.bumpScale = night ? TM_TEX[k][2] : 0.25; }
     set('line', T.line, { emissive: T.line, ei: night ? 0.35 : 0.05 });
     set('wall', T.wall, { rough: 0.9 }); set('wallTop', T.wallTop); set('furniture', T.furniture, { rough: 0.8 }); set('furnitureHi', T.furnitureHi, { rough: 0.78 });
-    set('metal', T.metal, { metal: 0.5, rough: 0.45 }); set('collar', night ? COLLAR.night : COLLAR.day, { metal: 0.3, rough: 0.5 }); set('wood', T.wood, { rough: 0.72 }); set('road', night ? '#1c1f2b' : '#a59c8d');
+    set('metal', T.metal, { metal: 0.5, rough: 0.45 }); set('collar', night ? COLLAR.night : COLLAR.day, { metal: 0.3, rough: 0.5 }); set('wood', T.wood, { rough: 0.72 });
     // floors: a warm neutral with the room's identity colour at 20 to 30 percent; photo wood keeps a wood hue
     if (!this.capGlowIdx && this.roomLamps) { this.capGlowIdx = {}; this.roomLamps.forEach((l, i) => { this.capGlowIdx[l.key] = i; }); }
     for (const [k, m] of Object.entries(this.roomMats)) {

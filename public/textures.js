@@ -15,15 +15,17 @@ function fbm(seed, base = 8, octaves = 4) {
     for (let i = 0; i < g.length; i++) g[i] = r();
     layers.push({ n, g, amp: Math.pow(0.5, o) });
   }
-  const total = layers.reduce((a, l) => a + l.amp, 0);
-  const sm = (t) => t * t * (3 - 2 * t);
+  const total = layers.reduce((a, l) => a + l.amp, 0), count = layers.length;
+  // called a million times while the floor is built: plain loops and integers, nothing allocated
   return (x, y) => {
     let v = 0;
-    for (const { n, g, amp } of layers) {
-      const fx = x * n, fy = y * n, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = sm(fx - x0), ty = sm(fy - y0);
-      const a = g[(y0 % n) * n + (x0 % n)], b = g[(y0 % n) * n + ((x0 + 1) % n)];
-      const c = g[((y0 + 1) % n) * n + (x0 % n)], d = g[((y0 + 1) % n) * n + ((x0 + 1) % n)];
-      v += amp * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty);
+    for (let o = 0; o < count; o++) {
+      const l = layers[o], n = l.n, g = l.g;
+      const fx = x * n, fy = y * n, x0 = fx | 0, y0 = fy | 0, ux = fx - x0, uy = fy - y0;
+      const tx = ux * ux * (3 - 2 * ux), ty = uy * uy * (3 - 2 * uy);
+      const xa = x0 % n, xb = (x0 + 1) % n, ya = (y0 % n) * n, yb = ((y0 + 1) % n) * n;
+      const a = g[ya + xa], b = g[ya + xb], c = g[yb + xa], d = g[yb + xb];
+      v += l.amp * (a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty);
     }
     return v / total;
   };
@@ -34,12 +36,13 @@ function canvas(size) {
   c.width = c.height = size;
   return c;
 }
-// Fill a canvas pixel by pixel from f(u, v) -> [r, g, b] (0..255).
+// Fill a canvas pixel by pixel from f(u, v) -> [r, g, b] or one grey (image data clamps to 0..255 by itself).
 function paintPixels(c, f) {
   const g = c.getContext('2d'), n = c.width, img = g.createImageData(n, n), d = img.data;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const [r, gg, b] = f(x / n, y / n, x, y), i = (y * n + x) * 4;
-    d[i] = r; d[i + 1] = gg; d[i + 2] = b; d[i + 3] = 255;
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 4) {
+    const p = f(x / n, y / n, x, y);
+    if (typeof p === 'number') d[i] = d[i + 1] = d[i + 2] = p; else { d[i] = p[0]; d[i + 1] = p[1]; d[i + 2] = p[2]; }
+    d[i + 3] = 255;
   }
   g.putImageData(img, 0, 0);
   return g;
@@ -51,6 +54,7 @@ function tex(c, srgb) {
   t.anisotropy = 16;
   return t;
 }
+
 const clamp = (v) => Math.max(0, Math.min(255, v));
 
 // Each surface returns { map, bump, rough } canvases built from one height field.
@@ -258,28 +262,37 @@ export function floorMaps(kind, w = 4, h = 3, o = {}) {
 }
 
 const cache = new Map();
+// The mean of each surface's roughness, so that Balanced needs no painted roughness canvas (test/textures.test.js
+// works them out again from the painters above).
+export const ROUGH_MEAN = { concrete: 199, tile: 189, planks: 170, block: 215, plaster: 214, brushed: 187, satin: 233, asphalt: 230, fabric: 240, knit: 250 };
+export const roughOf = (kind, size = 512) => SURFACES[kind](size).rough;
+// An object whose textures are made at their first use: painting one takes 30 to 200 ms, and most materials read one or
+// two of the three.
+function lazy(makers) {
+  const out = {};
+  for (const [k, make] of Object.entries(makers)) { let t; Object.defineProperty(out, k, { enumerable: true, get: () => t || (t = make()) }); }
+  return out;
+}
 // surface('concrete') -> { map, bumpMap, roughnessMap } THREE textures (shared; clone() them to change repeat)
 export function surface(kind, size = 512) {
   const flat = (DETAIL_FLAT[detail] || '').includes('r'); // balanced: the roughness map as its mean (see DETAIL_FLAT)
   const key = kind + size + (flat ? 'f' : '');
   if (cache.has(key)) return cache.get(key);
-  const s = SURFACES[kind](size);
-  const cc = canvas(size), hc = canvas(size), rc = canvas(size);
-  const g = paintPixels(cc, (u, v, x, y) => s.color(u, v, x, y).map(clamp));
-  if (s.extra) s.extra(g, size);
-  paintPixels(hc, (u, v, x, y) => { const k = clamp(s.height(u, v, x, y) * 255); return [k, k, k]; });
-  paintPixels(rc, (u, v, x, y) => { const k = clamp(s.rough(u, v, x, y)); return [k, k, k]; });
-  const out = { map: tex(cc, true), bumpMap: tex(hc, false), roughnessMap: flat ? meanTex(rc) : tex(rc, false) };
+  let painter = null;
+  const s = () => painter || (painter = SURFACES[kind](size));
+  const paint = (f, srgb) => { const c = canvas(size); paintPixels(c, f); return tex(c, srgb); };
+  const out = lazy({
+    map: () => paint(s().color, true),
+    bumpMap: () => { const h = s().height; return paint((u, v, x, y) => h(u, v, x, y) * 255, false); },
+    roughnessMap: () => (flat ? greyTex(ROUGH_MEAN[kind]) : paint(s().rough, false)),
+  });
   cache.set(key, out);
   return out;
 }
 
-// A 1 x 1 repeat-wrapped texture holding the mean green value of a grey data canvas.
-function meanTex(c) {
-  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-  let s = 0;
-  for (let i = 1; i < d.length; i += 4) s += d[i];
-  const v = Math.round(s / (d.length / 4)), t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1);
+// A 1 x 1 repeat-wrapped texture holding one grey.
+function greyTex(v) {
+  const t = new THREE.DataTexture(new Uint8Array([v, v, v, 255]), 1, 1);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.needsUpdate = true;
   return t;
@@ -290,8 +303,8 @@ export function surfaceRepeat(kind, rx, ry = rx) {
   const key = `${kind}@${rx.toFixed(2)}x${ry.toFixed(2)}${(DETAIL_FLAT[detail] || '').includes('r') ? 'f' : ''}`;
   if (cache.has(key)) return cache.get(key);
   const base = surface(kind);
-  const out = {};
-  for (const [k, t] of Object.entries(base)) { const c = t.clone(); c.repeat.set(rx, ry); c.needsUpdate = true; out[k] = c; }
+  const copy = (k) => () => { const c = base[k].clone(); c.repeat.set(rx, ry); c.needsUpdate = true; return c; };
+  const out = lazy({ map: copy('map'), bumpMap: copy('bumpMap'), roughnessMap: copy('roughnessMap') });
   cache.set(key, out);
   return out;
 }
