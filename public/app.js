@@ -1955,23 +1955,23 @@ function selectWorker(id) {
 // Activity list shared by the worker panel and the foreman panel. Items: tool calls, notes, and (foreman) hires.
 // Each step has a round icon node on a hairline that runs down the list; notes are soft callouts with the
 // speaker's portrait (speaker: the canvas attributes of whoever is talking).
-function timelineHtml(items, openIds, speaker) {
+// One string per item; a row the reader opened stays open by itself (patchRows).
+function timelineRows(items, speaker) {
   return items.map((t, i) => {
     if (t.kind === 'note') return `<div class="tl note"><canvas class="av fmini" ${speaker}></canvas><p>${esc(t.text.slice(0, 240))}${t.text.length > 240 ? '…' : ''}</p></div>`;
     if (t.kind === 'hire') {
       const h = S.workers.get(t.workerId);
       return h ? `<div class="tl hire" data-w="${esc(h.id)}" role="button" tabindex="0"><div class="tl-sum"><span class="tl-node" style="--tc:${h.color}">${icon('user-plus')}</span><span class="tl-txt"><span class="nm">Hired ${esc(h.name)}</span><span class="sm">${esc(h.description)}</span></span><span class="tl-st go">${icon('arrow-right')}</span></div></div>` : '';
     }
-    // A tool row only changes with its status, result preview, open state or position: reuse its HTML (no
-    // JSON.stringify of every input on every frame while a panel is open).
-    const open = openIds.has(String(i));
-    if (t._h && t._hs === t.status && t._hp === t.preview && t._ho === open && t._hi === i) return t._h;
+    // A tool row only changes with its status, result preview or position: reuse its HTML (no JSON.stringify of every
+    // input on every frame while a panel is open).
+    if (t._h && t._hs === t.status && t._hp === t.preview && t._hi === i) return t._h;
     const stc = (STATIONS[t.station] || STATIONS.switchboard);
     const stIcon = t.status === 'ok' ? `<span class="tl-st ok" title="Done">${icon('check')}</span>` : t.status === 'error' ? `<span class="tl-st bad" title="Failed">${icon('x-circle')}</span>` : '<span class="tl-st run" title="Running"><i></i></span>';
-    t._hs = t.status; t._hp = t.preview; t._ho = open; t._hi = i;
-    return (t._h = `<details class="tl" data-k="${i}" ${open ? 'open' : ''}><summary class="tl-sum"><span class="tl-node" style="--tc:${stc.tint}">${icon(toolIcon(t.name, t.station))}</span><span class="tl-txt"><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span></span>${stIcon}</summary>
+    t._hs = t.status; t._hp = t.preview; t._hi = i;
+    return (t._h = `<details class="tl" data-k="${i}"><summary class="tl-sum"><span class="tl-node" style="--tc:${stc.tint}">${icon(toolIcon(t.name, t.station))}</span><span class="tl-txt"><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span></span>${stIcon}</summary>
       <div class="tl-more"><pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</div></details>`);
-  }).join('');
+  }).filter(Boolean); // (a hire whose worker is not here yet has no row)
 }
 // The hero header shared by the worker and Foreman panels: a large portrait on a tint of their colour, the name,
 // and role and status as small pills.
@@ -1983,18 +1983,64 @@ function detailHead(morph, look, name, pills) {
 }
 const statTile = (label, value, title = '') => `<div${title ? ` title="${esc(title)}"` : ''}><b>${value}</b><span>${label}</span></div>`;
 
+// The activity list, row by row: a long shift's list has many hundreds of rows, and building all of them again for every
+// event (with a portrait in each note) made the page stutter as long as a panel was open. Returns what is new in it.
+function patchRows(list, rows, empty) {
+  const have = list._rows || (list._rows = []);
+  if (!rows.length) { have.length = 0; setHTML(list, empty); return []; }
+  lastHTML.delete(list);
+  if (!have.length) { list.innerHTML = rows.join(''); list._rows = rows; return [list]; }
+  const fresh = [], tpl = document.createElement('template');
+  for (let i = 0; i < rows.length; i++) {
+    if (have[i] === rows[i]) continue;
+    tpl.innerHTML = rows[i];
+    const el = tpl.content.firstElementChild, old = list.children[i];
+    if (old) {
+      if (old.open && old.dataset.k === el.dataset.k) el.open = true;
+      keepPortraits([...old.querySelectorAll('canvas.av')].filter((c) => c._porKey), el);
+      old.replaceWith(el);
+    } else list.append(el);
+    fresh.push(el);
+  }
+  while (list.children.length > rows.length) list.lastElementChild.remove();
+  list._rows = rows;
+  return fresh;
+}
+// A detail panel in three parts: its frame, the row of numbers and the activity list, each touched only when it changed.
+function paintPanel(box, frame, kv, items, speaker, empty) {
+  const was = box.querySelector('.timeline'), anew = lastHTML.get(box) !== frame;
+  if (anew && box._leave) box._leave();
+  if (was && anew) was.remove(); // out of the way: a new frame takes the portraits it finds
+  const framed = setHTML(box, frame);
+  let list = box.querySelector('.timeline');
+  if (framed && was && was._items === items) { list.replaceWith(was); list = was; }
+  list._items = items;
+  if (kv) setHTML(box.querySelector('.kv'), kv);
+  const fresh = patchRows(list, timelineRows(items, speaker), empty);
+  for (const el of fresh) for (const b of el.dataset.w ? [el] : el.querySelectorAll('[data-w]')) b.onclick = () => selectWorker(b.dataset.w);
+  if (!framed) for (const el of fresh) paintAvatars(el);
+  return framed;
+}
+// The answer and a worker's report are long and seldom change: their Markdown is worked out once.
+const mdKept = new Map();
+function mdOnce(text) {
+  let h = mdKept.get(text);
+  if (h == null) { h = md(text); if (mdKept.size > 24) mdKept.clear(); mdKept.set(text, h); }
+  return h;
+}
+
 function renderDetail() {
   const box = $('detail');
-  const openIds = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.k));
-  const scrollTop = box.querySelector('.dbody')?.scrollTop || 0;
-  let changed;
-  if (S.selected === 'foreman') changed = renderForemanDetail(box, openIds);
+  // where the reader was, asked only when the frame is about to be written again (the answer costs a layout)
+  let scrollTop = 0, changed;
+  box._leave = () => { scrollTop = box.querySelector('.dbody')?.scrollTop || 0; };
+  if (S.selected === 'foreman') changed = renderForemanDetail(box);
   else {
     const w = S.workers.get(S.selected);
     if (!w) { box.classList.add('hidden'); return; }
-    changed = renderWorkerDetail(box, w, openIds);
+    changed = renderWorkerDetail(box, w);
   }
-  if (!changed) return; // same HTML as last time: leave the panel (and its open rows and scroll) alone
+  if (!changed) return; // the frame stands: its numbers and rows are up to date, its open rows and scroll left alone
   box.querySelector('#detailClose').onclick = () => selectWorker(null);
   paintAvatars(box);
   box.querySelector('.dbody').scrollTop = scrollTop;
@@ -2011,9 +2057,8 @@ function wireTranscript(box, o) {
 }
 const exportHref = (id) => `/api/jobs/${encodeURIComponent(id)}/export?format=md`;
 
-function renderWorkerDetail(box, w, openIds) {
+function renderWorkerDetail(box, w) {
   const tools = w.tools.filter((t) => t.kind === 'tool');
-  const tl = timelineHtml(w.tools, openIds, avAttrs(w));
   const report = w.report || w.summary;
   const cost = !S.meta?.demo && w.usage.length ? workerCost(w) : null;
   const pills = `<span class="pl">${esc(w.hire ? w.title || w.type : w.type)}</span>${w.hire ? `<span class="pl">${icon('sparkle')}Saved</span>` : ''}${w.background ? '<span class="pl">Background</span>' : ''}<span class="pl">${statusHtml(w.status)}</span>`;
@@ -2024,13 +2069,13 @@ function renderWorkerDetail(box, w, openIds) {
       ${w.status === 'working' ? `<div class="dnow">${icon(w.actIcon || 'sparkle')}<span><b>${esc(activityOf(w))}</b>${w.says ? `<small title="${esc(w.says)}">${esc(w.says)}</small>` : ''}</span></div>` : ''}
       <div class="kv">${statTile('Tools', '<span data-kv="0"></span>')}${statTile('Tokens', '<span data-kv="1"></span>')}${statTile('Cost', '<span data-kv="2"></span>', S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : 'Estimated share of the shift cost')}${statTile('Time', '<span data-kv="3"></span>')}</div>
       <div class="sec"><h4>Job ticket</h4><div class="ticket"><b>${esc(w.description)}</b>${w.prompt && w.prompt.trim() !== w.description.trim() ? `<p>${esc(w.prompt)}</p>` : ''}</div></div>
-      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
-      ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline"></div></div>
+      ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${mdOnce(report)}</div></div>` : ''}
       ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">${icon('user-plus')}Save ${esc(w.name)} as a rehire</button></div>` : ''}
     </div>`;
   // The numbers (the clock ticks every second) are text of their own, so the panel is rebuilt only when the worker's
   // activity changes: a selection in a tool's output or a click on a row survives the ticking.
-  const changed = setHTML(box, html);
+  const changed = paintPanel(box, html, '', w.tools, avAttrs(w), '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>');
   const nums = [String(tools.length), w.tokens ? fmtNum(w.tokens) : '…', cost != null ? '$' + cost.toFixed(cost < 0.1 ? 3 : 2) : S.meta?.demo ? 'demo' : '…', elapsed(w)];
   box.querySelectorAll('.kv [data-kv]').forEach((b) => { const t = nums[+b.dataset.kv]; if (b.textContent !== t) b.textContent = t; });
   if (!changed) return false;
@@ -2084,29 +2129,30 @@ function renderForemanIdle(box) {
       ${earlier ? `<div class="fm-earlier"><div class="fml-h"><span>Earlier</span></div>${earlier}</div>` : ''}
       <div class="fm-acts"><button type="button" class="soft" data-fa="start">${icon('terminal')}Start a shift</button><button type="button" class="ghost" data-fa="demo">${icon('play')}Watch a demo</button></div>
     </div>`;
+  if (box._leave && lastHTML.get(box) !== html) box._leave();
   if (!setHTML(box, html)) return false;
   box.querySelector('[data-fa="start"]').onclick = () => { selectWorker(null); $('prompt').focus(); };
   box.querySelector('[data-fa="demo"]').onclick = () => { selectWorker(null); startDemo(); };
   box.querySelectorAll('[data-fa="log"]').forEach((b) => (b.onclick = () => openShifts()));
   return true;
 }
-function renderForemanDetail(box, openIds) {
+function renderForemanDetail(box) {
   if (S.foremanIdle || !S.meta) return renderForemanIdle(box);
   const f = foremanSummary();
-  const tl = timelineHtml(S.foreman.items, openIds, foremanLook());
   const costText = S.meta?.demo ? 'demo' : f.cost == null ? '…' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
   const costTitle = S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : f.cost == null ? 'His own share of the shift cost, once the first usage arrives; the rest goes to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
   const fStatus = !S.meta ? 'waiting' : S.ended ? 'done' : S.paused ? 'waiting' : S.meta.status === 'waiting' ? 'waiting' : 'running';
   const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(modelName(f.model))}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
+  const kv = `${statTile('Hires', String(f.hires), f.hires > f.hired.length ? `Every worker this shift (the same number as the summary): ${f.hired.length} hired by him, ${f.hires - f.hired.length} by his crew` : `Every worker this shift, all hired by him`)}${statTile('Tool calls', fmtNum(f.shiftTools), `The whole shift, crew included (the same number as the header; a hire is not counted as a tool call). His own: ${plural(f.hired.length, 'hire')} and ${plural(f.tools.length, 'tool')}${f.turns ? `, over ${plural(f.turns, 'turn')}` : ''}.`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}`;
   const html = `
     ${detailHead(STAFF.foreman.morph, foremanLook(), esc(STAFF.foreman.name), pills)}
     <div class="dbody">
-      <div class="kv">${statTile('Hires', String(f.hires), f.hires > f.hired.length ? `Every worker this shift (the same number as the summary): ${f.hired.length} hired by him, ${f.hires - f.hired.length} by his crew` : `Every worker this shift, all hired by him`)}${statTile('Tool calls', fmtNum(f.shiftTools), `The whole shift, crew included (the same number as the header; a hire is not counted as a tool call). His own: ${plural(f.hired.length, 'hire')} and ${plural(f.tools.length, 'tool')}${f.turns ? `, over ${plural(f.turns, 'turn')}` : ''}.`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
+      <div class="kv"></div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}${f.hires > f.hired.length ? ` · ${f.hires - f.hired.length} more by the crew` : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
-      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
-      ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline"></div></div>
+      ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${mdOnce(f.answer)}</div></div>` : ''}
     </div>`;
-  if (!setHTML(box, html)) return false;
+  if (!paintPanel(box, html, kv, S.foreman.items, foremanLook(), '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>')) return false;
   wireTranscript(box, { worker: 'foreman', title: STAFF.foreman.name, color: '#e2bd6a' });
   box.querySelectorAll('[data-w]').forEach((el) => (el.onclick = () => selectWorker(el.dataset.w)));
   return true;
