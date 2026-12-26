@@ -77,7 +77,7 @@ async function startServer(t) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-http2-'));
   const fake = noClaude(tmp);
   const child = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: fake.bin },
+    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '20' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
@@ -113,7 +113,7 @@ test('http: transcript, export, raw and stream endpoints answer for a live and a
   assert.equal(h.type, 'hello');
   assert.ok(Array.isArray(h.jobs) && Array.isArray(h.live), 'hello carries the public state');
 
-  const start = await request(port, { method: 'POST', path: '/api/jobs', headers: mutate(origin), body: { demo: true, prompt: 'find me a jacket', seed: 1, speed: 4 } });
+  const start = await request(port, { method: 'POST', path: '/api/jobs', headers: mutate(origin), body: { demo: true, prompt: 'find me a jacket', seed: 1, speed: 12 } });
   assert.equal(start.status, 200, start.text);
   const id = start.json.job.id;
 

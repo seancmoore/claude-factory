@@ -161,12 +161,12 @@ test('a crew.json that cannot be saved neither crashes the server nor fails the 
 });
 
 test('auto-resume after a reset time in the past waits at least the floor instead of firing every second', async (t) => {
-  const s = await startServer(t, { FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800' });
+  const s = await startServer(t, { FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800', FACTORY_PLAN_MIN_MS: '50' });
   try {
     const id = await start(s);
     const entry = await s.until(async () => (await s.state()).schedule.find((e) => e.jobId === id));
     assert.ok(entry.at - Date.now() > 4 * 60000, 'resume is at least about 5 minutes out');
-    await wait(3000);
+    await wait(1000); // a resume planned for now would have fired many times (its 1 s timer floor is 50 ms here)
     const turns = fs.readFileSync(path.join(s.data, 'lines.txt'), 'utf8').split('\n').filter(Boolean).length;
     assert.equal(turns, 1, 'no automatic follow-ups were sent');
     assert.equal((await s.events(id)).filter((e) => e.kind === 'job.result').length, 1);
@@ -174,15 +174,15 @@ test('auto-resume after a reset time in the past waits at least the floor instea
 });
 
 test('auto-resume backs off and gives up after repeated limits', async (t) => {
-  const s = await startServer(t, { FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800', FACTORY_RESUME_MIN_MS: '100' });
+  const s = await startServer(t, { FAKE_LIMIT_TEXT: 'Claude AI usage limit reached|1765432800', FACTORY_RESUME_MIN_MS: '20', FACTORY_PLAN_MIN_MS: '20' });
   try {
     const id = await start(s);
-    // 100 ms floor doubling: 0.1, 0.2, 0.4, 0.8, 1.6, 3.2 s (each at least the 1 s timer floor), then it stops.
+    // 20 ms floor doubling: 0.02, 0.04, 0.08, 0.16, 0.32, 0.64 s, then it stops (the next would be 1.28 s).
     await s.until(async () => (await s.events(id)).some((e) => e.kind === 'job.stderr' && /Auto-resume failed/.test(e.text)), 30000);
     const results = (await s.events(id)).filter((e) => e.kind === 'job.result').length;
     assert.equal(results, 7, 'the first turn plus six automatic tries');
     assert.equal((await s.state()).schedule.length, 0);
-    await wait(2500);
+    await wait(1600);
     assert.equal((await s.events(id)).filter((e) => e.kind === 'job.result').length, 7, 'nothing after giving up');
   } finally { await s.stop(); }
 });

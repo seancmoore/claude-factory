@@ -1454,7 +1454,7 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
 - A run that fails before `system init` reports a made-up session id: the normalizer drops it, and `meta.sessionId` starts as the session being
   resumed. The id is saved on init (`saveIndex()`), so a shift cut off in its first turn can go on.
 - Env for tests: `FACTORY_ONLINE_HOST` (`off` or host:port), `FACTORY_ONLINE_EVERY_MS`, `FACTORY_NET_RETRY_MS`, `FACTORY_RESTART_WAIT_MS`,
-  `FACTORY_ORPHAN_WAIT_MS`. Server tests set `FACTORY_ONLINE_HOST: 'off'`, so they never need a network. Test: `test/overnight.test.js`.
+  `FACTORY_ORPHAN_WAIT_MS`, `FACTORY_PLAN_MIN_MS` (shortest wait of a planned start), `FACTORY_DEMO_MAX_SPEED`. Server tests set `FACTORY_ONLINE_HOST: 'off'`, so they never need a network. Test: `test/overnight.test.js`.
 - Front desk (replaces "Front desk by the east wall"): `FRONT_DESK` { x 312, y 464, face [312, 700] }, the Lobby's north-east corner, back to the north
   wall, facing due south. Her head is straight: no greet turn any more (`deskTurn*`, `DESK_BUSY*`, `DESK_GLANCE_*` are gone), only `DESK_SWAY` and a chin
   lift (`DESK_CHIN`). Clock-in spots (246, 534) first, then (312, 552); a spot right by the north door (244, 494) forced walks in a heavy churn.

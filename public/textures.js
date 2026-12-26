@@ -7,6 +7,7 @@ function rng(seed) {
   return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+const GRID = 512; // the widest picture painted here
 // Tileable value noise with fractal octaves. Returns f(x, y) in [0, 1] for x, y in [0, 1).
 function fbm(seed, base = 8, octaves = 4) {
   const layers = [];
@@ -16,8 +17,31 @@ function fbm(seed, base = 8, octaves = 4) {
     layers.push({ n, g, amp: Math.pow(0.5, o) });
   }
   const total = layers.reduce((a, l) => a + l.amp, 0), count = layers.length;
-  // called a million times while the floor is built: plain loops and integers, nothing allocated
+  // Called a million times while the floor is built. Nearly every caller walks a picture row by row on whole pixels, so a
+  // row is worked out in one go (the steps across it once for all rows); any other point is worked out by itself below.
+  let cols = null, row = null, rowY = -1;
+  const fillRow = (y) => {
+    if (!cols) {
+      row = new Float64Array(GRID);
+      cols = layers.map(({ n }) => {
+        const xa = new Uint16Array(GRID), xb = new Uint16Array(GRID), tx = new Float64Array(GRID);
+        for (let i = 0; i < GRID; i++) { const fx = (i / GRID) * n, x0 = fx | 0, ux = fx - x0; tx[i] = ux * ux * (3 - 2 * ux); xa[i] = x0 % n; xb[i] = (x0 + 1) % n; }
+        return { xa, xb, tx };
+      });
+    }
+    row.fill(0); rowY = y;
+    for (let o = 0; o < count; o++) {
+      const { n, g, amp } = layers[o], { xa, xb, tx } = cols[o], fy = y * n, y0 = fy | 0, uy = fy - y0, ty = uy * uy * (3 - 2 * uy), ya = (y0 % n) * n, yb = ((y0 + 1) % n) * n;
+      for (let i = 0; i < GRID; i++) {
+        const a = g[ya + xa[i]], b = g[ya + xb[i]], c = g[yb + xa[i]], d = g[yb + xb[i]], t = tx[i];
+        row[i] += amp * (a + (b - a) * t + (c - a) * ty + (a - b - c + d) * t * ty);
+      }
+    }
+    for (let i = 0; i < GRID; i++) row[i] /= total;
+  };
   return (x, y) => {
+    const i = x * GRID;
+    if (i === (i | 0) && i >= 0 && i < GRID) { if (y !== rowY) fillRow(y); return row[i]; }
     let v = 0;
     for (let o = 0; o < count; o++) {
       const l = layers[o], n = l.n, g = l.g;

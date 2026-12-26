@@ -21,6 +21,24 @@
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="names.css">
   <link rel="stylesheet" href="world.css">
+  <!-- what app.js imports, asked for at once: found one file inside the other it took four rounds (test/preload.test.js keeps the lists) -->
+  <link rel="modulepreload" href="vendor/three.core.js">
+  <link rel="modulepreload" href="vendor/three.module.js">
+  <link rel="modulepreload" href="sim.js">
+  <link rel="modulepreload" href="axo3d.js">
+  <link rel="modulepreload" href="scene2d.js">
+  <link rel="modulepreload" href="blueprint-art.js">
+  <link rel="modulepreload" href="portrait.js">
+  <link rel="modulepreload" href="textures.js">
+  <link rel="modulepreload" href="transcript.js">
+  <link rel="modulepreload" href="sound.js">
+  <link rel="modulepreload" href="layout.js">
+  <link rel="modulepreload" href="block.js">
+  <link rel="modulepreload" href="names.js">
+  <link rel="modulepreload" href="md.js">
+  <link rel="modulepreload" href="over.js">
+  <link rel="modulepreload" href="pace.js">
+  <link rel="modulepreload" href="slices.js">
 </head>
 <body data-order="compose" data-left="" data-right="" data-where="town">
   <!-- The world is the page: the 3D canvas fills the window and everything else floats over it.
@@ -232,6 +250,21 @@
     </div>
   </div>
 
+  <script>
+    // The same for the 3D floor's modules and models, unless the page opens on the Blueprint, which never loads them.
+    if (!document.documentElement.classList.contains('boot-2d')) {
+      var ask = function (o) { document.head.appendChild(Object.assign(document.createElement('link'), o)); };
+      `
+      scene3d city shell decor setdress town-kit town-mat town-build town-green skyline axoanim stations interior roomlook bakelight flat fx
+      post still vendor/addons/geometries/RoundedBoxGeometry vendor/addons/postprocessing/Pass vendor/addons/postprocessing/GTAOPass
+      vendor/addons/shaders/CopyShader vendor/addons/shaders/GTAOShader vendor/addons/shaders/PoissonDenoiseShader
+      vendor/addons/shaders/HorizontalTiltShiftShader vendor/addons/shaders/VerticalTiltShiftShader vendor/addons/shaders/SimplexNoise
+      vendor/addons/loaders/GLTFLoader vendor/addons/libs/meshopt_decoder.module vendor/addons/utils/BufferGeometryUtils
+      vendor/addons/utils/SkeletonUtils
+      `.trim().split(/\s+/).forEach(function (f) { ask({ rel: 'modulepreload', href: f + '.js' }); });
+      ['interior', 'stations'].forEach(function (f) { ask({ rel: 'preload', as: 'fetch', crossOrigin: 'anonymous', href: 'assets/models/' + f + '.glb' }); });
+    }
+  </script>
   <script type="module" src="app.js"></script>
   <script type="module" src="insights.js"></script>
   <script type="module" src="palette.js"></script>

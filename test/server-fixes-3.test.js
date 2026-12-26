@@ -36,7 +36,7 @@ async function startServer(t) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-data3-'));
   const port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: data, CLAUDE_BIN: 'claude-not-used' },
+    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: data, CLAUDE_BIN: 'claude-not-used', FACTORY_DEMO_MAX_SPEED: '40' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
@@ -98,7 +98,7 @@ test('an oversized body is refused with 413 and the server keeps answering', asy
 test('an ended shift transcript: concurrent reads agree, and a changed raw file is read again', async (t) => {
   const s = await startServer(t);
   try {
-    const r = await s.req('POST', '/api/jobs', { demo: true, prompt: 'hello', seed: 1, speed: 4 });
+    const r = await s.req('POST', '/api/jobs', { demo: true, prompt: 'hello', seed: 1, speed: 40 });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const id = r.body.job.id;
     await s.until(async () => { const st = (await s.req('GET', '/api/state')).body; return !(st.live || []).includes(id); });

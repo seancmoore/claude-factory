@@ -54,7 +54,7 @@ test('rounds follow each other in new sessions until the order is stopped', asyn
   await r.req('POST', `/api/standing/${order.id}/stop`, {});
   await r.until(async () => !(await r.state()).live.length);
   const n = r.calls().length;
-  await wait(2500);
+  await wait(1000); // rounds follow each other after 50 ms here
   assert.equal(r.calls().length, n, 'nothing starts after a stop');
   const s = await r.state();
   assert.equal(s.standing[0].on, false);
@@ -70,7 +70,7 @@ test('the Stop button on a working round stops the order', async (t) => {
   const s = await r.until(async () => { const x = await r.state(); return x.live.length && r.calls().length && x; });
   await r.req('POST', `/api/jobs/${s.live[0]}/stop`, {});
   await r.until(async () => { const x = await r.state(); return !x.live.length && !x.standing[0].on; });
-  await wait(1500);
+  await wait(700);
   assert.equal(r.calls().length, 1);
 });
 
