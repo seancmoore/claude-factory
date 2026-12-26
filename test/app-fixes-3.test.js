@@ -75,20 +75,18 @@ test('replay: seek keeps the selected worker', () => {
   assert.match(src, /selectWorker\(prev\)/);
 });
 
-test('detail panel: tool rows reuse cached HTML until status, preview or open state change', () => {
-  const src = fnSource('timelineHtml');
+test('detail panel: tool rows reuse cached HTML until status or preview change', () => {
+  const src = fnSource('timelineRows');
   let calls = 0;
-  const fn = new Function('S', 'STATIONS', 'esc', 'icon', 'toolIcon', 'JSON', `${src}; return timelineHtml;`)(
+  const fn = new Function('S', 'STATIONS', 'esc', 'icon', 'toolIcon', 'JSON', `${src}; return timelineRows;`)(
     { workers: new Map() }, { switchboard: { tint: '#fff' } }, (s) => String(s), (n) => `<i>${n}</i>`, () => 'file',
     { stringify: (v) => { calls++; return JSON.stringify(v); } });
   const items = [{ kind: 'tool', name: 'Read', summary: 'a', input: { p: 1 }, status: 'running' }];
-  const a = fn(items, new Set());
-  fn(items, new Set());
+  const [a] = fn(items);
+  fn(items);
   assert.equal(calls, 1);
   items[0].status = 'ok'; items[0].preview = 'done';
-  const b = fn(items, new Set());
+  const [b] = fn(items);
   assert.equal(calls, 2);
   assert.notEqual(a, b);
-  fn(items, new Set(['0']));
-  assert.equal(calls, 3);
 });

@@ -353,14 +353,14 @@ function onJobs(msg) {
 }
 
 function connect() {
-  const es = new EventSource('/api/stream');
-  es.onmessage = (m) => {
-    let msg;
-    try { msg = JSON.parse(m.data); } catch { return; }
+  // app.js holds the event stream and passes every message on, before it changes any of it
+  const take = (msg) => {
     if (msg.type === 'hello' || msg.type === 'jobs') onJobs(msg);
     if (msg.type === 'hello') state.ready = true;
     if (msg.type === 'event') onEvent(msg.event);
   };
+  window.addEventListener('factory:stream', (e) => take(e.detail));
+  if (window.factory && window.factory.hello) take(window.factory.hello); // it greeted before this file was here
 }
 
 mount();

@@ -1548,6 +1548,31 @@ export function studioEnvironment(renderer, warm = '#ffe7c4', cool = '#a9c4ff', 
   return env;
 }
 
+// The generator's shaders, sent to the driver ahead of studioEnvironment(renderer, .., .., pm): linked inside its first
+// draw, each one held the page (0.4 to 2 s in all on a busy laptop). Resolves when they are ready, 10 s at most, and
+// at once if this three.js keeps its materials elsewhere.
+export function linkStudio(renderer, pm) {
+  const prev = renderer.getRenderTarget(), draw = pm._renderCube, mats = new Set();
+  try {
+    pm._setSize(256);
+    pm._getSourceTarget(true);
+    const target = pm._allocateTarget();
+    pm._renderCube = (t, lod, m) => mats.add(m); // its own steps, noting each material instead of drawing it
+    pm._blur(target, 0.035);
+    pm._applyPMREM(target);
+    renderer.setRenderTarget(target);
+    for (const m of mats) pm._compileMaterial(m);
+    target.dispose();
+  } catch { /* the first draw links them */ }
+  pm._renderCube = draw;
+  renderer.setRenderTarget(prev);
+  const t0 = performance.now();
+  return new Promise((res) => {
+    const look = () => { if (performance.now() - t0 > 10000 || (renderer.info.programs || []).every((p) => !p.isReady || p.isReady())) res(); else setTimeout(look, 15); };
+    look();
+  });
+}
+
 // ---------- portraits ----------
 let P = null;
 function portraitStage() {

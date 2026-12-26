@@ -11,6 +11,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { Skyline } from './skyline.js';
+import { drain } from './slices.js';
 import { U, BACKDROP, HAZE_LAT, FOOT_GLSL, HAZE_PARS, HAZE_VERT, hazeFrag, LAYER, townTheme, townTextures, restoreTownTextures } from './town-mat.js';
 import { Pen, KINDS } from './town-kit.js';
 import { Homes, GROUND, groundMaterial, pad, padPoly, outline, patchOn, ribbon, disc, geoPart, plant } from './town-build.js';
@@ -507,26 +508,32 @@ export class City {
     this.gndU = { uGndMap: { value: null }, uGndGlow: { value: null }, uGndBox: { value: new THREE.Vector4() }, uGndGlowI: { value: 1 } };
     this.groundMat = groundMaterial(this.gndU);
     this.clear = { x0: R.x0 - out - 0.3, x1: R.x1 + out + 0.3, z0: this.river.near, z1: R.z1 + out + 0.3 };
-    this.buildSky();
-    this.buildGround();
-    this.buildParks();
-    this.buildRiver();
+    if (!opts.sliced) drain(this.build());
+  }
+  // Everything that stands in the town, with places to pause (slices.js).
+  *build() {
+    const models = loadModels();
+    for (const part of ['Sky', 'Ground', 'Parks', 'River']) { this['build' + part](); yield; }
     this.layoutFar();
     this.layoutNear();
     this.bigWheel();
+    yield;
     this.padNear();
+    yield;
     this.buildStreets();
-    this.buildTown();
-    this.buildGroundLight();
-    this.buildCabs();
-    this.buildLife();
+    yield;
+    yield* this.buildTown();
+    for (const part of ['GroundLight', 'Cabs', 'Life']) { yield; this['build' + part](); }
     // bounds for every static instanced set (from its matrices), so the frustum culls them; moving ones opt out
     this.group.traverse((o) => { if (o.isInstancedMesh && o.frustumCulled) o.computeBoundingSphere(); });
     // what moves by itself (still.js keeps the rest as one finished picture)
     for (const m of [this.cabBodies, this.cabLights, this.boats, this.ferry, this.decals, this.walkers.mesh]) m.userData.live = true;
     this.view = 'block';
     this.cullF = new THREE.Vector2(0, -1);
-    loadModels().then((m) => { if (m) this.useModels(m); });
+    // built in slices, the cars are in before the first theme is painted; built in one go they come when they are loaded
+    const M = yield models;
+    if (M) this.useModels(M, false);
+    else if (!this.opts.sliced) models.then((m) => { if (m) this.useModels(m); });
   }
 
   // the shared shader uniforms (haze, windows, fog share), for tools and tests
@@ -1196,9 +1203,10 @@ export class City {
 
   // The buildings and the trees of the whole town, on both banks (round 11): every house is an instance of one of
   // town-kit.js's kinds (this.homes), one instanced mesh per kind and level of detail.
-  buildTown() {
+  *buildTown() {
     const farTrees = (this.farTreeAt = []), rnd = mulberry(2026), H = this.homes;
     this.buildFarTown(farTrees);
+    yield;
     this.farTreeAt.push(...this.farTreeAtNear);
     // inside the ring, east of the factories: detached houses in gardens in the bands between the truck roads
     const { ex0, ex1, edges } = this.infill();
@@ -1218,7 +1226,9 @@ export class City {
     // nothing grows through a wall
     const free = ([x, , z, s]) => !H.list.some((h) => { const dx = x - h.x, dz = z - h.z; if (dx * dx + dz * dz > 9) return false; const c = Math.cos(h.ry), n = Math.sin(h.ry); return Math.abs(dx * c - dz * n) < h.w / 2 + 0.22 * s && Math.abs(dx * n + dz * c) < h.d / 2 + 0.22 * s; });
     for (const k of ['treeAt', 'farTreeAt', 'bushAt']) this[k] = this[k].filter(free);
+    yield;
     this.bldSets = H.build(this.group);
+    yield;
     // parked cars: stand-ins until the models arrive (useModels)
     const N = this.nearTown, R = this.ring, cr = mulberry(661);
     for (const [x, a, b] of this.median) for (const e of [-1, 1]) for (let z = a + 0.5; z < b - 0.4; z += 0.82) if (cr() < 0.42) N.cars.push([x + e * 1.2, z, Math.PI / 2 + (e > 0 ? 0 : Math.PI), (cr() * 5) | 0]);
@@ -1228,6 +1238,7 @@ export class City {
     this.parked = this.instanceSet(cg, this.vcMat, N.cars.map(([x, z, ry]) => [x, -0.012, z, 1, 1, 1, ry]), carRoles.map((r) => this.roleColor(r)));
     this.parked.castShadow = this.parked.receiveShadow = true;
     this.recolour.push([this.parked, carRoles]);
+    yield;
     const { trees, far } = plant(this.group, this.treeAt, this.farTreeAt, this.bushAt, [...N.hedges, ...this.parkHedges].map(([x, z, L]) => [x, 0.03, z, 0.92, 0, rnd(), L]));
     this.trees = trees;
     this.farTrees = far;
@@ -1462,7 +1473,7 @@ export class City {
   roleColor(role) { const m = /^(\D+?)(\d)$/.exec(role); return new THREE.Color(m && PAL[THEME][m[1] + 's'] ? PAL[THEME][m[1] + 's'][m[2]] : P(role)); }
 
   // The models arrived: swap the stand-ins for Kenney's cars.
-  useModels(M) {
+  useModels(M, repaint = true) {
     try {
       // cars: a mustard cab, sedans in muted paints (instance colours) and a van, nose along +x
       const kinds = { taxi: 'cab', sedan: 'carPaint', van: 'van' };
@@ -1489,7 +1500,7 @@ export class City {
         this.cabBodies.visible = false;
       }
       this.models = M;
-      this.setTheme(THEME);
+      if (repaint) this.setTheme(THEME);
     } catch (e) {
       console.warn('city: could not use the models', e);
     }

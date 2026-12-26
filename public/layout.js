@@ -9,7 +9,11 @@
 const $ = (id) => document.getElementById(id);
 const B = globalThis.document?.body, H = globalThis.document?.documentElement; // (no page in the tests)
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const rem = () => parseFloat(getComputedStyle(H).fontSize) || 16;
+// The page's font size changes with the window only; asking for it makes the browser settle every style change first (60 ms
+// an event with a long activity list open), so it is asked once per window size.
+let remPx = 0;
+const rem = () => remPx || (remPx = parseFloat(getComputedStyle(H).fontSize) || 16);
+globalThis.addEventListener?.('resize', () => { remPx = 0; }, true);
 const SPRING = 'linear(0, .009, .037 2.1%, .15 4.6%, .55 11.4%, .72 14.9%, .855 18.8%, .953 23.4%, 1.012 28.9%, 1.034 33.2%, 1.039 38.6%, 1.012 56%, 1.002 68%, 1)';
 // sizes in rem, the same numbers as world.css
 export const SIZE = { gap: 1.15, top: 4.8, talk: 25, read: 47, rail: 4.15, crew: 21.5, worker: 24.5 };
@@ -136,13 +140,15 @@ export function createLayout(A) {
     }
   }
   // Tell the camera and the bottom row where the free middle is.
+  let ohSet = '';
   function push() {
     const r = rem(), zen = ui.zen, D = B.dataset;
     const oh = order.offsetHeight, ph = $('replay').offsetHeight;
     const f = freeArea({ w: innerWidth, h: innerHeight, r, left: zen ? '' : D.left, right: zen ? '' : D.right, rail: !zen && D.rail, order: shape, orderH: zen ? 0 : shape === 'none' ? ph : oh });
     if (zen) f.t = Math.round(1.2 * r);
     const key = Object.values(f).join() + innerWidth + 'x' + innerHeight;
-    H.style.setProperty('--oh', (shape === 'none' ? ph : oh) + 'px');
+    const high = (shape === 'none' ? ph : oh) + 'px';
+    if (high !== ohSet) H.style.setProperty('--oh', ohSet = high); // on the root: it restyles the whole page
     if (key === freeKey) return;
     freeKey = key;
     // the bottom row sits in the middle of what is free, never under a side panel; beside a page it sits under the page

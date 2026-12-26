@@ -1,6 +1,6 @@
 import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff, onTheFloor, crewPhase, tallyCrew, firstSteps, stationOf } from './sim.js';
 import { Scene2D } from './scene2d.js';
-import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, releasePortraits } from './portrait.js';
+import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, openPortraits, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
@@ -135,30 +135,64 @@ const sceneOpts = {
     paintQuality();
   },
 };
-const scenes = [];
+let scenes = [];
 let scene3d = null;
+let view = store.get('view', '3d');
 const scene2d = new Scene2D($('canvas2d'), sceneOpts);
+if (view === '3d') scene2d.setActive(false); // it only draws while it is looked at
 scenes.push(scene2d);
-async function load3D() {
+// The 3D floor is loaded the first time it is looked at (never on the Blueprint), in slices, next to a page that already
+// works: the panels, the order box and the shifts do not wait for it. join3D() then brings it up to date.
+let opening3D = null;
+function load3D() { return opening3D || (opening3D = open3D()); }
+async function open3D() {
+  const was = { quality: savedQuality(), staff: S.staff };
+  for (const id of ['canvas3d', 'overlay3d']) $(id).style.display = view === '3d' ? '' : 'none';
   try {
-    const mod = await import('./scene3d.js');
+    // the portraits' own renderer first: made later, behind the floor's shaders, it froze the page for 0.7 to 3.6 s
+    const [mod] = await Promise.all([import('./scene3d.js'), openPortraits()]);
     if (!mod.webglAvailable()) throw new Error('WebGL is not available');
-    const s3 = new mod.Scene3D($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: savedQuality() });
+    const s3 = await mod.Scene3D.open($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: was.quality, theme: store.get('theme', 'night') });
     if (!Array.isArray(s3.sims) || s3.sims.length < BUILDINGS) { s3.setActive && s3.setActive(false); throw new Error('this 3D floor has no buildings to feed (scene.sims)'); }
-    scene3d = s3;
-    scenes.unshift(scene3d);
+    join3D(s3, was);
     return true;
   } catch (e) {
     console.warn('3D floor unavailable, using the blueprint view:', e);
-    $('canvas3d').style.display = 'none';
+    scenes = [scene2d]; scene3d = null;
+    for (const id of ['canvas3d', 'overlay3d']) $(id).style.display = 'none';
     const b3 = $('viewSeg').querySelector('[data-v="3d"]');
     b3.disabled = true;
     b3.title = /WebGL/.test(String(e && e.message)) ? 'The 3D floor needs WebGL, which this browser has turned off. The Blueprint shows the same floor.' : 'The 3D floor could not start here. The Blueprint shows the same floor.';
     S.no3d = b3.title;
+    ticker(/WebGL/.test(b3.title) ? '3D needs WebGL here, so the floor is drawn as a Blueprint.' : 'The 3D floor could not start, so the floor is drawn as a Blueprint.', '#a99cf0');
+    if (view === '3d') setView('2d');
     return false;
   }
 }
-// Every call goes to every scene, so switching between 3D and blueprint is instant.
+// The 3D floor is built: everything the page did meanwhile (theme, names, shifts, camera, selection) reaches it now.
+function join3D(s3, was) {
+  scene3d = s3;
+  scenes.unshift(s3);
+  const all = scenes, theme = document.documentElement.dataset.theme || store.get('theme', 'night');
+  if (s3.themeName !== theme) s3.setTheme(theme);
+  if (savedQuality() !== was.quality) s3.setQuality(savedQuality());
+  if (S.staff !== was.staff) s3.setStaff({ foreman: true, secretary: true });
+  s3.setNames();
+  for (let b = 0; b < BUILDINGS; b++) { const info = buildingInfo(b); s3.setBuildingInfo(b, { status: info.status, title: info.title }); }
+  try {
+    scenes = [s3]; // the histories go to the newcomer only
+    for (const tr of tracks.values()) if (tr.b >= 0) fillFloor(tr);
+  } finally { scenes = all; }
+  s3.setActive(view === '3d');
+  s3.setFocus(S.focus, { snap: true });
+  if (S.block) s3.showBlock({ snap: true });
+  s3.selected = S.selected;
+  if (freePart) s3.setFree(freePart, true);
+  watchFloorCounts(); // again behind the scenes, so the counts read the sims after they step
+  paintQuality();
+  markDirty();
+}
+// Every call goes to every scene there is, so switching between 3D and blueprint is instant.
 // floor(b, ...): the event API of building b's simulation. b < 0 (a shift without a building) is a no-op.
 function floor(b, method, ...args) { if (b >= 0) for (const s of scenes) s.sims[b][method](...args); }
 function floorSet(b, key, value) { if (b >= 0) for (const s of scenes) s.sims[b][key] = value; }
@@ -186,7 +220,6 @@ const crewNow = () => tallyCrew(crewList().map((w) => ({ status: w.status, body:
 const activityOf = (w) => (w.status === 'working' && w.activity === 'Clocking in' && !isDesk(w) ? firstSteps(bodyOf(w)) : isDesk(w) && w.activity === 'Clocking in' ? 'Writing the brief' : w.activity || '');
 // A step on the Crew card. A command comes with a line that says what it is for; that reads better than the command.
 const stepWords = (ev) => ((ev.name === 'Bash' || ev.name === 'PowerShell') && typeof ev.input?.description === 'string' && clip(ev.input.description, 90)) || ev.summary;
-let view = store.get('view', '3d');
 // View switch: body.view-2d turns the floor panel into a drafting table (style.css). A switch after boot also
 // cross-fades: .vx-to2d / .vx-to3d on #floor keep the outgoing canvas on screen for 260 ms while it fades out and
 // the incoming one fades in with a small scale settle (skipped under prefers-reduced-motion).
@@ -203,13 +236,30 @@ function crossFade(to) {
   $(to === '2d' ? 'sheet2d' : 'canvas3d').addEventListener('animationend', done, { once: true });
   vxTimer = setTimeout(done, 1200);
 }
+let wants3D = false; // asked for on the Blueprint while the 3D floor is still loading
+async function first3D() {
+  const b3 = $('viewSeg').querySelector('[data-v="3d"]');
+  wants3D = true;
+  b3.setAttribute('aria-busy', 'true');
+  ticker('The 3D floor is being built. The Blueprint stays up until it is ready.', '#a99cf0');
+  const ok = await load3D();
+  // its shaders are linked before it is shown, so the switch is a cross-fade and not an empty floor
+  while (ok && wants3D && scene3d.linkFirst()) await new Promise((r) => setTimeout(r, 60));
+  b3.removeAttribute('aria-busy');
+  if (ok) setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
+  if (ok && wants3D) setView('3d');
+}
 function setView(v) {
-  if (v === '3d' && !scene3d) v = '2d';
+  // while the page opens, the veil waits for the 3D floor; later the Blueprint stays until it can be drawn
+  if (v === '3d' && S.no3d) v = '2d';
+  if (v === '3d' && !scene3d && viewShown && view === '2d') { if (!wants3D) first3D(); return; }
+  wants3D = false;
   const changed = v !== view;
   view = v;
   store.set('view', v);
   document.body.classList.toggle('view-2d', v === '2d');
   if (viewShown && changed && scene3d) crossFade(v);
+  if (v === '3d') load3D();
   viewShown = true;
   if (scene3d) scene3d.setActive(v === '3d');
   scene2d.setActive(v === '2d');
@@ -509,15 +559,18 @@ function deliver(tr, ev) {
 
 // Put the track's whole history on its building's floor at once: everybody ends up where their latest action
 // leaves them. Used when a building is first given to a shift that already has history, and after a reload.
-function rebuild(tr) {
+function fillFloor(tr) {
   const b = tr.b;
-  if (b < 0) return;
   floor(b, 'reset');
   floorSet(b, 'instant', true);
   for (const ev of tr.events) feed(tr, ev);
   floor(b, 'settle');
   floorSet(b, 'instant', false);
   floor(b, 'setSpeed', tr.replay ? S.replay?.speed || 1 : 1);
+}
+function rebuild(tr) {
+  if (tr.b < 0) return;
+  fillFloor(tr);
   if (viewed(tr)) { views.set('selected', S.selected = null); $('detail').classList.add('hidden'); }
 }
 function clearFloor(b) { floor(b, 'reset'); floor(b, 'setSpeed', 1); }
@@ -1408,9 +1461,10 @@ function paintFloorCount() {
   ticks.delete(el);
 }
 // Bodies walk in and out between events, so the counts are watched every frame (after the scenes have stepped their
-// sims: started once the 3D scene's own loop runs) and repainted the frame they change.
-let floorSig = '';
+// sims: started again once the 3D scene's own loop runs, join3D) and repainted the frame they change.
+let floorSig = '', floorWatch = 0;
 function watchFloorCounts() {
+  cancelAnimationFrame(floorWatch);
   const step = () => {
     let sig = view + '|' + viewedBuilding() + '|' + S.order.length;
     for (let b = 0; b < BUILDINGS; b++) sig += '|' + onFloor(b);
@@ -1422,9 +1476,9 @@ function watchFloorCounts() {
       if (S.meta) { paintCrewCount(); renderRoster(null, st()); renderLiveCard(st()); }
       if (perf.on && perf.sample && perf.sample.workers !== onFloor(S.focus)) { perf.sample.workers = onFloor(S.focus); $('perf').textContent = perfLine(perf.sample); }
     }
-    requestAnimationFrame(step);
+    floorWatch = requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  floorWatch = requestAnimationFrame(step);
 }
 
 // The building switch: one chip per building (status light, shift, how many are on its floor) and the block
@@ -1901,23 +1955,23 @@ function selectWorker(id) {
 // Activity list shared by the worker panel and the foreman panel. Items: tool calls, notes, and (foreman) hires.
 // Each step has a round icon node on a hairline that runs down the list; notes are soft callouts with the
 // speaker's portrait (speaker: the canvas attributes of whoever is talking).
-function timelineHtml(items, openIds, speaker) {
+// One string per item; a row the reader opened stays open by itself (patchRows).
+function timelineRows(items, speaker) {
   return items.map((t, i) => {
     if (t.kind === 'note') return `<div class="tl note"><canvas class="av fmini" ${speaker}></canvas><p>${esc(t.text.slice(0, 240))}${t.text.length > 240 ? '…' : ''}</p></div>`;
     if (t.kind === 'hire') {
       const h = S.workers.get(t.workerId);
       return h ? `<div class="tl hire" data-w="${esc(h.id)}" role="button" tabindex="0"><div class="tl-sum"><span class="tl-node" style="--tc:${h.color}">${icon('user-plus')}</span><span class="tl-txt"><span class="nm">Hired ${esc(h.name)}</span><span class="sm">${esc(h.description)}</span></span><span class="tl-st go">${icon('arrow-right')}</span></div></div>` : '';
     }
-    // A tool row only changes with its status, result preview, open state or position: reuse its HTML (no
-    // JSON.stringify of every input on every frame while a panel is open).
-    const open = openIds.has(String(i));
-    if (t._h && t._hs === t.status && t._hp === t.preview && t._ho === open && t._hi === i) return t._h;
+    // A tool row only changes with its status, result preview or position: reuse its HTML (no JSON.stringify of every
+    // input on every frame while a panel is open).
+    if (t._h && t._hs === t.status && t._hp === t.preview && t._hi === i) return t._h;
     const stc = (STATIONS[t.station] || STATIONS.switchboard);
     const stIcon = t.status === 'ok' ? `<span class="tl-st ok" title="Done">${icon('check')}</span>` : t.status === 'error' ? `<span class="tl-st bad" title="Failed">${icon('x-circle')}</span>` : '<span class="tl-st run" title="Running"><i></i></span>';
-    t._hs = t.status; t._hp = t.preview; t._ho = open; t._hi = i;
-    return (t._h = `<details class="tl" data-k="${i}" ${open ? 'open' : ''}><summary class="tl-sum"><span class="tl-node" style="--tc:${stc.tint}">${icon(toolIcon(t.name, t.station))}</span><span class="tl-txt"><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span></span>${stIcon}</summary>
+    t._hs = t.status; t._hp = t.preview; t._hi = i;
+    return (t._h = `<details class="tl" data-k="${i}"><summary class="tl-sum"><span class="tl-node" style="--tc:${stc.tint}">${icon(toolIcon(t.name, t.station))}</span><span class="tl-txt"><span class="nm">${esc(t.name.replace(/^mcp__/, ''))}</span><span class="sm">${esc(t.summary)}</span></span>${stIcon}</summary>
       <div class="tl-more"><pre>${esc(JSON.stringify(t.input || {}, null, 1))}</pre>${t.preview ? `<pre>${esc(t.preview)}</pre>` : ''}</div></details>`);
-  }).join('');
+  }).filter(Boolean); // (a hire whose worker is not here yet has no row)
 }
 // The hero header shared by the worker and Foreman panels: a large portrait on a tint of their colour, the name,
 // and role and status as small pills.
@@ -1929,18 +1983,64 @@ function detailHead(morph, look, name, pills) {
 }
 const statTile = (label, value, title = '') => `<div${title ? ` title="${esc(title)}"` : ''}><b>${value}</b><span>${label}</span></div>`;
 
+// The activity list, row by row: a long shift's list has many hundreds of rows, and building all of them again for every
+// event (with a portrait in each note) made the page stutter as long as a panel was open. Returns what is new in it.
+function patchRows(list, rows, empty) {
+  const have = list._rows || (list._rows = []);
+  if (!rows.length) { have.length = 0; setHTML(list, empty); return []; }
+  lastHTML.delete(list);
+  if (!have.length) { list.innerHTML = rows.join(''); list._rows = rows; return [list]; }
+  const fresh = [], tpl = document.createElement('template');
+  for (let i = 0; i < rows.length; i++) {
+    if (have[i] === rows[i]) continue;
+    tpl.innerHTML = rows[i];
+    const el = tpl.content.firstElementChild, old = list.children[i];
+    if (old) {
+      if (old.open && old.dataset.k === el.dataset.k) el.open = true;
+      keepPortraits([...old.querySelectorAll('canvas.av')].filter((c) => c._porKey), el);
+      old.replaceWith(el);
+    } else list.append(el);
+    fresh.push(el);
+  }
+  while (list.children.length > rows.length) list.lastElementChild.remove();
+  list._rows = rows;
+  return fresh;
+}
+// A detail panel in three parts: its frame, the row of numbers and the activity list, each touched only when it changed.
+function paintPanel(box, frame, kv, items, speaker, empty) {
+  const was = box.querySelector('.timeline'), anew = lastHTML.get(box) !== frame;
+  if (anew && box._leave) box._leave();
+  if (was && anew) was.remove(); // out of the way: a new frame takes the portraits it finds
+  const framed = setHTML(box, frame);
+  let list = box.querySelector('.timeline');
+  if (framed && was && was._items === items) { list.replaceWith(was); list = was; }
+  list._items = items;
+  if (kv) setHTML(box.querySelector('.kv'), kv);
+  const fresh = patchRows(list, timelineRows(items, speaker), empty);
+  for (const el of fresh) for (const b of el.dataset.w ? [el] : el.querySelectorAll('[data-w]')) b.onclick = () => selectWorker(b.dataset.w);
+  if (!framed) for (const el of fresh) paintAvatars(el);
+  return framed;
+}
+// The answer and a worker's report are long and seldom change: their Markdown is worked out once.
+const mdKept = new Map();
+function mdOnce(text) {
+  let h = mdKept.get(text);
+  if (h == null) { h = md(text); if (mdKept.size > 24) mdKept.clear(); mdKept.set(text, h); }
+  return h;
+}
+
 function renderDetail() {
   const box = $('detail');
-  const openIds = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.k));
-  const scrollTop = box.querySelector('.dbody')?.scrollTop || 0;
-  let changed;
-  if (S.selected === 'foreman') changed = renderForemanDetail(box, openIds);
+  // where the reader was, asked only when the frame is about to be written again (the answer costs a layout)
+  let scrollTop = 0, changed;
+  box._leave = () => { scrollTop = box.querySelector('.dbody')?.scrollTop || 0; };
+  if (S.selected === 'foreman') changed = renderForemanDetail(box);
   else {
     const w = S.workers.get(S.selected);
     if (!w) { box.classList.add('hidden'); return; }
-    changed = renderWorkerDetail(box, w, openIds);
+    changed = renderWorkerDetail(box, w);
   }
-  if (!changed) return; // same HTML as last time: leave the panel (and its open rows and scroll) alone
+  if (!changed) return; // the frame stands: its numbers and rows are up to date, its open rows and scroll left alone
   box.querySelector('#detailClose').onclick = () => selectWorker(null);
   paintAvatars(box);
   box.querySelector('.dbody').scrollTop = scrollTop;
@@ -1957,9 +2057,8 @@ function wireTranscript(box, o) {
 }
 const exportHref = (id) => `/api/jobs/${encodeURIComponent(id)}/export?format=md`;
 
-function renderWorkerDetail(box, w, openIds) {
+function renderWorkerDetail(box, w) {
   const tools = w.tools.filter((t) => t.kind === 'tool');
-  const tl = timelineHtml(w.tools, openIds, avAttrs(w));
   const report = w.report || w.summary;
   const cost = !S.meta?.demo && w.usage.length ? workerCost(w) : null;
   const pills = `<span class="pl">${esc(w.hire ? w.title || w.type : w.type)}</span>${w.hire ? `<span class="pl">${icon('sparkle')}Saved</span>` : ''}${w.background ? '<span class="pl">Background</span>' : ''}<span class="pl">${statusHtml(w.status)}</span>`;
@@ -1970,13 +2069,13 @@ function renderWorkerDetail(box, w, openIds) {
       ${w.status === 'working' ? `<div class="dnow">${icon(w.actIcon || 'sparkle')}<span><b>${esc(activityOf(w))}</b>${w.says ? `<small title="${esc(w.says)}">${esc(w.says)}</small>` : ''}</span></div>` : ''}
       <div class="kv">${statTile('Tools', '<span data-kv="0"></span>')}${statTile('Tokens', '<span data-kv="1"></span>')}${statTile('Cost', '<span data-kv="2"></span>', S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : 'Estimated share of the shift cost')}${statTile('Time', '<span data-kv="3"></span>')}</div>
       <div class="sec"><h4>Job ticket</h4><div class="ticket"><b>${esc(w.description)}</b>${w.prompt && w.prompt.trim() !== w.description.trim() ? `<p>${esc(w.prompt)}</p>` : ''}</div></div>
-      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>'}</div></div>
-      ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${md(report)}</div></div>` : ''}
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline"></div></div>
+      ${report ? `<div class="sec"><h4>Report</h4><div class="report mdx">${mdOnce(report)}</div></div>` : ''}
       ${!w.hire && !S.meta?.demo ? `<div class="sec"><button class="ghost small" id="btnSaveHire">${icon('user-plus')}Save ${esc(w.name)} as a rehire</button></div>` : ''}
     </div>`;
   // The numbers (the clock ticks every second) are text of their own, so the panel is rebuilt only when the worker's
   // activity changes: a selection in a tool's output or a click on a row survives the ticking.
-  const changed = setHTML(box, html);
+  const changed = paintPanel(box, html, '', w.tools, avAttrs(w), '<div class="muted tiny">Nothing yet. Walking in from the lobby.</div>');
   const nums = [String(tools.length), w.tokens ? fmtNum(w.tokens) : '…', cost != null ? '$' + cost.toFixed(cost < 0.1 ? 3 : 2) : S.meta?.demo ? 'demo' : '…', elapsed(w)];
   box.querySelectorAll('.kv [data-kv]').forEach((b) => { const t = nums[+b.dataset.kv]; if (b.textContent !== t) b.textContent = t; });
   if (!changed) return false;
@@ -2030,29 +2129,30 @@ function renderForemanIdle(box) {
       ${earlier ? `<div class="fm-earlier"><div class="fml-h"><span>Earlier</span></div>${earlier}</div>` : ''}
       <div class="fm-acts"><button type="button" class="soft" data-fa="start">${icon('terminal')}Start a shift</button><button type="button" class="ghost" data-fa="demo">${icon('play')}Watch a demo</button></div>
     </div>`;
+  if (box._leave && lastHTML.get(box) !== html) box._leave();
   if (!setHTML(box, html)) return false;
   box.querySelector('[data-fa="start"]').onclick = () => { selectWorker(null); $('prompt').focus(); };
   box.querySelector('[data-fa="demo"]').onclick = () => { selectWorker(null); startDemo(); };
   box.querySelectorAll('[data-fa="log"]').forEach((b) => (b.onclick = () => openShifts()));
   return true;
 }
-function renderForemanDetail(box, openIds) {
+function renderForemanDetail(box) {
   if (S.foremanIdle || !S.meta) return renderForemanIdle(box);
   const f = foremanSummary();
-  const tl = timelineHtml(S.foreman.items, openIds, foremanLook());
   const costText = S.meta?.demo ? 'demo' : f.cost == null ? '…' : f.share != null ? Math.round(f.share * 100) + '%' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}`;
   const costTitle = S.meta?.demo ? 'A demo shift uses no tokens and costs nothing' : f.cost == null ? 'His own share of the shift cost, once the first usage arrives; the rest goes to the crew' : `$${f.cost.toFixed(f.cost < 0.1 ? 3 : 2)}${f.share != null ? ', ' + Math.round(f.share * 100) + '% of the shift' : ''}. The rest went to the crew.`;
   const fStatus = !S.meta ? 'waiting' : S.ended ? 'done' : S.paused ? 'waiting' : S.meta.status === 'waiting' ? 'waiting' : 'running';
   const pills = `<span class="pl"${f.model ? ` title="Model: ${esc(modelName(f.model))}"` : ''}>Main agent</span><span class="pl" title="${esc(f.status)}">${statusHtml(fStatus)}</span>`;
+  const kv = `${statTile('Hires', String(f.hires), f.hires > f.hired.length ? `Every worker this shift (the same number as the summary): ${f.hired.length} hired by him, ${f.hires - f.hired.length} by his crew` : `Every worker this shift, all hired by him`)}${statTile('Tool calls', fmtNum(f.shiftTools), `The whole shift, crew included (the same number as the header; a hire is not counted as a tool call). His own: ${plural(f.hired.length, 'hire')} and ${plural(f.tools.length, 'tool')}${f.turns ? `, over ${plural(f.turns, 'turn')}` : ''}.`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}`;
   const html = `
     ${detailHead(STAFF.foreman.morph, foremanLook(), esc(STAFF.foreman.name), pills)}
     <div class="dbody">
-      <div class="kv">${statTile('Hires', String(f.hires), f.hires > f.hired.length ? `Every worker this shift (the same number as the summary): ${f.hired.length} hired by him, ${f.hires - f.hired.length} by his crew` : `Every worker this shift, all hired by him`)}${statTile('Tool calls', fmtNum(f.shiftTools), `The whole shift, crew included (the same number as the header; a hire is not counted as a tool call). His own: ${plural(f.hired.length, 'hire')} and ${plural(f.tools.length, 'tool')}${f.turns ? `, over ${plural(f.turns, 'turn')}` : ''}.`)}${statTile('Shift tokens', fmtNum(f.shiftTokens), `The whole shift, crew included (the same number as the header). He wrote ${f.tokens ? fmtNum(f.tokens) : 'none'} of them himself.`)}${statTile(S.meta?.demo ? 'Cost' : 'Cost share', costText, costTitle)}</div>
+      <div class="kv"></div>
       <div class="sec"><h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}${f.hires > f.hired.length ? ` · ${f.hires - f.hired.length} more by the crew` : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><canvas class="av" ${avAttrs(w)}></canvas><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}</div>
-      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline">${tl || '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>'}</div></div>
-      ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${md(f.answer)}</div></div>` : ''}
+      <div class="sec"><div class="sec-h tx-sec"><h4>Activity</h4>${txButton()}</div><div class="timeline"></div></div>
+      ${f.answer ? `<div class="sec"><h4>Latest answer</h4><div class="report mdx">${mdOnce(f.answer)}</div></div>` : ''}
     </div>`;
-  if (!setHTML(box, html)) return false;
+  if (!paintPanel(box, html, kv, S.foreman.items, foremanLook(), '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>')) return false;
   wireTranscript(box, { worker: 'foreman', title: STAFF.foreman.name, color: '#e2bd6a' });
   box.querySelectorAll('[data-w]').forEach((el) => (el.onclick = () => selectWorker(el.dataset.w)));
   return true;
@@ -2112,6 +2212,10 @@ function connect() {
   const es = new EventSource('/api/stream');
   es.onmessage = (m) => {
     const msg = JSON.parse(m.data);
+    // the page's one stream: the inbox (attention.js) listens here. A browser allows six connections to one server, so a
+    // second stream per page left three open windows with none for anything else.
+    if (msg.type === 'hello') window.factory.hello = msg;
+    window.dispatchEvent(new CustomEvent('factory:stream', { detail: msg }));
     if (msg.type === 'hello' || msg.type === 'jobs') onJobs(msg);
     // The first hello seats the shifts that are already running (their history is fetched only now, with the
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
@@ -3322,6 +3426,7 @@ function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 
 
 // The Foreman's line as something to say over the order box: plain words, and only a line, never a whole answer.
 function aloud(s) { return /^\s*#|\n\s*[-*|\d]/.test(s || '') || (s || '').length > 420 ? '' : plainText(s); }
+let freePart = null; // the part of the window no panel covers, for a 3D floor that joins later
 // What the layout needs to know about the shift on screen, and what it may ask for (layout.js).
 const layoutApp = {
   S, selectWorker, openHall, newOrder,
@@ -3333,7 +3438,7 @@ const layoutApp = {
       crew: S.order.length, worker: !$('detail').classList.contains('hidden'), resumable: !$('resumeRow').classList.contains('hidden'), title: S.meta ? $('shiftTitle').textContent : '' };
   },
   town() { if (S.block) focusBuilding(S.focus); else showBlock(); },
-  setFree(f) { if (scene3d) scene3d.setFree(f, !viewShown); },
+  setFree(f) { freePart = f; if (scene3d) scene3d.setFree(f, !viewShown); },
   // the reading page opens on the first line of the newest answer
   toAnswer() { const L = $('log'), el = [...L.querySelectorAll('.entry.result')].pop(); if (!el) return; logPinned = false; S.logLanded = true; L.scrollTop += el.getBoundingClientRect().top - L.getBoundingClientRect().top - 8; updateFold(); },
 };
@@ -3360,37 +3465,32 @@ for (const id of ['hallClose', 'shiftsClose']) { const b = $(id); if (b && !b.qu
   if (!opt.cwd.value) { opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || store.get('defaultCwd', ''); markCwd(); }
 }
 // The floor panel's veil (#floorVeil, polish round 3: a dusk title moment, sky, peach horizon and the wordmark) stays
-// until the 3D canvas has drawn its first frame (renderer.info.render.frame, then two more rAFs so it is on screen),
+// until the 3D canvas has drawn its first frame (scene.drawn, then two more rAFs so it is on screen; the renderer's own
+// frame count is no use here: the light studio already draws with it while the floor is being built),
 // then cross-fades into the arrival flight over 700 ms. Without a 3D floor, or on the Blueprint, it lifts as soon as
 // the view is set.
 function liftVeil() {
   const v = $('floorVeil');
   if (!v || v.dataset.state) return;
   v.dataset.state = 'out';
-  releasePortraits();
-  prefetchCrewLooks();
+  // the portraits' shaders wait until the floor's are through: two queues at once made each one freeze the page
+  whenSettled(() => { releasePortraits(); prefetchCrewLooks(); });
   setTimeout(() => v.remove(), 900);
 }
-// Polish round 3: link every floor shader in the background once the arrival has landed, for the target the floor
-// really draws into (the post stack's scene target when there is one; a program compiled for the canvas is a
-// different variant). Parts that only show on a click (the Foreman's selection ring, hover rings) then never link in
+// f, once the 3D floor's background linking is done (SETTLE_MAX ms at most), or at once without a 3D floor.
+const SETTLE_MAX = 9000;
+function whenSettled(f) {
+  const t0 = performance.now();
+  const tick = () => { if (view !== '3d' || !scene3d || scene3d.settled || performance.now() - t0 > SETTLE_MAX) f(); else setTimeout(tick, 120); };
+  tick();
+}
+// Polish round 3: every floor shader is linked in the background once the arrival has landed (scene3d.js prewarm). Parts that only show on a click (the Foreman's selection ring, hover rings) then never link in
 // the click's frame: that was most of the long frame on opening the Foreman panel. Idle time only, once a page.
 let floorWarm = false;
 function prewarmFloorPrograms() {
   if (floorWarm || !scene3d || !scene3d.renderer || !scene3d.renderer.compileAsync) return;
-  const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
-  idle(() => {
-    if (floorWarm) return;
-    floorWarm = true;
-    const r = scene3d.renderer, prev = r.getRenderTarget();
-    let p = null;
-    try {
-      r.setRenderTarget((scene3d.post && scene3d.post.sceneRT) || null);
-      p = r.compileAsync(scene3d.scene, scene3d.camera);
-    } catch { /* the first click compiles instead */ }
-    r.setRenderTarget(prev);
-    Promise.resolve(p).catch(() => {}).then(drawHiddenSliced);
-  }, { timeout: 4000 });
+  floorWarm = true;
+  whenSettled(drawHiddenSliced);
 }
 // Polish round 5: the warm-up keeps out of a shift's opening (hires, walk-ins and panels need those frames), so it
 // waits until nobody has been hired for HIRING_QUIET_MS.
@@ -3407,8 +3507,7 @@ function drawHiddenSliced() {
   const s = scene3d;
   if (!s || !s.scene) return;
   const idle = window.requestIdleCallback || ((f) => setTimeout(f, 50));
-  const parts = [];
-  s.scene.traverseVisible((o) => { for (const c of o.children) if (!c.visible) parts.push(c); });
+  const parts = s.hiddenMeshes();
   const next = () => {
     if (!parts.length) return;
     afterHiring(() => { drawHiddenOnce(parts.splice(0, HIDDEN_SLICE)); setTimeout(() => idle(next, { timeout: 1000 }), 60); });
@@ -3416,32 +3515,15 @@ function drawHiddenSliced() {
   idle(next, { timeout: 4000 });
 }
 function drawHiddenOnce(parts) {
-  const s = scene3d, r = s && s.renderer;
-  if (!r || !s.scene || !s.camera) return;
-  const shown = parts.filter((o) => !o.visible && o.parent);
-  const flipped = [];
-  for (const o of shown) o.traverse((c) => { if (!c.visible) { c.visible = true; flipped.push(c); } });
-  const prev = r.getRenderTarget(), auto = r.autoClear, sm = r.shadowMap.autoUpdate;
-  const rt = (s.post && s.post.sceneRT) || null;
-  // a render target carries its own scissor; the canvas uses the renderer's
-  const rtSc = rt && [rt.scissor.clone(), rt.scissorTest];
-  try {
-    r.autoClear = false; r.shadowMap.autoUpdate = false;
-    if (rt) { rt.scissor.set(0, 0, 1, 1); rt.scissorTest = true; } else { r.setScissor(0, 0, 1, 1); r.setScissorTest(true); }
-    r.setRenderTarget(rt);
-    r.render(s.scene, s.camera);
-  } catch { /* the first click draws it instead */ }
-  if (rt) { rt.scissor.copy(rtSc[0]); rt.scissorTest = rtSc[1]; } else r.setScissorTest(false);
-  r.autoClear = auto; r.shadowMap.autoUpdate = sm;
-  r.setRenderTarget(prev);
-  for (const c of flipped) c.visible = false;
+  const s = scene3d;
+  if (!s || !s.active) return;
+  try { s.drawPart(parts.filter((o) => o.parent)); } catch { /* the first click draws it instead */ }
 }
 function veilAfterFirstFrame() {
   const t0 = performance.now();
   const tick = () => {
-    const r = view === '3d' && scene3d && scene3d.renderer;
-    const drawn = !r || (r.info && r.info.render && r.info.render.frame > 0);
-    if (drawn || performance.now() - t0 > 22000) requestAnimationFrame(() => requestAnimationFrame(liftVeil));
+    const drawn = view !== '3d' || S.no3d || (scene3d && scene3d.drawn > 0);
+    if (drawn || performance.now() - t0 > 30000) requestAnimationFrame(() => requestAnimationFrame(liftVeil));
     else requestAnimationFrame(tick);
   };
   tick();
@@ -3449,7 +3531,6 @@ function veilAfterFirstFrame() {
 (async function boot() {
   const stateP = api('/api/state');
   stateP.catch(() => {}); // handled below, after the floor
-  await load3D();
   watchFloorCounts();
   views.call('setFocus', S.focus, { snap: true });
   layout = createLayout(layoutApp);
@@ -3459,10 +3540,14 @@ function veilAfterFirstFrame() {
   setView(view);
   setTheme(store.get('theme', 'night'));
   veilAfterFirstFrame();
+  // (the warm-ups below wait for the 3D floor, or for nothing on the Blueprint)
+  const ready = view === '3d' ? load3D() : Promise.resolve();
   // the Foreman's panel banner (L) is the one heavy portrait: rendered in idle time once the arrival flight is over,
   // so opening his panel later only blits it
-  setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
-  setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
+  ready.then(() => {
+    setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
+    setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
+  });
   try {
     const s = await stateP;
     S.jobs = nameShifts(s.jobs); S.live = new Set(s.live); S.schedule = s.schedule || []; S.standing = s.standing || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
@@ -3481,7 +3566,6 @@ function veilAfterFirstFrame() {
   } catch (e) {
     logEntry('err', 'Could not reach the factory server: ' + esc(e.message));
   }
-  if (S.no3d) ticker('3D needs WebGL here, so the floor is drawn as a Blueprint.', '#a99cf0');
   connect(); // its hello seats the running shifts (see resync)
   markDirty();
   if (store.get('perf', false)) togglePerf();
