@@ -573,6 +573,7 @@ canvas.av[data-st="working"], canvas.av[data-st="running"] { --pip: var(--live);
 canvas.av[data-st="waiting"], canvas.av[data-st="open"] { --pip: var(--ok); }
 canvas.av[data-st="done"], canvas.av[data-st="completed"] { --pip: var(--ok); } /* the same green as the "done" text beside it */
 canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="interrupted"] { --pip: var(--bad); }
+body:not([data-right="crew"]) #crew canvas.av { animation-play-state: paused; } /* folded away: nothing to see, but it would restyle every frame */
 @keyframes av-breathe { 0%, 100% { --pip-a: 1; } 50% { --pip-a: .35; } }
 /* the selected crew card already wears the one accent ring (its border): the portrait stays as it is */
 

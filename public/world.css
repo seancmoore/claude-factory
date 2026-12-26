@@ -233,7 +233,7 @@ body.no-msg[data-order="status"] .actions > #btnCompose { display: inline-flex; 
 .ticker .tick { display: none; } .ticker .tick:first-child:not(.fade) { display: flex; align-items: center; gap: .55rem; padding: .5rem 1.05rem; border-radius: var(--pill); background: var(--surface); box-shadow: var(--sh1), var(--rim); font-size: var(--fs-s); max-width: 34rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: rise-in2 var(--d2) var(--out); }
 .tick i { width: .5rem; height: .5rem; border-radius: 50%; flex: none; }
 @keyframes rise-in2 { from { opacity: 0; transform: translateY(.5rem); } }
-[data-order="status"] .ticker, [data-order="none"] .ticker, body:has(.toast:not(.hidden)) .ticker, [data-order="reply"] .ticker { display: none; }
+[data-order="status"] .ticker, [data-order="none"] .ticker, body[data-toast][data-toast] .ticker, [data-order="reply"] .ticker { display: none; }
 
 .replay { position: fixed; z-index: 8; bottom: var(--gap); left: var(--cx, 50%); transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; height: 3.6rem; padding: 0 .6rem; width: min(52rem, 100vw - 2 * var(--gap)); box-shadow: var(--sh2), var(--rim); transition: left var(--d3) var(--out); }
 .replay input[type="range"] { flex: 1; min-width: 4rem; } .rp-time { font-size: var(--fs-s); color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -288,7 +288,8 @@ body > .sheet > .sheet-card { width: min(100vw - 5rem, 88rem); height: calc(100v
 @keyframes sheet-up { from { transform: translateY(60%); opacity: 0; } }
 .sheet.leaving { opacity: 0; transition: opacity 150ms; } .sheet.leaving .sheet-card { transform: translateY(3rem); transition: transform 150ms var(--in); }
 .sheet-card .panel-head { padding: 1.4rem 1.6rem 1rem 2.2rem; } .sheet-card .panel-head h2 { font-size: var(--fs-xxl); letter-spacing: -.025em; font-weight: 660; }
-body:has(> .sheet:not(.hidden):not(.leaving)) :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, #crew, .detail, .replay, .ticker, .toast, .live-tabs, .floor-note, .overlay3d) { opacity: 0; visibility: hidden; transition: opacity var(--d2), visibility 0s var(--d2); }
+/* data-over, data-toast: set by layout.js. Never body:has(): the browser then restyles the whole page after every change anywhere in it */
+body[data-over="open"][data-over][data-over] :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, #crew, .detail, .replay, .ticker, .toast, .live-tabs, .floor-note, .overlay3d) { opacity: 0; visibility: hidden; transition: opacity var(--d2), visibility 0s var(--d2); }
 
 /* ---------- typing an order dims the rest; "just the world" hides it ---------- */
 body.typing :is(.hud.tr, .floor-tools) { opacity: 0; pointer-events: none; }
@@ -387,7 +388,7 @@ body > .sheet > .tx-card { width: min(100vw - 5rem, 62rem); }
 #shifts > .sheet-card { width: min(100vw - 5rem, 66rem); }
 .floor .overlay3d > .f3-label.shell.big { width: 260px; padding: 12px 15px 12px 14px; border-radius: 22px; }
 .floor .overlay3d > .f3-label.shell.big > b { font-size: 15px; line-height: 20px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .floor .overlay3d > .f3-label.shell.big > span { font-size: 12.5px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .floor .overlay3d > .f3-label.shell.big > .f3-badge { display: none; }
-.f3-label.shell .sg { grid-column: 2 / -1; display: flex; align-items: center; min-height: 26px; margin-top: 7px; font-size: 12px; color: var(--soft); } .f3-label.shell .sg.hidden { display: none; } .f3-label.shell .sg:not(:has(canvas)) { min-height: 0; margin-top: 2px; } .f3-label.shell .sg:not(:has(canvas)) > span { display: none; } .f3-label.shell .sg:not(:has(canvas)) strong { margin-left: 0; font-weight: 500; color: var(--soft); }
+.f3-label.shell .sg { grid-column: 2 / -1; display: flex; align-items: center; min-height: 26px; margin-top: 7px; font-size: 12px; color: var(--soft); } .f3-label.shell .sg.hidden { display: none; } .f3-label.shell .sg:not(.faces) { min-height: 0; margin-top: 2px; } .f3-label.shell .sg:not(.faces) > span { display: none; } .f3-label.shell .sg:not(.faces) strong { margin-left: 0; font-weight: 500; color: var(--soft); }
 .f3-label.shell .sg > span { display: flex; padding-left: 6px; } .f3-label.shell .sg canvas.av { position: relative; inset: auto; cursor: inherit; /* not the floor's own canvas */ width: 26px; height: 26px; margin-left: -6px; --av-ring: rgb(var(--s0)); } .f3-label.shell .sg small { margin-left: 5px; font-size: 11.5px; color: var(--faint); }
 .f3-label.shell .sg strong { margin-left: auto; font-weight: 620; color: var(--text); }
 
