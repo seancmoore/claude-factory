@@ -56,7 +56,7 @@ async function startServer(t, envFor) {
   fs.mkdirSync(ws);
   const fake = noClaude(tmp);
   const proc = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, ...(envFor ? envFor(tmp) : {}) },
+    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '40', ...(envFor ? envFor(tmp) : {}) },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
@@ -88,7 +88,7 @@ test('the server picks the no-claude stub, and a real shift runs it instead of t
 
 test('a demo shift never runs the stub', async (t) => {
   const s = await startServer(t);
-  const r = await request(s.port, 'POST', '/api/jobs', { demo: true, prompt: 'hello', seed: 1, speed: 8 });
+  const r = await request(s.port, 'POST', '/api/jobs', { demo: true, prompt: 'hello', seed: 1, speed: 40 });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const id = r.body.job.id;
   const t0 = Date.now();

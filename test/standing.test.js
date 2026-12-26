@@ -92,7 +92,7 @@ async function rig(t, flags = []) {
     async boot() {
       let log = '';
       proc = spawn(process.execPath, [path.join(ROOT, 'server/index.js')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-        env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500' } });
+        env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50' } });
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
     },
@@ -125,7 +125,7 @@ test('rounds follow each other in new sessions until the order is stopped', asyn
   await r.req('POST', `/api/standing/${order.id}/stop`, {});
   await r.until(async () => !(await r.state()).live.length);
   const n = r.calls().length;
-  await wait(2500);
+  await wait(1000); // rounds follow each other after 50 ms here
   assert.equal(r.calls().length, n, 'nothing starts after a stop');
   const s = await r.state();
   assert.equal(s.standing[0].on, false);
@@ -141,7 +141,7 @@ test('the Stop button on a working round stops the order', async (t) => {
   const s = await r.until(async () => { const x = await r.state(); return x.live.length && r.calls().length && x; });
   await r.req('POST', `/api/jobs/${s.live[0]}/stop`, {});
   await r.until(async () => { const x = await r.state(); return !x.live.length && !x.standing[0].on; });
-  await wait(1500);
+  await wait(700);
   assert.equal(r.calls().length, 1);
 });
 

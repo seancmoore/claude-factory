@@ -20,7 +20,7 @@ function rig() {
   };
   const api = new Function(...Object.keys(env), `
     let schedule = []; const scheduleTimers = new Map(), live = new Map();
-    const RESUME_MIN_MS = 1000, RESUME_MAX_TRIES = 6, RESUME_MAX_FAILS = 3, RESUME_RETRY_MS = 1000;
+    const RESUME_MIN_MS = 1000, PLAN_MIN_MS = 1000, RESUME_MAX_TRIES = 6, RESUME_MAX_FAILS = 3, RESUME_RETRY_MS = 1000;
     const saveSchedule = () => {}, pushJobs = () => {}, emit = () => {}, broadcast = () => {}, parseReset = () => null;
     const fireSchedule = (e) => { onFire(e); dropEntry(e); };
     const fireWhenOnline = (e) => fireSchedule(e);
