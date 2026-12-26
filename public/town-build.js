@@ -4,6 +4,7 @@ import * as THREE from './vendor/three.module.js';
 import { LAYER, townMaterial, leafMaterial } from './town-mat.js';
 import { KINDS, SCHEMES, TONE, buildKind } from './town-kit.js';
 import { treeKind, hedgeGeometry } from './town-green.js';
+import { flat } from './flat.js';
 
 // ---------- ground ----------
 export const GROUND = {
@@ -47,7 +48,7 @@ export function ribbon(p, f, xa, xb, h, y, kind, step = 0.7) {
 export function disc(p, x, z, rx, rz, y, kind, n = 18) { p.poly(Array.from({ length: n }, (_, k) => { const a = (-k / n) * Math.PI * 2; return [x + Math.cos(a) * rx, y, z + Math.sin(a) * rz]; }), GROUND[kind] || kind); }
 // any three.js geometry in a town surface: uv in metres from its own planes
 export function geoPart(p, geo, m, o) {
-  const g = (geo.index ? geo.toNonIndexed() : geo.clone()).applyMatrix4(m), P = g.attributes.position, N = g.attributes.normal, v = (i) => [P.getX(i), P.getY(i), P.getZ(i)];
+  const g = flat(geo).applyMatrix4(m), P = g.attributes.position, N = g.attributes.normal, v = (i) => [P.getX(i), P.getY(i), P.getZ(i)];
   for (let i = 0; i < P.count; i += 3) p.poly([v(i), v(i + 1), v(i + 2)], { ...o, nrm: [0, 1, 2].map((k) => [N.getX(i + k), N.getY(i + k), N.getZ(i + k)]), ao: o.aoY ? [0, 1, 2].map((k) => o.aoY(P.getY(i + k))) : o.ao });
   g.dispose();
 }
