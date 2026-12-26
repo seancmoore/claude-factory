@@ -22,6 +22,7 @@ import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometr
 import * as FX from './fx.js';
 import { paintPortrait } from './portrait.js';
 import { drain, inSlices } from './slices.js';
+import { flat } from './flat.js';
 import { watched, skips } from './pace.js';
 import { MARK_COLOR,
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
@@ -976,7 +977,7 @@ export class Scene3D {
       let n = 0;
       const parts = list.map((m) => {
         m.updateMatrixWorld(true);
-        const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        const g = flat(m.geometry);
         g.applyMatrix4(m.matrix);
         n += g.attributes.position.count;
         return g;
@@ -1581,7 +1582,7 @@ export class Scene3D {
   mergeDeskScreens(list) {
     const parts = list.map((s, i) => {
       s.updateMatrix();
-      const g = s.geometry.index ? s.geometry.toNonIndexed() : s.geometry.clone();
+      const g = flat(s.geometry);
       g.applyMatrix4(s.matrix);
       const uv = g.attributes.uv;
       for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) + i * 0.37, uv.getY(k) + i * 0.29);

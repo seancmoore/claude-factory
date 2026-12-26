@@ -24,6 +24,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { factoryName, signLayout } from './names.js';
+import { flat } from './flat.js';
 import { U as TU, LAYER, LAYERS, LAYER_M, LAYER_MEAN, townTextures } from './town-mat.js';
 
 export const STATUS_COLORS = { free: '#5d6684', running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
@@ -160,7 +161,7 @@ const SURF = [[/^wall(Dk)?0$/, 'brick'], [/^wall(Dk)?1$/, 'render'], [/^wall(Dk)
 const surfOf = (role) => { const r = SURF.find(([re]) => re.test(role)); return r ? LAYER[r[1]] : -1; };
 function mergeKit(list, aoFn, lidY = Infinity) {
   let n = 0;
-  let gs = list.map((p) => { const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone(); g.applyMatrix4(p.m); n += g.attributes.position.count; return [g, p]; });
+  let gs = list.map((p) => { const g = flat(p.geo); g.applyMatrix4(p.m); n += g.attributes.position.count; return [g, p]; });
   let farCount = n;
   if (lidY < Infinity) {
     const big = [], small = [];

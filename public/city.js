@@ -12,6 +12,7 @@
 import * as THREE from './vendor/three.module.js';
 import { Skyline } from './skyline.js';
 import { drain } from './slices.js';
+import { flat } from './flat.js';
 import { U, BACKDROP, HAZE_LAT, FOOT_GLSL, HAZE_PARS, HAZE_VERT, hazeFrag, LAYER, townTheme, townTextures, restoreTownTextures } from './town-mat.js';
 import { Pen, KINDS } from './town-kit.js';
 import { Homes, GROUND, groundMaterial, pad, padPoly, outline, patchOn, ribbon, disc, geoPart, plant } from './town-build.js';
@@ -158,7 +159,7 @@ function carGeometry() {
 }
 function mergeParts(parts) {
   let n = 0;
-  const gs = parts.map(([geo, m, role, glow = 0]) => { const g = geo.index ? geo.toNonIndexed() : geo.clone(); g.applyMatrix4(m); n += g.attributes.position.count; return [g, role, glow]; });
+  const gs = parts.map(([geo, m, role, glow = 0]) => { const g = flat(geo); g.applyMatrix4(m); n += g.attributes.position.count; return [g, role, glow]; });
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), glo = new Float32Array(n);
   const ranges = [];
   let o = 0;

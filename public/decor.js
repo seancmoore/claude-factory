@@ -25,6 +25,7 @@ import * as THREE from './vendor/three.module.js';
 import { ROOMS, STATIONS, W, H, DESK_AISLE_Y, DESKS, PROPS, FRONT_DESK, doorOf, mix } from './sim.js';
 import { LOOK } from './roomlook.js';
 import { assetMaps } from './textures.js';
+import { flat } from './flat.js';
 import { bevelBox, upper } from './setdress.js';
 
 const S = 0.01; // floor pixels -> meters (scene3d.js)
@@ -504,7 +505,7 @@ class Batch {
   // ao (visual round 8): bake a soft contact shade into the vertex colour, darker toward the floor and on faces
   // that point down, like interior.glb's COLOR_0 AO (needs { colors: true } on mesh())
   add(geo, m, color = null, alpha = 1, uvFn = null, ao = false) {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    const g = flat(geo);
     if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     if (uvFn) { const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) { const [u, v] = uvFn(uv.getX(i), uv.getY(i), p.getX(i), p.getY(i), p.getZ(i)); uv.setXY(i, u, v); } }
     g.applyMatrix4(m);
