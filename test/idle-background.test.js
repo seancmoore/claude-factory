@@ -10,8 +10,8 @@ const body = src.match(/function armIdle\(run\) \{[\s\S]*?\n\}\n/)[0];
 const BG_QUIET = 45 * 60000;
 function rig(idleMinutes = 30, draining = null) {
   let now = 0; const timers = []; const ended = [];
-  const armIdle = new Function('config', 'setTimeout', 'clearTimeout', 'Date', 'endShift', 'BG_QUIET_MS', 'draining', `${body}; return armIdle;`)(
-    { idleMinutes }, (fn, ms) => timers.push({ fn, at: now + ms }), () => {}, { now: () => now }, (id, why) => ended.push([id, why]), BG_QUIET, draining);
+  const armIdle = new Function('config', 'setTimeout', 'clearTimeout', 'Date', 'endShift', 'BG_QUIET_MS', 'draining', 'awake', `${body}; return armIdle;`)(
+    { idleMinutes }, (fn, ms) => timers.push({ fn, at: now + ms }), () => {}, { now: () => now }, (id, why) => ended.push([id, why]), BG_QUIET, draining, () => now);
   return { armIdle, ended, fire() { const t = timers.pop(); now = t.at; t.fn(); }, get now() { return now; }, timers };
 }
 const shift = (workers, more) => ({ meta: { id: 'j' }, turnActive: false, lastRawAt: 0, norm: { workers: new Map(workers.map((w, i) => [i, w])) }, ...more });

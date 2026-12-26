@@ -45,6 +45,8 @@ const STANDING = path.join(DATA, 'standing.json');
 const DEFAULT_CWD = process.env.FACTORY_WORKSPACE || path.join(ROOT, 'workspace');
 const KEEP_JOBS = Number(process.env.FACTORY_KEEP_SHIFTS || 200);
 const IS_WIN = process.platform === 'win32';
+const TICK_MS = Number(process.env.FACTORY_TICK_MS || 60000);
+const awake = overnight.awakeClock(TICK_MS); // how long shifts are silent is measured with this one
 const SETTLE_MS = Number(process.env.FACTORY_SETTLE_MS || 20000);
 
 for (const d of [JOBS, RUNS, DEFAULT_CWD]) fs.mkdirSync(d, { recursive: true });
@@ -356,7 +358,7 @@ function startRun(meta, extraCreated = {}) {
     meta, seq: 0, t0: Date.now(), timers: [], proc: null, norm: new Normalizer(), hiresSeen: new Set(),
     eventsStream: openLog(eventsFile(meta.id), { onError: logTrouble }),
     rawStream: openLog(rawFile(meta.id), { onError: logTrouble }),
-    turnActive: true, idleTimer: null,
+    turnActive: true, idleTimer: null, quietFrom: awake(),
     pendingTurns: 0, // user lines written whose `result` has not come back yet
     guardTally: guardLib.createTally(), guardMs: 0, guardAt: Date.now(), guardTimer: null, guardStopped: false,
   };
@@ -378,7 +380,7 @@ function startRun(meta, extraCreated = {}) {
 // `line` is the same message as text, when it came from Claude (a demo has none).
 function handleRaw(run, raw, line = JSON.stringify(raw)) {
   run.rawStream.write(line + '\n');
-  run.lastRawAt = Date.now();
+  run.quietFrom = run.lastRawAt = awake();
   if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
   // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
   if (run.proc && !run.closing && run.meta.status === 'waiting' && (raw.type === 'assistant' || (raw.type === 'system' && raw.subtype === 'init'))) {
@@ -440,6 +442,7 @@ function writeTurn(run, text) {
   run.proc.stdin.write(userLine(text));
   run.pendingTurns = (run.pendingTurns || 0) + 1;
   run.turnActive = true;
+  run.quietFrom = awake();
   run.turnErr = '';
 }
 
@@ -463,7 +466,7 @@ function turnEnd(run, ev) {
   // A queued follow-up (or the save-fix message) is still to be answered: the shift is still working.
   // In case Claude folds queued lines into one turn, settle to waiting if no new output arrives for a while.
   if (run.pendingTurns > 0 && !ev.limitHit) {
-    const since = Date.now();
+    const since = awake();
     clearTimeout(run.settleTimer);
     run.settleTimer = setTimeout(function check() {
       if (run.ended || run.pendingTurns <= 0) return;
@@ -509,7 +512,7 @@ function armIdle(run) {
     if (run.turnActive) return;
     // Background workers outlive the answer: closing now would cut them off. While one is open and the shift still
     // produces output, wait another round (a worker whose end was lost goes quiet, and then the shift closes).
-    const quiet = Date.now() - (run.lastRawAt || 0);
+    const quiet = awake() - (run.lastRawAt || 0);
     const open = !run.meta.pausedUntil && [...run.norm.workers.values()].some((w) => !w.done);
     if (open && quiet < ms) return armIdle(run);
     if (run.bgTasks > 0 && !run.meta.pausedUntil && quiet < Math.max(ms, BG_QUIET_MS)) return armIdle(run);
@@ -545,7 +548,6 @@ function endRun(run, status, extra = {}) {
 }
 
 const EXIT_WAIT_MS = Number(process.env.FACTORY_EXIT_WAIT_MS || 10000);
-const HUNG_TEXT = 'This round had said nothing for 45 minutes, so the factory stopped it. The next one starts by itself.';
 
 function userLine(text) {
   return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
@@ -632,17 +634,18 @@ function runReal(body, extra = {}) {
     // A shift closed while it waits out a usage limit is not a failure: its scheduled resume picks it back up.
     // Clock out during a pause keeps the resume too (by design, see server-fixes-1); Stop is what cancels it.
     // The same goes for one that lost its connection, also when Claude Code went down without a last word.
-    if (code && run.turnActive && !run.stopping && !run.hung && !run.closing && !run.meta.pausedUntil && overnight.isConnectionTrouble(run.turnErr)) scheduleRetry(run);
+    if (code && run.turnActive && !run.stopping && !run.stuck && !run.closing && !run.meta.pausedUntil && overnight.isConnectionTrouble(run.turnErr)) scheduleRetry(run);
     const limitPause = !!run.meta.pausedUntil && !run.stopping;
-    const status = run.stopping ? 'stopped' : limitPause ? 'done' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError && !run.hung ? 'done' : 'failed';
-    const reason = limitPause ? (run.meta.pausedFor === 'network' ? 'network' : 'limit') : run.closing || undefined;
-    endRun(run, status, { code, reason, error: run.hung && !run.closing ? HUNG_TEXT : code && !run.stopping && !limitPause ? errBuf.trim().slice(-600) : undefined });
+    // Cut off in the middle of its turn by the factory: that is no clean end, whoever had clocked it out.
+    const cut = !run.stopping && run.stuck && run.stuck !== 'unclosed';
+    const status = run.stopping ? 'stopped' : cut ? 'failed' : limitPause ? 'done' : run.closing ? (run.meta.isError ? 'failed' : 'done') : code === 0 && !run.meta.isError ? 'done' : 'failed';
+    const reason = cut ? 'stuck' : limitPause ? (run.meta.pausedFor === 'network' ? 'network' : 'limit') : run.closing || undefined;
+    endRun(run, status, { code, reason, error: cut ? standingLib.STUCK_TEXT[run.stuck] : code && !run.stopping && !limitPause && !run.stuck ? errBuf.trim().slice(-600) : undefined });
+    for (const s of [proc.stdout, proc.stderr]) s.destroy(); // a program it left behind may still hold them
   };
   proc.on('close', run.finish);
   // 'close' waits until nobody holds the output any more, and a program the shift left running can hold it for days.
   proc.on('exit', (code) => setTimeout(() => {
-    if (run.ended) return;
-    for (const s of [proc.stdout, proc.stderr]) s.destroy();
     run.finish(code);
   }, EXIT_WAIT_MS).unref());
   proc.stdin.on('error', () => {});
@@ -677,6 +680,7 @@ function endShift(id, reason = 'user') {
   if (!run) return false;
   if (!run.proc) return stopRun(id);
   run.closing = reason;
+  run.quietFrom = awake();
   clearTimeout(run.idleTimer);
   emit(run, { kind: 'job.closing', reason });
   try { run.proc.stdin.end(); } catch { /* already closed */ }
@@ -856,6 +860,7 @@ const RESUME_WHY = {
   network: 'The connection was lost for a while and is back.',
   restart: 'The factory was restarted while you were working: helpers and background commands that were running are gone, so check what they finished.',
 };
+let firing = null; // the plan that is being carried out: if its round fails at once, roundEnded() plans the next one
 // Starts the resume. Throws (and keeps the entry) if it could not start, so "Resume now" can say why.
 function fireSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
@@ -870,7 +875,18 @@ function fireSchedule(entry) {
   } else if (entry.standing) {
     // A round cut off by a limit, the network or a restart is not resumed: a new session reads the state file instead.
     const o = standing.find((x) => x.id === entry.standing);
-    if (o && o.on) startRound(o, { resumeAttempt: attempt, netAttempt: entry.netAttempt, restarts: entry.restarts });
+    const old = o && o.on && roundOf(o);
+    if (old) {
+      // The last round is still there: clocked out, but held open by something it had started, or back at work by itself. The
+      // plan stays, and one that has nothing left to say goes now.
+      if (old.closing && !old.turnActive && !old.stuck) killStuck(old, 'unclosed');
+      entry.at = Date.now() + (old.turnActive ? 60000 : 5000);
+      armSchedule(entry);
+      saveSchedule();
+      return pushJobs();
+    }
+    firing = entry;
+    try { if (o && o.on) startRound(o, { resumeAttempt: attempt, netAttempt: entry.netAttempt, restarts: entry.restarts }); } finally { firing = null; }
   } else {
     const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
     runReal(
@@ -892,9 +908,9 @@ interrupted.forEach((j, i) => {
 if (interrupted.length) saveSchedule();
 
 // ---------- standing orders (logic in standing.js) ----------
-const roundLive = (o) => [...live.values()].some((r) => r.meta.standing?.id === o.id);
+const roundOf = (o) => [...live.values()].find((r) => r.meta.standing?.id === o.id);
 function startRound(o, extra = {}) {
-  if (roundLive(o)) return;
+  if (roundOf(o)) return;
   const meta = runReal(
     { prompt: standingLib.roundPrompt(o, o.round + 1), cwd: o.cwd, mode: o.mode, profileId: o.profileId, maxWorkers: o.maxWorkers, delegate: true, autoResume: true },
     { ...extra, title: `${o.title} · round ${o.round + 1}`, standing: { id: o.id, round: o.round + 1 }, effort: o.effort, lean: !o.allTools },
@@ -915,7 +931,7 @@ function dropRounds(o) { for (const s of schedule.filter((x) => x.standing === o
 function setStanding(o, on) {
   o.on = on;
   dropRounds(o);
-  if (on) { o.weak = 0; o.idle = 0; if (!roundLive(o)) planRound(o, 0); }
+  if (on) { o.weak = 0; o.idle = 0; if (!roundOf(o)) planRound(o, 0); }
   saveStanding();
   pushJobs();
 }
@@ -924,7 +940,7 @@ function roundEnded(run, status) {
   if (!o || !o.on) return;
   // Stop and Clock out are the owner's word: the order rests until it is started again.
   if ((status === 'stopped' && !run.guardStopped) || run.closing === 'user') return setStanding(o, false);
-  if (schedule.some((s) => s.standing === o.id)) return; // paused by a limit or the network: that entry starts the next one
+  if (schedule.some((s) => s.standing === o.id && s !== firing)) return; // paused by a limit or the network: that entry starts the next one
   const last = run.last || { isError: true };
   const n = standingLib.next(o, { ...last, isError: last.isError || status === 'failed', ms: run.meta.durationMs });
   o.weak = n.weak; o.idle = n.idle;
@@ -934,25 +950,29 @@ function roundEnded(run, status) {
 }
 const ROUND_GAP = Number(process.env.FACTORY_ROUND_GAP || 1); // tests shrink every wait
 // After a restart, and as a safety net: an order that is on always has a round working or planned.
-function keepStanding(wait) { for (const o of standing) if (o.on && !roundLive(o) && !schedule.some((s) => s.standing === o.id)) { planRound(o, wait); pushJobs(); } }
+function keepStanding(wait) { for (const o of standing) if (o.on && !roundOf(o) && !schedule.some((s) => s.standing === o.id)) { planRound(o, wait); pushJobs(); } }
 keepStanding(RESTART_WAIT_MS);
-// A round that hangs would hold its order up for ever. One that is working and says nothing is stopped after HUNG_TICKS, one
-// that never said a word or has been told to end after 2. Counted in ticks, not by the clock: a laptop that slept is not a
-// round that hung. (A round that waits for a background command is not working: see armIdle.)
-const TICK_MS = Number(process.env.FACTORY_TICK_MS || 5 * 60000);
-const HUNG_TICKS = 9;
-function stopHung() {
+// A session that hangs, or does not go when it is told to, would hold its order up for ever (standing.js stuck()).
+function endStuck() {
   for (const run of live.values()) {
-    if (!run.meta.standing || !run.proc || run.stopping || run.hung || !(run.turnActive || run.closing)) continue;
-    const at = `${run.lastRawAt} ${run.closing || ''}`;
-    if (run.tickAt !== at) { run.tickAt = at; run.quietTicks = 0; }
-    if (++run.quietTicks <= (run.closing || !run.lastRawAt ? 2 : HUNG_TICKS)) continue;
-    run.hung = true;
-    killTree(run.proc.pid);
-    run.timers.push(setTimeout(() => run.finish(1), 4000));
+    if (!run.proc || run.stopping || run.stuck) continue;
+    const why = standingLib.stuck({ round: !!run.meta.standing, turn: run.turnActive, spoke: !!run.lastRawAt, closing: !!run.closing, quiet: awake() - run.quietFrom });
+    if (why) killStuck(run, why);
   }
 }
-setInterval(() => { if (!shuttingDown) { stopHung(); keepStanding(60000); tryRestart(); } }, TICK_MS).unref();
+function killStuck(run, why) {
+  run.stuck = why;
+  emit(run, { kind: 'job.stderr', text: standingLib.STUCK_TEXT[why] });
+  killTree(run.proc.pid);
+  run.timers.push(setTimeout(() => run.finish(1), 4000));
+}
+setInterval(() => {
+  awake();
+  if (shuttingDown) return;
+  endStuck();
+  keepStanding(60000);
+  tryRestart();
+}, TICK_MS).unref();
 
 // ---------- restart when idle ----------
 // For an update: what is running finishes, nothing starts by itself meanwhile, then a new server takes over and goes on with
