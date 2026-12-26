@@ -998,6 +998,9 @@ function ownWhenAlone() {
   keepStanding(RESTART_WAIT_MS);
   pushJobs();
 }
+// Its number alone does not tell: Windows gives the number of an ended process to another program within seconds. So the
+// launcher says when the old server has ended, and without one the old server's line to this one closes.
+if (after) process.on(LAUNCHED ? 'message' : 'disconnect', (m) => { if (!LAUNCHED || m === 'alone') after = 0; });
 
 // ---------- restart when idle ----------
 // For an update: what is running finishes, nothing starts by itself meanwhile, then a new server takes over and goes on with
@@ -1086,7 +1089,7 @@ function startNext() {
   }
   const log = fs.openSync(RESTART_LOG, 'a');
   try {
-    const p = spawn(process.execPath, [...process.execArgv, __filename], { detached: true, stdio: ['ignore', log, log], windowsHide: true, env: { ...process.env, FACTORY_AFTER: String(process.pid) } });
+    const p = spawn(process.execPath, [...process.execArgv, __filename], { detached: true, stdio: ['ignore', log, log, 'ipc'], windowsHide: true, env: { ...process.env, FACTORY_AFTER: String(process.pid) } });
     next.pid = p.pid || 0;
     p.on('error', (e) => { next.gone = e.message; });
     p.on('exit', (code) => { next.gone = `it ended with code ${code}`; });
@@ -1401,7 +1404,7 @@ server.on('error', (e) => {
 server.on('listening', () => {
   console.log(`Claude Factory is open at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   console.log(`Using Claude Code at: ${CLAUDE}`);
-  process.send?.('listening');
+  if (LAUNCHED) process.send('listening', () => {});
   ownWhenAlone();
 });
 server.listen(PORT, HOST);

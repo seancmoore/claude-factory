@@ -100,7 +100,7 @@ for (const script of ['server/index.js', 'bin/claude-factory.js']) {
       assert.equal(s.restarting, true);
       assert.match((await r.req('POST', '/api/restart')).error, /restarting/, 'on standby it takes no orders, and no restart either');
       await r.until(async () => { const x = await r.state(); assert.equal(x.pid, s.pid); if (there(old)) assert.equal(r.calls().length, n, 'nor does it start a round'); return !x.restarting; });
-      assert.equal(there(old), false, 'it owns the orders once the old one has ended');
+      await r.until(() => !there(old), 1000); // it owns the orders once the old one has ended
       if (!i) assert.equal((await r.req('POST', '/api/restart')).restarting, true, 'now it can be restarted itself');
     }
     if (script.startsWith('server')) await r.adopt(seen.at(-1)); else assert.equal(r.started().exitCode, null, 'the launcher stays');
@@ -125,6 +125,18 @@ for (const script of ['server/index.js', 'bin/claude-factory.js']) {
   });
 }
 
+test('a server that was itself started by a restart gives a later one up as well', async (t) => {
+  const c = copy(t), r = await rig(t, [], {}, path.join(c.app, 'server/index.js')), first = (await r.state()).pid;
+  await r.req('POST', '/api/restart');
+  const { pid } = await r.until(async () => { const x = await answer(r); return x.pid !== first && x.pid && !x.restarting && x; });
+  await r.adopt(pid);
+  await r.req('POST', '/api/standing', r.order);
+  await r.until(() => r.calls().length);
+  c.atStart("throw new Error('broken on arrival');");
+  await r.req('POST', '/api/restart');
+  assert.match(await goesOn(r, pid), /did not start/);
+});
+
 test('a new version that is slow to go: the old one starts nothing until it is gone', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'slow-kill.js').replace(/\\/g, '/');
   t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
@@ -143,6 +155,20 @@ process.kill = (pid, s) => (s === 'SIGTERM' ? setTimeout(() => { try { kill.call
   await goesOn(r, pid);
 });
 
+for (const script of ['server/index.js', 'bin/claude-factory.js']) {
+  test(`the number of the old server may belong to another program at once (${script})`, async (t) => {
+    const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'all-alive.js').replace(/\\/g, '/');
+    t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+    fs.writeFileSync(pre, 'const kill = process.kill; process.kill = (pid, s) => (s === 0 ? true : kill.call(process, pid, s));');
+    const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` }, script), { pid } = await r.state();
+    await r.req('POST', '/api/restart');
+    const next = await r.until(async () => { const x = await answer(r); return x.pid !== pid && x.pid && !x.restarting && x.pid; }, 15000);
+    if (script.startsWith('server')) await r.adopt(next);
+    await r.req('POST', '/api/standing', r.order);
+    await r.until(() => r.calls().length >= 2);
+  });
+}
+
 test('a save that failed is not tried again once the new server has the files', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'no-rename.js').replace(/\\/g, '/');
   t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
@@ -152,7 +178,7 @@ fs.rename = (a, b, cb) => { if (!String(b).endsWith('index.json')) return real(a
   const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` });
   const { pid } = await r.state();
   await r.req('POST', '/api/jobs', { prompt: 'x', cwd: r.dir });
-  await r.until(async () => (await job(r, 0)).status === 'waiting');
+  await r.until(async () => (await job(r, 0)).status === 'waiting' && fs.existsSync(pre + '.log'));
   const { id } = await job(r, 0);
   await r.req('POST', '/api/restart');
   await r.req('POST', `/api/jobs/${id}/end`);

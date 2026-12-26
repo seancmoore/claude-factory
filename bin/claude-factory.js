@@ -33,6 +33,7 @@ function start(old) {
     if (p !== server) return tell({ gone: `it ended with code ${code}` });
     if (code !== RESTART_CODE || !next) process.exit(code ?? 1);
     server = next;
+    next.send('alone', () => {});
     if (next.exitCode != null || next.signalCode) process.exit(next.exitCode ?? 1); // gone in the same moment
   });
   tell({ next: p.pid });
