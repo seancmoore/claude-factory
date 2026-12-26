@@ -4,6 +4,7 @@
 import { groupReports, answersOf, progressOf, firstLine, firstSeen, isNew, pruneSeen, matches } from './reports-data.js';
 import { fmtClock12 } from './attention-rules.js';
 import { md, esc } from './md.js';
+import { markOver } from './over.js';
 
 const SEEN = 'factory.reports.seen';
 const CARRY_ON = 'Carry on where you left off and finish the order.';
@@ -162,6 +163,7 @@ function open(key) {
   st.from = document.activeElement;
   st.q = $('repFind').value = '';
   $('reports').classList.remove('hidden');
+  markOver();
   refresh();
   const first = st.reports.find((r) => r.key === key) || st.reports.find((r) => isNew(r, st.seen)) || current() || st.reports.find((r) => r.turns) || st.reports[0];
   st.key = null;
@@ -170,6 +172,7 @@ function open(key) {
 }
 function close() {
   $('reports').classList.add('hidden');
+  markOver();
   if (st.from?.isConnected) st.from.focus({ preventScroll: true });
 }
 
