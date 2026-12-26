@@ -18,7 +18,7 @@
 // Cost: every piece is pre-merged into one mesh per material: 7 draws (polish round 3). The clock hands ride at the
 // end of the clutter mesh, the outside window panes in the prints (atlas) mesh, the lamp lips and cords with the
 // shades; small shader patches read a per-vertex flag (aFlag) where one draw needs two looks.
-// buildDecor(scene) adds them to scene.world and returns { update(dt, t), applyTheme(name, T), stats }.
+// decorSteps(scene) (a generator, see slices.js) adds them to scene.world and returns { update(dt, t), applyTheme(name, T), stats }.
 // The printed things (plaques, prints, clock faces, pegboard, corkboard, notice) share ONE canvas atlas.
 
 import * as THREE from './vendor/three.module.js';
@@ -961,7 +961,7 @@ function drawWindow(g) {
 
 // ---------- build ----------
 
-export function buildDecor(scene) {
+export function* decorSteps(scene) {
   const world = scene && scene.world;
   if (!world) return null;
   loadFont();
@@ -976,6 +976,7 @@ export function buildDecor(scene) {
   atlas.anisotropy = 8;
   const paint = (th) => { g2.clearRect(0, 0, AW, AH); for (const k of PLAQUE_KEYS) drawPlaque(g2, k, th); drawArt(g2, th); drawArt2(g2, th); drawWindow(g2); atlas.needsUpdate = true; };
   paint(th0);
+  yield;
   let theme = th0;
   loadFont().then((ok) => { if (ok) paint(theme); });
 
@@ -1059,6 +1060,7 @@ export function buildDecor(scene) {
     prints.add(PG, M(X(p.x), p.y, p.z), null, 1, planar('plaque:' + key, PLAQUE_W, PLAQUE_H));
   }
 
+  yield;
   // --- wall dressing
   const clocks = [];
   for (const d of DRESSING) {
@@ -1092,6 +1094,7 @@ export function buildDecor(scene) {
     }
   }
 
+  yield;
   // --- two-tone walls: a painted dado in the room's colour along the lower wall faces the camera sees (north wall
   // inside, both side walls inside), topped by a slim rail; the plaster above stays the shared wall colour
   // Visual round 8: a real wainscot. The lower 35 % of every inner wall face (and the camera-facing outer south face)
@@ -1134,6 +1137,7 @@ export function buildDecor(scene) {
     void ym;
   }
 
+  yield;
   // --- skirting: a slim strip with a rounded top along the inside of every wall run (drawn with the wainscot; its
   // vertex colour is the theme's skirting colour over the wainscot colour, rewritten by applyTheme)
   const BH = 0.028, BD = 0.012, base = wallp, skirt0 = wallp.count;
@@ -1155,6 +1159,7 @@ export function buildDecor(scene) {
   }
   const skirt1 = wallp.count;
 
+  yield;
   // --- floor paint: a border band inside each room, corner marks around each station's working area
   const DY = FLOOR_TOP + 0.0008;
   const stripe = (x0, y0, x1, y1, wm, color, alpha, y = DY) => {
@@ -1162,6 +1167,7 @@ export function buildDecor(scene) {
     if (len < 0.02) return;
     decals.add(GEO.flat, M(X((x0 + x1) / 2), y, Z((y0 + y1) / 2), horiz ? len : wm, 1, horiz ? wm : len), color, alpha);
   };
+  yield;
   // --- door mats inside every doorway, and a woven runner down the Crew Desks walkway
   const MY = FLOOR_TOP + 0.002, MT = 0.004;
   const fabUV = (u, v, x, y, z) => [x * 3, z * 3];
@@ -1228,6 +1234,7 @@ export function buildDecor(scene) {
     for (let i = 0; i < N; i++) { const [ax, az] = at(i), [bx, bz] = at(i + 1), l = Math.hypot(bx - ax, bz - az); mats.add(GEO.flat, M((ax + bx) / 2, MY + MT / 2 + 0.0037, (az + bz) / 2, l + 0.012, 1, 0.022, 0, -Math.atan2(bz - az, bx - ax), 0), c, 1, fabUV); }
   }
   ovalRug(1530, 155, 0.62, 0.62, [[1, '#cdb9e4'], [0.95, '#8d78a8'], [0.8, '#b9a4c4']]);
+  yield;
   // --- painted working floor over the laid tiles (setdress.js roomFloors()): warning bands, drains, work mats
   const hazard = (x0, x1, y, depth, a = 0.95) => { // a band of 45 degree stripes, x0..x1 along x at row y (px)
     decals.add(GEO.flat, M(X((x0 + x1) / 2), DY + 0.0008, Z(y), (x1 - x0) * S, 1, depth), '#f0dcc0', a);
@@ -1245,6 +1252,7 @@ export function buildDecor(scene) {
   persian(1260, 546, 1.9, 0.78, '#8cb8bf', '#5c8f9a', '#efe8d2', 0.12, ['#efe8d2', '#d08a6c']);
   hazard(1612, 1748, 516, 0.06); drain(1560, 588);
 
+  yield;
   // --- visual round 8: clutter, wall-hung things, windows, pendants
   const clutter = new Batch(), shades = new Batch(), cords = new Batch(), pools = new Batch(), rims = cords;
   clutter.fromAbove = true;
@@ -1399,6 +1407,7 @@ export function buildDecor(scene) {
   const hand0 = clutter.count, HV = GEO.box.index ? GEO.box.index.count : GEO.box.attributes.position.count;
   for (const c of clocks) for (let k = 0; k < 2; k++) clutter.add(GEO.box, M(c.x, c.y, c.z, 0.001, 0.001, 0.001));
   const hand1 = clutter.count;
+  yield;
   const clutterMesh = put(clutter.mesh(clutterMat, { colors: true }), { cast: true });
   // lamps: shades (flag 0), then lips and cords (flag 1) in one draw
   const lips0 = shades.count;
@@ -1466,8 +1475,8 @@ export function buildDecor(scene) {
     update(dt, t) { acc += dt || 0; sway.value += dt || 0; if (acc > 0.5) { acc = 0; setHands(); } },
     applyTheme(name) {
       const th = THEME[name] || THEME.night;
+      if (th !== theme) paint(th);
       theme = th;
-      paint(th);
       printMat.emissiveIntensity = th.emissive;
       wallMat.color.set(th.wainscot);
       wash(name === 'day');

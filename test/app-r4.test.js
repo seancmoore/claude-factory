@@ -51,7 +51,8 @@ test('every on-the-floor number uses the same rule from the scene on screen', ()
   const watch = fnSource(APP, 'watchFloorCounts');
   assert.match(watch, /onFloor\(b\)/);
   assert.match(watch, /paintFloorCount\(\);\s*renderBuildings\(\);/);
-  assert.match(APP, /await load3D\(\);\s*watchFloorCounts\(\);/, 'started after the 3D scene so it reads the sims after they step');
+  assert.match(fnSource(APP, 'join3D'), /scenes\.unshift\(s3\)[\s\S]*watchFloorCounts\(\);/, 'started again after the 3D scene so it reads the sims after they step');
+  assert.match(watch, /cancelAnimationFrame\(floorWatch\)/, 'never two watches');
   // the Blueprint site plan and the 3D block labels count the same way
   const plan = S2D.slice(S2D.indexOf('for (const c of L.cells) {'));
   assert.match(plan, /^[\s\S]{0,500}const \{ onFloor: n, rooms: occ, moving \} = census\(sim\.workers\.values\(\)\);/);

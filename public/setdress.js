@@ -496,12 +496,14 @@ function stool(p, x, z, c) { p.lathe(x, HALL + 0.24, z, [[0, 0], [0.08, 0], [0.0
 // ---------- build ----------
 // scene: the Floor3D scene object (scene3d.js), after decor. Adds its meshes to scene.world before the room light is
 // patched in, so they take it like everything else.
-export function buildSet(scene) {
+export function* setSteps(scene) { // a generator: each yield is a place to pause (slices.js)
   const world = scene.world, tiles = new Pen(), props = new Pen({ ao: true }), glow = new Pen(), beam = new Pen(), glass = new Pen(), wool = new Pen();
   hallFloor(tiles); runners(wool); roomFloors(tiles);
+  yield;
   archive(props, glow, beam); radio(props, glow, beam); switchboard(props, glow); dock(props, glow); lab(props, glow, beam, glass); assembly(props, glow, beam); engine(props, glow, beam); pods(props, glow); office(props); corks(props);
   alcoves(props, glow, beam);
   for (const [x, y] of LANTERNS) lantern(props, glow, beam, x, y);
+  yield;
 
   const tileMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62 });
   const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, shadowSide: THREE.DoubleSide });
@@ -511,7 +513,7 @@ export function buildSet(scene) {
   const fab = assetMaps('fabric', 3), woolMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: fab.map || null, normalMap: fab.normalMap || null, roughnessMap: fab.roughnessMap || null });
   const all = [];
   const put = (pen, mat, o = {}) => { const m = pen.mesh(mat); if (!m) return null; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.renderOrder = o.order || 0; m.userData.dyn = true; world.add(m); all.push(m); return m; };
-  put(tiles, tileMat); put(wool, woolMat); put(props, propMat, { cast: true }); put(glow, glowMat, { receive: false }); put(beam, beamMat, { receive: false, order: 3 }); put(glass, glassMat, { receive: false, order: 4 });
+  put(tiles, tileMat); yield; put(wool, woolMat); yield; put(props, propMat, { cast: true }); yield; put(glow, glowMat, { receive: false }); put(beam, beamMat, { receive: false, order: 3 }); put(glass, glassMat, { receive: false, order: 4 });
 
   // what moves by itself: the globe and the chamber's scanning ring (userData.live: post.js accumulates still frames)
   const live = [];

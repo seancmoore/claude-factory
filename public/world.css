@@ -71,6 +71,7 @@ body.view-2d .shade { display: none; }
 .seg { position: relative; display: flex; background: var(--well); border-radius: var(--pill); padding: .2rem; }
 .seg button { position: relative; z-index: 1; display: flex; align-items: center; gap: .35rem; height: 1.95rem; padding: 0 .85rem; border-radius: var(--pill); color: var(--soft); font-weight: 580; font-size: var(--fs-s); white-space: nowrap; transition: color var(--d1), background var(--d2); }
 .seg button:hover { color: var(--text); }
+.seg button[aria-busy="true"] { cursor: progress; opacity: .6; }
 .seg button.on, .seg-pill, .tabs button.on { background: rgb(var(--s1)); color: var(--text); box-shadow: 0 .1rem .35rem rgb(var(--cast) / .3), var(--rim); }
 .seg.has-pill button.on { background: none; box-shadow: none; }
 .seg-pill { position: absolute; left: 0; top: .2rem; height: 1.95rem; border-radius: var(--pill); transition: transform var(--d3) var(--spring), width var(--d3) var(--spring); }

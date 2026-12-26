@@ -52,7 +52,7 @@ test('floor shadow frame: nothing of the near town casts into it', () => {
 });
 
 test('what the first hires draw through is built with the floor, so the background compile links it', () => {
-  const c = SRC.match(/\n  constructor\(canvas, overlay[\s\S]*?\n  \}\n/)[0];
+  const c = SRC.match(/\n  \*build\(\) \{[\s\S]*?\n  \}\n/)[0];
   assert.ok(c.indexOf('this.buildFrontDeskClerk()') < c.indexOf('this.warmCrew()'));
   const w = method('warmCrew');
   for (const k of ['faceInst(m)', 'carryInst(', 'P.beam', 'cardFlyers']) assert.ok(w.includes(k), k);

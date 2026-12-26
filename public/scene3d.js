@@ -11,7 +11,7 @@ import { factoryName } from './names.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import * as TX from './textures.js';
 import * as DE from './decor.js';
-import { buildSet } from './setdress.js';
+import { setSteps } from './setdress.js';
 import { bakeLight, BL_MAX, BL_PAD } from './bakelight.js';
 import { LOOK } from './roomlook.js';
 import * as ST from './stations.js';
@@ -21,6 +21,7 @@ import { Still } from './still.js';
 import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometry.js';
 import * as FX from './fx.js';
 import { paintPortrait } from './portrait.js';
+import { drain, inSlices } from './slices.js';
 import { MARK_COLOR,
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
@@ -587,9 +588,23 @@ export class Scene3D {
     this.anim = {}; // animated props
     this.floaterEls = new WeakMap();
     this.capsuleMeshes = new Map();
+    if (THEMES[opts.theme]) { this.themeName = opts.theme; this.T = THEMES[opts.theme]; }
 
-    this.buildLights();
-    this.buildWorld();
+    if (!opts.sliced) drain(this.build());
+  }
+  // The same floor, built a few milliseconds at a time: the page answers meanwhile (built in one go it froze for 3 to 6 s).
+  static async open(canvas, overlay, opts = {}) {
+    const s = new Scene3D(canvas, overlay, { ...opts, sliced: true });
+    await inSlices(s.build());
+    return s;
+  }
+  // Everything the first frame needs, then the frame loop. Each yield is a place to pause (slices.js).
+  *build() {
+    const canvas = this.canvas;
+    yield* this.buildLights();
+    yield;
+    yield* this.buildWorld();
+    yield;
     // sprite particles (fx.js): one additive system for glows, sparks and twinkles, one normal for paper, steam
     // and confetti; 1600 at most between them, two draws
     if (FX.Particles) {
@@ -600,12 +615,20 @@ export class Scene3D {
     }
     this.sun.shadow.mapSize.setScalar(TIERS[this.quality].shadow || 1024);
     this.buildForeman();
+    yield;
     this.buildFrontDeskClerk();
+    yield;
     this.warmCrew();
+    yield;
     this.buildArcs();
     this.buildOverlay();
+    yield;
     this.setupPost();
+    yield;
+    this.city.skyline.texture(this.themeName); // painted ahead: applyTheme() then only hands it out
+    yield;
     this.applyTheme();
+    yield;
     this.placeFloor();
     this.resize();
     this.fit(true);
@@ -635,7 +658,7 @@ export class Scene3D {
         if (this.arrivalPending) { if (!this.active) this.endArrival(); else if (++this.arrivalPending > 3) this.startArrival(); }
         this.updateCamera(rawDt);
         // the perf check gets the real frame time: a stall (shader compile, a hidden tab coming back) is skipped there
-        if (this.active) { this.render(rawDt); this.watchPerf(realDt); }
+        if (this.active) { this.render(rawDt); this.drawn = (this.drawn || 0) + 1; this.watchPerf(realDt); }
         else this.post?.still?.rest(); // the blueprint is up: the kept picture's memory goes back
       }
       requestAnimationFrame(loop);
@@ -681,7 +704,7 @@ export class Scene3D {
   get stickies() { return this.sim.stickies; }
 
   // ---------- setup ----------
-  buildLights() {
+  *buildLights() {
     this.hemi = new THREE.HemisphereLight('#ffffff', '#222222', 1);
     this.sun = new THREE.DirectionalLight('#ffffff', 1);
     this.sun.castShadow = true;
@@ -697,6 +720,7 @@ export class Scene3D {
     this.scene.add(this.hemi, this.sun, this.sun.target);
     // one generator for the studio light and every sky (loadEnv): a second one built the same shaders again (round 8)
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    yield;
     this.studioEnv = studioEnvironment(this.renderer, undefined, undefined, this.pmrem);
     this.scene.environment = this.studioEnv;
     this.envs = {};
@@ -784,7 +808,7 @@ export class Scene3D {
     return out;
   }
 
-  buildWorld() {
+  *buildWorld() {
     const world = (this.world = new THREE.Group());
     this.floor.add(world);
     // the ground belongs to the block, the base slab to the floor
@@ -797,11 +821,14 @@ export class Scene3D {
     // The building envelope (visual round 9): the opened building reads as one factory, a dollhouse cutaway. Its
     // slab is a warm polished floor, clearly lighter than the street, with a low cream perimeter wall round it.
     this.B((W + 70) * S, 0.06, (H + 70) * S, this.tm('base'), W / 2, H / 2, -0.02, { r: 0.45, cast: false });
+    yield;
     this.buildPerimeter();
+    yield;
 
     // the corridors' laid tiles, inlaid lines, door sills and runners are setdress.js (visual round 12);
     // the slab only shows as the dark joints between the tiles
     bakedLight();
+    yield;
     // entrance mat outside the lobby door
     this.B(0.7, 0.01, 0.64, mat('#8a6a58', { rough: 1, opacity: 0.6 }), 0, 520, 0.04, { r: 0.12, cast: false });
 
@@ -811,29 +838,22 @@ export class Scene3D {
     this.roomMats = {};
     this.pools = {};
     this.poolList = null;
-    for (const key of Object.keys(ROOMS)) this.buildRoom(key);
+    for (const key of Object.keys(ROOMS)) { this.buildRoom(key); yield; }
     this.buildPools();
-    this.buildArchive();
-    this.buildOffice();
-    this.buildRadio();
-    this.buildLobby();
-    this.buildPods();
-    this.buildSwitchboard();
-    this.buildDock();
-    this.buildPlanning();
-    this.buildAssembly();
-    this.buildEngine();
-    this.buildPipes();
-    this.buildContactShadows();
-    this.buildOutside();
-    this.decor = DE.buildDecor ? DE.buildDecor(this) : null; // decor.js (WS3): signage and set dressing
-    this.set = buildSet(this); // setdress.js: tile floors, the hero of each room, lanterns, the corridor alcoves
+    for (const part of ['Archive', 'Office', 'Radio', 'Lobby', 'Pods', 'Switchboard', 'Dock', 'Planning', 'Assembly', 'Engine', 'Pipes', 'ContactShadows']) { this['build' + part](); yield; }
+    yield* this.buildOutside();
+    yield;
+    this.decor = DE.decorSteps ? yield* DE.decorSteps(this) : null; // decor.js (WS3): signage and set dressing
+    yield;
+    this.set = yield* setSteps(this); // setdress.js: tile floors, the hero of each room, lanterns, the corridor alcoves
+    yield;
     // every lit material on the open floor takes the baked light
     world.traverse((o) => { if (o.material && !Array.isArray(o.material)) roomLit(o.material); });
     world.updateMatrixWorld(true);
     this.bakeColours(world);
-    this.mergeStatic(world);
-    this.mergeStatic(this.lampGroup);
+    yield;
+    yield* this.mergeStatic(world);
+    yield* this.mergeStatic(this.lampGroup);
   }
 
   // The rooms' light pools: one instanced draw (was ten). Additive blending adds colour x opacity, so the per-room
@@ -936,7 +956,7 @@ export class Scene3D {
 
   // Bake static meshes that share a material into one mesh each: the same picture in far fewer draw calls.
   // Anything that moves later is tagged userData.dyn (or lives in its own group) and is left alone.
-  mergeStatic(parent) {
+  *mergeStatic(parent) {
     const groups = new Map();
     for (const m of parent.children) {
       if (!m.isMesh || m.isInstancedMesh || m.children.length || m.userData.dyn || Array.isArray(m.material)) continue;
@@ -948,6 +968,7 @@ export class Scene3D {
     }
     for (const list of groups.values()) {
       if (list.length < 2) continue;
+      yield;
       let n = 0;
       const parts = list.map((m) => {
         m.updateMatrixWorld(true);
@@ -1962,16 +1983,18 @@ export class Scene3D {
     ]);
   }
 
-  buildOutside() {
+  *buildOutside() {
     // New York around the block: skyline, streets, truck roads, parks, cabs and the river (see city.js)
     const lots = LOTS.map((l) => ({ x0: l.x - LOT_HALF.x, x1: l.x + LOT_HALF.x, z0: l.z - LOT_HALF.z, z1: l.z + LOT_HALF.z, roadZ: l.z + Z(533) }));
-    this.city = new City(this.scene, { lots, truckReach: TRUCK_REACH, streets: [{ x: (LOTS[0].x + LOTS[1].x) / 2 }], parks: PARKS });
+    this.city = new City(this.scene, { lots, truckReach: TRUCK_REACH, streets: [{ x: (LOTS[0].x + LOTS[1].x) / 2 }], parks: PARKS }, { sliced: true });
+    yield* this.city.build();
     this.city.setTier?.(this.quality);
     // the ground runs out to the painted skyline
     this.ground.geometry.dispose();
     this.ground.geometry = new THREE.CircleGeometry(this.city.skyline.radius + 1, 64);
     // a closed shell on every lot; the shown building's lifts off
-    this.shells = LOTS.map((l) => new Shell(this.scene, l.x, l.z, SHELL));
+    this.shells = [];
+    for (const l of LOTS) { yield; this.shells.push(new Shell(this.scene, l.x, l.z, SHELL)); }
   }
 
   // Lay the open floor (and the light that shadows it) on the shown building's lot.

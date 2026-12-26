@@ -135,30 +135,63 @@ const sceneOpts = {
     paintQuality();
   },
 };
-const scenes = [];
+let scenes = [];
 let scene3d = null;
+let view = store.get('view', '3d');
 const scene2d = new Scene2D($('canvas2d'), sceneOpts);
+if (view === '3d') scene2d.setActive(false); // it only draws while it is looked at
 scenes.push(scene2d);
-async function load3D() {
+// The 3D floor is loaded the first time it is looked at (never on the Blueprint), in slices, next to a page that already
+// works: the panels, the order box and the shifts do not wait for it. join3D() then brings it up to date.
+let opening3D = null;
+function load3D() { return opening3D || (opening3D = open3D()); }
+async function open3D() {
+  const was = { quality: savedQuality(), staff: S.staff };
+  for (const id of ['canvas3d', 'overlay3d']) $(id).style.display = view === '3d' ? '' : 'none';
   try {
     const mod = await import('./scene3d.js');
     if (!mod.webglAvailable()) throw new Error('WebGL is not available');
-    const s3 = new mod.Scene3D($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: savedQuality() });
+    const s3 = await mod.Scene3D.open($('canvas3d'), $('overlay3d'), { ...sceneOpts, quality: was.quality, theme: store.get('theme', 'night') });
     if (!Array.isArray(s3.sims) || s3.sims.length < BUILDINGS) { s3.setActive && s3.setActive(false); throw new Error('this 3D floor has no buildings to feed (scene.sims)'); }
-    scene3d = s3;
-    scenes.unshift(scene3d);
+    join3D(s3, was);
     return true;
   } catch (e) {
     console.warn('3D floor unavailable, using the blueprint view:', e);
-    $('canvas3d').style.display = 'none';
+    scenes = [scene2d]; scene3d = null;
+    for (const id of ['canvas3d', 'overlay3d']) $(id).style.display = 'none';
     const b3 = $('viewSeg').querySelector('[data-v="3d"]');
     b3.disabled = true;
     b3.title = /WebGL/.test(String(e && e.message)) ? 'The 3D floor needs WebGL, which this browser has turned off. The Blueprint shows the same floor.' : 'The 3D floor could not start here. The Blueprint shows the same floor.';
     S.no3d = b3.title;
+    ticker(/WebGL/.test(b3.title) ? '3D needs WebGL here, so the floor is drawn as a Blueprint.' : 'The 3D floor could not start, so the floor is drawn as a Blueprint.', '#a99cf0');
+    if (view === '3d') setView('2d');
     return false;
   }
 }
-// Every call goes to every scene, so switching between 3D and blueprint is instant.
+// The 3D floor is built: everything the page did meanwhile (theme, names, shifts, camera, selection) reaches it now.
+function join3D(s3, was) {
+  scene3d = s3;
+  scenes.unshift(s3);
+  const all = scenes, theme = document.documentElement.dataset.theme || store.get('theme', 'night');
+  if (s3.themeName !== theme) s3.setTheme(theme);
+  if (savedQuality() !== was.quality) s3.setQuality(savedQuality());
+  if (S.staff !== was.staff) s3.setStaff({ foreman: true, secretary: true });
+  s3.setNames();
+  for (let b = 0; b < BUILDINGS; b++) { const info = buildingInfo(b); s3.setBuildingInfo(b, { status: info.status, title: info.title }); }
+  try {
+    scenes = [s3]; // the histories go to the newcomer only
+    for (const tr of tracks.values()) if (tr.b >= 0) fillFloor(tr);
+  } finally { scenes = all; }
+  s3.setActive(view === '3d');
+  s3.setFocus(S.focus, { snap: true });
+  if (S.block) s3.showBlock({ snap: true });
+  s3.selected = S.selected;
+  if (freePart) s3.setFree(freePart, true);
+  watchFloorCounts(); // again behind the scenes, so the counts read the sims after they step
+  paintQuality();
+  markDirty();
+}
+// Every call goes to every scene there is, so switching between 3D and blueprint is instant.
 // floor(b, ...): the event API of building b's simulation. b < 0 (a shift without a building) is a no-op.
 function floor(b, method, ...args) { if (b >= 0) for (const s of scenes) s.sims[b][method](...args); }
 function floorSet(b, key, value) { if (b >= 0) for (const s of scenes) s.sims[b][key] = value; }
@@ -186,7 +219,6 @@ const crewNow = () => tallyCrew(crewList().map((w) => ({ status: w.status, body:
 const activityOf = (w) => (w.status === 'working' && w.activity === 'Clocking in' && !isDesk(w) ? firstSteps(bodyOf(w)) : isDesk(w) && w.activity === 'Clocking in' ? 'Writing the brief' : w.activity || '');
 // A step on the Crew card. A command comes with a line that says what it is for; that reads better than the command.
 const stepWords = (ev) => ((ev.name === 'Bash' || ev.name === 'PowerShell') && typeof ev.input?.description === 'string' && clip(ev.input.description, 90)) || ev.summary;
-let view = store.get('view', '3d');
 // View switch: body.view-2d turns the floor panel into a drafting table (style.css). A switch after boot also
 // cross-fades: .vx-to2d / .vx-to3d on #floor keep the outgoing canvas on screen for 260 ms while it fades out and
 // the incoming one fades in with a small scale settle (skipped under prefers-reduced-motion).
@@ -203,13 +235,30 @@ function crossFade(to) {
   $(to === '2d' ? 'sheet2d' : 'canvas3d').addEventListener('animationend', done, { once: true });
   vxTimer = setTimeout(done, 1200);
 }
+let wants3D = false; // asked for on the Blueprint while the 3D floor is still loading
+async function first3D() {
+  const b3 = $('viewSeg').querySelector('[data-v="3d"]');
+  wants3D = true;
+  b3.setAttribute('aria-busy', 'true');
+  ticker('The 3D floor is being built. The Blueprint stays up until it is ready.', '#a99cf0');
+  const ok = await load3D();
+  // its shaders are linked before it is shown, so the switch is a cross-fade and not an empty floor
+  while (ok && wants3D && scene3d.linkFirst()) await new Promise((r) => setTimeout(r, 60));
+  b3.removeAttribute('aria-busy');
+  if (ok) setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
+  if (ok && wants3D) setView('3d');
+}
 function setView(v) {
-  if (v === '3d' && !scene3d) v = '2d';
+  // while the page opens, the veil waits for the 3D floor; later the Blueprint stays until it can be drawn
+  if (v === '3d' && S.no3d) v = '2d';
+  if (v === '3d' && !scene3d && viewShown && view === '2d') { if (!wants3D) first3D(); return; }
+  wants3D = false;
   const changed = v !== view;
   view = v;
   store.set('view', v);
   document.body.classList.toggle('view-2d', v === '2d');
   if (viewShown && changed && scene3d) crossFade(v);
+  if (v === '3d') load3D();
   viewShown = true;
   if (scene3d) scene3d.setActive(v === '3d');
   scene2d.setActive(v === '2d');
@@ -509,15 +558,18 @@ function deliver(tr, ev) {
 
 // Put the track's whole history on its building's floor at once: everybody ends up where their latest action
 // leaves them. Used when a building is first given to a shift that already has history, and after a reload.
-function rebuild(tr) {
+function fillFloor(tr) {
   const b = tr.b;
-  if (b < 0) return;
   floor(b, 'reset');
   floorSet(b, 'instant', true);
   for (const ev of tr.events) feed(tr, ev);
   floor(b, 'settle');
   floorSet(b, 'instant', false);
   floor(b, 'setSpeed', tr.replay ? S.replay?.speed || 1 : 1);
+}
+function rebuild(tr) {
+  if (tr.b < 0) return;
+  fillFloor(tr);
   if (viewed(tr)) { views.set('selected', S.selected = null); $('detail').classList.add('hidden'); }
 }
 function clearFloor(b) { floor(b, 'reset'); floor(b, 'setSpeed', 1); }
@@ -1408,9 +1460,10 @@ function paintFloorCount() {
   ticks.delete(el);
 }
 // Bodies walk in and out between events, so the counts are watched every frame (after the scenes have stepped their
-// sims: started once the 3D scene's own loop runs) and repainted the frame they change.
-let floorSig = '';
+// sims: started again once the 3D scene's own loop runs, join3D) and repainted the frame they change.
+let floorSig = '', floorWatch = 0;
 function watchFloorCounts() {
+  cancelAnimationFrame(floorWatch);
   const step = () => {
     let sig = view + '|' + viewedBuilding() + '|' + S.order.length;
     for (let b = 0; b < BUILDINGS; b++) sig += '|' + onFloor(b);
@@ -1422,9 +1475,9 @@ function watchFloorCounts() {
       if (S.meta) { paintCrewCount(); renderRoster(null, st()); renderLiveCard(st()); }
       if (perf.on && perf.sample && perf.sample.workers !== onFloor(S.focus)) { perf.sample.workers = onFloor(S.focus); $('perf').textContent = perfLine(perf.sample); }
     }
-    requestAnimationFrame(step);
+    floorWatch = requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  floorWatch = requestAnimationFrame(step);
 }
 
 // The building switch: one chip per building (status light, shift, how many are on its floor) and the block
@@ -3322,6 +3375,7 @@ function clip(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 
 
 // The Foreman's line as something to say over the order box: plain words, and only a line, never a whole answer.
 function aloud(s) { return /^\s*#|\n\s*[-*|\d]/.test(s || '') || (s || '').length > 420 ? '' : plainText(s); }
+let freePart = null; // the part of the window no panel covers, for a 3D floor that joins later
 // What the layout needs to know about the shift on screen, and what it may ask for (layout.js).
 const layoutApp = {
   S, selectWorker, openHall, newOrder,
@@ -3333,7 +3387,7 @@ const layoutApp = {
       crew: S.order.length, worker: !$('detail').classList.contains('hidden'), resumable: !$('resumeRow').classList.contains('hidden'), title: S.meta ? $('shiftTitle').textContent : '' };
   },
   town() { if (S.block) focusBuilding(S.focus); else showBlock(); },
-  setFree(f) { if (scene3d) scene3d.setFree(f, !viewShown); },
+  setFree(f) { freePart = f; if (scene3d) scene3d.setFree(f, !viewShown); },
   // the reading page opens on the first line of the newest answer
   toAnswer() { const L = $('log'), el = [...L.querySelectorAll('.entry.result')].pop(); if (!el) return; logPinned = false; S.logLanded = true; L.scrollTop += el.getBoundingClientRect().top - L.getBoundingClientRect().top - 8; updateFold(); },
 };
@@ -3360,7 +3414,8 @@ for (const id of ['hallClose', 'shiftsClose']) { const b = $(id); if (b && !b.qu
   if (!opt.cwd.value) { opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || store.get('defaultCwd', ''); markCwd(); }
 }
 // The floor panel's veil (#floorVeil, polish round 3: a dusk title moment, sky, peach horizon and the wordmark) stays
-// until the 3D canvas has drawn its first frame (renderer.info.render.frame, then two more rAFs so it is on screen),
+// until the 3D canvas has drawn its first frame (scene.drawn, then two more rAFs so it is on screen; the renderer's own
+// frame count is no use here: the light studio already draws with it while the floor is being built),
 // then cross-fades into the arrival flight over 700 ms. Without a 3D floor, or on the Blueprint, it lifts as soon as
 // the view is set.
 function liftVeil() {
@@ -3439,9 +3494,8 @@ function drawHiddenOnce(parts) {
 function veilAfterFirstFrame() {
   const t0 = performance.now();
   const tick = () => {
-    const r = view === '3d' && scene3d && scene3d.renderer;
-    const drawn = !r || (r.info && r.info.render && r.info.render.frame > 0);
-    if (drawn || performance.now() - t0 > 22000) requestAnimationFrame(() => requestAnimationFrame(liftVeil));
+    const drawn = view !== '3d' || S.no3d || (scene3d && scene3d.drawn > 0);
+    if (drawn || performance.now() - t0 > 30000) requestAnimationFrame(() => requestAnimationFrame(liftVeil));
     else requestAnimationFrame(tick);
   };
   tick();
@@ -3449,7 +3503,6 @@ function veilAfterFirstFrame() {
 (async function boot() {
   const stateP = api('/api/state');
   stateP.catch(() => {}); // handled below, after the floor
-  await load3D();
   watchFloorCounts();
   views.call('setFocus', S.focus, { snap: true });
   layout = createLayout(layoutApp);
@@ -3459,10 +3512,14 @@ function veilAfterFirstFrame() {
   setView(view);
   setTheme(store.get('theme', 'night'));
   veilAfterFirstFrame();
+  // (the warm-ups below wait for the 3D floor, or for nothing on the Blueprint)
+  const ready = view === '3d' ? load3D() : Promise.resolve();
   // the Foreman's panel banner (L) is the one heavy portrait: rendered in idle time once the arrival flight is over,
   // so opening his panel later only blits it
-  setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
-  setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
+  ready.then(() => {
+    setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
+    setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
+  });
   try {
     const s = await stateP;
     S.jobs = nameShifts(s.jobs); S.live = new Set(s.live); S.schedule = s.schedule || []; S.standing = s.standing || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
@@ -3481,7 +3538,6 @@ function veilAfterFirstFrame() {
   } catch (e) {
     logEntry('err', 'Could not reach the factory server: ' + esc(e.message));
   }
-  if (S.no3d) ticker('3D needs WebGL here, so the floor is drawn as a Blueprint.', '#a99cf0');
   connect(); // its hello seats the running shifts (see resync)
   markDirty();
   if (store.get('perf', false)) togglePerf();
