@@ -639,7 +639,7 @@ function endShift(id, reason = 'user') {
   return true;
 }
 
-const DEMO_MAX_SPEED = Number(process.env.FACTORY_DEMO_MAX_SPEED || 4); // tests run a whole demo in seconds
+const DEMO_MAX_SPEED = Number(process.env.FACTORY_DEMO_MAX_SPEED) || 4; // tests run a whole demo in seconds
 function runDemo(body) {
   // The scenario decides the factory label: scripted workers do not come from whatever factory is selected.
   // body.seed (optional) makes the run repeatable: same prompt and seed, same shift.
@@ -759,7 +759,7 @@ function plan(run, entry) {
   emit(run, { kind: 'job.paused', resumeAt: entry.at, why: entry.kind });
   pushJobs();
 }
-const PLAN_MIN_MS = Number(process.env.FACTORY_PLAN_MIN_MS || 1000);
+const PLAN_MIN_MS = Number(process.env.FACTORY_PLAN_MIN_MS) || 1000;
 function armSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
   const ms = Math.max(PLAN_MIN_MS, entry.at - Date.now());

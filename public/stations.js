@@ -202,7 +202,7 @@ function done(s, fb) {
 
 // Polish round 1 (WS4): the five rooms' static models (nodes engine, radio, switch, assembly, dock) are drawn as one
 // mesh per role material for the whole floor instead of five or six meshes a room. Each room hands its static node
-// over once it has swapped in; a microtask later (after every room's swap from the same load) all waiting nodes are
+// over once it has swapped in; once the world is up (after every room's swap from the same load) all waiting nodes are
 // baked into world space and merged by material. Vertex colours carry the tint and baked shade, so nothing changes
 // on screen. Animated parts (flywheel, pistons, dish, cables, arms, parcels, truck, screens) are never handed over.
 // The floor is built in slices, so the rooms are no longer all swapped within one microtask: the merge waits for
@@ -281,7 +281,7 @@ function mergeNodes(s, nodes) {
 // it with all its vertices on one bone, and that bone sits where the mesh sat in the node tree. The nodes stay the
 // animation handles (scene3d.js turns, moves and hides them exactly as before); a bone of a hidden node (or one under
 // a hidden node) scales to zero. Meshes in their own materials (tips, beacon, screens, livery, the truck's blob) stay
-// as they are. Like mergeLater, the rooms that load together are gathered one microtask later.
+// as they are. Like mergeLater, the rooms that load together are gathered until the world is up.
 const pendingSkin = new WeakMap();
 function skinLater(s, nodes) {
   let list = pendingSkin.get(s);
