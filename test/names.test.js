@@ -122,10 +122,12 @@ test('API: old data gets the defaults, a rename is cleaned, pushed to open pages
   assert.equal((await s.put(1, { name: 'x' }, {})).status, 403, 'another site cannot rename');
   assert.equal((await s.put(0, { name: 'Gone soon' })).status, 200);
   assert.deepEqual((await s.put(0, { name: ' ' })).body.factories[0], { name: '' }, 'empty = back to the default');
+  assert.equal((await s.put(2, { name: 'Last' })).status, 200);
 
   const file = path.join(data, 'config.json');
   const saved = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return {}; } };
-  const want = [{ name: '' }, { name: 'The Shop' }, { name: '' }];
+  // the last change is one the file never held before: an earlier save must not pass for the last one
+  const want = [{ name: '' }, { name: 'The Shop' }, { name: 'Last' }];
   for (let i = 0; i < 200 && JSON.stringify(saved().factories) !== JSON.stringify(want); i++) await new Promise((r2) => setTimeout(r2, 50));
   assert.deepEqual(saved().factories, want);
   assert.equal(saved().idleMinutes, 7, 'the other settings stay');
