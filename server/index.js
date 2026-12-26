@@ -384,7 +384,8 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
   run.quietFrom = run.lastRawAt = awake();
   if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
   // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
-  if (run.proc && !run.closing && run.meta.status === 'waiting' && (raw.type === 'assistant' || (raw.type === 'system' && raw.subtype === 'init'))) {
+  // Also after a clock out: it may finish that turn like any other.
+  if (run.proc && run.meta.status === 'waiting' && (raw.type === 'assistant' || (raw.type === 'system' && raw.subtype === 'init'))) {
     clearTimeout(run.idleTimer);
     run.turnActive = true;
     setStatus(run, 'running');
@@ -680,6 +681,13 @@ function endShift(id, reason = 'user') {
   const run = live.get(id);
   if (!run) return false;
   if (!run.proc) return stopRun(id);
+  const o = reason === 'user' && run.meta.standing && standing.find((x) => x.id === run.meta.standing.id);
+  if (o && o.on) {
+    // Clocking out a round is the owner's word: the order rests from now on, and the plan of a limit pause goes with it.
+    setStanding(o, false);
+    if (run.meta.pausedUntil) { run.meta.pausedUntil = null; emit(run, { kind: 'job.resumeCancelled' }); }
+  }
+  if (run.closing && reason !== 'user') return true; // told already: an idle close does not take the owner's place
   run.closing = reason;
   run.quietFrom = awake();
   clearTimeout(run.idleTimer);
@@ -880,10 +888,11 @@ function fireSchedule(entry) {
     const o = standing.find((x) => x.id === entry.standing);
     const old = o && o.on && roundOf(o);
     if (old) {
-      // The last round is still there: clocked out, but held open by something it had started, or back at work by itself. The
-      // plan stays, and one that has nothing left to say goes now.
-      if (old.closing && !old.turnActive && !old.stuck) killStuck(old, 'unclosed');
-      entry.at = Date.now() + (old.turnActive ? 60000 : 5000);
+      // The last round is still there: told to end, but held open by something it had started, or back at work by itself. The
+      // plan stays, and a round that has nothing open goes now.
+      const busy = old.turnActive || openWork(old);
+      if (old.closing && !busy && !old.stuck) killStuck(old, 'unclosed');
+      entry.at = Date.now() + (busy ? 60000 : 5000);
       armSchedule(entry);
       saveSchedule();
       return pushJobs();
@@ -941,8 +950,8 @@ function setStanding(o, on) {
 function roundEnded(run, status) {
   const o = standing.find((x) => x.id === run.meta.standing.id);
   if (!o || !o.on) return;
-  // Stop and Clock out are the owner's word: the order rests until it is started again.
-  if ((status === 'stopped' && !run.guardStopped) || run.closing === 'user') return setStanding(o, false);
+  // Stop is the owner's word: the order rests until it is started again. (Clock out: endShift() has seen to it.)
+  if (status === 'stopped' && !run.guardStopped) return setStanding(o, false);
   if (schedule.some((s) => s.standing === o.id && s !== firing)) return; // paused by a limit or the network: that entry starts the next one
   const last = run.last || { isError: true };
   const n = standingLib.next(o, { ...last, isError: last.isError || status === 'failed', ms: run.meta.durationMs });
@@ -956,14 +965,16 @@ const ROUND_GAP = Number(process.env.FACTORY_ROUND_GAP || 1); // tests shrink ev
 function keepStanding(wait) { for (const o of standing) if (o.on && !roundOf(o) && !schedule.some((s) => s.standing === o.id)) { planRound(o, wait); pushJobs(); } }
 keepStanding(RESTART_WAIT_MS);
 // A session that hangs, or does not go when it is told to, would hold its order up for ever (standing.js stuck()).
+const openWork = (run) => run.bgTasks > 0 || [...run.norm.workers.values()].some((w) => !w.done);
 function endStuck() {
   for (const run of live.values()) {
     if (!run.proc || run.stopping || run.stuck) continue;
-    const why = standingLib.stuck({ round: !!run.meta.standing, turn: run.turnActive, spoke: !!run.lastRawAt, closing: !!run.closing, quiet: awake() - run.quietFrom });
+    const why = standingLib.stuck({ round: !!run.meta.standing, turn: run.turnActive, spoke: !!run.lastRawAt, closing: !!run.closing, open: openWork(run), quiet: awake() - run.quietFrom });
     if (why) killStuck(run, why);
   }
 }
 function killStuck(run, why) {
+  if (run.proc.exitCode != null || run.proc.signalCode) return; // it has ended by itself: its number may be another program's now
   run.stuck = why;
   emit(run, { kind: 'job.stderr', text: standingLib.STUCK_TEXT[why] });
   killTree(run.proc.pid);

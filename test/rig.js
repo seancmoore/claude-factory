@@ -19,11 +19,13 @@ const fs = require('fs'), path = require('path');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 const args = process.argv.slice(2);
 const has = (f) => fs.existsSync(path.join(__dirname, f));
+const ms = (f) => Number(fs.readFileSync(path.join(__dirname, f), 'utf8'));
+const finished = () => fs.appendFileSync(path.join(__dirname, 'finished'), JSON.stringify({ pid: process.pid, t: Date.now() }) + '\\n');
 let buf = '', busy = false, eof = false;
 process.stdin.on('data', (d) => {
   buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
   const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
-  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
+  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
   out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
   const done = () => out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} });
   if (fs.existsSync(path.join(__dirname, 'hang'))) return setInterval(() => { if (fs.existsSync(path.join(__dirname, 'go'))) { fs.rmSync(path.join(__dirname, 'go')); done(); } }, 50);
@@ -34,13 +36,26 @@ process.stdin.on('data', (d) => {
   }
   if (has('slow')) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
     busy = true;
-    return setTimeout(() => { busy = false; fs.appendFileSync(path.join(__dirname, 'finished'), 'x'); done(); if (eof) process.exit(0); }, Number(fs.readFileSync(path.join(__dirname, 'slow'), 'utf8')));
+    return setTimeout(() => { busy = false; finished(); done(); if (eof) process.exit(0); }, ms('slow'));
+  }
+  if (has('bg')) { // answers, and a background worker (agent) or command goes on for so many ms without a word
+    busy = true;
+    out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a', task_type: has('agent') ? 'local_agent' : 'local_bash' }] });
+    setTimeout(() => { busy = false; finished(); out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }); if (eof) process.exit(0); }, ms('bg'));
   }
   if (has('limit-soon')) { fs.rmSync(path.join(__dirname, 'limit-soon')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + Math.floor(Date.now() / 1000), session_id: 'x', usage: {} }); }
   if (fs.existsSync(path.join(__dirname, 'limit'))) { fs.rmSync(path.join(__dirname, 'limit')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + (Math.floor(Date.now() / 1000) - 100), session_id: 'x', usage: {} }); }
   out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} });
 });
-process.stdin.on('end', () => { eof = true; if (has('deaf')) return setInterval(() => {}, 1000); if (!busy) process.exit(0); }); // deaf: something it started keeps it open
+process.stdin.on('end', () => {
+  eof = true;
+  if (has('again')) { // told to end, it starts one more turn by itself, which takes so many ms
+    const n = ms('again'); fs.rmSync(path.join(__dirname, 'again'));
+    out({ type: 'assistant', message: { content: [{ type: 'text', text: 'back' }] } });
+    return setTimeout(() => { finished(); out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} }); process.exit(0); }, n);
+  }
+  if (has('deaf')) return setInterval(() => {}, 1000); if (!busy) process.exit(0); // deaf: something it started keeps it open
+});
 `;
 const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 function request(port, method, p, body) {
@@ -64,6 +79,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
   const r = {
     dir, port, set: (f, v = '') => fs.writeFileSync(path.join(dir, f), String(v)), unset: (f) => fs.rmSync(path.join(dir, f), { force: true }), log: () => log, order: { ...base, cwd: dir, stateFile: path.join(dir, 'STATE.md'), effort: 'medium' },
     calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
+    finished: () => { try { return fs.readFileSync(path.join(dir, 'finished'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     state: () => request(port, 'GET', '/api/state'),
     req: (m, p, b) => request(port, m, p, b),
     async boot() {
