@@ -2211,9 +2211,12 @@ function applyStaff(staff) {
 
 let helloSeen = false;
 function connect() {
-  const es = new EventSource('/api/stream');
+  const es = new EventSource('/api/stream?rows=1');
+  let rows = new Map(); // the shift list as the server has it: hello brings all of it, a change only its own rows
   es.onmessage = (m) => {
     const msg = JSON.parse(m.data);
+    if (msg.rows) { for (const j of msg.rows) rows.set(j.id, j); msg.jobs = msg.ids.map((id) => rows.get(id)).filter(Boolean); }
+    if (msg.jobs) rows = new Map(msg.jobs.map((j) => [j.id, j]));
     // the page's one stream: the inbox (attention.js) listens here. A browser allows six connections to one server, so a
     // second stream per page left three open windows with none for anything else.
     if (msg.type === 'hello') window.factory.hello = msg;

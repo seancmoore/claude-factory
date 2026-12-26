@@ -178,18 +178,37 @@ function pruneJobs() {
 }
 
 // ---------- SSE ----------
-const clients = new Set();
+const clients = new Set(); // res.rows: this page takes the shift list as its changed rows (?rows=1)
 const CLIENT_MAX = 8e6; // a page that stopped reading (a sleeping tab) is let go at this many unsent bytes; it reconnects and catches up
-function broadcast(obj) {
-  if (!clients.size) return;
-  const data = `data: ${JSON.stringify(obj)}\n\n`;
+function tell(json, which = () => true) {
+  const data = `data: ${json}\n\n`;
   for (const res of clients) {
+    if (!which(res)) continue;
     if (res.writableLength > CLIENT_MAX) { clients.delete(res); res.destroy(); } else res.write(data);
   }
 }
+function broadcast(obj) {
+  sendJobs(); // messages arrive in the order things happened
+  if (clients.size) tell(JSON.stringify(obj));
+}
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);
 const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder) });
-const pushJobs = () => broadcast({ type: 'jobs', ...publicState() });
+// The shift list is a megabyte after some weeks, and one step of a shift changes it several times: so changes that follow
+// each other go out as one, and only the rows that can have changed: the live shifts, and each ended one once.
+const settled = new WeakSet(jobs); // rows every page has in their last form (a page starts with the whole list)
+let jobsDue = null;
+function pushJobs() { jobsDue ||= setImmediate(sendJobs); }
+function sendJobs() {
+  if (!jobsDue) return;
+  clearImmediate(jobsDue);
+  jobsDue = null;
+  const rows = jobs.filter((j) => live.has(j.id) || !settled.has(j));
+  for (const j of rows) if (!live.has(j.id)) settled.add(j);
+  if (!clients.size) return;
+  const all = [...clients], { jobs: list, ...rest } = publicState();
+  if (all.some((c) => c.rows)) tell(JSON.stringify({ type: 'jobs', rows, ids: list.map((j) => j.id), ...rest }), (c) => c.rows);
+  if (all.some((c) => !c.rows)) tell(JSON.stringify({ type: 'jobs', jobs: list, ...rest }), (c) => !c.rows);
+}
 
 // ---------- running shifts ----------
 const live = new Map(); // jobId -> run
@@ -206,9 +225,11 @@ function emit(run, ev) {
   ev.seq = ++run.seq;
   ev.t = Date.now() - run.t0;
   ev.job = run.meta.id;
-  run.eventsStream.write(JSON.stringify(ev) + '\n');
+  const line = JSON.stringify(ev);
+  run.eventsStream.write(line + '\n');
   tally(run, ev);
-  broadcast({ type: 'event', event: ev });
+  sendJobs();
+  if (clients.size) tell(`{"type":"event","event":${line}}`);
   if (ev.kind === 'worker.usage' || ev.kind === 'foreman.usage' || ev.kind === 'job.result') guardTick(run, ev);
 }
 
@@ -944,6 +965,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
       res.write(`data: ${JSON.stringify({ type: 'hello', ...publicState(), factories: namesLib.publicFactories(config.factories) })}\n\n`);
+      res.rows = url.searchParams.has('rows');
       clients.add(res);
       req.on('close', () => clients.delete(res));
       return;
