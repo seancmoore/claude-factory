@@ -92,3 +92,8 @@ test('a detail panel is not framed anew for what changes with every step', () =>
   const status = fnSource(APP, 'renderStatus');
   assert.doesNotMatch(status, /\.innerHTML =|\.textContent =/, 'words written again are a new text node and a new layout');
 });
+
+test('a sheet that is closed does not keep what it read', () => {
+  assert.match(fnSource(read('transcript.js'), 'closeTranscript'), /st\.data = null; \$q\('#txBody'\)\.replaceChildren\(\);/);
+  assert.match(read('changes.js'), /if \(state\.cache\.size > 4\) state\.cache\.delete\(/);
+});
