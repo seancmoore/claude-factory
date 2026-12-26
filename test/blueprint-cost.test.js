@@ -1,0 +1,89 @@
+// What a frame of the Blueprint may cost, counted in calls to the canvas: the block's plan is only drawn when it shows
+// something new, people standing still are copies of finished pictures, and the boards are not painted every frame.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+let calls = 0, made = 0, clock = 1000;
+function context() {
+  return new Proxy({}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      if (k === 'measureText') return (s) => ({ width: String(s).length * 7 });
+      if (k === 'createImageData' || k === 'getImageData') return (...a) => ({ data: new Uint8ClampedArray(4 * a[a.length - 2] * a[a.length - 1]) });
+      if (/Gradient/.test(String(k))) return () => ({ addColorStop() {} });
+      return () => { calls++; };
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+function canvas() {
+  let c2d = null;
+  return { width: 0, height: 0, style: {}, parentElement: { clientWidth: 1200, clientHeight: 760 }, addEventListener() {}, getContext() { return c2d || (c2d = context()); } };
+}
+async function blueprint() {
+  globalThis.document = { createElement: () => { made++; return canvas(); }, hidden: false, hasFocus: () => true };
+  globalThis.window = { devicePixelRatio: 1, addEventListener() {} };
+  globalThis.requestAnimationFrame = () => 0;
+  globalThis.ResizeObserver = class { observe() {} };
+  performance.now = () => clock;
+  const { Scene2D } = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'scene2d.js')).href);
+  const s = new Scene2D(canvas(), {});
+  const frame = () => { clock += 1000 / 30; s.update(1 / 30); const was = calls; if (s.blockView) s.drawBlock(); else s.draw(); return calls - was; };
+  const play = (secs) => { let n = 0, most = 0; for (let i = 0; i < secs * 30; i++) { const c = frame(); n += c; most = Math.max(most, c); } return { mean: n / (secs * 30), most }; };
+  return { s, frame, play };
+}
+const hire = (s, n) => { for (let i = 0; i < n; i++) s.sims[0].spawn({ id: 'w' + i, name: 'Worker ' + i, color: '#f28ba8', morph: 'pink', type: 'general-purpose', description: 'Check a thing' }); };
+
+test('the site plan is drawn again only when it shows something new', async () => {
+  const { s, frame, play } = await blueprint();
+  s.showBlock();
+  assert.ok(frame() > 100, 'the first frame draws it');
+  play(1);
+  assert.equal(play(2).most, 0, 'nothing happens: the canvas is not touched');
+  s.hoverB = 1;
+  assert.ok(frame() > 10, 'a building under the pointer gets its ring');
+  assert.equal(frame(), 0);
+  s.setBuildingInfo(2, { status: 'running', title: 'Fix the roof' });
+  assert.ok(frame() > 10, 'a shift starts');
+  assert.equal(frame(), 0);
+  s.sims[1].workers.set('x', { x: 900, y: 500, state: 'idle', gone: false, path: [], queue: [], phase: 0, blink: 1 });
+  assert.ok(frame() > 10, 'somebody is on a floor');
+  s.setTheme('day');
+  assert.ok(frame() > 100, 'the other sheet');
+  // the same canvas showed a floor meanwhile
+  s.blockView = false; s.draw(); s.blockView = true;
+  assert.ok(frame() > 10, 'back from a floor');
+  assert.equal(frame(), 0);
+});
+
+test('people standing at work cost a few copies a frame, not their whole drawing', async () => {
+  const { s, play } = await blueprint();
+  play(1);
+  const empty = play(4).mean;
+  hire(s, 6);
+  for (let i = 0; i < 6; i++) s.sims[0].tool('w' + i, { toolId: 't' + i, name: 'Read', summary: 'Reading', station: ['archive', 'engine'][i % 2] });
+  play(26); // in from the street, to the stations, through every pose
+  const there = [...s.workers.values()];
+  assert.ok(there.every((w) => w.state === 'work' && !w.path.length), there.map((w) => w.state).join());
+  made = 0;
+  const busy = play(8).mean;
+  // their drawing is about 180 calls; every second frame of each would be over 500 here
+  assert.ok(busy - empty < 6 * 45, `${Math.round(empty)} calls a frame with nobody, ${Math.round(busy)} with six at work`);
+  assert.ok(made < 30, `${made} new bitmaps in 8 s`);
+  assert.ok(s.poseBytes < 12.1e6, `${s.poseBytes} bytes of kept poses`);
+});
+
+test('the boards, the inbox and the parked truck are copied, and painted again when they change', async () => {
+  const { s, frame, play } = await blueprint();
+  for (let i = 0; i < 8; i++) s.sims[0].pinResult(i % 3 > 0);
+  s.sims[0].inboxCount = 5;
+  play(20); // the Foreman and the Secretary have been through their poses
+  const c = s.stills.boards, quiet = play(1).mean;
+  assert.equal(s.stills.boards, c, 'the same copy frame after frame');
+  s.sims[0].pinResult(false);
+  const c1 = frame(); assert.ok(c1 > quiet + 50, `a new result: painted once (${c1} and ${Math.round(quiet)} calls)`);
+  assert.notEqual(s.stills.boards, c);
+  assert.ok(quiet < 260, `${Math.round(quiet)} calls a frame on an empty floor`);
+});
