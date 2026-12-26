@@ -13,19 +13,34 @@ if (args.includes('--help') || args.includes('-h')) {
   process.exit(0);
 }
 
-// The server is a process of its own, so that it can hand over to a new version of itself (POST /api/restart): it ends with
-// this code (RESTART_CODE in server/index.js) and is started again here.
+// The server is a process of its own, so that it can hand over to a new version of itself (POST /api/restart): it asks for the
+// new one ({ start }), waits until that answers, and ends with RESTART_CODE (server/index.js). A new one that does not come up
+// changes nothing: the old one is still there and carries on.
 const RESTART_CODE = 85;
 let server = null, opened = args.includes('--no-open');
-function start() {
-  server = spawn(process.execPath, [path.join(__dirname, '../server/index.js')], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...process.env, FACTORY_LAUNCHER: '1' } });
-  server.on('message', (m) => { if (m === 'listening' && !opened) { opened = true; openPage(); } });
-  server.on('error', (e) => { console.error(`Could not start the server: ${e.message}`); process.exit(1); });
-  server.on('exit', (code) => { if (code === RESTART_CODE) start(); else process.exit(code ?? 1); });
+function start(old) {
+  const tell = (m) => { if (old && old.connected) old.send(m, () => {}); };
+  let next = null, p;
+  const failed = (why) => { if (old && p !== server) return tell({ gone: why }); console.error(`Could not start the server: ${why}`); process.exit(1); };
+  try { p = spawn(process.execPath, [path.join(__dirname, '../server/index.js')], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...process.env, FACTORY_LAUNCHER: '1' } }); } catch (e) { return failed(e.message); }
+  if (!old) server = p;
+  p.on('message', (m) => {
+    if (m === 'listening' && !opened) { opened = true; openPage(); }
+    if (m && m.start) next = start(p);
+  });
+  p.on('error', (e) => failed(e.message));
+  p.on('exit', (code) => {
+    if (p !== server) return tell({ gone: `it ended with code ${code}` });
+    if (code !== RESTART_CODE || !next) process.exit(code ?? 1);
+    server = next;
+    if (next.exitCode != null) process.exit(next.exitCode); // gone in the same moment
+  });
+  tell({ next: p.pid });
+  return p;
 }
 process.on('SIGINT', () => {}); // Ctrl+C reaches the server too: it saves and ends, and then so does this
 process.on('SIGTERM', () => server.kill('SIGTERM'));
-start();
+start(null);
 
 function openPage() {
   const url = `http://127.0.0.1:${process.env.FACTORY_PORT || 8795}`;

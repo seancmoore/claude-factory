@@ -351,6 +351,7 @@ body.typing .floor .overlay3d > .f3-label.shell:not(.picked) { opacity: 0 !impor
 .words .result-meta { border-color: var(--hair); }
 .words .wait-note { flex: none; } /* panels.css gives it a full row of a wrapping line; in this column that would be the full height */
 .wait-note { margin: 0 1rem .5rem; }
+.restart-note { margin: 0 1.3rem .5rem; font-size: var(--fs-s); color: var(--faint); } [data-left="read"] .restart-note { margin-inline: 3.4rem; }
 
 /* the reading page: the newest answer always has the room to start at the top */
 [data-left="read"] .words #log { padding-inline: 3.4rem; } [data-left="read"] #log > .entry.result:last-child { min-height: calc(100vh - 20rem); }

@@ -2192,8 +2192,17 @@ function onJobs(msg) {
   S.jobs = nameShifts(msg.jobs);
   S.live = new Set(msg.live);
   S.schedule = msg.schedule || []; S.standing = msg.standing || [];
+  renderRestartNote(msg);
   renderShifts();
   markDirty();
+}
+// One line under the status: an update waits for the shifts, or was given up (said for two hours).
+function renderRestartNote({ restarting, restartNote: n }) {
+  const old = n && Date.now() - n.at > 2 * 36e5;
+  const text = restarting ? 'An update waits until the running shifts are done. Planned rounds start again after it.'
+    : n && !old ? `The update was not put in place at ${fmtClock(n.at)}: ${n.text}. Work goes on as before.` : '';
+  say($('restartNote'), text);
+  $('restartNote').classList.toggle('hidden', !text);
 }
 // The Foreman's and the Secretary's names and looks (Hiring hall, Staff tab), from /api/state and 'staff' broadcasts.
 // Everything already on the page follows: the front desk's worker cards, Foreman portraits and name labels, both

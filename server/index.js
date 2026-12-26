@@ -199,7 +199,7 @@ function broadcast(obj) {
   if (clients.size) tell(JSON.stringify(obj));
 }
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);
-const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining ? { restarting: true } : {}) });
+const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining ? { restarting: true } : {}), ...(restartNote ? { restartNote } : {}) });
 // The shift list is a megabyte after some weeks, and one step of a shift changes it several times: so changes that follow
 // each other go out as one, and only the rows that can have changed: the live shifts, and each ended one once.
 const settled = new WeakSet(jobs); // rows every page has in their last form (a page starts with the whole list)
@@ -227,7 +227,8 @@ function eventsOnDisk(id) {
   return flushing.get(id) || Promise.resolve();
 }
 let shuttingDown = false;
-let draining = null; // a restart was asked for: { trying } (see "restart when idle")
+let draining = null; // a restart was asked for: { since, alone, trying } (see "restart when idle")
+let restartNote = null; // why the last one was given up: { text, at }
 
 function emit(run, ev) {
   ev.seq = ++run.seq;
@@ -977,41 +978,103 @@ setInterval(() => {
 // ---------- restart when idle ----------
 // For an update: what is running finishes, nothing starts by itself meanwhile, then a new server takes over and goes on with
 // the plans. Shifts that only wait for an order are clocked out after 10 minutes at most (Continue picks them up again). An
-// order given by hand still starts, and the restart waits for it.
-const RESTART_CODE = 85; // tells a launcher (bin/claude-factory.js) to start the server again
+// order given by hand still starts, and the restart waits for it, but not for ever: planned rounds stand still meanwhile.
+// This server ends only when the new one answers; until then, whatever goes wrong, it takes its port back and carries on.
+const RESTART_CODE = 85; // tells the launcher (bin/claude-factory.js) that the new server has taken over
+const HANDOVER_MS = Number(process.env.FACTORY_HANDOVER_MS || 30000);
+const RESTART_LOG = path.join(DATA, 'restart.log'); // what a server that was started by its predecessor prints
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 function askRestart(on) {
-  draining = on ? draining || {} : null;
+  if (on === !!draining) return; // asking again and again must not start the waits again
+  draining = on ? { since: awake(), alone: 0, trying: false } : null;
+  if (on) restartNote = null;
   for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing) armIdle(r);
   if (on) setImmediate(tryRestart); else for (const e of schedule) armSchedule(e);
   pushJobs();
 }
+function giveUpRestart(why, details = '') {
+  console.error(`Restart given up: ${why}.`, details);
+  if (shuttingDown) {
+    shuttingDown = false;
+    listenTries = 120;
+    server.listen(PORT, HOST);
+  }
+  askRestart(false);
+  restartNote = { text: why, at: Date.now() };
+  pushJobs();
+}
 async function tryRestart() {
   const d = draining;
-  if (!d || d.trying || live.size || shuttingDown) return;
+  if (!d || d.trying || shuttingDown) return;
+  if (live.size) {
+    const now = awake();
+    d.alone = [...live.values()].some((r) => r.meta.standing) ? 0 : d.alone || now;
+    const why = standingLib.restartGivenUp({ waited: now - d.since, alone: d.alone && now - d.alone });
+    if (why) giveUpRestart(why);
+    return;
+  }
   d.trying = true;
-  // An update that does not even load must not end the factory: the files are tried first.
-  const bad = await new Promise((r) => execFile(process.execPath, [__filename], { env: { ...process.env, FACTORY_CHECK: '1' }, windowsHide: true, timeout: 60000 }, (e, out, err) => r(e && (err || e.message))));
-  if (draining !== d) return; // taken back meanwhile
-  if (bad) { console.error('No restart, the new server does not load:', bad); return askRestart(false); }
+  try { await handOver(d); } catch (e) { if (draining === d) giveUpRestart(e.message, e.details); }
   d.trying = false;
-  if (live.size) return; // an order by hand came first
+}
+const trouble = (message, details) => Object.assign(new Error(message), { details });
+async function handOver(d) {
+  // An update that does not even load costs no closed port: the files are tried first.
+  const bad = await new Promise((r) => execFile(process.execPath, [__filename], { env: { ...process.env, FACTORY_CHECK: '1' }, windowsHide: true, timeout: 60000 }, (e, out, err) => r(e && (err || e.message))));
+  if (draining !== d || live.size) return; // taken back, or an order by hand came first
+  if (bad) throw trouble('the new version does not load', bad);
   shuttingDown = true;
   await Promise.all(flushing.values());
-  for (let i = 0; i < 100 && [...writers.values()].some((w) => w.busy); i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 100 && [...writers.values()].some((w) => w.busy); i++) await pause(50);
   saveAll();
   for (const res of clients) res.end();
   const closed = new Promise((r) => server.close(r));
   server.closeAllConnections?.();
-  await Promise.race([closed, new Promise((r) => setTimeout(r, 3000))]);
-  if (LAUNCHED) process.exit(RESTART_CODE);
-  const next = spawn(process.execPath, [...process.execArgv, __filename], { detached: true, stdio: 'ignore', windowsHide: true });
-  next.on('spawn', () => process.exit(0));
-  next.on('error', (e) => { // no memory for it, say: this one goes on
-    console.error('No restart, the new server did not start:', e.message);
-    shuttingDown = false;
-    server.listen(PORT, HOST);
-    askRestart(false);
+  await Promise.race([closed, pause(3000)]);
+  const from = fs.existsSync(RESTART_LOG) ? fs.statSync(RESTART_LOG).size : 0;
+  const next = startNext();
+  try { await answering(next); } catch (e) {
+    if (next.pid && !next.gone) killTree(next.pid);
+    for (let i = 0; i < 50 && next.pid && alive(next.pid); i++) await pause(100);
+    if (!LAUNCHED) e.details = fs.readFileSync(RESTART_LOG).subarray(from).toString('utf8').trim().slice(-2000);
+    throw e;
+  }
+  process.exit(LAUNCHED ? RESTART_CODE : 0);
+}
+// The new server: { pid, gone }, gone says that it has ended. The launcher starts it if there is one, so that it stays the parent.
+function startNext() {
+  const next = { pid: 0, gone: '' };
+  if (LAUNCHED) {
+    process.on('message', (m) => { if (m?.next) next.pid = m.next; if (m?.gone) next.gone = m.gone; });
+    process.send({ start: true });
+    return next;
+  }
+  const log = fs.openSync(RESTART_LOG, 'a');
+  try {
+    const p = spawn(process.execPath, [...process.execArgv, __filename], { detached: true, stdio: ['ignore', log, log], windowsHide: true });
+    next.pid = p.pid || 0;
+    p.on('error', (e) => { next.gone = e.message; });
+    p.on('exit', (code) => { next.gone = `it ended with code ${code}`; });
+    p.unref();
+  } finally { fs.closeSync(log); }
+  return next;
+}
+// Waits until the new server answers on our port, and still does 2 seconds later, when its first plans have started.
+async function answering(next) {
+  const host = { '0.0.0.0': '127.0.0.1', '::': '::1' }[HOST] || HOST;
+  const pidOnPort = () => new Promise((r) => {
+    http.get({ host, port: PORT, path: '/api/pid', headers: { host: `127.0.0.1:${PORT}` }, agent: false, timeout: 2000 }, (res) => {
+      let s = '';
+      res.on('data', (c) => { s += c; }).on('end', () => { try { r(JSON.parse(s).pid); } catch { r(0); } });
+    }).on('timeout', function late() { this.destroy(); }).on('error', () => r(0));
   });
+  for (let since = 0, end = Date.now() + HANDOVER_MS; ; await pause(200)) {
+    if (next.gone) throw trouble(`the new version did not start: ${next.gone}`);
+    if (next.pid && await pidOnPort() === next.pid) {
+      if (since && Date.now() - since >= 2000) return;
+      since ||= Date.now();
+    } else if (Date.now() > end) throw trouble(`the new version did not answer within ${Math.round(HANDOVER_MS / 1000)} seconds`);
+  }
 }
 
 // ---------- HTTP ----------
@@ -1068,6 +1131,7 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => clients.delete(res));
       return;
     }
+    if (p === '/api/pid' && req.method === 'GET') return send(res, 200, { pid: process.pid });
     if (p === '/api/state' && req.method === 'GET') {
       return send(res, 200, {
         ...publicState(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
@@ -1289,7 +1353,9 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+let listenTries = 0; // taking the port back after a restart that failed: it may take a moment to be free
 server.on('error', (e) => {
+  if (listenTries-- > 0) return setTimeout(() => server.listen(PORT, HOST), 500);
   if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is busy. Is Claude Factory already running? Set FACTORY_PORT to use another port.`);
   else console.error(e);
   process.exit(1);
