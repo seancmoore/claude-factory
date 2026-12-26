@@ -130,7 +130,7 @@ export const TIERS = {
   low: { post: false, shadow: 0, dpr: 1, label: 'Low' },
 };
 const TIER_ORDER = ['low', 'balanced', 'high'];
-const AUTO = { upFps: 55, upAfter: 4, downFps: 40, restFps: 24, downAfter: 3, grace: 1.5 };
+const AUTO = { upFps: 55, upAfter: 4, downFps: 40, restFps: 22, downAfter: 3, grace: 1.5 };
 // Dynamic resolution (High and Balanced): the post stack renders at one of these shares of the canvas resolution,
 // chosen from a smoothed frame time. Polish round 1: it steps down only while the camera moves (85 % after
 // DYN.downAfter s over DYN.slowMs, 72 % after DYN.deepAfter s under 24 fps) and always returns to 100 % DYN.settle s

@@ -172,7 +172,7 @@ export class Scene2D {
     if (now - p.since < 1000) return;
     const fps = (p.frames * 1000) / (now - p.since);
     // a second with one long stall in it (a tab switch, a screenshot, a rebuild) is a hitch, not a slow machine
-    p.low = fps < (this.paced ? 24 : 30) && p.gap < 200 ? p.low + (now - p.since) : 0;
+    p.low = fps < (this.paced ? 22 : 30) && p.gap < 200 ? p.low + (now - p.since) : 0;
     p.gap = 0;
     p.frames = 0; p.since = now;
     if (!this.dprCap && p.low > 3000 && (window.devicePixelRatio || 1) > 1) { this.dprCap = 1; this.invalidate(); this.resize(); }

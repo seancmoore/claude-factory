@@ -64,7 +64,7 @@ test('a page left alone still notices a machine that cannot keep up', () => {
   const watch = new Function('now', body.slice(0, body.lastIndexOf('}'))), was = globalThis.window;
   globalThis.window = { devicePixelRatio: 2 };
   try {
-    for (const [paced, ms, cap] of [[true, 1000 / 30, 0], [true, 1000 / 28, 0], [true, 1000 / 15, 1], [false, 1000 / 25, 1], [false, 1000 / 60, 0]]) {
+    for (const [paced, ms, cap] of [[true, 1000 / 30, 0], [true, 1000 / 23.9, 0], [true, 1000 / 15, 1], [false, 1000 / 25, 1], [false, 1000 / 60, 0]]) {
       const v = { paced, dprCap: 0, workers: new Map([[1, { state: 'walk' }]]), invalidate() {}, resize() {} };
       for (let t = 0; t < 8000; t += ms) watch.call(v, t);
       assert.equal(v.dprCap, cap, `${paced ? 'left alone' : 'watched'} at ${Math.round(1000 / ms)} fps`);
