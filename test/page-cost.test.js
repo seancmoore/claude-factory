@@ -45,7 +45,7 @@ test('a sheet that closes gives the focus back in the same step', async () => {
     'app.js, fading': (P) => new Function('sheetTimers', 'reduceMotion', 'markOver', 'setTimeout', `${fn(read('app.js'), 'hideSheet')} return hideSheet;`)(new WeakMap(), () => false, markOver, () => 0)(P.sheet),
     'reports.js': (P) => new Function('$', 'st', 'markOver', `${fn(read('reports.js'), 'close')} close();`)(() => P.sheet, { from: P.box }, markOver),
     'changes.js': (P) => new Function('$', 'state', 'markOver', `${fn(read('changes.js'), 'close')} close();`)(() => P.sheet, { returnFocus: P.box }, markOver),
-    'transcript.js': (P) => new Function('sheet', 'st', 'markOver', `${fn(read('transcript.js'), 'closeTranscript')} closeTranscript();`)(P.sheet, { returnFocus: P.box }, markOver),
+    'transcript.js': (P) => new Function('sheet', 'st', 'markOver', '$q', `${fn(read('transcript.js'), 'closeTranscript')} closeTranscript();`)(P.sheet, { returnFocus: P.box }, markOver, () => ({ replaceChildren() {} })),
   };
   for (const [name, close] of Object.entries(closers)) {
     const P = page();
