@@ -25,6 +25,15 @@ test('an order needs a prompt, a folder, a state file and the right to write it'
   assert.match(S.roundPrompt(o, 3), /round 3[\s\S]*STATE\.md/);
 });
 
+test('a round gets its own crew, no front desk and no manual for saving crews', () => {
+  const C = require('../server/crew'), c = C.seedCrew(), profile = c.profiles.find((p) => p.crew.length);
+  assert.deepEqual(Object.keys(C.agentsFor(profile, c, { round: true })).sort(), [...profile.crew].sort());
+  const p = C.foremanPrompt({ maxWorkers: 2, profile, crew: c, round: true }), full = C.foremanPrompt({ maxWorkers: 2, profile, crew: c });
+  assert.ok(p.length < full.length / 1.5);
+  assert.doesNotMatch(p, /factory-save|FIRST hire/);
+  assert.match(full, /factory-save/);
+});
+
 test('orders keep every tool only when asked', () => {
   assert.equal(S.clean(base).allTools, false);
   assert.equal(S.clean({ ...base, allTools: true }).allTools, true);

@@ -549,12 +549,12 @@ function runReal(body, extra = {}) {
   if (extra.lean) args.push(...standingLib.LEAN_ARGS);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
-    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff: config.staff }));
+    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff: config.staff, round: !!meta.standing }));
     args.push('--append-system-prompt-file', sp);
   }
   // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,
   // with the owner's private house notes (<data>/front-desk.md) if there are any.
-  const agents = crewLib.agentsFor(profile, crew, { staff: config.staff, notes: frontDeskLib.readNotes(DATA) });
+  const agents = crewLib.agentsFor(profile, crew, { staff: config.staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing });
   if (Object.keys(agents).length) {
     const ap = path.join(runDir, 'agents.json');
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));

@@ -202,7 +202,7 @@ function agentsFor(profile, crew, o = {}) {
     if (h && !hires.includes(h)) hires.push(h);
   }
   const out = {};
-  out[FRONT_DESK_ID] = frontDeskLib.frontDeskAgent({
+  if (!o.round) out[FRONT_DESK_ID] = frontDeskLib.frontDeskAgent({
     name: deskName(o.staff),
     notes: o.notes || '',
     roster: hires.map((h) => ({ id: h.id, name: h.name, title: h.title, when: h.when })),
@@ -228,7 +228,9 @@ function savePromptLines() {
 }
 
 // staff: data/config.json staff (names only reach the prompt; the instructions are fixed).
-function foremanPrompt({ maxWorkers, profile, crew, staff }) {
+// round: a round of a standing order. Its brief is written already and nobody is there to talk to, so it goes without the
+// front desk and the manual for saving crews.
+function foremanPrompt({ maxWorkers, profile, crew, staff, round }) {
   const cap = maxWorkers > 0 ? `up to ${maxWorkers} workers at once` : 'as many workers as the job genuinely benefits from';
   const fmName = staff && staff.foreman && staff.foreman.name;
   const lines = [
@@ -249,7 +251,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff }) {
       lines.push('\nThis factory keeps a saved crew. Rehire them by passing their id as subagent_type when the work fits their specialty (you can hire the same one several times in parallel):');
       for (const h of hires) lines.push(line(h));
       lines.push(profile.onlyCrew
-        ? 'Only hire from this saved crew (and the front desk below). Do not use the built-in worker types.'
+        ? `Only hire from this saved crew${round ? '' : ' (and the front desk below)'}. Do not use the built-in worker types.`
         : 'You may still use the built-in worker types (Explore, general-purpose) for anything the saved crew does not cover.');
     }
   } else if (crew && crew.hires.length) {
@@ -263,6 +265,10 @@ function foremanPrompt({ maxWorkers, profile, crew, staff }) {
     }
     const loose = crew.hires.filter((h) => !onProfile.has(h.id));
     if (loose.length) { lines.push('\nOther saved workers:'); for (const h of loose) lines.push(line(h)); }
+  }
+  if (round) {
+    lines.push('\nThis is a round of a standing order: its brief is final. There is no front desk here, also where a factory\'s brief mentions one.');
+    return lines.join('\n');
   }
   {
     const brief = profile
