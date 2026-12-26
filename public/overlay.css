@@ -248,7 +248,8 @@ body.view-2d .floor .tooltip .tt-name::before {
 
 @media (prefers-reduced-motion: reduce) {
   .floor .overlay3d > .f3-tag, .floor .ticker .tick,
-  .floor .overlay3d > .f3-tag.pip-think i, .floor .overlay3d > .f3-bubble.think .dots i { animation: none; }
+  .floor .overlay3d > .f3-tag.pip-think i::after, .floor .overlay3d > .f3-bubble.think .dots i { animation: none; }
+  .floor .overlay3d > .f3-tag.pip-think i::after { opacity: 0; }
 }
 
 /* ---------- gold diet (polish round 3) ----------

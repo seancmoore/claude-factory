@@ -2,6 +2,7 @@ import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, 
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, openPortraits, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
+import { markOver } from './over.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
@@ -287,12 +288,13 @@ if (document.fonts) document.fonts.ready.then(() => placeSegPill($('viewSeg')));
 
 // Sheets (Hiring hall, Shift log) spring in (style.css) and fade out in 150 ms before they are hidden.
 const sheetTimers = new WeakMap();
-function showSheet(el) { clearTimeout(sheetTimers.get(el)); el.classList.remove('leaving', 'hidden'); }
+function showSheet(el) { clearTimeout(sheetTimers.get(el)); el.classList.remove('leaving', 'hidden'); markOver(); }
 function hideSheet(el) {
   if (el.classList.contains('hidden')) return;
   clearTimeout(sheetTimers.get(el));
-  if (reduceMotion()) { el.classList.add('hidden'); return; }
+  if (reduceMotion()) { el.classList.add('hidden'); markOver(); return; }
   el.classList.add('leaving');
+  markOver();
   sheetTimers.set(el, setTimeout(() => { el.classList.add('hidden'); el.classList.remove('leaving'); }, 150));
 }
 const sheetOpen = (el) => !el.classList.contains('hidden') && !el.classList.contains('leaving');
@@ -1685,6 +1687,14 @@ function renderRail() {
   if (box.lastElementChild !== more) box.append(more);
 }
 
+// The word on a running factory's sign. Many shifts never hire anyone: once the Foreman has used a tool he is at work,
+// and "Starting" is only for the moment before that.
+function signWord(info, crew, tools) {
+  if (info.wait && info.wait.kind !== 'busy') return info.wait.word;
+  if (info.status !== 'running') return info.status === 'failed' ? 'Failed' : 'Done';
+  return crew ? `${crew} on the floor` : tools ? 'Foreman at work' : 'Starting';
+}
+
 // Over the town, a factory with a shift says who is in it and how it stands (the bottom row of its sign, scene3d.js).
 function renderSigns() {
   if (!S.block || !scene3d || view !== '3d') return;
@@ -1692,8 +1702,8 @@ function renderSigns() {
     const info = buildingInfo(b);
     let html = '';
     if (info.status !== 'free') {
-      const ws = [...bodiesIn(b).values()].filter(onTheFloor), more = ws.length - 5, w = info.wait;
-      const word = w && w.kind !== 'busy' ? w.word : info.status === 'running' ? (ws.length ? `${ws.length} on the floor` : 'Starting') : info.status === 'failed' ? 'Failed' : 'Done';
+      const ws = [...bodiesIn(b).values()].filter(onTheFloor), more = ws.length - 5;
+      const word = signWord(info, ws.length, trackIn(b)?.toolIds.size || 0);
       html = `<span>${ws.slice(0, 5).map((x) => `<canvas class="av" data-morph="${esc(x.morph)}" data-hat="${esc(x.hat || 'hardhat')}"></canvas>`).join('')}</span>${more > 0 ? `<small>+${more}</small>` : ''}<strong>${esc(word)}</strong>`;
     }
     const el = scene3d.setSign(b, html);
