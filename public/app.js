@@ -1683,6 +1683,14 @@ function renderRail() {
   if (box.lastElementChild !== more) box.append(more);
 }
 
+// The word on a running factory's sign. Many shifts never hire anyone: once the Foreman has used a tool he is at work,
+// and "Starting" is only for the moment before that.
+function signWord(info, crew, tools) {
+  if (info.wait && info.wait.kind !== 'busy') return info.wait.word;
+  if (info.status !== 'running') return info.status === 'failed' ? 'Failed' : 'Done';
+  return crew ? `${crew} on the floor` : tools ? 'Foreman at work' : 'Starting';
+}
+
 // Over the town, a factory with a shift says who is in it and how it stands (the bottom row of its sign, scene3d.js).
 function renderSigns() {
   if (!S.block || !scene3d || view !== '3d') return;
@@ -1690,8 +1698,8 @@ function renderSigns() {
     const info = buildingInfo(b);
     let html = '';
     if (info.status !== 'free') {
-      const ws = [...bodiesIn(b).values()].filter(onTheFloor), more = ws.length - 5, w = info.wait;
-      const word = w && w.kind !== 'busy' ? w.word : info.status === 'running' ? (ws.length ? `${ws.length} on the floor` : 'Starting') : info.status === 'failed' ? 'Failed' : 'Done';
+      const ws = [...bodiesIn(b).values()].filter(onTheFloor), more = ws.length - 5;
+      const word = signWord(info, ws.length, trackIn(b)?.toolIds.size || 0);
       html = `<span>${ws.slice(0, 5).map((x) => `<canvas class="av" data-morph="${esc(x.morph)}" data-hat="${esc(x.hat || 'hardhat')}"></canvas>`).join('')}</span>${more > 0 ? `<small>+${more}</small>` : ''}<strong>${esc(word)}</strong>`;
     }
     const el = scene3d.setSign(b, html);
