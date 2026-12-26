@@ -83,6 +83,27 @@ test('the folded conversation is neither measured, scrolled nor painted; it catc
   assert.match(read('layout.js'), /if \(left && !wasLeft\) A\.wordsOpen\?\.\(\);/);
 });
 
+test('a change of staff repaints every face in sight; those in the folded conversation follow as it opens', () => {
+  const face = (name, top, inLog, more = {}) => ({ name, isConnected: true, closest: (q) => (q === '#log' ? inLog : null), getBoundingClientRect: () => ({ top, bottom: top + 40 }), ...more });
+  const log = { scrollTop: 0, scrollHeight: 5000, getBoundingClientRect: () => ({ top: 0, bottom: 800 }) };
+  // the conversation comes first in the document, the order box and the crew list after it
+  const near = face('near', 700, log), far = face('far', -3000, log), gone = face('gone', 100, log, { isConnected: false });
+  const order = face('order box', 900, null), crew = face('crew', 200, null);
+  const document = { body: { dataset: { left: '' } }, querySelectorAll: () => [near, far, gone, order, crew] };
+  const queued = [], atOnce = [];
+  const run = new Function('document', '$', 'S', 'queueAvatar', 'paintAvatarsNow', 'updateFold', 'prof', `let logPinned = true; const avLater = new Set(), avQ = new Set(), wordsShown = () => !!document.body.dataset.left;${fnSource(APP, 'paintAvatars')}${fnSource(APP, 'openWords')}return { paintAvatars, openWords, avLater };`)(
+    document, () => log, { instant: false }, (c) => queued.push(c.name), (cs) => atOnce.push(...cs.map((c) => c.name)), () => {}, null);
+  run.paintAvatars(document);
+  assert.deepEqual(queued, ['order box', 'crew']);
+  assert.deepEqual([...run.avLater].map((c) => c.name), ['near', 'far', 'gone']);
+  document.body.dataset.left = 'talk';
+  run.openWords();
+  assert.equal(log.scrollTop, 5000, 'at the newest line');
+  assert.deepEqual(atOnce, ['near'], 'what is in sight is there in the first frame');
+  assert.deepEqual(queued, ['order box', 'crew', 'far'], 'the rest a few a frame, and nothing for a row that has left');
+  assert.equal(run.avLater.size, 0);
+});
+
 test('a detail panel is not framed anew for what changes with every step', () => {
   for (const f of ['renderForemanDetail', 'renderWorkerDetail']) {
     const frame = fnSource(APP, f).match(/const html = `([\s\S]*?)`;\n/)[1];

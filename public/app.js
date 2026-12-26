@@ -1767,12 +1767,12 @@ let avRaf = 0, avLast = 0;
 // eleven faces took seconds at 3 ms a frame), never over AV_SLOW_MS
 const AV_BATCH = 2, AV_FRAME_MS = 3, AV_SLOW_MS = 16;
 function paintAvatars(root) {
-  const cs = root.querySelectorAll('canvas.av');
+  let cs = [...root.querySelectorAll('canvas.av')];
+  // those in the folded conversation wait; one by one, as a change of staff asks for every face on the page at once
+  if (cs.length && !wordsShown()) cs = cs.filter((c) => { const folded = c.closest('#log'); if (folded) avLater.add(c); return !folded; });
   if (!cs.length) return;
-  const folded = !wordsShown() && cs[0].closest('#log'); // (what is painted together sits together, but for a change of staff)
-  if (folded) { for (const c of cs) avLater.add(c); return; }
   if (S.instant && S.bulk) { for (const c of cs) avQ.add(c); return; } // attachPanels paints them in one go at the end
-  if (S.instant) { prof.time('avatars', () => paintAvatarsNow([...cs])); return; }
+  if (S.instant) { prof.time('avatars', () => paintAvatarsNow(cs)); return; }
   for (const c of cs) queueAvatar(c);
 }
 function queueAvatar(c) {
