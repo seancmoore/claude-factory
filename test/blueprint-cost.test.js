@@ -27,7 +27,7 @@ async function blueprint() {
   globalThis.window = { devicePixelRatio: 1, addEventListener() {} };
   globalThis.requestAnimationFrame = () => 0;
   globalThis.ResizeObserver = class { observe() {} };
-  performance.now = () => clock;
+  Object.defineProperty(performance, 'now', { value: () => clock, configurable: true, writable: true }); // (a plain assignment does nothing on Node 18)
   const { Scene2D } = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'scene2d.js')).href);
   const s = new Scene2D(canvas(), {});
   const frame = () => { clock += 1000 / 30; s.update(1 / 30); const was = calls; if (s.blockView) s.drawBlock(); else s.draw(); return calls - was; };
