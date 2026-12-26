@@ -48,3 +48,9 @@ test('the machine rooms are merged once, when the whole floor stands', () => {
   // resolved by the last line of buildWorld, or the rooms' models would never be merged at all
   assert.match(s3, /\n  \*buildWorld\(\) \{[\s\S]*?this\.worldUp = new Promise[\s\S]*?\n    up\(\);\n  \}\n/);
 });
+
+test('no busy loop inside shellGeometry: the browser would optimise all 600 lines for three runs', () => {
+  const src = fs.readFileSync(path.join(PUB, 'shell.js'), 'utf8').replace(/\r\n/g, '\n'), body = src.match(/\nfunction shellGeometry\([\s\S]*?\n\}\n/)[0];
+  assert.match(body, /deckLight\(/); assert.match(body, /glassArrays\(/);
+  assert.doesNotMatch(body, /i < \w+\.count/, 'per vertex work has a function of its own');
+});

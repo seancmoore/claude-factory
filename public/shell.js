@@ -375,6 +375,35 @@ function poolTexture() {
   poolTex.colorSpace = THREE.SRGBColorSpace;
   return poolTex;
 }
+// The roof deck's baked shade and lamp light. On its own, like the glass below: a busy loop inside shellGeometry() made the
+// browser optimise that whole 600 line function, a second of processor time for code that runs three times.
+function deckLight(deck, ix, iz, occ, wash) {
+  const Pa = deck.attributes.position, ao = new Float32Array(Pa.count), wa = new Float32Array(Pa.count);
+  for (let i = 0; i < Pa.count; i++) {
+    const x = Pa.getX(i), z = Pa.getZ(i);
+    let k = 0.58 + 0.42 * smooth(0, 0.6, Math.min(ix - Math.abs(x), iz - Math.abs(z)));
+    for (const [x0, x1, z0, z1, band, dark] of occ) {
+      const dx = Math.max(x0 - x, 0, x - x1), dz2 = Math.max(z0 - z, 0, z - z1);
+      k = Math.min(k, dark + (1 - dark) * smooth(0, band, Math.hypot(dx, dz2)));
+    }
+    ao[i] = k;
+    let l = 0.55 * Math.pow(1 - smooth(0, 1.5, Math.min(ix - Math.abs(x), iz - Math.abs(z))), 1.5); // the parapet lamps
+    for (const [lx, lz2, r, s] of wash) l += s * Math.pow(Math.max(0, 1 - Math.hypot(x - lx, z - lz2) / r), 1.6);
+    wa[i] = Math.min(1.5, l) * (0.35 + 0.65 * k);
+  }
+  deck.setAttribute('wash', new THREE.BufferAttribute(wa, 1));
+  deck.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
+}
+function glassArrays(wins, nv, wr) {
+  const pos = new Float32Array(nv * 3), gy = new Float32Array(nv), win = new Float32Array(nv * 3), wlid = new Float32Array(nv), start = [], count = [];
+  let o = 0;
+  for (const w of wins) {
+    start.push(o); count.push(w.tris.length);
+    const seed = wr();
+    for (const t of w.tris) { pos.set(t.slice(0, 3), o * 3); gy[o] = t[3]; win[o * 3] = seed; win[o * 3 + 1] = t[4]; win[o * 3 + 2] = w.kind; wlid[o] = w.kind ? 1 : 0; o++; }
+  }
+  return { pos, gy, win, wlid, start, count };
+}
 
 // ---------- building geometry ----------
 const SHELL_H = 1.8; // wall height above the plinth
@@ -887,21 +916,7 @@ function shellGeometry(d, variant) {
     const deck = new THREE.PlaneGeometry(2 * ix, 2 * iz, nx, nz);
     deck.rotateX(-Math.PI / 2);
     deck.translate(0, rt, 0);
-    const Pa = deck.attributes.position, ao = new Float32Array(Pa.count), wa = new Float32Array(Pa.count);
-    for (let i = 0; i < Pa.count; i++) {
-      const x = Pa.getX(i), z = Pa.getZ(i);
-      let k = 0.58 + 0.42 * smooth(0, 0.6, Math.min(ix - Math.abs(x), iz - Math.abs(z)));
-      for (const [x0, x1, z0, z1, band, dark] of occ) {
-        const dx = Math.max(x0 - x, 0, x - x1), dz2 = Math.max(z0 - z, 0, z - z1);
-        k = Math.min(k, dark + (1 - dark) * smooth(0, band, Math.hypot(dx, dz2)));
-      }
-      ao[i] = k;
-      let l = 0.55 * Math.pow(1 - smooth(0, 1.5, Math.min(ix - Math.abs(x), iz - Math.abs(z))), 1.5); // the parapet lamps
-      for (const [lx, lz2, r, s] of wash) l += s * Math.pow(Math.max(0, 1 - Math.hypot(x - lx, z - lz2) / r), 1.6);
-      wa[i] = Math.min(1.5, l) * (0.35 + 0.65 * k);
-    }
-    deck.setAttribute('wash', new THREE.BufferAttribute(wa, 1));
-    deck.setAttribute('ao', new THREE.BufferAttribute(ao, 1));
+    deckLight(deck, ix, iz, occ, wash);
     deck.deleteAttribute('uv');
     add(deck, new THREE.Matrix4(), roof, { pat: variant === 1 ? 5 : 4 }); // polish round 2: building 2's deck is gravel
   }
@@ -952,14 +967,7 @@ function shellGeometry(d, variant) {
   for (const w of wins) { nv += w.tris.length; if (!w.kind) wallVerts += w.tris.length; }
   // per vertex: position, gy (0 at the sill, 1 at the head), aWin (window seed, u across the glass, kind) and aLid
   // (roof glass lifts off with the lid; wall glass dissolves with the walls)
-  const pos = new Float32Array(nv * 3), gy = new Float32Array(nv), win = new Float32Array(nv * 3), wlid = new Float32Array(nv), start = [], count = [];
-  const wr = mulberry(777 + variant);
-  let o = 0;
-  for (const w of wins) {
-    start.push(o); count.push(w.tris.length);
-    const seed = wr();
-    for (const t of w.tris) { pos.set(t.slice(0, 3), o * 3); gy[o] = t[3]; win[o * 3] = seed; win[o * 3 + 1] = t[4]; win[o * 3 + 2] = w.kind; wlid[o] = w.kind ? 1 : 0; o++; }
-  }
+  const { pos, gy, win, wlid, start, count } = glassArrays(wins, nv, mulberry(777 + variant));
   // sign quads: board face and roof numeral, uv into the sign canvas
   const sp = [], su = [];
   const vB = 1 - BOARD_H / SIGN_H;
