@@ -907,7 +907,7 @@ export class Scene2D {
       p = all[name] = { c, shows, s, ox, oy, x, y, seen: w > 0 && h > 0 };
       if (p.seen) {
         c.width = w; c.height = h;
-        const g = c.getContext('2d');
+        const g = c.getContext('2d', { willReadFrequently: true });
         g.setTransform(s, 0, 0, s, ox - x, oy - y);
         paint(g);
       }
