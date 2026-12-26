@@ -13,14 +13,63 @@ test('no style rule hangs on body:has() or html:has(): it restyles the whole pag
   for (const f of css) assert.doesNotMatch(read(f).replace(/\/\*[\s\S]*?\*\//g, ''), /(?:body|html|:root|\.floor|\.overlay3d)[^\s,{>+~]*:has\(/, f);
 });
 
-test('the marks that took its place are set and used', () => {
-  const layout = read('layout.js');
-  assert.match(layout, /mark\('over', open\.length \? \(open\.some\(\(s\) => !s\.classList\.contains\('leaving'\)\) \? 'open' : 'leaving'\) : null\);/);
-  assert.match(layout, /mark\('toast', /);
+// A page with one sheet, the toast and an order box that refuses the focus while a sheet is marked as open.
+function page() {
+  const cls = (...c) => { const k = new Set(c); return { add: (...x) => x.forEach((v) => k.add(v)), remove: (...x) => x.forEach((v) => k.delete(v)), contains: (x) => k.has(x) }; };
+  const sheet = { classList: cls('sheet') }, toast = { classList: cls('toast', 'hidden') }, data = {};
+  const doc = { body: { dataset: data }, activeElement: null, getElementById: (id) => (id === 'toast' ? toast : sheet),
+    querySelectorAll: () => (sheet.classList.contains('hidden') ? [] : [sheet]) };
+  const box = { isConnected: true, focus() { if (data.over !== 'open') doc.activeElement = box; } };
+  return { sheet, toast, data, doc, box };
+}
+const fn = (src, name) => src.match(new RegExp(`\\n(?:export )?(function ${name}\\([\\s\\S]*?\\n\\}\\n)`))[1];
+
+test('the marks on <body> follow the sheets and the toast', async () => {
+  const { markOver } = await import(pathToFileURL(path.join(PUB, 'over.js')).href), P = page(), was = globalThis.document;
+  globalThis.document = P.doc;
+  try {
+    markOver(); assert.deepEqual(P.data, { over: 'open' });
+    P.sheet.classList.add('leaving'); markOver(); assert.deepEqual(P.data, { over: 'leaving' });
+    P.sheet.classList.add('hidden'); P.toast.classList.remove('hidden'); markOver(); assert.deepEqual(P.data, { toast: '1' });
+  } finally { globalThis.document = was; }
+  assert.match(read('layout.js'), /\n  watchOver\(\);/);
   assert.match(read('world.css'), /body\[data-over="open"\]/);
   assert.match(read('world.css'), /body\[data-toast\]/);
   assert.match(read('overlay.css'), /body\[data-over\]\[data-over\] \.floor \.overlay3d,/);
-  assert.match(read('scene3d.js'), /classList\.toggle\('faces', html\.includes\('<canvas'\)\)/);
+});
+
+test('a sheet that closes gives the focus back in the same step', async () => {
+  const { markOver } = await import(pathToFileURL(path.join(PUB, 'over.js')).href), was = globalThis.document;
+  const closers = {
+    'app.js': (P) => new Function('sheetTimers', 'reduceMotion', 'markOver', `${fn(read('app.js'), 'hideSheet')} return hideSheet;`)(new WeakMap(), () => true, markOver)(P.sheet),
+    'app.js, fading': (P) => new Function('sheetTimers', 'reduceMotion', 'markOver', 'setTimeout', `${fn(read('app.js'), 'hideSheet')} return hideSheet;`)(new WeakMap(), () => false, markOver, () => 0)(P.sheet),
+    'reports.js': (P) => new Function('$', 'st', 'markOver', `${fn(read('reports.js'), 'close')} close();`)(() => P.sheet, { from: P.box }, markOver),
+    'changes.js': (P) => new Function('$', 'state', 'markOver', `${fn(read('changes.js'), 'close')} close();`)(() => P.sheet, { returnFocus: P.box }, markOver),
+    'transcript.js': (P) => new Function('sheet', 'st', 'markOver', `${fn(read('transcript.js'), 'closeTranscript')} closeTranscript();`)(P.sheet, { returnFocus: P.box }, markOver),
+  };
+  for (const [name, close] of Object.entries(closers)) {
+    const P = page();
+    globalThis.document = P.doc;
+    try { markOver(); assert.equal(P.data.over, 'open'); close(P); P.box.focus(); } finally { globalThis.document = was; }
+    assert.equal(P.doc.activeElement, P.box, name);
+  }
+  // and nobody hides or shows a sheet without saying so
+  for (const f of ['reports.js', 'changes.js', 'transcript.js', 'insights.js']) assert.equal((read(f).match(/\n  markOver\(\);/g) || []).length, 2, f);
+});
+
+test('a page left alone still notices a machine that cannot keep up', () => {
+  assert.match(read('scene3d.js'), /if \(!this\.auto \|\| this\.away \|\|/);
+  assert.match(read('scene3d.js'), /fps < \(this\.paced \? AUTO\.restFps : AUTO\.downFps\)/);
+  const src = read('scene2d.js'), body = src.slice(src.indexOf('  watchPerf(now) {') + 18, src.indexOf('  // ---------- camera / input'));
+  const watch = new Function('now', body.slice(0, body.lastIndexOf('}'))), was = globalThis.window;
+  globalThis.window = { devicePixelRatio: 2 };
+  try {
+    for (const [paced, ms, cap] of [[true, 1000 / 30, 0], [true, 1000 / 28, 0], [true, 1000 / 15, 1], [false, 1000 / 25, 1], [false, 1000 / 60, 0]]) {
+      const v = { paced, dprCap: 0, workers: new Map([[1, { state: 'walk' }]]), invalidate() {}, resize() {} };
+      for (let t = 0; t < 8000; t += ms) watch.call(v, t);
+      assert.equal(v.dprCap, cap, `${paced ? 'left alone' : 'watched'} at ${Math.round(1000 / ms)} fps`);
+    }
+  } finally { globalThis.window = was; }
 });
 
 test('endless animations move opacity and transform only', () => {

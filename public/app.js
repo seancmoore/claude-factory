@@ -2,6 +2,7 @@ import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, 
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, openPortraits, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
+import { markOver } from './over.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
@@ -287,12 +288,13 @@ if (document.fonts) document.fonts.ready.then(() => placeSegPill($('viewSeg')));
 
 // Sheets (Hiring hall, Shift log) spring in (style.css) and fade out in 150 ms before they are hidden.
 const sheetTimers = new WeakMap();
-function showSheet(el) { clearTimeout(sheetTimers.get(el)); el.classList.remove('leaving', 'hidden'); }
+function showSheet(el) { clearTimeout(sheetTimers.get(el)); el.classList.remove('leaving', 'hidden'); markOver(); }
 function hideSheet(el) {
   if (el.classList.contains('hidden')) return;
   clearTimeout(sheetTimers.get(el));
-  if (reduceMotion()) { el.classList.add('hidden'); return; }
+  if (reduceMotion()) { el.classList.add('hidden'); markOver(); return; }
   el.classList.add('leaving');
+  markOver();
   sheetTimers.set(el, setTimeout(() => { el.classList.add('hidden'); el.classList.remove('leaving'); }, 150));
 }
 const sheetOpen = (el) => !el.classList.contains('hidden') && !el.classList.contains('leaving');

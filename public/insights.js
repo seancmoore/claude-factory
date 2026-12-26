@@ -3,6 +3,7 @@
 // Shift log's own buttons for Replay/Watch, so the replay path is exactly the one the Shift log uses.
 import { summarize, dayLabel } from './insights-data.js';
 import { esc } from './md.js';
+import { markOver } from './over.js';
 import { renderPortrait } from './axo3d.js';
 import { drawAxoPreview } from './scene2d.js';
 
@@ -181,6 +182,7 @@ async function refresh() {
 function open() {
   if (isOpen()) return;
   $('insights').classList.remove('hidden');
+  markOver();
   render(); // last known numbers (or the loading note) at once, fresh ones a moment later
   refresh();
   clearInterval(state.timer);
@@ -191,6 +193,7 @@ function close() {
   clearInterval(state.timer);
   state.timer = null;
   $('insights').classList.add('hidden');
+  markOver();
 }
 
 // ---------- render ----------
