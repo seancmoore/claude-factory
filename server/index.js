@@ -639,6 +639,7 @@ function endShift(id, reason = 'user') {
   return true;
 }
 
+const DEMO_MAX_SPEED = Number(process.env.FACTORY_DEMO_MAX_SPEED || 4); // tests run a whole demo in seconds
 function runDemo(body) {
   // The scenario decides the factory label: scripted workers do not come from whatever factory is selected.
   // body.seed (optional) makes the run repeatable: same prompt and seed, same shift.
@@ -647,7 +648,7 @@ function runDemo(body) {
   meta.scenario = scenario;
   meta.seed = seed;
   const run = startRun(meta);
-  const speed = Math.max(0.25, Math.min(4, Number(body.speed) || 1));
+  const speed = Math.max(0.25, Math.min(DEMO_MAX_SPEED, Number(body.speed) || 1));
   // A scenario with background workers has more than one `result`; the shift ends after the last one.
   const lastResult = timeline.reduce((n, e, i) => (e.raw.type === 'result' ? i : n), -1);
   timeline.forEach(({ at, raw }, i) => {
@@ -758,9 +759,10 @@ function plan(run, entry) {
   emit(run, { kind: 'job.paused', resumeAt: entry.at, why: entry.kind });
   pushJobs();
 }
+const PLAN_MIN_MS = Number(process.env.FACTORY_PLAN_MIN_MS || 1000);
 function armSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
-  const ms = Math.max(1000, entry.at - Date.now());
+  const ms = Math.max(PLAN_MIN_MS, entry.at - Date.now());
   // setTimeout caps near 24.8 days; re-arm in chunks for long waits.
   scheduleTimers.set(entry.id, setTimeout(() => {
     if (!schedule.includes(entry)) { scheduleTimers.delete(entry.id); return; } // replaced or cancelled meanwhile

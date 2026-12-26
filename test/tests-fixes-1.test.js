@@ -59,7 +59,7 @@ async function startServer(t) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-http-'));
   const fake = noClaude(tmp);
   const child = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: fake.bin },
+    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '20' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -133,7 +133,7 @@ test('http: a JSON body that is not an object is a 400, not a 500', async (t) =>
 
 test('http: a demo shift runs to done, its events replay, and it can then be deleted', async (t) => {
   const { port, origin } = await startServer(t);
-  const start = await request(port, { method: 'POST', path: '/api/jobs', headers: mutate(origin), body: { demo: true, prompt: 'find me a jacket', seed: 1, speed: 4 } });
+  const start = await request(port, { method: 'POST', path: '/api/jobs', headers: mutate(origin), body: { demo: true, prompt: 'find me a jacket', seed: 1, speed: 16 } });
   assert.equal(start.status, 200, start.text);
   const id = start.json.job.id;
   assert.ok(/^[\w-]+$/.test(id), 'job id is path safe');
@@ -143,7 +143,7 @@ test('http: a demo shift runs to done, its events replay, and it can then be del
   assert.ok(live.json.live.includes(id), 'the shift is live while it runs');
   assert.equal((await request(port, { method: 'DELETE', path: '/api/jobs/' + id, headers: mutate(origin) })).status, 409, 'a running shift cannot be deleted');
 
-  // About 33 s of demo at speed 4.
+  // About 33 s of demo at speed 16.
   let job = null;
   for (let i = 0; i < 300; i++) {
     const s = await request(port, { path: '/api/state' });
