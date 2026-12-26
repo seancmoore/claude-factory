@@ -6,6 +6,7 @@
 //   body[data-order]  compose | status | reply | slim | none    the four shapes of the order box
 //   body[data-where]  town | floor
 // app.js calls sync() after every repaint; nothing here runs per frame.
+import { watchOver } from './over.js';
 const $ = (id) => document.getElementById(id);
 const B = globalThis.document?.body, H = globalThis.document?.documentElement; // (no page in the tests)
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -173,18 +174,7 @@ export function createLayout(A) {
     capT = setTimeout(() => c.classList.remove('on'), o.bad ? 14000 : 8000);
   }
 
-  // What lies over the picture, as marks on <body> for the style sheets: data-over "open" (a sheet) or "leaving" (it fades
-  // out), data-toast. An observer runs before the next frame, so the page changes in the same one.
-  const over = () => {
-    const open = [...document.querySelectorAll('body > .sheet:not(.hidden)')], t = $('toast');
-    mark('over', open.length ? (open.some((s) => !s.classList.contains('leaving')) ? 'open' : 'leaving') : null);
-    mark('toast', t && !t.classList.contains('hidden') ? '1' : null);
-  };
-  const mark = (k, v) => { if (v == null) { if (k in B.dataset) delete B.dataset[k]; } else set(k, v); };
-  const watched = new WeakSet(), classes = new MutationObserver(over);
-  const watch = () => { for (const el of [...document.querySelectorAll('body > .sheet'), $('toast')]) if (el && !watched.has(el)) { watched.add(el); classes.observe(el, { attributes: true, attributeFilter: ['class'] }); } over(); };
-  new MutationObserver(watch).observe(B, { childList: true }); // (the add-ons bring sheets of their own)
-  watch();
+  watchOver(); // what lies over the picture, as marks on <body>
 
   // ---------- wiring ----------
   $('btnMenu').onclick = () => setMenu(!menu.classList.contains('on'));

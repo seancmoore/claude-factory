@@ -3,6 +3,7 @@
 // DOM once and injects its own <style id="txStyle"> (classes prefixed tx-), reusing .sheet/.sheet-card/.panel-head.
 
 import { md, esc } from './md.js';
+import { markOver } from './over.js';
 
 const CLIP = 2000; // result characters shown before "Show all"
 const FILTERS = [['all', 'All'], ['tools', 'Tools'], ['messages', 'Messages'], ['errors', 'Errors']];
@@ -143,6 +144,7 @@ const isOpen = () => !!sheet && !sheet.classList.contains('hidden');
 export function closeTranscript() {
   if (!sheet) return;
   sheet.classList.add('hidden');
+  markOver();
   st.token++;
   clearTimeout(st.poll);
   const back = st.returnFocus;
@@ -166,6 +168,7 @@ export function openTranscript({ job, worker, title, color, live = false, names 
   $q('#txSearch').value = '';
   for (const c of $q('#txChips').children) c.classList.toggle('on', c.dataset.f === 'all');
   sheet.classList.remove('hidden');
+  markOver();
   load();
   $q('#txClose').focus({ preventScroll: true });
 }

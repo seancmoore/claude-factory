@@ -95,13 +95,13 @@ export class Scene2D {
     }
     this.last = performance.now();
     const loop = (now) => {
-      const paced = !watched(now);
-      if (skips(paced, now, this.last)) { requestAnimationFrame(loop); return; }
+      this.paced = !watched(now);
+      if (skips(this.paced, now, this.last)) { requestAnimationFrame(loop); return; }
       const dt = Math.max(0, Math.min(0.05, (now - this.last) / 1000)); // never negative (see scene3d.js)
       this.last = now;
       if (!document.hidden) {
         this.update(dt);
-        if (this.active) { if (this.blockView) this.drawBlock(); else this.draw(); if (!paced) this.watchPerf(now); }
+        if (this.active) { if (this.blockView) this.drawBlock(); else this.draw(); this.watchPerf(now); }
       }
       requestAnimationFrame(loop);
     };
@@ -183,7 +183,7 @@ export class Scene2D {
     if (now - p.since < 1000) return;
     const fps = (p.frames * 1000) / (now - p.since);
     // a second with one long stall in it (a tab switch, a screenshot, a rebuild) is a hitch, not a slow machine
-    p.low = fps < 30 && p.gap < 200 ? p.low + (now - p.since) : 0;
+    p.low = fps < (this.paced ? 22 : 30) && p.gap < 200 ? p.low + (now - p.since) : 0;
     p.gap = 0;
     p.frames = 0; p.since = now;
     if (!this.dprCap && p.low > 3000 && (window.devicePixelRatio || 1) > 1) { this.dprCap = 1; this.invalidate(); this.resize(); }
