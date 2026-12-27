@@ -52,7 +52,8 @@ const SETTLE_MS = 120;
 // Crew tokens: half the bitmap in token units, and how far the token centre sits above the feet point.
 const TOKEN = { r: 34, lift: 4 };
 // Finished pictures of standing tokens (Scene2D.kept): about twenty poses for each of a dozen looks at an ordinary zoom.
-const KEPT_BYTES = 12e6;
+// The poses come round every 2 pi seconds (standPose), a rare one not each time: used within two rounds, it is still wanted.
+const KEPT_BYTES = 12e6, POSES_ROUND = 13;
 // Set the font for a nameplate and return the text to draw: the given size, smaller (down to 10 px) until it fits
 // maxW, then clipped with an ellipsis. Names come from the Staff tab (up to 24 characters).
 function fitText(g, text, weight, size, maxW) {
@@ -146,7 +147,7 @@ export class Scene2D {
   }
   // The block as a site plan; click a building to open it.
   showBlock() { this.blockView = true; this.hover = null; this.followMode = false; }
-  setNames() { this.invalidate(); } // the title block names the building; the site plan's plates are drawn every frame
+  setNames() { this.invalidate(); } // the title block names the building; the site plan sees a new name by itself
   setBuildingInfo(i, info) { if (this.info[i]) this.info[i] = { ...this.info[i], ...info }; }
 
   update(dt) {
@@ -401,7 +402,7 @@ export class Scene2D {
 
   // ---------- drawing ----------
   // The block as a site plan: the three buildings where the 3D block puts them, roofs, streets, river and parks drawn
-  // once at panel resolution; each frame adds the labels, an occupancy glyph per busy room and the selection ring.
+  // once at panel resolution; the labels, a glyph per busy room and the selection ring are added when they change.
   drawBlock() {
     const { ctx, dpr, T } = this;
     const L = this.siteLayout();
@@ -1124,30 +1125,35 @@ export class Scene2D {
     ctx.save(); ctx.translate(x, y); ctx.rotate(turn);
     ctx.drawImage(bmp, -R, -R, R * 2, R * 2);
     if (kept && o.working) {
-      const paw = this.kept(`paw|${res}|${o.morph.body}|${o.outline}`, Math.ceil(7 * res), res, 3.5, (g) => drawPaw(g, o, 0, 0));
+      const paw = this.kept(`paw|${res}|${o.morph.body}|${o.outline}`, Math.ceil(7 * res), res, 3.5, (g) => drawPaw(g, o, 0, 0), true);
       for (const s of [-1, 1]) ctx.drawImage(paw, (pawX(o.t, s) - 3.5) * scale, (s * 8 - 3.5) * scale, 7 * scale, 7 * scale);
     }
     ctx.restore();
   }
-  // The picture of a standing token in the pose it is in now, or null where the poses would be too many and too big to
-  // keep (zoomed in close): then it is drawn afresh like a walking one.
+  // The picture of a standing token in the pose it is in now, or null where it is not worth keeping (zoomed in close there
+  // are more and bigger poses than fit): then it is drawn afresh like a walking one.
   standing(res, o) {
     if (res > 2.5) return null;
     const M = o.morph, P = standPose(o.t, o.phase, res / (1.25 * this.dpr)), lamp = o.hat === 'antenna' && Math.sin(o.t * 6) > 0;
     const look = `${res}|${M.body}${M.gill}${o.vest || M.ui}|${o.hat}|${o.outline}|${o.blink < 0 || o.think ? 1 : 0}${o.oops ? 1 : 0}${lamp ? 1 : 0}|`;
     return this.kept(look + P.id, Math.ceil(TOKEN.r * 2 * res), res, TOKEN.r, (g) => drawAxoToken(g, { ...o, sway: P.sway, wig: P.wig, paws: false }));
   }
-  // Small square pictures by key, the longest unused one painted over once they take KEPT_BYTES: paint(g) draws round (0, 0),
-  // `mid` units from the corner, at res pixels a unit.
-  kept(key, size, res, mid, paint) {
-    const all = this.poses || (this.poses = new Map());
+  // Small square pictures by key: paint(g) draws round (0, 0), `mid` units from the corner, at res pixels a unit. Once they
+  // take KEPT_BYTES the longest unused one is painted over, but not one that is still wanted at this zoom: with more poses on the sheet
+  // than fit, each would push out the next one needed and all would be painted all the time. Then this is null, unless `must`.
+  kept(key, size, res, mid, paint, must) {
+    const all = this.poses || (this.poses = new Map()), zoom = Math.round(this.cam.z * this.dpr * 50);
     let c = all.get(key);
-    if (c) { all.delete(key); all.set(key, c); return c; } // the newest at the end
+    if (c) { all.delete(key); all.set(key, c); c.at = this.time; c.zoom = zoom; return c; } // the newest at the end
     if ((this.poseBytes || 0) + size * size * 4 > KEPT_BYTES) {
-      for (const [k, old] of all) { all.delete(k); this.poseBytes -= old.width * old.height * 4; c = old; if (this.poseBytes + size * size * 4 <= KEPT_BYTES) break; }
+      for (const [k, old] of all) {
+        if (!must && old.zoom === zoom && Math.abs(this.time - old.at) < POSES_ROUND) return null;
+        all.delete(k); this.poseBytes -= old.width * old.height * 4; c = old; if (this.poseBytes + size * size * 4 <= KEPT_BYTES) break;
+      }
     }
     if (!c) c = document.createElement('canvas');
     c.width = c.height = size; // also wipes it and resets its state
+    c.zoom = zoom; c.at = this.time;
     this.poseBytes = (this.poseBytes || 0) + size * size * 4;
     const g = c.getContext('2d', { willReadFrequently: true });
     g.setTransform(res, 0, 0, res, mid * res, mid * res);
@@ -1156,11 +1162,12 @@ export class Scene2D {
     return c;
   }
 
-  // A walking token's own bitmap, refreshed every other frame (staggered) or when the zoom changes its resolution.
+  // A token's own bitmap, refreshed every other frame (staggered), when the zoom changes its resolution, or when it was not
+  // used for a while (a kept picture stood in for it).
   tokenBitmap(holder, res, o) {
     let sp = holder.token2;
     if (!sp) { const c = document.createElement('canvas'); sp = holder.token2 = { c, g: c.getContext('2d', { willReadFrequently: true }), n: (this.spriteSeq = (this.spriteSeq || 0) + 1), res: 0 }; }
-    if (sp.res !== res || sp.theme !== this.themeName || (this.frame + sp.n) % 2 === 0) {
+    if (sp.res !== res || sp.theme !== this.themeName || this.frame - sp.f > 1 || (this.frame + sp.n) % 2 === 0) {
       const b = Math.ceil(TOKEN.r * 2 * res);
       if (sp.c.width !== b || sp.c.height !== b) { sp.c.width = b; sp.c.height = b; }
       const g = sp.g;
@@ -1170,6 +1177,7 @@ export class Scene2D {
       drawAxoToken(g, o);
       sp.res = res; sp.theme = this.themeName;
     }
+    sp.f = this.frame;
     return sp.c;
   }
 

@@ -75,6 +75,34 @@ test('people standing at work cost a few copies a frame, not their whole drawing
   assert.ok(s.poseBytes < 12.1e6, `${s.poseBytes} bytes of kept poses`);
 });
 
+test('zoomed in, where more poses are wanted than may be kept, they do not push each other out', async () => {
+  const morphs = ['pink', 'gold', 'blue', 'mint', 'lavender', 'wild'], hats = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'chef', 'visor', 'bucket', 'flower', 'party'];
+  const { s, play } = await blueprint();
+  for (let i = 0; i < 11; i++) {
+    s.sims[0].spawn({ id: 'w' + i, name: 'W' + i, color: '#aabbcc', morph: morphs[i % 6], hat: hats[i], type: 'general-purpose', description: 'x' });
+    s.sims[0].tool('w' + i, { toolId: 't' + i, name: 'Read', summary: 'r', station: ['archive', 'engine', 'workbench', 'antenna', 'planning'][i % 5] });
+  }
+  s.cam.tz = 1.3; s.cam.fitted = false;
+  play(30);
+  let painted = 0;
+  const kept = s.kept;
+  s.kept = function (key, size, res, mid, paint, must) { return kept.call(this, key, size, res, mid, (g) => { painted++; paint(g); }, must); };
+  const { mean } = play(8);
+  assert.ok(painted < 8 * 30, `${painted} pictures painted in 8 s`);
+  assert.ok(mean < 2200, `${Math.round(mean)} calls a frame; drawn afresh it is about 2150`);
+  assert.ok(s.poseBytes < 12.1e6);
+});
+
+test('a token that has not used its own bitmap for a while does not show an old pose', async () => {
+  const { s } = await blueprint();
+  const holder = {}, o = { morph: { body: '#f28ba8', gill: '#ffffff', ui: '#f28ba8' }, hat: 'hardhat', t: 0, phase: 0, outline: '#fff' };
+  const drawn = () => { const was = calls; s.tokenBitmap(holder, 1, o); return calls > was; };
+  for (const start of [10, 11]) {
+    s.frame = start; drawn();
+    s.frame = start + 40; assert.ok(drawn(), 'after a pause it is painted again, on even and odd frames');
+  }
+});
+
 test('a Blueprint nobody looks at gives its layers and poses back', async () => {
   const { s, play } = await blueprint();
   play(2);
