@@ -7,7 +7,6 @@ import { md, esc } from './md.js';
 import { markOver } from './over.js';
 
 const SEEN = 'factory.reports.seen';
-const CARRY_ON = 'Carry on where you left off and finish the order.';
 const $ = (id) => document.getElementById(id);
 const icon = (n) => `<svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-${n}"/></svg>`;
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -366,10 +365,7 @@ async function send() {
   const r = current(), box = $('repText');
   if (!r || st.sending) return;
   const text = box.value.trim();
-  if (!text) { // never sends by itself: a ready order, selected, so Enter sends it and typing replaces it
-    if (!r.live) { box.value = CARRY_ON; st.drafts.set(r.key, CARRY_ON); box.focus(); box.select(); } else box.focus();
-    return;
-  }
+  if (!text) { box.focus(); return; } // never sends by itself
   st.sending = true;
   $('repErr').textContent = '';
   paintReply();

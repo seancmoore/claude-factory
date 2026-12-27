@@ -162,7 +162,8 @@ function buildCommands() {
       add('Shift', 'Start rush hour demo', () => { setPrompt('rush hour'); demoButton()?.click(); }, { keywords: 'play scripted packed floor' });
       add('Shift', 'Start shopping demo', () => { setPrompt('find me a winter jacket'); demoButton()?.click(); }, { keywords: 'play scripted winter jacket' });
     }
-    if (present($('prompt'))) add('Shift', 'Write an order', () => (f.layout ? f.layout.write() : $('prompt').focus()), { keywords: 'prompt composer type new' });
+    if (present($('btnCompose')) && f.layout) add('Shift', 'New order', () => f.layout.compose(), { keywords: 'start shift compose' });
+    if (present($('prompt'))) add('Shift', 'Write to the Foreman', () => (f.layout ? f.layout.write() : $('prompt').focus()), { keywords: 'prompt composer type new' });
     if (offered($('btnStop'))) {
       const title = clip($('shiftTitle')?.textContent || S.meta?.prompt || 'this shift', 48);
       add('Shift', `Stop this shift: ${title}`, () => $('btnStop').click(), { confirm: 'Press Enter again to stop', keywords: 'kill end' });

@@ -147,8 +147,8 @@ imports from app.js (they read `window.factory` and click existing controls):
   `job.guardSet`; a lowered cap can trip at once). `public/guard.js`: `#btnLimits` ghost button after `#btnDemo`
   (summary label, popover `#gdPop` with three number inputs, Save -> PUT /api/settings), `#guardMeter` above
   `#prompt` while the viewed live shift has caps (closest-to-cap bar, amber at warn, "Raise 50%" after a warn), and
-  after a limit stop "Stopped by its limit" + "Continue with a higher limit" (raises the saved caps 50%, checks
-  `#optResume`, focuses `#prompt`). It also adds the limit lines to `#log` (app.js only shows error-looking stderr).
+  after a limit stop "Stopped by its limit" + "Continue with a higher limit" (raises the saved caps 50%,
+  then opens the reply box). It also adds the limit lines to `#log` (app.js only shows error-looking stderr).
   Reads the viewed track's events, polls once a second, no own EventSource. Tests: `test/guard.test.js` (pure +
   spawned-server demos with `guard`).
 
@@ -1445,9 +1445,12 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
   the old tier keeps drawing (one frozen frame of 25 s before, 3.7 s after, night floor on the owner's laptop with three shifts running).
 
 ## Continue, overnight, and the front desk in the corner (2026-12-23)
-- Continue (`canContinue()`, `continueShift()`, `setContinue()`, `useSettings()` in app.js): a labelled button in every Shift log row that can go on, the
-  card above the order box (`#resumeRow`; `#optResume` still holds the choice, guard.js ticks it) and `#wlContinue` on the start screen (last real shift of
-  the past week). Not offered while any live shift is in the same session. It fills an empty order box with `CONTINUE_ORDER`, selected.
+- Continue is a reply (2026-12-27; `continueShift()`, `replyIn()`, `canReply()`, `pickUpShift()` in app.js, `reply()` in layout.js): it opens an empty box
+  addressed to that factory ("To the Foreman in Factory 2", `#orderTo`) and sends nothing by itself. Same button on the sign over a factory (`.sg-re`), in the
+  strip under a finished shift (`#btnMsg`, "Message" while it works), on the replay bar (`#rpCarry`), in the Shift log and on the start screen (`#wlContinue`).
+  Rule: whatever real shift is on screen, the box writes to it; only New order and New shift start another one. No tick box decides where text goes.
+  A reply to a shift that closes itself meanwhile (409) waits until it is out and reopens the session. The continued shift takes over the building
+  (`seat()`, `takeOver()` in block.js) and the last answers of its session stand above its log (`showEarlier()`).
   `nameShifts()` shows a continued shift under the name its session began with. Test: `test/continue-shift.test.js`.
 - Overnight (`server/overnight.js`, wired in index.js): schedule entries have a `kind`: `limit`, `network` (`scheduleRetry()`: an error result or an exit
   whose text is `isConnectionTrouble()`; 1, 2, 5, 10, then every 15 min, 12 tries) or `restart` (`cutOff()`: status running at startup, seen in the last
@@ -1527,7 +1530,7 @@ Replaces the box town. Older notes about `blocks`, `nearBlocks`, `nearRoofs`, `l
 - `public/reports-data.js` (pure) + `public/reports.js` (`#btnReports`, key A, `#reports`): one report per Claude session (`groupReports()`; auto-resumes
   and Continue are the same piece of work), `answersOf(events)` pairs each `job.result` with its order and leaves out limit notices. It needs nothing new
   from the server: it reads `window.factory.S` once a second and `/api/jobs/:id/events` for the shift on screen. Read marks: `factory.reports.seen`
-  (key -> `<newest shift>:<turns>`). An add-on like the others: no app.js import; app.js offers `openShift`, `pickUpShift`, `shiftBusy` on `window.factory`.
+  (key -> `<newest shift>:<turns>`). An add-on like the others: no app.js import; app.js offers `openShift`, `pickUpShift`, `reply`, `shiftBusy` on `window.factory`.
 - `pickUpShift(id, text)` (app.js) messages the session's open shift, or starts a new one with `resumeSessionId` and the old shift's settings.
 - `config.idleMinutes` is 10 by default. "Finished" means nothing runs behind the answer: Claude Code's `background_tasks_changed` line lists every open
   worker and command, `noteBackground()` keeps the count (`run.bgTasks`) and tells the page about commands (`job.background`), and `armIdle()` waits

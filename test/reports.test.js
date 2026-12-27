@@ -105,5 +105,5 @@ test('the header has the Reports button and the page loads the sheet', () => {
   const html = read('public', 'index.html');
   assert.match(html, /id="btnReports"[\s\S]*id="repCount"/);
   assert.match(html, /src="reports\.js"/);
-  assert.match(APP, /openShift: [\s\S]*pickUpShift, shiftBusy/);
+  assert.match(APP, /openShift: [\s\S]*pickUpShift, reply, shiftBusy/);
 });

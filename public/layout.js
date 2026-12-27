@@ -25,7 +25,7 @@ export function orderShape(f, want, left) {
   if (!f.meta) return want === 'fold' || (f.block && f.others && want !== 'compose') ? 'slim' : 'compose';
   if (f.block) return 'slim';
   if (want === 'reply') return 'reply';
-  return f.waiting && left === 'read' ? 'reply' : 'status';
+  return (f.waiting || f.resumable) && left === 'read' ? 'reply' : 'status';
 }
 // Pure: how many px each side of a w x h window the open panels cover (scene3d.setFree). r: px per rem.
 export function freeArea({ w, h, r, left, right, rail, order, orderH }) {
@@ -116,8 +116,11 @@ export function createLayout(A) {
     last = f;
     const real = f.real || f.resumable;
     B.classList.toggle('no-msg', !!f.meta && !real);
-    for (const id of ['rpCarry', 'stCarry']) $(id).classList.toggle('hidden', !f.resumable);
-    const ph = !f.meta ? 'Give the Foreman an order' : f.waiting ? 'Reply to the Foreman, the crew remembers this shift' : f.live ? 'Message the Foreman, he reads it when this turn ends' : 'What should they do next?';
+    $('rpCarry').classList.toggle('hidden', !f.resumable);
+    B.classList.toggle('has-text', !!$('prompt').value.trim()); // also after the box was emptied or filled for the owner
+    const word = f.waiting || f.resumable ? 'Continue' : 'Message'; // he had his say: the next word is yours
+    if ($('btnMsg').firstChild.textContent !== word) $('btnMsg').firstChild.textContent = word;
+    const ph = !f.meta ? 'Give the Foreman an order' : f.running ? 'Message the Foreman, he reads it when this turn ends' : 'Reply to the Foreman, the crew remembers this shift';
     if ($('prompt').placeholder !== ph) $('prompt').placeholder = ph;
     const tab = left === 'read' && f.answers ? 'Answer' : 'Shift', ex = $('btnExport'), pr = $('btnProblems'), pn = pr && !pr.classList.contains('pr-none') ? (pr.textContent.match(/\d+/) || [''])[0] : '';
     if ($('tabShift').textContent !== tab) $('tabShift').textContent = tab;
@@ -206,25 +209,22 @@ export function createLayout(A) {
   $('btnCrewFold').onclick = () => setCrew(false);
   $('railFaces').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.w) A.selectWorker(A.S.selected === b.dataset.w ? null : b.dataset.w); else setCrew(true); });
   $('btnForeman').onclick = () => A.selectWorker(A.S.selected === 'foreman' ? null : 'foreman');
-  $('btnMsg').onclick = () => write();
+  $('btnMsg').onclick = $('rpCarry').onclick = () => reply();
   $('btnCompose').onclick = () => compose();
   $('btnOrderFold').onclick = () => { ui.want = 'fold'; $('prompt').blur(); sync(); $('btnCompose').focus({ preventScroll: true }); };
   $('prompt').addEventListener('focus', () => {
     B.classList.toggle('typing', !last.meta);
     const f = A.facts();
     if (!f.meta) { if (ui.want !== 'compose') { ui.want = 'compose'; sync(); } return; }
-    // an order for a shift that cannot take it (a demo, or one that has ended and is not being continued) is a new shift
-    if (f.real || $('optResume').checked) { if (ui.want !== 'reply') { ui.want = 'reply'; sync(); } } else if (!f.replay || !f.resumable) compose(true);
-    else { ui.want = 'reply'; sync(); }
+    // an order for a shift that cannot take it (a demo) is a new shift
+    if (f.real || f.resumable) { if (ui.want !== 'reply') { ui.want = 'reply'; sync(); } } else compose(true);
   });
   $('prompt').addEventListener('blur', () => {
     B.classList.remove('typing');
-    setTimeout(() => { if (ui.want === 'reply' && !order.contains(document.activeElement) && !$('prompt').value.trim() && !$('optResume').checked && document.hasFocus()) { ui.want = ''; sync(); } }, 160);
+    setTimeout(() => { if (ui.want === 'reply' && !order.contains(document.activeElement) && !$('prompt').value.trim() && document.hasFocus()) { ui.want = ''; sync(); } }, 160);
   });
-  order.addEventListener('submit', () => setTimeout(() => { if (ui.want === 'reply') { ui.want = ''; $('prompt').blur(); sync(); } }, 0));
   // the order is on its way: the box folds and lets go of the keys, so the floor is bright and the shortcuts work at once
   order.addEventListener('sent', () => { ui.want = ''; $('prompt').blur(); sync(); });
-  $('optResume').addEventListener('change', () => { if (!$('optResume').checked) { ui.want = ''; $('prompt').blur(); sync(); } });
   addEventListener('resize', () => { freeKey = asked = ''; sync(); });
   if (typeof ResizeObserver !== 'undefined') {
     const seen = new ResizeObserver((es) => {
@@ -238,8 +238,14 @@ export function createLayout(A) {
   // the live line of the pill keeps the newest row of the feed (app.js ticker) until the next one
   new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains('tick')) requestAnimationFrame(() => { $('lcFeed').innerHTML = n.innerHTML; }); }).observe($('ticker'), { childList: true });
 
-  // Write to the Foreman: a message for a running shift, else a new order.
-  function write() { const f = A.facts(); if (f.meta && f.real && !f.block) { ui.want = 'reply'; sync(); $('prompt').focus(); } else compose(); }
+  // Write to the Foreman of the shift on screen, open or over; with none on screen it is a new order.
+  function write() { if (A.facts().block) compose(); else reply(); }
+  function reply() {
+    const f = A.facts();
+    if (!f.meta || !(f.real || f.resumable)) { compose(); return; }
+    sync(); // a shift that has just come on screen starts with nothing wanted
+    ui.want = 'reply'; sync(); $('prompt').focus();
+  }
   function compose(keep) { if (A.facts().meta) A.newOrder(); ui.want = 'compose'; sync(); if (!keep || document.activeElement !== $('prompt')) $('prompt').focus(); B.classList.add('typing'); }
 
   // Esc folds the top thing. true: something folded.
@@ -248,7 +254,7 @@ export function createLayout(A) {
     if (menu.classList.contains('on')) { setMenu(false); $('btnMenu').focus(); return true; }
     const p = $('prompt'), at = document.activeElement;
     if (at !== p && order.contains(at) && /INPUT|SELECT/.test(at.tagName)) { at.blur(); return true; }
-    if (document.activeElement === p || ui.want === 'reply') { if ($('optResume').checked) $('optResume').click(); p.blur(); if (last.meta) ui.want = ''; sync(); return true; }
+    if (document.activeElement === p || ui.want === 'reply') { p.blur(); if (last.meta) ui.want = ''; sync(); return true; }
     if (A.S.selected) { A.selectWorker(null); return true; }
     if (ui.crew) { setCrew(false); return true; }
     if (ui.left) { setLeft('', true); return true; }
@@ -270,5 +276,5 @@ export function createLayout(A) {
   // how many faces the rail can show in this window
   const railMax = () => Math.max(3, Math.floor((innerHeight - 15 * rem()) / (2.9 * rem())));
   sync();
-  return { ui, sync, refit() { freeKey = asked = ''; sync(); }, esc, key, caption, setLeft, setCrew, setZen, setMenu, railMax, compose, write };
+  return { ui, sync, refit() { freeKey = asked = ''; sync(); }, esc, key, caption, setLeft, setCrew, setZen, setMenu, railMax, compose, write, reply };
 }

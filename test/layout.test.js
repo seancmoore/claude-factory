@@ -22,6 +22,9 @@ test('the order box takes one of its shapes for every state', async () => {
   assert.equal(orderShape({ meta: {}, running: true }, 'reply', ''), 'reply');
   assert.equal(orderShape({ meta: {}, block: true }, '', ''), 'slim');
   assert.equal(orderShape({ meta: {}, waiting: true }, '', 'read'), 'reply', 'under an open answer you can write back');
+  assert.equal(orderShape({ meta: {}, resumable: true }, '', 'read'), 'reply', 'also when the shift has closed itself meanwhile');
+  assert.equal(orderShape({ meta: {}, resumable: true }, '', ''), 'status');
+  assert.equal(orderShape({ meta: {}, replay: true, resumable: true }, 'reply', ''), 'reply', 'Continue on the replay bar');
   assert.equal(orderShape({ meta: {}, replay: true }, '', ''), 'none', 'the replay bar is there instead');
 });
 

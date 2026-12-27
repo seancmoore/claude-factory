@@ -324,10 +324,7 @@ async function continueHigher(shiftGuard) {
   const b = $('gdContinue');
   if (b) b.disabled = true;
   try { await putSettings(next); } catch (e) { if (b) { b.disabled = false; b.title = 'Could not save: ' + e.message; } return; }
-  const opt = $('optResume');
-  if (opt && !opt.checked) { opt.checked = true; opt.dispatchEvent(new Event('change', { bubbles: true })); }
-  const p = $('prompt');
-  if (p) { p.focus(); p.setSelectionRange?.(p.value.length, p.value.length); }
+  window.factory?.reply?.(); // the order box, addressed to this shift
   if (b) { b.textContent = `New limits: ${summary(state.config)}`; }
 }
 

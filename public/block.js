@@ -51,6 +51,15 @@ export function assign(block, job, prefer = -1) {
   return { building: i, evicted };
 }
 
+// `job` goes on where the finished `from` left off (a shift that is continued): it gets that very building, whatever
+// else is free. Returns the building, or -1 when `from` has none or is still at work there.
+export function takeOver(block, from, job) {
+  const i = buildingOf(block, from);
+  if (i < 0 || block.slots[i].busy || buildingOf(block, job) >= 0) return -1;
+  block.queue = block.queue.filter((j) => j !== job);
+  return moveIn(block, i, job).building;
+}
+
 // Shifts at the head of the line move into whatever is available now. Returns [{ job, building, evicted }].
 function promote(block) {
   const moves = [];
