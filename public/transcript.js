@@ -146,7 +146,8 @@ export function closeTranscript() {
   sheet.classList.add('hidden');
   markOver();
   st.token++;
-  clearTimeout(st.poll);
+  clearTimeout(st.poll); clearTimeout(st.timer);
+  st.data = null; $q('#txBody').replaceChildren(); // read again on opening: a long one is thousands of elements nobody sees
   const back = st.returnFocus;
   st.returnFocus = null;
   if (back && back.isConnected) back.focus({ preventScroll: true });

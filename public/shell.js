@@ -1240,7 +1240,7 @@ export class Shell {
     // polish round 3 (calm lamps, block view draws): the dock lanterns no longer throw a 1.7 m pool on the street (it
     // read as an orange disc beside every dock); the mesh stays for callers but is never drawn
     this.pool.visible = false;
-    this.shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.shadeMat = new THREE.MeshBasicMaterial({ color: '#000000', vertexColors: true, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.shade = new THREE.Mesh(g.drop, this.shadeMat);
     this.lid.add(this.body, this.metal, this.windows, this.glass, this.pool, this.shade);
     // level of detail (round 9): under about FAR_PX on screen the small roof clutter is skipped (see setDetail);

@@ -34,6 +34,7 @@ import * as AXO from './axo3d.js';
 import { morphOf, FRONT_DESK_LOOK } from './sim.js';
 import { drawAxoPreview } from './scene2d.js';
 import { breathe } from './slices.js';
+import { whiten } from './programs.js';
 
 const DPR = 2; // portraits are always drawn for a 2x screen; a 1x screen downsamples them crisply
 const FACES = { working: 'focus', completed: 'happy', done: 'happy', failed: 'sad', error: 'sad', stopped: 'sad', interrupted: 'sad' };
@@ -170,6 +171,9 @@ function build(spec, tier = 'L') {
   // wave (visual round 10): the right arm up and out beside the head, the hand turned toward the viewer (the exit
   // wave of axoanim.js held at its top)
   if (spec.wave && parts.arms && parts.arms[1]) parts.arms[1].piv.rotation.set(-1.15, 0, 1.25);
+  // never drawn here, but the warm-up built their shaders too
+  for (const m of [parts.blob, parts.ring, parts.beam]) if (m) m.removeFromParent();
+  parts.root.traverse((m) => { if (m.isMesh && !Array.isArray(m.material)) { whiten(m.geometry); m.material = AXO.studioTwin(m.material); } });
   return parts;
 }
 function dropParts(parts) {
@@ -457,7 +461,25 @@ let gen = 0;
 const arts = new Map(); // look + tier -> 3D render
 const cache = new Map(); // look + tier + size + theme + fx -> finished canvas
 const waiting = new Map(); // art key -> { spec, tier, canvases: Set, prefetch } (renders still to do)
-const tracked = new Set(); // canvases painted since the last regen, for theme switches
+const tracked = new Set(); // canvases painted and still on the page, for theme switches
+// A canvas that has left the page is let go of: each one held the whole piece of page it sat in (a log line, a card), so a
+// page open for days kept every face and every row of every shift it had shown. Looked through when the set has doubled,
+// a moment later, so a canvas painted just before it is put in place still counts.
+let trackMax = 200, sweeping = false;
+export function track(canvas) {
+  tracked.add(canvas);
+  if (tracked.size <= trackMax || sweeping) return;
+  sweeping = true;
+  setTimeout(() => {
+    sweeping = false;
+    for (const c of tracked) if (!c.isConnected) tracked.delete(c);
+    trackMax = Math.max(200, tracked.size * 2);
+  }, 1000);
+}
+// The pictures themselves: the looks used last stay, the oldest go (about 30 MB at most; drawn again in a few ms if they come back).
+const ARTS_MAX = 240, CACHE_MAX = 480;
+export function recent(map, key) { const v = map.get(key); if (v !== undefined) { map.delete(key); map.set(key, v); } return v; }
+export function keep(map, key, v, max) { map.set(key, v); if (map.size > max) map.delete(map.keys().next().value); }
 const tierOf = (spec, size) => (spec.bare ? 'L' : size < 40 ? 'S' : 'M');
 const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, spec.wave ? 'w' : '', spec.dress ? 'd' : '', gen].join('|');
 const artKey = (spec, tier) => lookOf(spec) + '|' + tier;
@@ -564,7 +586,7 @@ function sketch(s, tier) {
     cg.filter = `blur(${(n * 0.055).toFixed(1)}px)`;
     cg.drawImage(inner, n * (1 - z) / 2, n * (1 - z) / 2 + n * dy, n * z, n * z);
   } catch { c = null; }
-  SKETCH.set(k, c);
+  keep(SKETCH, k, c, 60);
   return c;
 }
 function placeholder(s, px, th, fx) {
@@ -609,23 +631,23 @@ export function paintPortrait(canvas, spec) {
   canvas._por = { spec: s, size };
   if (canvas._porKey === key && canvas.width === px) return;
   canvas._porKey = key;
-  tracked.add(canvas);
-  let img = cache.get(key);
-  const art = img ? null : arts.get(ak);
-  if (!img && art) { img = finish(s, px, th, art, fx); cache.set(key, img); }
+  track(canvas);
+  let img = recent(cache, key);
+  const art = img ? null : recent(arts, ak);
+  if (!img && art) { img = finish(s, px, th, art, fx); keep(cache, key, img, CACHE_MAX); cache.delete(key + '|pre'); cache.delete(key + '|ph'); } // the stand-ins have done their work
   if (img) { blit(canvas, img, 'live'); if (io) io.unobserve(canvas); return; }
   // not rendered yet: the shipped still if there is one, else the tinted silhouette, never an empty box
   const P = presetImage(presetKey(s, tier));
   if (P && P.ok) {
     let pre = cache.get(key + '|pre');
-    if (!pre) { pre = finish(s, px, th, P.img, fx); cache.set(key + '|pre', pre); }
+    if (!pre) { pre = finish(s, px, th, P.img, fx); keep(cache, key + '|pre', pre, CACHE_MAX); }
     blit(canvas, pre, 'preset');
   } else if (otherFace(s, tier)) {
     // the same worker, painted, with another expression (working, then done): stands in until the new face is drawn
     blit(canvas, finish(s, px, th, otherFace(s, tier), fx), 'preset');
   } else {
     let ph = cache.get(key + '|ph');
-    if (!ph) { ph = placeholder(s, px, th, fx); cache.set(key + '|ph', ph); }
+    if (!ph) { ph = placeholder(s, px, th, fx); keep(cache, key + '|ph', ph, CACHE_MAX); }
     blit(canvas, ph, 'ph');
     if (P) P.canvases.add(canvas);
   }
@@ -680,7 +702,7 @@ function pumpIdle() {
     const J = idleQ.shift();
     if (J) {
       const ak = artKey(J.s, J.tier);
-      if (!arts.has(ak)) { waiting.delete(ak); arts.set(ak, makeArt(J.s, J.tier)); }
+      if (!arts.has(ak)) { waiting.delete(ak); keep(arts, ak, makeArt(J.s, J.tier), ARTS_MAX); }
     }
     pumpIdle();
   }, idleQ[0] && idleQ[0].urgent ? { timeout: 1500 } : undefined);
@@ -798,7 +820,7 @@ function comeIntoFocus(c) {
 }
 function renderJob(J) {
   waiting.delete(J.ak);
-  arts.set(J.ak, makeArt(J.job.spec, J.job.tier));
+  keep(arts, J.ak, makeArt(J.job.spec, J.job.tier), ARTS_MAX);
   for (const c of J.live) {
     const was = c.dataset.por;
     c._porKey = null;
