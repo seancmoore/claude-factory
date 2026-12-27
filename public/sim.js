@@ -120,7 +120,32 @@ export const STAFF_DEFAULTS = Object.freeze({
   foreman: Object.freeze({ name: 'Foreman', morph: 'gold', hat: 'crown' }),
   secretary: Object.freeze({ name: 'Secretary', morph: 'sky', hat: 'tiara' }),
 });
-export const STAFF = { foreman: { ...STAFF_DEFAULTS.foreman }, secretary: { ...STAFF_DEFAULTS.secretary } };
+// Every factory has its own Foreman (setForemen); one without follows the shared one from the staff settings.
+// STAFF.foreman is the Foreman of the factory on screen (showForeman): what the panels and the order box speak of.
+const sharedForeman = { ...STAFF_DEFAULTS.foreman };
+let foremen = [], shownForeman = 0;
+export const foremanOf = (b) => foremen[b] || sharedForeman;
+export const STAFF = { get foreman() { return foremanOf(shownForeman); }, secretary: { ...STAFF_DEFAULTS.secretary } };
+const sameLook = (a, b) => a.name === b.name && a.morph === b.morph && a.hat === b.hat;
+const cleanLook = (src, d) => ({
+  name: typeof src.name === 'string' && src.name.trim() ? src.name.trim() : d.name,
+  morph: MORPHS[src.morph] ? src.morph : d.morph,
+  hat: typeof src.hat === 'string' && src.hat ? src.hat : d.hat,
+});
+// Another factory comes on screen. Returns whether its Foreman is anybody else.
+export function showForeman(b) {
+  const was = STAFF.foreman;
+  if (b >= 0) shownForeman = b;
+  return !sameLook(was, STAFF.foreman);
+}
+// The server's factories ([{ name, foreman }]; an older server sends no Foremen). Returns whether any Foreman changed.
+export function setForemen(factories) {
+  const next = (Array.isArray(factories) ? factories : []).map((f) => (f && f.foreman ? cleanLook(f.foreman, STAFF_DEFAULTS.foreman) : null));
+  const was = foremen, n = Math.max(was.length, next.length);
+  const changed = [...Array(n).keys()].some((b) => !sameLook(was[b] || sharedForeman, next[b] || sharedForeman));
+  foremen = next;
+  return changed;
+}
 // Her look in both views and her portraits: by default pastel sky and a silver tiara; always the rose dress (trim and
 // sky sash, axo3d.js dressGeo) instead of the crew overalls. Live: setStaff() updates morph, hat and name.
 export const FRONT_DESK_DEFAULT_LOOK = Object.freeze({ ...STAFF_DEFAULTS.secretary, vest: '#d98fa6', dress: Object.freeze({ trim: '#fff4ec', sash: '#9cc8ea' }) });
@@ -131,13 +156,8 @@ export function setStaff(s) {
   const changed = { foreman: false, secretary: false };
   for (const role of ['foreman', 'secretary']) {
     const src = (s && s[role]) || {}, d = STAFF_DEFAULTS[role];
-    const next = {
-      name: typeof src.name === 'string' && src.name.trim() ? src.name.trim() : d.name,
-      morph: MORPHS[src.morph] ? src.morph : d.morph,
-      hat: typeof src.hat === 'string' && src.hat ? src.hat : d.hat,
-    };
-    const cur = STAFF[role];
-    if (cur.name !== next.name || cur.morph !== next.morph || cur.hat !== next.hat) { Object.assign(cur, next); changed[role] = true; }
+    const next = cleanLook(src, d), cur = role === 'foreman' ? sharedForeman : STAFF.secretary;
+    if (!sameLook(cur, next)) { Object.assign(cur, next); changed[role] = true; }
   }
   Object.assign(FRONT_DESK_LOOK, STAFF.secretary);
   return changed;
@@ -306,6 +326,7 @@ export const MORPHS = {
   snow: { body: '#f4f1ec', belly: '#ffffff', gill: '#ff7f9e', ui: '#ff9fb8' },
   coral: { body: '#ffa192', belly: '#ffd2c9', gill: '#d9452f', ui: '#ff7f6e' },
   sky: { body: '#ade0ff', belly: '#dcf2ff', gill: '#3f97dd', ui: '#5fb8ff' },
+  black: { body: '#2a2b33', belly: '#3c3e4a', gill: '#14151b', ui: '#9a9eb0' }, // picked by hand only: never dealt out (MORPH_ORDER)
 };
 const MORPH_ORDER = ['pink', 'blue', 'mint', 'gold', 'lavender', 'peach', 'sky', 'coral', 'wild', 'snow', 'copper', 'melanoid'];
 export function morphOf(c) {

@@ -122,7 +122,7 @@ export function createLayout(A) {
     B.classList.toggle('has-text', !!$('prompt').value.trim()); // also after the box was emptied or filled for the owner
     const word = f.waiting || f.resumable ? 'Continue' : 'Message'; // he had his say: the next word is yours
     if ($('btnMsg').firstChild.textContent !== word) $('btnMsg').firstChild.textContent = word;
-    const ph = !f.meta ? 'Give the Foreman an order' : f.running ? 'Message the Foreman, he reads it when this turn ends' : 'Reply to the Foreman, the crew remembers this shift';
+    const ph = !f.meta ? `Give ${f.boss} an order` : f.running ? `Message ${f.boss}, read when this turn ends` : `Reply to ${f.boss}, the crew remembers this shift`;
     if ($('prompt').placeholder !== ph) $('prompt').placeholder = ph;
     const tab = left === 'read' && f.answers ? 'Answer' : 'Shift', ex = $('btnExport'), pr = $('btnProblems'), pn = pr && !pr.classList.contains('pr-none') ? (pr.textContent.match(/\d+/) || [''])[0] : '';
     if ($('tabShift').textContent !== tab) $('tabShift').textContent = tab;
@@ -171,9 +171,11 @@ export function createLayout(A) {
   }
 
   // ---------- the Foreman's last line, over the pill ----------
-  let capT = 0;
+  let capT = 0, capKeep = 0; // keep: what the page itself clears on the way (the order box is open) leaves this one be
   function caption(text, o = {}) {
     const c = $('caption');
+    if (!text && Date.now() < capKeep) return;
+    capKeep = o.keep ? Date.now() + 8000 : 0;
     clearTimeout(capT);
     if (!text) { c.classList.remove('on'); return; }
     c.firstElementChild.textContent = text.length > 150 ? text.slice(0, 149).replace(/\s+\S*$/, '') + '…' : text;
@@ -237,8 +239,6 @@ export function createLayout(A) {
   }
   // an error line nobody can see (the conversation is folded, or there is no shift yet) is said out loud over the order
   new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains('err') && !A.S.instant && !B.dataset.left) caption(n.textContent.trim(), { bad: true }); }).observe(log, { childList: true });
-  // the live line of the pill keeps the newest row of the feed (app.js ticker) until the next one
-  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1 && n.classList.contains('tick')) requestAnimationFrame(() => { $('lcFeed').innerHTML = n.innerHTML; }); }).observe($('ticker'), { childList: true });
 
   // Write to the Foreman of the shift on screen, open or over; with none on screen it is a new order.
   function write() { if (A.facts().block) compose(); else reply(); }

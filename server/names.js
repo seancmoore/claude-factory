@@ -1,7 +1,8 @@
 'use strict';
-// The three factory buildings on the block, as the owner has set them up. Today a record holds a name only. It is an
-// object per building on purpose: a "saved factory" (a crew profile, a folder, a standing order) can join it later.
-// Stored in data/config.json under "factories": [{ name }, { name }, { name }]. '' means the default, "Factory N".
+// The three factory buildings on the block, as the owner has set them up: a name and the Foreman who runs it (staff.js
+// checks him). An object per building on purpose: a "saved factory" (a crew profile, a folder) can join it later.
+// Stored in data/config.json under "factories": [{ name, foreman: { name, morph, hat } } x 3]. An empty name means the
+// default, "Factory N".
 // (The crew profiles the Hiring hall also calls factories are something else: crew.json "profiles", see crew.js.)
 
 const BUILDINGS = 3; // public/block.js
@@ -27,6 +28,6 @@ function normalizeFactories(raw) {
   });
 }
 // What a page may see: the fields this version knows.
-const publicFactories = (list) => list.map(({ name }) => ({ name }));
+const publicFactories = (list) => list.map(({ name, foreman }) => (foreman ? { name, foreman } : { name }));
 
 module.exports = { BUILDINGS, NAME_MAX, defaultName, cleanName, normalizeFactories, publicFactories };

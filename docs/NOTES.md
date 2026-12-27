@@ -59,7 +59,8 @@ Code pass 2 (2026-12-14), behavior worth knowing:
   ('!' + smoke for errors). A deskless worker's queue in `settle()` keeps only the walk-in and an unresolved last tool.
   `opts.catchupSlices` (opt-in, unused by the scenes yet) spreads tab-return catch-up over frames.
 - App: a `sending` flag stops double submits; a shift from elsewhere never takes over a composer with text in it;
-  `assignAvoiding()` keeps the owner's picked building free for other shifts until it is the last one; the Hiring hall
+  `assignAvoiding()` keeps the owner's picked building free for other shifts until it is the last one (a shift
+  the server put there does take it: the order being written moves to a free building and a caption says so); the Hiring hall
   waits for focus to leave a field before re-rendering on a crew broadcast; single-key shortcuts ignore Ctrl/Alt/Meta
   and the open hall.
 - Render: no particles spawn while the blueprint is shown; the unused skyline theme's GPU texture is disposed; fewer
@@ -1679,3 +1680,19 @@ Same day: static files answer 304 by ETag, `/events?kinds=a,b` filters by kind, 
 - Pages get `usage` in `hello`, `/api/state` and a `usage` message (`tellUsage()`: when it changed, 1.5 s apart at most). The two windows are the account's own numbers from `rate_limit_event`, so they also move by work outside the factory, and only a working shift brings a new one; a window whose reset time has passed reads 0%.
 - `#stats` is for all factories, whatever is on screen; the numbers of the shift on screen are in `#shiftNums` in its panel.
 - `server/label.js` + `nameJob()`: the Secretary names each order given by hand (first one, and later messages of more than three words) with one small Haiku call beside the shift: no tools, no session, no settings. The Foreman has no part in it, so it also works when the front desk is skipped. The name is `meta.title` with `meta.named`; a continued shift shows the newest name of its session (`nameShifts()`). Until it comes, and when it fails, `shortTitle()`. Standing orders keep their own title. `FACTORY_NAMING=off` turns it off (the tests do, or their stand-in Claude gets calls it does not expect).
+
+## A Foreman per factory (2026-12-27)
+- **Who works where is the server's to say.** `server/buildings.js`: `pick()` gives a shift the building the owner chose
+  (`building` in POST /api/jobs), else the one its session or standing order was in last, else the one quiet longest; null
+  when all three are taken, and `moveIn()` hands out the one that comes free. It is `meta.building` and in `job.created`.
+  The page seats by it (`settle()` in app.js, `seatIn()` in block.js); replays, older servers and a building still busy on
+  this page fall back to the old rules. Before, every page decided for itself and a reload could move a shift.
+- **Names and looks**: `config.factories[i].foreman` = { name, morph, hat }, changed with PUT /api/factories/<i>
+  { foreman: {...} | null }. `staff.foreman` stays as the shared one: older data takes it over, and PUT /api/staff
+  { foreman } changes all three. The Foreman's prompt gets the name of his own building (`staffFor`).
+- **Page**: `STAFF.foreman` (sim.js) is a getter: the Foreman of the factory on screen. `syncForeman()` keeps it right on
+  every change of view; for any other building ask `foremanOf(b)`. scene3d keeps one model per look (`seatForeman`).
+- **The order box's live line** (`#lcFeed`) used to copy every row of the live feed, so it could show news of another
+  factory. Now only steps of the shift on screen reach it (`ticker(text, color, true)`), it is emptied on a change of view,
+  and `#lcWho` names its Foreman (the factory, while he has no name of his own).
+- Colour `black`: for picking only, never dealt out to a hire (not in `MORPH_ORDER`).

@@ -47,7 +47,7 @@ function composer(S) {
     async (id, text) => { picked.push([id, text]); }, async (url, o) => { sent.push(JSON.parse(o.body)); return { job: { id: 'n' } }; }, (x) => x, () => true, new Map(), async () => {}, () => {}, () => {});
   return { start, sent, picked };
 }
-const state = (o) => ({ starting: 0, mine: new Set(), defaultCwd: '/new', meta: { id: 'a', sessionId: 's1', cwd: '/old' }, ...o });
+const state = (o) => ({ jobs: [], starting: 0, mine: new Set(), defaultCwd: '/new', meta: { id: 'a', sessionId: 's1', cwd: '/old' }, ...o });
 
 test('the box writes to the shift on screen, open, over or from the Shift log; a new order is asked for by name', async () => {
   for (const o of [{ mode: 'live', ended: false }, { mode: 'live', ended: true }, { mode: 'replay' }]) {

@@ -1,11 +1,11 @@
-import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff, onTheFloor, crewPhase, tallyCrew, firstSteps, stationOf } from './sim.js';
+import { STATIONS, MORPHS, crewIdentity, morphOf, HAT_OF_TYPE, FRONT_DESK_LOOK, isFrontDeskType, STAFF, STAFF_DEFAULTS, setStaff, foremanOf, showForeman, setForemen, onTheFloor, crewPhase, tallyCrew, firstSteps, stationOf } from './sim.js';
 import { Scene2D } from './scene2d.js';
 import { paintPortrait, heroPortrait, repaintPortraits, portraitTint, prefetchPortraits, prewarmPortraits, portraitHooks, portraitStats, openPortraits, releasePortraits } from './portrait.js';
 import { md, esc } from './md.js';
 import { markOver } from './over.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
-import { BUILDINGS, createBlock, assign, takeOver, finish, release, buildingOf, jobIn, startOrder } from './block.js';
+import { BUILDINGS, createBlock, assign, seatIn, takeOver, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 import { factoryName, setFactories, openRename } from './names.js';
 import { createLayout } from './layout.js';
 
@@ -400,6 +400,8 @@ function setSound(on) { sound.setOn(on); store.set('sound', sound.on); paintSoun
 
 // ---------- panels reset (log, roster, stats, detail). The floors are not touched: see tracks below. ----------
 function resetPanels() {
+  syncForeman();
+  paintStep(''); // the order box's live line belongs to the shift that is leaving
   S.workers = new Map();
   S.order = [];
   S.selected = null;
@@ -434,6 +436,7 @@ function resetPanels() {
 // runs only when the shift is the one in the panels. Switching the viewed shift re-reads the track's events into
 // the panels (attachPanels) and never touches a building's simulation.
 const block = createBlock();
+block.want = (job) => (tracks.get(job)?.replay ? null : S.jobs.find((j) => j.id === job)?.building); // a replay has no say
 const tracks = new Map(); // job id -> track
 function newTrack(job, o = {}) {
   return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
@@ -615,8 +618,10 @@ function seat(tr) {
   if (old && old.replay && (S.mine.has(tr.job) || S.starting > 0)) { // it was opened from the Shift log: the replay makes way
     const b = old.b;
     exitReplay(true);
+    if (settle(tr)) return;
     if (!trackIn(b)) { tr.b = assign(block, tr.job, b).building; if (tr.b >= 0) clearFloor(tr.b); syncBuildings(); return; }
-  } else if (old && !old.replay) {
+  } else if (settle(tr)) return;
+  else if (old && !old.replay) {
     const b = takeOver(block, old.job, tr.job);
     if (b >= 0) { dropTrack(old.job); tr.b = b; clearFloor(b); syncBuildings(); return; }
   }
@@ -630,6 +635,26 @@ function seat(tr) {
   tr.b = building;
   if (building >= 0) clearFloor(building);
   syncBuildings();
+}
+// The server says which building a shift works in (its Foreman runs it), so every page and every reload agrees. False
+// when it did not say (a replay, an older server, a shift in line) or somebody is still at work there on this page.
+function settle(tr) {
+  const at = block.want(tr.job);
+  if (!Number.isInteger(at)) return false;
+  const { building, evicted } = seatIn(block, tr.job, at);
+  if (building < 0) return false;
+  if (evicted) dropTrack(evicted);
+  tr.b = building;
+  clearFloor(building);
+  syncBuildings();
+  // The owner had picked this very building for an order still being written: the order moves on, and says so.
+  if (S.target === at && !S.mine.has(tr.job) && !S.starting) {
+    const next = block.slots.indexOf(null);
+    S.target = next < 0 ? null : next;
+    if (next >= 0 && S.block) { S.focus = next; syncForeman(); } else if (next >= 0) focusBuilding(next);
+    layout?.caption(`Another shift just started in ${factoryName(at)}. Your order goes to ${next < 0 ? 'the next free factory' : factoryName(next)}.`, { keep: true });
+  }
+  return true;
 }
 // assign(), except that a free building `avoid` (the one the owner picked) is held back while any other free or
 // reusable building exists; it is handed over only when it is the last one left. Pure: test/app-fixes-2.test.js
@@ -747,6 +772,7 @@ function focusBuilding(b, o = {}) {
   if (b < 0) return;
   const moved = b !== S.focus || S.block;
   S.focus = b; S.block = false;
+  syncForeman();
   if (moved && viewedBuilding() !== b) { views.set('selected', S.selected = null); $('detail').classList.add('hidden'); }
   views.call('setFocus', b, o);
   if (moved) showTooltip(null);
@@ -786,6 +812,7 @@ function newOrder(b = [...Array(BUILDINGS).keys()].find((i) => !trackIn(i)) ?? n
   resetPanels();
   S.target = b;
   if (b != null) S.focus = b;
+  syncForeman();
   showBlock();
   renderStatus();
 }
@@ -817,6 +844,7 @@ function attachPanels(tr) {
   avQ.clear();
   if (faces.length) prof.time('avatars', () => paintAvatarsNow(faces));
   $('log').scrollTop = $('log').scrollHeight;
+  paintStep(S.step); // its latest step at once, not only from the next one on
   showEarlier(tr).catch(() => {});
   if (tr.startAt != null) S.stats.startAt = tr.startAt;
   markDirty();
@@ -889,7 +917,7 @@ function panelApply(tr, ev) {
       addChip(ev);
       S.foreman.items.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
       stationCue(ev.station);
-      ticker(`${STAFF.foreman.name} · ${ev.summary}`, '#e2bd6a');
+      ticker(`${STAFF.foreman.name} · ${ev.summary}`, '#e2bd6a', true);
       break;
     case 'foreman.toolResult': {
       const c = S.toolChips.get(ev.toolId);
@@ -921,7 +949,7 @@ function panelApply(tr, ev) {
       const parent = w.parent && S.workers.get(w.parent);
       logHire(w, parent, hire);
       if (!w.parent) S.foreman.items.push({ kind: 'hire', workerId: w.id, t: ev.t });
-      ticker(`${w.woken ? 'Back at work:' : hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color);
+      ticker(`${w.woken ? 'Back at work:' : hire ? 'Rehired' : 'Hired'} ${w.name}: ${w.description}`, w.color, true);
       cue('hire');
       break;
     }
@@ -934,7 +962,7 @@ function panelApply(tr, ev) {
       if (w.endT != null) w.restMs += Math.max(0, ev.t - w.endT);
       Object.assign(w, { status: 'working', endT: null, activity: 'Back at work', actIcon: null, says: '', doneFx: false, fxUntil: 0, woken: true });
       logHire(w, null, w.hire ? { title: w.title } : null);
-      ticker(`Back at work: ${w.name}`, w.color);
+      ticker(`Back at work: ${w.name}`, w.color, true);
       cue('hire');
       break;
     }
@@ -971,7 +999,7 @@ function panelApply(tr, ev) {
       w.tools.push({ kind: 'tool', id: ev.toolId, name: ev.name, summary: ev.summary, station: ev.station, input: ev.input, status: 'running', t: ev.t });
       w.activity = stepWords(ev);
       w.actIcon = toolIcon(ev.name, ev.station);
-      ticker(`${w.name} · ${ev.summary}`, w.color);
+      ticker(`${w.name} · ${ev.summary}`, w.color, true);
       stationCue(ev.station);
       break;
     }
@@ -1006,7 +1034,7 @@ function panelApply(tr, ev) {
       S.hireGroup = null;
       const ok = w.status === 'completed';
       logEntry('ret' + (ok ? '' : ' stopped'), `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${ok ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(clip(plainText(w.summary) || w.description, 240))}</span></div><span class="ret-go">${icon(ok ? 'file' : 'warning')}</span>`, () => selectWorker(w.id));
-      ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color);
+      ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color, true);
       cue(w.status === 'completed' ? 'report' : 'error');
       break;
     }
@@ -1038,7 +1066,7 @@ function panelApply(tr, ev) {
       const resText = stripSaves(ev.result);
       const showCost = ev.costUsd != null && !S.meta?.demo;
       const metaRow = `<div class="result-meta"><span>${icon('clock')}${fmtDur(ev.durationMs)}</span><span>${ev.numTurns ?? '?'} ${ev.numTurns === 1 ? 'step' : 'steps'}</span><span>${crewList().length} ${crewList().length === 1 ? 'worker' : 'workers'}</span><span>${st.tools} tool calls</span>${showCost ? `<span>$${ev.costUsd.toFixed(3)} equiv. so far</span>` : ''}${denied}</div>${S.viewing ? `<div class="result-meta"><a class="export-link" href="${exportHref(S.viewing)}" title="Download a readable dossier of this shift (markdown)">${icon('download')}Export shift</a></div>` : ''}`;
-      const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : `From ${esc(STAFF.foreman.name === STAFF_DEFAULTS.foreman.name ? 'the Foreman' : STAFF.foreman.name)}`}</span>`;
+      const sub = `<span class="who-s">${ev.limitHit ? 'Paused here' : ev.isError ? 'Something went wrong' : `From ${esc(bossName())}`}</span>`;
       const prev = S.lastForeman;
       S.lastForeman = null;
       S.hireGroup = null;
@@ -1218,7 +1246,19 @@ function addChip(ev) {
 function flash(el) { el.animate([{ boxShadow: '0 0 0 3px var(--accent)' }, { boxShadow: '0 0 0 0 transparent' }], { duration: 700 }); }
 
 // ---------- ticker ----------
-function ticker(text, color) {
+// The live line in the order box: the latest step of the shift on screen, and of no other.
+S.step = '';
+function paintStep(html) {
+  S.step = html;
+  $('lcFeed').innerHTML = html;
+}
+// own: a step of the shift on screen. The rest is news about the other factories and the page.
+function ticker(text, color, own) {
+  if (own) {
+    const at = text.indexOf(' · '), who = at > 0 && at <= 24 ? text.slice(0, at) : '';
+    S.step = `${who ? `<b>${esc(who)}</b>` : ''}${esc(text.slice(who.length))}`;
+    if (!S.instant) paintStep(S.step);
+  }
   if (S.instant) return;
   const t = $('ticker');
   const el = document.createElement('div');
@@ -1414,6 +1454,8 @@ function renderLiveCard(st) {
   const bits = crewWords(c);
   if (title.startsWith('Directing')) bits.shift();
   if (bits.length < 2) bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
+  const at = viewedBuilding(), who = STAFF.foreman.name;
+  setHTML($('lcWho'), at < 0 ? '' : `<b>${esc(who === STAFF_DEFAULTS.foreman.name ? factoryName(at) : who)}</b>`);
   if ($('lcTitle').textContent !== title) $('lcTitle').textContent = title;
   const sub = bits.join(' · ');
   if ($('lcSub').textContent !== sub) $('lcSub').textContent = sub;
@@ -1592,7 +1634,9 @@ function renameBuilding(b, at, back) {
   });
 }
 function applyNames(factories) {
-  if (!setFactories(factories)) return;
+  const named = setFactories(factories), staffed = setForemen(factories);
+  if (staffed) foremanChanged();
+  if (!named && !staffed) return;
   views.call('setNames');
   renderBuildings(); renderLiveTabs(); renderStatus();
 }
@@ -1742,10 +1786,10 @@ function renderRail() {
 
 // The word on a running factory's sign. Many shifts never hire anyone: once the Foreman has used a tool he is at work,
 // and "Starting" is only for the moment before that.
-function signWord(info, crew, tools) {
+function signWord(info, crew, tools, boss = 'Foreman') {
   if (info.wait && info.wait.kind !== 'busy') return info.wait.word;
   if (info.status !== 'running') return info.status === 'failed' ? 'Failed' : 'Done';
-  return crew ? `${crew} on the floor` : tools ? 'Foreman at work' : 'Starting';
+  return crew ? `${crew} on the floor` : tools ? `${boss} at work` : 'Starting';
 }
 
 // A factory whose Foreman has had his say and can be written back to.
@@ -1761,7 +1805,7 @@ function renderSigns() {
     let html = '';
     if (info.status !== 'free') {
       const ws = [...bodiesIn(b).values()].filter(onTheFloor), more = ws.length - 5;
-      const word = signWord(info, ws.length, trackIn(b)?.toolIds.size || 0);
+      const word = signWord(info, ws.length, trackIn(b)?.toolIds.size || 0, foremanOf(b).name);
       html = `<span>${ws.slice(0, 5).map((x) => `<canvas class="av" data-morph="${esc(x.morph)}" data-hat="${esc(x.hat || 'hardhat')}"></canvas>`).join('')}</span>${more > 0 ? `<small>+${more}</small>` : ''}<strong>${esc(word)}</strong>${answerable(trackIn(b)) ? `<button type="button" class="sg-re" title="Write back to the Foreman in ${esc(factoryName(b))}">Continue</button>` : ''}`;
     }
     const el = scene3d.setSign(b, html);
@@ -1909,14 +1953,14 @@ function renderStatus() {
   if (target == null && S.mode === 'idle') S.target = null;
   $('liveHint').classList.toggle('hidden', !realOpen && target == null);
   if (realOpen && wait && wait.kind === 'finished') setHTML($('liveHint'), 'Write a <b>follow-up</b> and the same crew carries on. Nothing else to do? It closes itself, or press <b>Clock out</b>.');
-  else if (realOpen) setHTML($('liveHint'), `Messages go straight to the running foreman${m.status === 'running' ? ' (it reads them when the current turn ends)' : ''}. For a separate shift alongside it, click a <b>free building</b> or press <b>New shift</b>.`);
+  else if (realOpen) setHTML($('liveHint'), `Messages go straight to ${esc(bossName())}${m.status === 'running' ? ' (it reads them when the current turn ends)' : ''}. For a separate shift alongside it, click a <b>free building</b> or press <b>New shift</b>.`);
   else if (target != null) {
     const others = [...tracks.values()].filter((t) => !t.ended && !t.replay).length;
     setHTML($('liveHint'), `<b>${esc(factoryName(target))} is free.</b> Your order starts a new shift here${others ? `, alongside the ${others === 1 ? 'one' : others} already running` : ''}.`);
     if (cls === 'idle') text = `${factoryName(target)} is free`;
     if (!S.armedDemo) send = `Start shift in ${factoryName(target)}`;
   }
-  const to = realOpen || over ? `To the Foreman in <b>${esc(viewedTrack()?.b >= 0 ? factoryName(viewedTrack().b) : 'this shift')}</b>` : '';
+  const to = realOpen || over ? `To ${esc(bossName())} in <b>${esc(viewedTrack()?.b >= 0 ? factoryName(viewedTrack().b) : 'this shift')}</b>` : '';
   setHTML($('orderTo'), to);
   say(pill.querySelector('b'), text);
   say($('btnSend'), send);
@@ -1981,7 +2025,7 @@ async function pickUpShift(id, text) {
   }
   if (!j.sessionId) throw new Error('That shift stopped before its session began, so there is nothing to go back to.');
   const model = [...opt.model.options].some((o) => o.value === j.model) ? j.model : '';
-  const body = { prompt: text, model, mode: j.mode, maxWorkers: j.maxWorkers, delegate: j.delegate !== false, profileId: j.profileId, cwd: j.cwd, resumeSessionId: j.sessionId };
+  const body = { prompt: text, model, mode: j.mode, maxWorkers: j.maxWorkers, delegate: j.delegate !== false, profileId: j.profileId, cwd: j.cwd, resumeSessionId: j.sessionId, building: tracks.get(id)?.b };
   let job;
   S.starting++;
   try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) })); } finally { S.starting--; }
@@ -2333,6 +2377,22 @@ function renderRestartNote({ restarting, restartNote: n }) {
   say($('restartNote'), text);
   $('restartNote').classList.toggle('hidden', !text);
 }
+// The Foreman on screen: of the factory the panels show, else of the one in front of the camera.
+const bossName = () => (viewedTrack()?.b < 0 || STAFF.foreman.name === STAFF_DEFAULTS.foreman.name ? 'the Foreman' : STAFF.foreman.name);
+function syncForeman() {
+  const b = viewedBuilding();
+  if (showForeman(b >= 0 ? b : S.focus)) foremanChanged();
+}
+// He changed, or another factory's came on screen: every portrait and name label on the page, and the scenes.
+function foremanChanged() {
+  for (const c of document.querySelectorAll('canvas.av[data-fm="1"]:not(.staff-prev)')) { c.dataset.morph = STAFF.foreman.morph; c.dataset.hat = STAFF.foreman.hat; }
+  for (const el of document.querySelectorAll('.fm-name')) el.textContent = STAFF.foreman.name;
+  const sl = $('sessionLabel');
+  if (sl) sl.textContent = sl.textContent.replace(/^[^·]*·/, () => `${STAFF.foreman.name} ·`);
+  paintAvatars(document);
+  views.call('setStaff', { foreman: true });
+  markDirty();
+}
 // The Foreman's and the Secretary's names and looks (Hiring hall, Staff tab), from /api/state and 'staff' broadcasts.
 // Everything already on the page follows: the front desk's worker cards, Foreman portraits and name labels, both
 // scenes (their models and name tags) and the panels.
@@ -2346,14 +2406,8 @@ function applyStaff(staff) {
     for (const w of S.workers.values()) if (isDesk(w)) Object.assign(w, { name: d.name, morph: d.morph, color: d.color, hat: d.hat });
     for (const c of document.querySelectorAll('canvas.av[data-dress="1"]:not(.staff-prev)')) { c.dataset.morph = d.morph; c.dataset.hat = d.hat; }
   }
-  if (ch.foreman) {
-    for (const c of document.querySelectorAll('canvas.av[data-fm="1"]:not(.staff-prev)')) { c.dataset.morph = STAFF.foreman.morph; c.dataset.hat = STAFF.foreman.hat; }
-    for (const el of document.querySelectorAll('.fm-name')) el.textContent = STAFF.foreman.name;
-  }
-  paintAvatars(document);
-  views.call('setStaff', ch);
-  const sl = $('sessionLabel');
-  if (sl && ch.foreman) sl.textContent = sl.textContent.replace(/^[^·]*·/, `${STAFF.foreman.name} ·`);
+  if (ch.secretary) { paintAvatars(document); views.call('setStaff', { secretary: true }); }
+  if (ch.foreman) foremanChanged();
   markDirty();
 }
 
@@ -2375,7 +2429,7 @@ function connect() {
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
     if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); refreshHall(); }
-    if (msg.type === 'factories' || (msg.type === 'hello' && msg.factories)) applyNames(msg.factories);
+    if (msg.type === 'factories' || (msg.type === 'hello' && msg.factories)) { applyNames(msg.factories); refreshHall(); }
     if (msg.type === 'staff') { applyStaff(msg.staff); refreshHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
@@ -2396,6 +2450,7 @@ function onLiveEvent(ev) {
     else ticker(`New shift started${tr.b >= 0 ? ' in ' + factoryName(tr.b) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
   if (ev.kind === 'job.end') S.live.delete(ev.job);
+  if (!tr && S.catching) { markDirty(); return; } // resync() opens it in a moment, once the ended ones have made room
   if (!tr && S.live.has(ev.job)) tr = openTrack(ev.job); // a running shift this page had not heard of: load it
   if (!tr || tr.replay) { markDirty(); return; }
   if (tr.attaching) { tr.pending.push(ev); return; }
@@ -2418,10 +2473,13 @@ async function watch(id) {
 const RESYNC_REPLAY_MAX = 80; // more missed events than this and the floor jumps to the current state
 async function resync({ first } = {}) {
   const stale = [...tracks.values()].filter((tr) => !tr.replay && !tr.ended && !tr.attaching);
+  const catchUp = (list) => Promise.all(list.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e))));
+  // the ones that are over first: what goes on in their buildings now can only move in once they have closed
+  S.catching = (S.catching || 0) + 1;
+  try { await catchUp(stale.filter((tr) => !S.live.has(tr.job))); } finally { S.catching--; }
   for (const id of startOrder(S.live, S.jobs)) if (!tracks.has(id)) openTrack(id);
   if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null && (first || !($('prompt').value.trim() || document.activeElement === $('prompt')))) viewSomething({ snap: first }); // never from under an order being written
-  const jobs = stale.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e)));
-  await Promise.all([...jobs, ...[...tracks.values()].map((tr) => tr.loading)]);
+  await Promise.all([catchUp(stale.filter((tr) => !tr.ended && tracks.get(tr.job) === tr)), ...[...tracks.values()].map((tr) => tr.loading)]);
 }
 async function resyncTrack(tr) {
   const id = tr.job;
@@ -2559,7 +2617,7 @@ async function startShift(prompt, { forceNew } = {}) {
   const w = +opt.workers.value;
   const body = {
     prompt, model: opt.model.value, mode: opt.mode.value, maxWorkers: w >= 33 ? 0 : w, delegate: opt.delegate.checked, profileId: opt.profile.value,
-    cwd: realCwd(opt.cwd.value) || S.defaultCwd,
+    cwd: realCwd(opt.cwd.value) || S.defaultCwd, building: S.target,
   };
   // The panels let go of the viewed shift so the new one's job.created can take them; a failed start gives them back.
   const was = forceNew ? { mode: S.mode, meta: S.meta, ended: S.ended } : null;
@@ -2577,6 +2635,7 @@ async function startShift(prompt, { forceNew } = {}) {
     S.starting--;
   }
   S.mine.add(job.id);
+  if (!S.jobs.some((x) => x.id === job.id)) S.jobs = [job, ...S.jobs]; // the stream may bring it a moment later; its seat depends on it
   if (forceNew || !viewed(tracks.get(job.id))) await watch(job.id);
 }
 $('composer').addEventListener('submit', async (e) => {
@@ -2631,8 +2690,9 @@ async function startDemoOnce(o) {
   try {
     let job;
     S.starting++;
-    try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) })); } finally { S.starting--; }
+    try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed, building: S.target }) })); } finally { S.starting--; }
     S.mine.add(job.id);
+    if (!S.jobs.some((x) => x.id === job.id)) S.jobs = [job, ...S.jobs]; // the stream may bring it a moment later; its seat depends on it
     S.armedDemo = null;
     clearSent(prompt, to);
     if (!viewed(tracks.get(job.id))) await watch(job.id);
@@ -3341,23 +3401,25 @@ function bindHireEditor(h) {
   };
 }
 
-// ---------- Staff tab: the built-in Foreman and Secretary ----------
-// Two cards: a banner portrait on a tint of their colour, then name, colour and hat. Every change saves right away
-// (PUT /api/staff; the 'staff' broadcast updates other open pages). Their instructions are built in and not shown.
+// ---------- Staff tab: the built-in Foremen and Secretary ----------
+// A card for the Foreman of every factory and one for the Secretary: a banner portrait on a tint of their colour, then
+// name, colour and hat. Every change saves right away (PUT /api/factories/<i> for a Foreman, PUT /api/staff for her; the
+// 'factories' and 'staff' broadcasts update other open pages). Their instructions are built in and not shown.
 const STAFF_INFO = {
-  foreman: { role: 'Main agent', blurb: 'Plans every order, hires the crew and writes the final answer.' },
-  secretary: { role: 'Front desk', blurb: 'Turns each order into a clear brief before the Foreman plans it.' },
+  foreman: { role: 'Main agent', blurb: 'Plans the orders here, hires the crew and writes the final answer.' },
+  secretary: { role: 'Front desk', blurb: 'Turns each order into a clear brief for all three.' },
 };
 const STAFF_HAT_LABEL = { crown: 'Crown' };
 const STAFF_HATS = () => (S.options && S.options.staffHats) || [...Object.keys(HAT_LABEL).filter((h) => h !== 'none'), 'crown', 'none'];
 const staffLook = (role, L) => `data-morph="${esc(L.morph)}" data-hat="${esc(L.hat)}" ${role === 'foreman' ? 'data-fm="1"' : 'data-dress="1"'} data-face="happy" data-bare="1"`;
-function staffCard(role) {
-  const L = STAFF[role], I = STAFF_INFO[role], D = STAFF_DEFAULTS[role];
+const staffOf = (role, b) => (role === 'foreman' ? foremanOf(b) : STAFF.secretary);
+function staffCard(role, b) {
+  const L = staffOf(role, b), I = STAFF_INFO[role], D = STAFF_DEFAULTS[role];
   const same = L.name === D.name && L.morph === D.morph && L.hat === D.hat;
-  return `<section class="staff-card" data-role="${role}">
+  return `<section class="staff-card" data-role="${role}"${b == null ? '' : ` data-b="${b}"`}>
     <div class="staff-dh" style="${tintVars(L.morph)}">
       <div class="dh-art"><canvas class="av hero staff-prev" ${staffLook(role, L)}></canvas></div>
-      <div class="staff-id"><span class="hero-kicker">Built in · ${I.role}</span><div class="staff-name">${esc(L.name)}</div><div class="staff-blurb">${I.blurb}</div></div>
+      <div class="staff-id"><span class="hero-kicker">${b == null ? 'Every factory' : esc(factoryName(b))} · ${I.role}</span><div class="staff-name">${esc(L.name)}</div><div class="staff-blurb">${I.blurb}</div></div>
     </div>
     <div class="staff-body">
       <label class="field"><span>Name</span><input class="st-name" value="${esc(L.name)}" maxlength="24" spellcheck="false" placeholder="${esc(D.name)}"></label>
@@ -3368,15 +3430,17 @@ function staffCard(role) {
   </section>`;
 }
 function renderStaffTab(body) {
+  const top = body.querySelector('.staff')?.scrollTop || 0; // a saved change redraws the cards under the owner's hand
   body.innerHTML = `<div class="staff">
-    <p class="staff-intro">The Foreman and the Secretary come with every factory and are on call in every shift. Give them the names and looks you like.</p>
-    <div class="staff-grid">${staffCard('foreman')}${staffCard('secretary')}</div>
+    <p class="staff-intro">Every factory has its own Foreman, and one Secretary works for all three. Give them the names and looks you like.</p>
+    <div class="staff-grid">${[...Array(BUILDINGS).keys()].map((b) => staffCard('foreman', b)).join('')}${staffCard('secretary')}</div>
     <div class="hall-actions"><span class="spacer"></span><span class="hall-msg" id="staffMsg"></span></div>
   </div>`;
   for (const card of body.querySelectorAll('.staff-card')) bindStaffCard(card);
+  body.querySelector('.staff').scrollTop = top;
 }
 function bindStaffCard(card) {
-  const role = card.dataset.role, draft = { ...STAFF[role] };
+  const role = card.dataset.role, b = role === 'foreman' ? +card.dataset.b : null, now = () => staffOf(role, b), draft = { ...now() };
   const cv = card.querySelector('canvas.staff-prev'), head = card.querySelector('.staff-dh'), nameEl = card.querySelector('.staff-name');
   const input = card.querySelector('.st-name');
   const show = () => {
@@ -3387,22 +3451,22 @@ function bindStaffCard(card) {
   };
   const save = async (patch) => {
     try {
-      const { staff } = await api('/api/staff', { method: 'PUT', body: JSON.stringify({ [role]: patch }) });
-      applyStaff(staff);
-      flashMsg(patch === null ? `${STAFF[role].name} is back to the default` : 'Saved');
+      if (b != null) applyNames((await api(`/api/factories/${b}`, { method: 'PUT', body: JSON.stringify({ foreman: patch }) })).factories);
+      else applyStaff((await api('/api/staff', { method: 'PUT', body: JSON.stringify({ secretary: patch }) })).staff);
+      flashMsg(patch === null ? `${now().name} is back to the default` : 'Saved');
       if (patch === null || !hallFieldFocused()) renderHall();
     } catch (e) {
       const m = $('staffMsg');
-      if (m) { m.classList.remove('ok'); m.textContent = e.message; }
+      if (m) { m.classList.remove('ok'); m.textContent = /name must be text|not found/i.test(e.message) ? 'Restart Claude Factory first, it was updated' : e.message; }
     }
   };
   input.oninput = () => { draft.name = input.value; show(); };
   input.onchange = () => {
     const v = input.value.trim();
-    if (!v) { input.value = draft.name = STAFF[role].name; show(); return; }
-    if (v !== STAFF[role].name) save({ name: v });
+    if (!v) { input.value = draft.name = now().name; show(); return; }
+    if (v !== now().name) save({ name: v });
   };
-  input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = draft.name = STAFF[role].name; show(); } };
+  input.onkeydown = (e) => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { input.value = draft.name = now().name; show(); } };
   const sws = card.querySelectorAll('.swatches .sw'), hats = card.querySelectorAll('.chips .chipb[data-hat]');
   sws.forEach((b) => (b.onclick = () => { draft.morph = b.dataset.m; sws.forEach((x) => x.classList.toggle('on', x === b)); show(); save({ morph: draft.morph }); }));
   hats.forEach((b) => (b.onclick = () => { draft.hat = b.dataset.hat; hats.forEach((x) => x.classList.toggle('on', x === b)); show(); save({ hat: draft.hat }); }));
@@ -3593,7 +3657,7 @@ const layoutApp = {
   facts() {
     const live = S.mode === 'live' && !!S.meta && !S.ended, wait = live ? waitOf(viewedTrack()) : null, waiting = !!wait && wait.kind !== 'busy';
     const said = S.foreman?.items ? S.foreman.items.filter((x) => x.kind === 'note').length : 0;
-    return { job: S.meta ? S.viewing : null, meta: !!S.meta, live, real: live && !S.meta.demo, replay: S.mode === 'replay', waiting, running: live && !waiting, done: !!S.meta && (S.ended || waiting),
+    return { boss: bossName(), job: S.meta ? S.viewing : null, meta: !!S.meta, live, real: live && !S.meta.demo, replay: S.mode === 'replay', waiting, running: live && !waiting, done: !!S.meta && (S.ended || waiting),
       block: S.block, others: [...tracks.values()].some((t) => !t.ended && !t.replay), answers: S.answers || 0, entries: said + (S.answers || 0), said: aloud(S.finalText), quiet: S.instant,
       crew: S.order.length, worker: !$('detail').classList.contains('hidden'), resumable: canReply(), title: S.meta ? $('shiftTitle').textContent : '' };
   },
@@ -3707,7 +3771,7 @@ function veilAfterFirstFrame() {
   // the Foreman's panel banner (L) is the one heavy portrait: rendered in idle time once the arrival flight is over,
   // so opening his panel later only blits it
   ready.then(() => {
-    setTimeout(() => prewarmPortraits([{ morph: 'gold', hat: 'crown', foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
+    setTimeout(() => prewarmPortraits([{ morph: STAFF.foreman.morph, hat: STAFF.foreman.hat, foreman: true, face: 'happy', bare: true, size: 120, urgent: true }]), 3200);
     setTimeout(() => afterHiring(prewarmFloorPrograms), 3600);
   });
   try {

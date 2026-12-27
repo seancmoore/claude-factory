@@ -19,6 +19,7 @@ const { parseReset } = require('./limits');
 const overnight = require('./overnight');
 const standingLib = require('./standing');
 const namesLib = require('./names');
+const buildingsLib = require('./buildings');
 const { buildMarkdown, KINDS: EXPORT_KINDS } = require('./export');
 const history = require('./history');
 const { openLog } = require('./log');
@@ -141,7 +142,7 @@ let jobs = readJSON(INDEX, []);
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
 config.staff = staffLib.normalizeStaff(config.staff); // the Foreman's and the Secretary's names and looks (Staff tab)
-config.factories = namesLib.normalizeFactories(config.factories); // the three buildings (their names, see names.js)
+config.factories = staffLib.withForemen(namesLib.normalizeFactories(config.factories), config.staff.foreman); // the three buildings: names (names.js), Foremen
 // One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
 const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !/^-/.test(String(m)) ? String(m) : '');
 config.crewModel = cleanModel(config.crewModel);
@@ -377,6 +378,10 @@ function modeArgs(mode) {
   return ['--dangerously-skip-permissions'];
 }
 
+const liveMetas = () => [...live.values()].map((r) => r.meta);
+// The staff a shift works with: the Foreman is the one of its building.
+const staffFor = (meta) => ({ ...config.staff, foreman: config.factories[meta.building]?.foreman || config.staff.foreman });
+
 function startRun(meta, extraCreated = {}) {
   const logTrouble = (e) => console.error(`shift ${meta.id} log write failed:`, e.message);
   const run = {
@@ -395,7 +400,7 @@ function startRun(meta, extraCreated = {}) {
   pushJobs();
   const profile = profileById(meta.profileId);
   emit(run, {
-    kind: 'job.created', prompt: meta.prompt, mode: meta.mode, model: meta.model, cwd: meta.cwd, demo: meta.demo,
+    kind: 'job.created', prompt: meta.prompt, building: meta.building, mode: meta.mode, model: meta.model, cwd: meta.cwd, demo: meta.demo,
     resumed: !!meta.resumeFrom, profileId: meta.profileId, profileName: meta.profileName, profileIcon: profile ? profile.icon : '✨',
     crew: crewSnapshot(profile), maxWorkers: meta.maxWorkers, ...extraCreated,
   });
@@ -576,6 +581,7 @@ function endRun(run, status, extra = {}) {
   flushing.set(id, flushed);
   flushed.then(() => { if (flushing.get(id) === flushed) flushing.delete(id); });
   live.delete(run.meta.id);
+  buildingsLib.moveIn(liveMetas(), jobs);
   saveIndex();
   pushJobs();
   flushCrewStats(run);
@@ -605,6 +611,8 @@ function runReal(body, extra = {}) {
   for (const k of ['resumeAttempt', 'netAttempt', 'restarts']) if (extra[k]) meta[k] = extra[k];
   const cwd = meta.cwd;
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw Object.assign(new Error(`Folder not found: ${cwd}`), { status: 400 });
+  meta.building = buildingsLib.pick(meta, body.building, liveMetas(), jobs);
+  const staff = staffFor(meta);
   const profile = profileById(meta.profileId);
   const runDir = path.join(RUNS, meta.id);
   fs.mkdirSync(runDir, { recursive: true });
@@ -618,12 +626,12 @@ function runReal(body, extra = {}) {
   if (extra.lean) args.push(...standingLib.LEAN_ARGS);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
-    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff: config.staff, round: !!meta.standing }));
+    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing }));
     args.push('--append-system-prompt-file', sp);
   }
   // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,
   // with the owner's private house notes (<data>/front-desk.md) if there are any.
-  const agents = crewLib.agentsFor(profile, crew, { staff: config.staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing });
+  const agents = crewLib.agentsFor(profile, crew, { staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing });
   if (Object.keys(agents).length) {
     const ap = path.join(runDir, 'agents.json');
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
@@ -808,6 +816,7 @@ function runDemo(body) {
   // body.seed (optional) makes the run repeatable: same prompt and seed, same shift.
   const { prompt, timeline, scenario, profileId, seed } = buildTimeline(body.prompt, body.seed);
   const meta = newMeta({ ...body, prompt, profileId }, true);
+  meta.building = buildingsLib.pick(meta, body.building, liveMetas(), jobs);
   meta.scenario = scenario;
   meta.seed = seed;
   const run = startRun(meta);
@@ -1421,17 +1430,24 @@ const server = http.createServer(async (req, res) => {
       // (null = back to the default). Their instructions cannot be changed; any other field is refused (400).
       if (p === '/api/staff' && req.method === 'PUT') {
         const body = await readBody(req);
-        config.staff = staffLib.applyStaffPatch(config.staff, body.staff ?? body);
+        const patch = body.staff ?? body;
+        config.staff = staffLib.applyStaffPatch(config.staff, patch);
+        // the shared Foreman is every factory's; one factory's own is set with PUT /api/factories/<i>
+        if (patch.foreman !== undefined) for (const f of config.factories) f.foreman = staffLib.applyForemanPatch(f.foreman, patch.foreman);
         saveConfig();
         broadcast({ type: 'staff', staff: config.staff });
+        if (patch.foreman !== undefined) broadcast({ type: 'factories', factories: namesLib.publicFactories(config.factories) });
         return send(res, 200, { staff: config.staff });
       }
-      // Name a building: 0, 1 or 2, { name }. An empty name goes back to the default.
+      // Set up a building: 0, 1 or 2, { name?, foreman?: { name?, morph?, hat? } | null }. An empty name and a null Foreman
+      // go back to the default.
       if ((m = p.match(/^\/api\/factories\/([0-2])$/)) && req.method === 'PUT') {
         const body = await readBody(req);
-        if (typeof body.name !== 'string') return send(res, 400, { error: 'Name must be text' });
-        const i = Number(m[1]);
-        config.factories[i].name = namesLib.cleanName(body.name, i);
+        const i = Number(m[1]), f = config.factories[i];
+        if (body.name !== undefined ? typeof body.name !== 'string' : body.foreman === undefined) return send(res, 400, { error: 'Name must be text' });
+        const foreman = body.foreman === undefined ? f.foreman : staffLib.applyForemanPatch(f.foreman, body.foreman);
+        if (body.name !== undefined) f.name = namesLib.cleanName(body.name, i);
+        f.foreman = foreman;
         saveConfig();
         const factories = namesLib.publicFactories(config.factories);
         broadcast({ type: 'factories', factories });

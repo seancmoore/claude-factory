@@ -102,7 +102,8 @@ test('API: old data gets the defaults, a rename is cleaned, pushed to open pages
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ idleMinutes: 7 }));
   let s = await startServer(data);
   t.after(async () => { await s.stop().catch(() => {}); fs.rmSync(data, { recursive: true, force: true }); });
-  assert.deepEqual((await s.state()).factories, [{ name: '' }, { name: '' }, { name: '' }]);
+  const boss = { name: 'Foreman', morph: 'gold', hat: 'crown' }, named = (...names) => names.map((name) => ({ name, foreman: boss })); // the Foremen: foremen.test.js
+  assert.deepEqual((await s.state()).factories, named('', '', ''));
 
   const abort = new AbortController();
   const reader = (await fetch(s.base + '/api/stream', { signal: abort.signal })).body.getReader();
@@ -112,8 +113,8 @@ test('API: old data gets the defaults, a rename is cleaned, pushed to open pages
 
   const r = await s.put(1, { name: '  The   Shop ', profile: 'nope' });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.factories, [{ name: '' }, { name: 'The Shop' }, { name: '' }]);
-  await until(/"type":"factories","factories":\[\{"name":""\},\{"name":"The Shop"\}/);
+  assert.deepEqual(r.body.factories, named('', 'The Shop', ''));
+  await until(/"type":"factories","factories":\[\{"name":"",[^[]*\{"name":"The Shop"/);
   abort.abort();
 
   assert.equal((await s.put(1, { name: 5 })).status, 400);
@@ -129,9 +130,9 @@ test('API: old data gets the defaults, a rename is cleaned, pushed to open pages
   };
   // the name has to be on disk before it is taken away: without it the file looks as it did before, saved or not
   assert.equal((await s.put(0, { name: 'Gone soon' })).status, 200);
-  await onDisk([{ name: 'Gone soon' }, { name: 'The Shop' }, { name: '' }]);
-  assert.deepEqual((await s.put(0, { name: ' ' })).body.factories[0], { name: '' }, 'empty = back to the default');
-  const want = [{ name: '' }, { name: 'The Shop' }, { name: '' }];
+  await onDisk(named('Gone soon', 'The Shop', ''));
+  assert.deepEqual((await s.put(0, { name: ' ' })).body.factories[0], named('')[0], 'empty = back to the default');
+  const want = named('', 'The Shop', '');
   await onDisk(want);
   assert.equal(saved().idleMinutes, 7, 'the other settings stay');
   await s.stop();

@@ -51,6 +51,16 @@ export function assign(block, job, prefer = -1) {
   return { building: i, evicted };
 }
 
+// `job` moves into building `i`, which the server gave it. Returns { building, evicted } like assign(); building is -1,
+// and nothing changes, when somebody is at work there or `job` has a building already.
+export function seatIn(block, job, i) {
+  const s = block.slots[i];
+  if (s === undefined || (s && s.busy) || buildingOf(block, job) >= 0) return { building: -1, evicted: null };
+  block.queue = block.queue.filter((j) => j !== job);
+  const { building, evicted } = moveIn(block, i, job);
+  return { building, evicted };
+}
+
 // `job` goes on where the finished `from` left off (a shift that is continued): it gets that very building, whatever
 // else is free. Returns the building, or -1 when `from` has none or is still at work there.
 export function takeOver(block, from, job) {
@@ -61,9 +71,17 @@ export function takeOver(block, from, job) {
 }
 
 // Shifts at the head of the line move into whatever is available now. Returns [{ job, building, evicted }].
+// block.want(job), when set: the building the server gave the job; a job that can have its own goes there first.
 function promote(block) {
-  const moves = [];
+  const moves = [], own = (job) => { const i = block.want ? block.want(job) : null, s = block.slots[i]; return s === undefined || (s && s.busy) ? -1 : i; };
   while (block.queue.length) {
+    const sure = block.queue.find((job) => own(job) >= 0);
+    if (sure !== undefined) {
+      const at = own(sure);
+      block.queue = block.queue.filter((job) => job !== sure);
+      moves.push(moveIn(block, at, sure));
+      continue;
+    }
     const i = pick(block);
     if (i < 0) break;
     moves.push(moveIn(block, i, block.queue.shift()));
