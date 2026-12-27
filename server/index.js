@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { spawn, execFile, execFileSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const { Normalizer } = require('./normalize');
 const { lineSplitter, dropPictures } = require('./lines');
 const { buildTimeline } = require('./demo');
@@ -618,6 +618,8 @@ function runReal(body, extra = {}) {
   }
   run.proc = proc;
   meta.pid = proc.pid;
+  tellSessions(proc.pid);
+  proc.on('exit', () => tellSessions(proc.pid, true));
 
   proc.stdout.setEncoding('utf8');
   proc.stdout.on('data', lineSplitter((full) => {
@@ -720,6 +722,14 @@ function runDemo(body) {
     }, at / speed));
   });
   return meta;
+}
+
+// The launcher ends these before it starts another server, should this one fail.
+const sessions = new Map(); // process number -> when it was started
+function tellSessions(pid, over) {
+  if (!pid) return;
+  if (over) sessions.delete(pid); else sessions.set(pid, Date.now());
+  if (LAUNCHED && process.connected) process.send({ sessions: [...sessions].map(([p, at]) => ({ pid: p, at })) }, () => {});
 }
 
 function killTree(pid) {
@@ -1423,16 +1433,13 @@ function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 if (LAUNCHED) process.on('disconnect', shutdown); // the launcher is gone
-// An error nobody caught: what is in memory can no longer be trusted, so nothing more is written. The sessions end with it, or
-// they would work on beside the next server, which picks them up from the lists on the disk. The launcher starts that one.
+// An error nobody caught: what is in memory can no longer be trusted, so nothing more is written. The launcher ends the
+// sessions and starts the next server, which goes on from the lists on the disk.
 const CRASH_CODE = 70;
 process.on('uncaughtException', (e) => {
-  try {
-    console.error(`${new Date().toISOString()} The server stops:`, e);
-    const pids = [...live.values()].map((r) => r.proc && r.proc.pid).filter(Boolean);
-    if (IS_WIN) { if (pids.length) execFileSync('taskkill', [...pids.flatMap((p) => ['/PID', String(p)]), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 10000 }); }
-    else for (const p of pids) { try { process.kill(-p, 'SIGKILL'); } catch { /* gone */ } }
-  } catch { /* it ends all the same */ }
+  const text = `${new Date().toISOString()} The server stops: ${(e && e.stack) || e}\n`;
+  try { fs.appendFileSync(path.join(DATA, 'crash.log'), text); } catch { /* it ends all the same */ }
+  try { console.error(text); } catch { /* nobody listens */ }
   process.exit(CRASH_CODE);
 });
 
