@@ -319,7 +319,7 @@ function tally(run, ev) {
       meta.costUsd = ev.costUsd; meta.sessionId = ev.sessionId || meta.sessionId;
       meta.resultPreview = String(ev.result || '').slice(0, 280); meta.isError = ev.isError;
       meta.turns = (meta.turns || 0) + 1;
-      if (!meta.demo) { usageLib.book(usage, meta.id, meta.sessionId, ev.costUsd, Date.now()); saveUsage(); }
+      if (!meta.demo && !run.usageClosed) { usageLib.book(usage, meta.id, meta.sessionId, ev.costUsd, Date.now()); saveUsage(); }
       break;
     case 'job.rate': if (!meta.demo) { usageLib.setRate(usage, ev, Date.now()); saveUsage(); tellUsage(); } break;
     default: break;
@@ -547,7 +547,8 @@ function armIdle(run) {
 }
 
 function closeUsage(run, clean) {
-  if (run.meta.demo) return;
+  if (run.meta.demo || run.usageClosed) return;
+  run.usageClosed = true;
   usageLib.close(usage, run.meta.id, run.meta.sessionId, { tail: run.guardTally.estimate, clean }, Date.now());
   run.guardTally.estimate = 0;
   saveUsage();
@@ -567,7 +568,8 @@ function endRun(run, status, extra = {}) {
   run.meta.endedAt = Date.now();
   run.meta.durationMs = run.meta.endedAt - run.meta.createdAt;
   emit(run, { kind: 'job.end', status, ...extra });
-  closeUsage(run, extra.code === 0 && !run.stopping);
+  // Ended by itself, whatever its exit code: after a usage limit the session's count is saved like any other time.
+  closeUsage(run, extra.code != null && !run.stopping && !run.stuck && !run.turnActive);
   // Until the file is flushed, a read of its history waits for it (so it ends with job.end).
   const id = run.meta.id;
   const flushed = Promise.all([run.eventsStream, run.rawStream].map((log) => new Promise((r) => log.end(r))));

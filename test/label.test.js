@@ -13,8 +13,8 @@ test('the answer becomes a name, or nothing', () => {
   assert.equal(L.cleanLabel('Sheet \u2014 Prices'), 'Sheet Prices');
   assert.equal(L.cleanLabel('<img src=x> Fix'), 'img src=x Fix');
   assert.equal(L.cleanLabel('Interactive Neighbourhood Restaurant Finder'), 'Interactive Neighbourhood');
-  for (const fine of ['Error Page Redesign', 'Invalid Login Fix', 'Rate Limit Hit Tracker', 'C# Port', 'user_name Rename', 'iPad Layout']) assert.equal(L.cleanLabel(fine), fine);
-  for (const bad of ['API Error: 529 Overloaded', 'Invalid API key', 'Please run /login', 'I cannot do that', '', '...', 'Error: 401', 'You\'ve hit your limit', 'Claude AI usage limit reached|1798', 'I am sorry, I cannot name that', 'Not logged in', 'Here is a good name for the job you asked about', null]) assert.equal(L.cleanLabel(bad), '', String(bad));
+  for (const fine of ['Error Page Redesign', 'Invalid Login Fix', 'Rate Limit Hit Tracker', 'C# Port', 'user_name Rename', 'iPad Layout', 'Sorry Card Design', 'Error 404 Page Fix', 'Invalid API Key Handling']) assert.equal(L.cleanLabel(fine), fine);
+  for (const bad of ['API Error: 529 Overloaded', 'Invalid API key', 'Please run /login', 'I cannot do that', "I'm unable to name this", "I don't have enough context", 'Sorry, no name', 'Error', 'Invalid API key · Fix it', '', '...', 'Error: 401', 'You\'ve hit your limit', 'Claude AI usage limit reached|1798', 'I am sorry, I cannot name that', 'Not logged in', 'Here is a good name for the job you asked about', null]) assert.equal(L.cleanLabel(bad), '', String(bad));
 });
 
 test('until the name comes, a few words of the order stand in for it', () => {
