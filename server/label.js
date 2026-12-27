@@ -30,9 +30,9 @@ function fit(s, max) {
 // The model's answer as a name, or '' when it is not one (an error, a sentence, a refusal).
 function cleanLabel(raw) {
   const line = String(raw || '').split(/\r?\n/).map((l) => l.trim()).find(Boolean) || '';
-  const s = line.replace(JUNK, '').replace(/[<>`*_#]/g, '').replace(/^(?:the )?name\s*:\s*/i, '').replace(/\s*[\u2013\u2014]\s*/g, ' ').replace(/^["'\u201c\u2018]+|["'\u201d\u2019.!]+$/g, '').replace(/\s+/g, ' ').trim();
+  const s = line.replace(JUNK, '').replace(/[<>`*]/g, '').replace(/^[#_\s]+|_+$/g, '').replace(/^(?:the )?name\s*:\s*/i, '').replace(/\s*[\u2013\u2014]\s*/g, ' ').replace(/^["'\u201c\u2018]+|["'\u201d\u2019.!]+$/g, '').replace(/\s+/g, ' ').trim();
   if (!/[\p{L}\p{N}]/u.test(s) || s.split(' ').length > 6 || s.length > 48) return '';
-  if (/^(?:I|I['\u2019]m|sorry|error|api error|invalid|please)\b|\blimit\b.*\b(?:reached|hit)\b|\bhit your\b|\bnot logged in\b|\bcredit balance\b/i.test(s)) return '';
+  if (/^(?:I|I['\u2019]m|I (?:am|can|cannot|need)\b.*|sorry\b.*|(?:api )?error(?:\s*:.*|\s+\d+.*)?|invalid api key.*|please (?:run|log)\b.*)$|\blimit (?:has been )?reached\b|\bhit your\b|\bnot logged in\b|\bcredit balance\b/i.test(s)) return '';
   return fit(s, MAX);
 }
 

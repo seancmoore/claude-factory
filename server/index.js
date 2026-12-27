@@ -319,7 +319,7 @@ function tally(run, ev) {
       meta.costUsd = ev.costUsd; meta.sessionId = ev.sessionId || meta.sessionId;
       meta.resultPreview = String(ev.result || '').slice(0, 280); meta.isError = ev.isError;
       meta.turns = (meta.turns || 0) + 1;
-      if (!meta.demo) { usageLib.book(usage, meta.sessionId, ev.costUsd, Date.now()); saveUsage(); }
+      if (!meta.demo) { usageLib.book(usage, meta.id, meta.sessionId, ev.costUsd, Date.now()); saveUsage(); }
       break;
     case 'job.rate': if (!meta.demo) { usageLib.setRate(usage, ev, Date.now()); saveUsage(); tellUsage(); } break;
     default: break;
@@ -546,6 +546,13 @@ function armIdle(run) {
   }, round ? Math.min(ms, ROUND_CLOSE_MS) : ms);
 }
 
+function closeUsage(run, clean) {
+  if (run.meta.demo) return;
+  usageLib.close(usage, run.meta.id, run.meta.sessionId, { tail: run.guardTally.estimate, clean }, Date.now());
+  run.guardTally.estimate = 0;
+  saveUsage();
+  tellUsage();
+}
 function endRun(run, status, extra = {}) {
   if (run.ended) return;
   run.ended = true;
@@ -560,7 +567,7 @@ function endRun(run, status, extra = {}) {
   run.meta.endedAt = Date.now();
   run.meta.durationMs = run.meta.endedAt - run.meta.createdAt;
   emit(run, { kind: 'job.end', status, ...extra });
-  if (!run.meta.demo && run.guardTally.estimate > 0) { usageLib.bookTail(usage, run.meta.sessionId, run.guardTally.estimate, Date.now()); saveUsage(); tellUsage(); }
+  closeUsage(run, extra.code === 0 && !run.stopping);
   // Until the file is flushed, a read of its history waits for it (so it ends with job.end).
   const id = run.meta.id;
   const flushed = Promise.all([run.eventsStream, run.rawStream].map((log) => new Promise((r) => log.end(r))));
@@ -690,7 +697,7 @@ function runReal(body, extra = {}) {
 // The name a session has: the newest shift of it that was given one.
 const labelOf = (meta) => (meta.named ? meta : jobs.find((j) => j.named && meta.sessionId && j.sessionId === meta.sessionId))?.title || '';
 const toName = new Map(); // shift id -> { run, text }: the newest order of each shift that waits for its name
-let naming = false; // one call at a time
+let naming = false, namer = null; // one call at a time, and its process
 function nameJob(run, text) {
   const { meta } = run;
   if (process.env.FACTORY_NAMING === 'off' || meta.demo || meta.standing) return; // a standing order has its own title
@@ -723,6 +730,7 @@ function nextName() {
     done = true;
     clearTimeout(timer);
     naming = false;
+    namer = null;
     const label = code === 0 ? labelLib.cleanLabel(out) : '';
     if (label && owner && !toName.has(id) && jobs.includes(meta)) {
       meta.title = label;
@@ -741,7 +749,8 @@ function nextName() {
     const env = { ...process.env };
     delete env.CLAUDECODE;
     delete env.CLAUDE_CODE_ENTRYPOINT;
-    proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd: path.join(RUNS, id), env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'ignore'] });
+    proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd: RUNS, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'ignore'] });
+    namer = proc;
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', (d) => { if (out.length < 4000) out += d; });
     proc.on('error', () => finish(1));
@@ -1158,7 +1167,7 @@ async function handOver(d) {
   for (let i = 0; i < 100 && saving(); i++) await pause(50);
   if (saving() || !saveAll()) {
     owner = true;
-    for (const save of [saveIndex, saveSchedule, saveStanding, saveCrew, saveConfig]) save();
+    for (const save of [saveIndex, saveSchedule, saveStanding, saveCrew, saveConfig, saveUsage]) save();
     throw trouble('the lists could not be saved');
   }
   for (const res of clients) res.end();
@@ -1516,6 +1525,8 @@ function saveAll() {
 }
 function shutdown() {
   shuttingDown = true;
+  if (namer?.pid) killTree(namer.pid);
+  for (const run of live.values()) closeUsage(run, false); // before the last save: they end too late for it
   for (const id of live.keys()) stopRun(id);
   if (owner) saveAll();
   setTimeout(() => process.exit(0), 300);

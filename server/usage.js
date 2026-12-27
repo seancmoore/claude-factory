@@ -2,11 +2,12 @@
 // What all factories together have used: money in half-hour steps, and the last reading of the two usage windows of the
 // plan (5 hours and a week). Pure; index.js feeds it and saves it as data/usage.json. It has a file of its own because the
 // shift list forgets old shifts, and because Claude Code reports a session's cost as one growing number: every shift that
-// continues a session starts from what the earlier ones had cost, so adding up the shifts would count it again.
+// continues a session starts from what the earlier ones had cost, so adding up the shifts would count it again. Claude Code
+// saves that number only when it ends by itself: after a shift that was stopped the count goes on from the last clean end.
 
 const STEP = 30 * 60000;
 const KEEP_MS = 9 * 864e5; // a week, and a little more
-const KEEP_SESSIONS = 1000;
+const KEEP = 1000; // sessions, and shifts
 const WEEK = 7 * 864e5;
 
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -14,9 +15,10 @@ const good = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const share = (n) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : null);
 
 function load(raw) {
-  const r = obj(raw), u = { spent: {}, sessions: {}, rate: null };
+  const r = obj(raw), u = { spent: {}, sessions: {}, runs: {}, rate: null };
   for (const [k, v] of Object.entries(obj(r.spent))) if (good(v) && good(+k)) u.spent[k] = v;
-  for (const [k, v] of Object.entries(obj(r.sessions))) if (good(obj(v).usd)) u.sessions[k] = { usd: v.usd, at: +v.at || 0 };
+  for (const [k, v] of Object.entries(obj(r.sessions))) if (good(obj(v).usd)) u.sessions[k] = { usd: v.usd, tail: share(v.tail) || 0, at: +v.at || 0 };
+  for (const [k, v] of Object.entries(obj(r.runs))) if (good(obj(v).usd)) u.runs[k] = { usd: v.usd, over: !!v.over, at: +v.at || 0 };
   if (r.rate && typeof r.rate === 'object') setRate(u, r.rate, +r.rate.at || 0);
   return u;
 }
@@ -27,33 +29,40 @@ function add(u, usd, at) {
   u.spent[k] = (u.spent[k] || 0) + usd;
   for (const old of Object.keys(u.spent)) if (+old < k - KEEP_MS) delete u.spent[old];
 }
-function remember(u, session, usd, at) {
-  u.sessions[session] = { usd, at };
-  const ids = Object.keys(u.sessions);
-  if (ids.length > KEEP_SESSIONS) for (const id of ids.sort((a, b) => u.sessions[a].at - u.sessions[b].at).slice(0, ids.length - KEEP_SESSIONS)) delete u.sessions[id];
+function remember(map, id, entry) {
+  map[id] = entry;
+  const ids = Object.keys(map);
+  if (ids.length > KEEP) for (const old of ids.sort((a, b) => map[a].at - map[b].at).slice(0, ids.length - KEEP)) delete map[old];
 }
 
-// A turn has ended: usd is what the whole session has cost so far.
-function book(u, session, usd, at) {
-  if (!session || !good(usd)) return;
-  const had = u.sessions[session]?.usd || 0;
-  // A little less than we had is our own estimate of a stopped turn, which was too high: the next turns make up for it.
-  // Far less means that the session's count has started again.
-  const fresh = usd < had / 2;
-  if (!fresh && usd <= had) return;
-  add(u, fresh ? usd : usd - had, at);
-  remember(u, session, usd, at);
-}
-// A shift was stopped in the middle of a turn, so that turn never reported its cost: our estimate stands in for it.
-function bookTail(u, session, usd, at) {
+// A turn of a shift has ended: usd is what its session has cost by now, as Claude Code counts it.
+function book(u, shift, session, usd, at) {
   if (!good(usd)) return;
-  add(u, usd, at);
-  if (session) remember(u, session, (u.sessions[session]?.usd || 0) + usd, at);
+  const run = u.runs[shift], s = u.sessions[session];
+  // The first number of a shift goes on from the last clean end of its session (and what we had estimated after it).
+  let from = run ? run.usd : s && s.usd <= usd ? Math.min(usd, s.usd + s.tail) : 0;
+  if (from > usd) from = 0; // the count has started again
+  add(u, usd - from, at);
+  remember(u.runs, shift, { usd, over: false, at });
+}
+// A shift is over. tail: our estimate for a turn that never reported its cost. clean: Claude Code ended by itself, and so
+// has saved its count for the shift that continues the session.
+function close(u, shift, session, { tail = 0, clean = false } = {}, at) {
+  add(u, tail, at);
+  const run = u.runs[shift];
+  if (!run || run.over) return;
+  run.over = true;
+  if (clean && session) remember(u.sessions, session, { usd: run.usd, tail: good(tail) ? tail : 0, at });
 }
 // At the start: whatever the shift list knows and this ledger does not (its first start; a time with an older version).
 function catchUp(u, jobs) {
-  const list = jobs.filter((j) => !j.demo && j.sessionId && good(j.costUsd)).sort((a, b) => (a.endedAt || a.createdAt) - (b.endedAt || b.createdAt));
-  for (const j of list) if (j.costUsd > (u.sessions[j.sessionId]?.usd || 0)) book(u, j.sessionId, j.costUsd, j.endedAt || j.createdAt || 0);
+  const when = (j) => j.endedAt || j.createdAt || 0;
+  for (const j of jobs.filter((x) => !x.demo && good(x.costUsd)).sort((a, b) => when(a) - when(b))) {
+    const run = u.runs[j.id];
+    if (run?.over) continue;
+    if (!run || j.costUsd > run.usd) book(u, j.id, j.sessionId, j.costUsd, when(j));
+    close(u, j.id, j.sessionId, { clean: j.status === 'done' }, when(j));
+  }
 }
 
 // resets: epoch ms, or null when Claude Code did not say.
@@ -74,12 +83,13 @@ const cents = (n) => Math.round(n * 100) / 100;
 function view(u, open, now) {
   const day = new Date(now).setHours(0, 0, 0, 0), r = u.rate;
   const window = (used, reset) => (used == null ? null : reset && reset <= now ? { used: 0, reset: null, over: reset } : { used, reset });
-  const end = r?.sevenDayReset;
-  const week = Math.floor((!end ? now - WEEK : end > now ? end - WEEK : end) / STEP) * STEP;
+  let end = r?.sevenDayReset || now;
+  while (end < now) end += WEEK; // the reading is from an earlier week
+  const week = Math.floor((end - WEEK) / STEP) * STEP;
   return {
     today: cents(since(u, day) + open), week: cents(since(u, week) + open), weekFrom: week, estimate: open > 0,
     fiveHour: r ? window(r.fiveHour, r.fiveHourReset) : null, sevenDay: r ? window(r.sevenDay, r.sevenDayReset) : null, at: r ? r.at : null,
   };
 }
 
-module.exports = { load, book, bookTail, catchUp, setRate, view, STEP };
+module.exports = { load, book, close, catchUp, setRate, view, STEP };

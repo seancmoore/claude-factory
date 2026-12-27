@@ -13,7 +13,8 @@ test('the answer becomes a name, or nothing', () => {
   assert.equal(L.cleanLabel('Sheet \u2014 Prices'), 'Sheet Prices');
   assert.equal(L.cleanLabel('<img src=x> Fix'), 'img src=x Fix');
   assert.equal(L.cleanLabel('Interactive Neighbourhood Restaurant Finder'), 'Interactive Neighbourhood');
-  for (const bad of ['', '...', 'Error: 401', 'You\'ve hit your limit', 'Claude AI usage limit reached|1798', 'I am sorry, I cannot name that', 'Not logged in', 'Here is a good name for the job you asked about', null]) assert.equal(L.cleanLabel(bad), '', String(bad));
+  for (const fine of ['Error Page Redesign', 'Invalid Login Fix', 'Rate Limit Hit Tracker', 'C# Port', 'user_name Rename', 'iPad Layout']) assert.equal(L.cleanLabel(fine), fine);
+  for (const bad of ['API Error: 529 Overloaded', 'Invalid API key', 'Please run /login', 'I cannot do that', '', '...', 'Error: 401', 'You\'ve hit your limit', 'Claude AI usage limit reached|1798', 'I am sorry, I cannot name that', 'Not logged in', 'Here is a good name for the job you asked about', null]) assert.equal(L.cleanLabel(bad), '', String(bad));
 });
 
 test('until the name comes, a few words of the order stand in for it', () => {
@@ -83,7 +84,7 @@ test('server: what the shifts cost adds up over all of them, reaches the page an
   const u = await usage();
   assert.deepEqual([u.fiveHour.used, u.sevenDay.used, u.week], [0.03, 0.6, 4]);
   assert.ok(u.fiveHour.reset > Date.now());
-  await r.until(() => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(r.dir, 'data', 'usage.json'), 'utf8')).sessions).length === 2; } catch { return false; } });
+  await r.until(() => { try { return Object.keys(JSON.parse(fs.readFileSync(path.join(r.dir, 'data', 'usage.json'), 'utf8')).runs).length === 2; } catch { return false; } });
   await r.kill();
   await r.boot();
   assert.deepEqual([(await usage()).today, (await usage()).sevenDay.used], [4, 0.6]);
