@@ -220,7 +220,7 @@ test('an ordinary shift that works on and on holds a restart up for a while only
   await r.req('POST', '/api/standing', r.order);
   await r.until(() => r.calls().length >= 2);
   await r.req('POST', '/api/restart');
-  assert.match(await goesOn(r, pid), /ordinary shift was still at work/);
+  assert.match(await goesOn(r, pid), /ordinary shift \(".+"\) was still at work/);
   assert.match(r.log(), /Restart given up/);
   assert.ok((await r.state()).live.includes(own.id), 'the shift itself is left alone');
   await r.req('POST', `/api/jobs/${own.id}/stop`);

@@ -618,6 +618,8 @@ function runReal(body, extra = {}) {
   }
   run.proc = proc;
   meta.pid = proc.pid;
+  tellSessions(proc.pid);
+  proc.on('exit', () => tellSessions(proc.pid, true));
 
   proc.stdout.setEncoding('utf8');
   proc.stdout.on('data', lineSplitter((full) => {
@@ -720,6 +722,14 @@ function runDemo(body) {
     }, at / speed));
   });
   return meta;
+}
+
+// The launcher ends these before it starts another server, should this one fail.
+const sessions = new Map(); // process number -> when it was started
+function tellSessions(pid, over) {
+  if (!pid) return;
+  if (over) sessions.delete(pid); else sessions.set(pid, Date.now());
+  if (LAUNCHED && process.connected) process.send({ sessions: [...sessions].map(([p, at]) => ({ pid: p, at })) }, () => {});
 }
 
 function killTree(pid) {
@@ -1036,8 +1046,9 @@ async function tryRestart() {
   if (!d || d.trying || shuttingDown || !owner) return;
   if (live.size) {
     const now = awake();
-    d.alone = [...live.values()].some((r) => r.meta.standing) ? 0 : d.alone || now;
-    const why = standingLib.restartGivenUp({ waited: now - d.since, alone: d.alone && now - d.alone });
+    const runs = [...live.values()];
+    d.alone = runs.some((r) => r.meta.standing) ? 0 : d.alone || now;
+    const why = standingLib.restartGivenUp({ waited: now - d.since, alone: d.alone && now - d.alone, titles: runs.map((r) => r.meta.title) });
     if (why) giveUpRestart(why);
     return;
   }
@@ -1422,5 +1433,14 @@ function shutdown() {
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 if (LAUNCHED) process.on('disconnect', shutdown); // the launcher is gone
+// An error nobody caught: what is in memory can no longer be trusted, so nothing more is written. The launcher ends the
+// sessions and starts the next server, which goes on from the lists on the disk.
+const CRASH_CODE = 70;
+process.on('uncaughtException', (e) => {
+  const text = `${new Date().toISOString()} The server stops: ${(e && e.stack) || e}\n`;
+  try { fs.appendFileSync(path.join(DATA, 'crash.log'), text); } catch { /* it ends all the same */ }
+  try { console.error(text); } catch { /* nobody listens */ }
+  process.exit(CRASH_CODE);
+});
 
 module.exports = { server };

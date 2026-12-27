@@ -88,9 +88,10 @@ const STUCK_TEXT = {
 // for an order is clocked out after 10, so what is still there after 20 is really at work and can go on for hours.
 const RESTART_MAX_MS = Number(process.env.FACTORY_RESTART_MAX_MS || 90 * MIN);
 const RESTART_ALONE_MS = Number(process.env.FACTORY_RESTART_ALONE_MS || 20 * MIN);
-function restartGivenUp({ waited, alone }) {
-  if (alone > RESTART_ALONE_MS) return `an ordinary shift was still at work after ${mins(alone)}`;
-  return waited > RESTART_MAX_MS ? `the running shifts were not done after ${mins(waited)}` : null;
+function restartGivenUp({ waited, alone, titles = [] }) {
+  const who = titles.length ? ` (${titles.map((s) => `"${String(s).slice(0, 60)}"`).join(', ')})` : '';
+  if (alone > RESTART_ALONE_MS) return `an ordinary shift${who} was still at work after ${mins(alone)}`;
+  return waited > RESTART_MAX_MS ? `the running shifts${who} were not done after ${mins(waited)}` : null;
 }
 
 const load = (list) => (Array.isArray(list) ? list : []).filter((o) => o && o.id && o.prompt && o.cwd && o.stateFile);
