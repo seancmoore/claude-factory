@@ -4,7 +4,7 @@ import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
 import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
-import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
+import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
 const THEMES = {
@@ -51,6 +51,9 @@ const RING = { work: '#8ee6a8', think: '#8fb3ff', idle: '#9aa3c4', walk: '#9aa3c
 const SETTLE_MS = 120;
 // Crew tokens: half the bitmap in token units, and how far the token centre sits above the feet point.
 const TOKEN = { r: 34, lift: 4 };
+// Finished pictures of standing tokens (Scene2D.kept): about twenty poses for each of a dozen looks at an ordinary zoom.
+// The poses come round every 2 pi seconds (standPose), a rare one not each time: used within two rounds, it is still wanted.
+const KEPT_BYTES = 12e6, POSES_ROUND = 13;
 // Set the font for a nameplate and return the text to draw: the given size, smaller (down to 10 px) until it fits
 // maxW, then clipped with an ellipsis. Names come from the Staff tab (up to 24 characters).
 function fitText(g, text, weight, size, maxW) {
@@ -76,6 +79,7 @@ export class Scene2D {
     this.selected = null; this.hover = null; this.followMode = false; this.hoverB = -1;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false }); // every frame paints the whole canvas
+    canvas.addEventListener('contextrestored', () => this.invalidate()); // it came back empty
     this.themeName = 'night';
     this.T = THEMES.night;
     this.cam = { x: W / 2, y: H / 2, z: 1, tx: W / 2, ty: H / 2, tz: 1, fitted: true };
@@ -115,11 +119,19 @@ export class Scene2D {
   }
 
   invalidate() {
-    for (const h of [this.staticHold, this.detail, this.site]) if (h && h.bmp && h.bmp.close) { h.bmp.close(); h.bmp = null; h.ver = (h.ver || 0) + 1; }
-    this.static = null; this.staticHold = null; this.detail = null; this.site = null;
+    this.letGo(this.staticHold);
+    this.static = null; this.staticHold = null;
+    this.dropView();
   }
+  letGo(h) { if (!h) return; h.ver = (h.ver || 0) + 1; if (h.bmp && h.bmp.close) h.bmp.close(); h.bmp = null; }
+  // The layers made for the panel's present size and zoom (about 20 MB in an ordinary window, twice that and more on a sharp screen).
+  dropView() { this.letGo(this.detail); this.letGo(this.site); this.detail = this.site = this.stills = null; }
   setTheme(name) { this.themeName = name; this.T = THEMES[name] || THEMES.night; this.invalidate(); this.stamps && this.stamps.clear(); }
-  setActive(on) { this.active = on; this.canvas.style.display = on ? '' : 'none'; if (on) { this.resize(); this.fit(true); } }
+  setActive(on) {
+    this.active = on; this.canvas.style.display = on ? '' : 'none';
+    if (on) { this.resize(); this.fit(true); }
+    else { this.dropView(); this.poses = null; this.poseBytes = 0; } // nobody looks (resize() makes the layers again anyway)
+  }
 
   // ---------- buildings ----------
   // Draw building i in full and move the camera onto it (a short push-in unless snap). Leaves the block view.
@@ -135,7 +147,7 @@ export class Scene2D {
   }
   // The block as a site plan; click a building to open it.
   showBlock() { this.blockView = true; this.hover = null; this.followMode = false; }
-  setNames() { this.invalidate(); } // the title block names the building; the site plan's plates are drawn every frame
+  setNames() { this.invalidate(); } // the title block names the building; the site plan sees a new name by itself
   setBuildingInfo(i, info) { if (this.info[i]) this.info[i] = { ...this.info[i], ...info }; }
 
   update(dt) {
@@ -188,7 +200,7 @@ export class Scene2D {
     this.canvas.height = Math.round(this.ch * dpr);
     this.canvas.style.width = this.cw + 'px';
     this.canvas.style.height = this.ch + 'px';
-    this.detail = null; this.site = null;
+    this.dropView();
     if (this.cam.fitted) this.fit(true);
   }
   fit(snap) {
@@ -390,11 +402,21 @@ export class Scene2D {
 
   // ---------- drawing ----------
   // The block as a site plan: the three buildings where the 3D block puts them, roofs, streets, river and parks drawn
-  // once at panel resolution; each frame adds the labels, an occupancy glyph per busy room and the selection ring.
+  // once at panel resolution; the labels, a glyph per busy room and the selection ring are added when they change.
   drawBlock() {
     const { ctx, dpr, T } = this;
     const L = this.siteLayout();
     const key = `${this.cw}x${this.ch}@${dpr}|${this.themeName}`;
+    // The plan stands still between two people changing rooms: everything it shows goes into one line of text, and while
+    // that line and the sheet under it are the same, the picture on the canvas is already the right one.
+    const crowds = this.sims.map((sim) => census(sim.workers.values()));
+    let shows = `${this.focus}|${this.hoverB}|${this.hoverPen}`;
+    for (const c of L.cells) {
+      const sim = this.sims[c.i], info = this.info[c.i], { onFloor, moving, rooms } = crowds[c.i];
+      shows += `|${factoryName(c.i)}|${info.status}|${info.title}|${onFloor},${moving}|${sim.foreman.state !== 'idle' ? Math.round((sim.stationLight.office || 1) * 100) : ''}`;
+      for (const r in rooms) shows += `,${r}${rooms[r]}`;
+    }
+    if (this.site && this.site.key === key && this.site.shows === shows) return;
     if (!this.site || this.site.key !== key) {
       if (this.site && this.site.bmp && this.site.bmp.close) this.site.bmp.close();
       const c = (this.site && this.site.c) || document.createElement('canvas');
@@ -413,6 +435,7 @@ export class Scene2D {
       this.site = { key, c };
       this.toBitmap(this.site);
     }
+    this.site.shows = shows;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.site.bmp || this.site.c, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -421,7 +444,7 @@ export class Scene2D {
       const sim = this.sims[c.i], info = this.info[c.i];
       // one glyph per room with somebody in it, where that room is under the roof: the count rule (census, sim.js), so
       // the glyphs plus "n walking" on the label always add up to "n on the floor"
-      const { onFloor: n, rooms: occ, moving } = census(sim.workers.values());
+      const { onFloor: n, rooms: occ, moving } = crowds[c.i];
       for (const key2 of Object.keys(ROOMS)) {
         const r = ROOMS[key2], cnt = occ[key2] || 0;
         const fm = key2 === 'office' && sim.foreman.state !== 'idle';
@@ -483,6 +506,7 @@ export class Scene2D {
 
   draw() {
     const { ctx, cam, dpr } = this;
+    if (this.site) this.site.shows = null; // this canvas shows a floor now: the block is drawn again when it is next looked at
     this.drawStatic(ctx);
     const s = dpr * cam.z;
     ctx.setTransform(s, 0, 0, s, dpr * (this.cw / 2 - cam.x * cam.z), dpr * (this.ch / 2 - cam.y * cam.z));
@@ -518,12 +542,16 @@ export class Scene2D {
   layoutCrew(ents) {
     const sk = this.sk, minD = 56 * sk, cap = 18 * sk; // 56: three quarters of a token's drawn width
     for (const w of ents) { w.px2 = w.x; w.py2 = w.y; w.room2 = roomOf(w.x, w.y); }
-    for (let it = 0; it < 5; it++) {
+    for (let it = 0, near = true; it < 5 && near; it++) {
+      near = false; // a pass that moves nobody is the last one
       for (let i = 0; i < ents.length; i++) for (let j = i + 1; j < ents.length; j++) {
         const a = ents[i], b = ents[j];
         if (a.room2 !== b.room2) continue;
-        let dx = b.px2 - a.px2, dy = b.py2 - a.py2, d = Math.hypot(dx, dy);
+        let dx = b.px2 - a.px2, dy = b.py2 - a.py2;
+        if (Math.abs(dx) >= minD || Math.abs(dy) >= minD) continue;
+        let d = Math.hypot(dx, dy);
         if (d >= minD) continue;
+        near = true;
         if (d < 0.01) { dx = 1; dy = 0; d = 1; }
         const push = (minD - d) / 2, ux = dx / d, uy = dy / d;
         a.px2 -= ux * push; a.py2 -= uy * push; b.px2 += ux * push; b.py2 += uy * push;
@@ -559,9 +587,7 @@ export class Scene2D {
         if (a < 0.02) continue;
         const nx = -Math.sin(p.a) * 5 * p.side, ny = Math.cos(p.a) * 5 * p.side;
         ctx.globalAlpha = a;
-        ctx.save(); ctx.translate(p.x + nx, p.y + ny); ctx.rotate(p.a);
-        ctx.beginPath(); ctx.ellipse(0, 0, 3.6, 2, 0, 0, 7); ctx.fill();
-        ctx.restore();
+        ctx.beginPath(); ctx.ellipse(p.x + nx, p.y + ny, 3.6, 2, p.a, 0, 7); ctx.fill();
       }
     }
     ctx.globalAlpha = 1;
@@ -766,11 +792,12 @@ export class Scene2D {
 
   drawDynamicProps(ctx) {
     const T = this.T, t = this.time;
-    const edge = (a = 0.8, w = 1.1) => { ctx.strokeStyle = ink(T, a); ctx.lineWidth = w; ctx.stroke(); };
+    const edge = (a = 0.8, w = 1.1, g = ctx) => { g.strokeStyle = ink(T, a); g.lineWidth = w; g.stroke(); };
     // inbox pile: letters in the tray
-    for (let i = 0; i < Math.min(this.inboxCount, 8); i++) {
-      rr(ctx, 994 + (i % 2) * 14, 256 - Math.floor(i / 2) * 5, 22, 10, 2); ctx.fillStyle = T.bubble; ctx.fill(); edge(0.7, 1);
-    }
+    const pile = Math.min(this.inboxCount, 8);
+    if (pile) this.still(ctx, 'inbox', `${pile}|${T.name}`, 990, 236, 1036, 270, (g) => {
+      for (let i = 0; i < pile; i++) { rr(g, 994 + (i % 2) * 14, 256 - Math.floor(i / 2) * 5, 22, 10, 2); g.fillStyle = T.bubble; g.fill(); edge(0.7, 1, g); }
+    });
     // the dish, turning on its pad
     const ant = ROOMS.antenna;
     const busy = this.stationLight.antenna;
@@ -819,13 +846,15 @@ export class Scene2D {
     });
     // Test Lab: three plans on the cork, then the latest results (green passed, red failed)
     const pl = ROOMS.planning;
-    for (let i = 0; i < Math.min(16, this.stickies + 3); i++) {
-      const col = i < 3 ? ['#fff0a8', '#ffc2d4', '#c8dbff'][i] : this.marks[i - 3] ? MARK_COLOR.pass : MARK_COLOR.fail;
-      const c = i % 8, x = (c < 4 ? pl.x + 28 : pl.x + 266) + (c % 4) * 38, y = pl.y + 20 + Math.floor(i / 8) * 25;
-      ctx.save(); ctx.translate(x + 12, y + 10); ctx.rotate(Math.sin(i * 7.3) * 0.08);
-      rr(ctx, -12, -10, 26, 20, 2); ctx.fillStyle = col; ctx.fill(); edge(0.45, 0.9);
-      ctx.restore();
-    }
+    this.still(ctx, 'boards', `${this.marks.map((m) => (m ? 1 : 0)).join('')}|${this.stickies}|${T.name}`, pl.x + 20, pl.y + 12, pl.x + 420, pl.y + 74, (g) => {
+      for (let i = 0; i < Math.min(16, this.stickies + 3); i++) {
+        const col = i < 3 ? ['#fff0a8', '#ffc2d4', '#c8dbff'][i] : this.marks[i - 3] ? MARK_COLOR.pass : MARK_COLOR.fail;
+        const c = i % 8, x = (c < 4 ? pl.x + 28 : pl.x + 266) + (c % 4) * 38, y = pl.y + 20 + Math.floor(i / 8) * 25;
+        g.save(); g.translate(x + 12, y + 10); g.rotate(Math.sin(i * 7.3) * 0.08);
+        rr(g, -12, -10, 26, 20, 2); g.fillStyle = col; g.fill(); edge(0.45, 0.9, g);
+        g.restore();
+      }
+    });
     // parcels riding the conveyors
     const wb = ROOMS.workbench; const wbl = this.stationLight.workbench;
     for (const bx of [wb.x + 30, wb.x + 330]) for (let i = 0; i < 3; i++) {
@@ -846,8 +875,10 @@ export class Scene2D {
     const dk = ROOMS.dock;
     const tx = dk.x + dk.w + 16 + this.truck.x, ty = dk.y + 76;
     const ta = Math.max(0, Math.min(1, 1 - (this.truck.x - 30) / 110));
-    if (ta > 0) {
+    const truck = (ctx) => {
+      const edge = (a = 0.8, w = 1.1) => { ctx.strokeStyle = ink(T, a); ctx.lineWidth = w; ctx.stroke(); };
       ctx.save();
+      ctx.lineCap = 'round';
       ctx.globalAlpha = ta;
       ctx.fillStyle = T.name === 'night' ? 'rgba(0,0,0,0.28)' : 'rgba(80,60,30,0.14)'; rr(ctx, tx + 5, ty + 7, 136, 80, 10); ctx.fill();
       rr(ctx, tx, ty, 96, 80, 6); ctx.fillStyle = T.sheet0; ctx.fill(); edge(0.92, 1.6);
@@ -864,8 +895,36 @@ export class Scene2D {
       }
       ctx.textBaseline = 'alphabetic';
       ctx.restore();
-    }
+    };
+    if (this.truck.x === 0) this.still(ctx, 'truck', `${Math.min(3, this.truck.crates)}|${T.name}`, tx - 4, ty - 4, tx + 146, ty + 92, truck); // parked, which is nearly always
+    else if (ta > 0) truck(ctx);
     ctx.textAlign = 'left';
+  }
+
+  // A piece of the floor that changes now and then (the boards, the inbox, the parked truck): painted once, on exactly the
+  // pixels it takes on this canvas, and copied from then on, so it looks like drawn in place. `shows` names what it shows,
+  // x0..y1 (floor px) is the box it stays inside. While the camera moves it is simply drawn.
+  still(ctx, name, shows, x0, y0, x1, y1, paint) {
+    const s = this.dpr * this.cam.z, ox = this.dpr * (this.cw / 2 - this.cam.x * this.cam.z), oy = this.dpr * (this.ch / 2 - this.cam.y * this.cam.z);
+    const all = this.stills || (this.stills = {});
+    let p = all[name];
+    if (!p || p.shows !== shows || p.s !== s || p.ox !== ox || p.oy !== oy) {
+      if (performance.now() - this.camAt <= SETTLE_MS) { paint(ctx); return; }
+      const c = p ? p.c : document.createElement('canvas');
+      const x = Math.max(0, Math.floor(x0 * s + ox)), y = Math.max(0, Math.floor(y0 * s + oy));
+      const w = Math.min(this.canvas.width, Math.ceil(x1 * s + ox)) - x, h = Math.min(this.canvas.height, Math.ceil(y1 * s + oy)) - y;
+      p = all[name] = { c, shows, s, ox, oy, x, y, seen: w > 0 && h > 0 };
+      if (p.seen) {
+        c.width = w; c.height = h;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.setTransform(s, 0, 0, s, ox - x, oy - y);
+        paint(g);
+      }
+    }
+    if (!p.seen) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(p.c, p.x, p.y);
+    ctx.setTransform(s, 0, 0, s, ox, oy);
   }
 
   // The tubes themselves are in the static layer; only the capsules riding them move.
@@ -952,14 +1011,10 @@ export class Scene2D {
       ctx.strokeStyle = alpha(T.gold, 0.3); ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, 37 * S, 0, 7); ctx.stroke();
       ctx.strokeStyle = T.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 37 * S, 0, 7); ctx.stroke();
     }
-    const bmp = this.tokenBitmap(f, S, {
+    this.drawToken(ctx, f, x, y, Math.PI / 2 + (f.state === 'thinking' ? Math.sin(t * 1.5) * 0.12 : 0), S, {
       morph: morphOf(STAFF.foreman.morph), hat: STAFF.foreman.hat, t, phase: 0, walking: false, blink: f.blink, think: f.state === 'thinking',
       working: f.state === 'typing', vest: '#2b3150', outline: T.outline,
     });
-    const R = TOKEN.r * S;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.PI / 2 + (f.state === 'thinking' ? Math.sin(t * 1.5) * 0.12 : 0));
-    ctx.drawImage(bmp, -R, -R, R * 2, R * 2);
-    ctx.restore();
     // nameplate on the desk front (gold: his)
     const kp = Math.max(1, this.k * 0.75);
     const fname = STAFF.foreman.name;
@@ -982,9 +1037,7 @@ export class Scene2D {
     ctx.fillStyle = T.name === 'night' ? 'rgba(0,0,0,0.2)' : 'rgba(80,60,30,0.12)';
     ctx.beginPath(); ctx.ellipse(x + 2, y + 4, 27 * sk, 25 * sk, 0, 0, 7); ctx.fill();
     const blink = ((t / 3.6) % 1) < 0.04 ? -0.1 : 1;
-    const bmp = this.tokenBitmap(d, sk, { morph: morphOf(FRONT_DESK_LOOK.morph), hat: FRONT_DESK_LOOK.hat, t, phase: 0, walking: false, blink, working: busy, vest: FRONT_DESK_LOOK.vest, outline: T.outline });
-    const R = TOKEN.r * sk;
-    ctx.save(); ctx.translate(x, y - TOKEN.lift * sk); ctx.rotate(Math.atan2(FRONT_DESK.face[1] - y, FRONT_DESK.face[0] - x)); ctx.drawImage(bmp, -R, -R, R * 2, R * 2); ctx.restore();
+    this.drawToken(ctx, d, x, y - TOKEN.lift * sk, Math.atan2(FRONT_DESK.face[1] - y, FRONT_DESK.face[0] - x), sk, { morph: morphOf(FRONT_DESK_LOOK.morph), hat: FRONT_DESK_LOOK.hat, t, phase: 0, walking: false, blink, working: busy, vest: FRONT_DESK_LOOK.vest, outline: T.outline });
     const kp = Math.max(1, this.k * 0.75);
     // her nameplate sits just north of her, its right end 4 px off the east wall: clear of the wall, the counter (south
     // of it on her west side) and the clock-in places west of the counter
@@ -1018,8 +1071,8 @@ export class Scene2D {
   }
 
   // A worker token is about forty small paths, and small anti-aliased paths are the slow thing on a GPU canvas. So
-  // each token is drawn into its own little bitmap (refreshed every other frame, staggered between workers) and the
-  // floor only pays for one image, one shadow and one status pip per worker.
+  // each token is drawn into a little bitmap (tokenBitmap) and the floor only pays for one image, one shadow and one
+  // status pip per worker.
   drawWorker(ctx, w) {
     const sk = this.sk, T = this.T;
     const sel = w.id === this.selected, hov = w.id === this.hover;
@@ -1044,16 +1097,10 @@ export class Scene2D {
       ctx.beginPath(); ctx.arc(cx, cy, 31 * sk, 0, 7); ctx.stroke();
     }
     const working = w.state === 'work' && !w.path.length;
-    const bmp = this.tokenBitmap(w, sk, {
+    this.drawToken(ctx, w, cx, cy, w.hd, sk, {
       morph: morphOf(w.morph), hat: w.hat, t: this.time, phase: w.phase, walking: w.path.length > 0, blink: w.blink,
       working, think: w.state === 'think', oops: !!(w.cur && w.cur.result === 'error'), outline: T.outline,
     });
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(w.hd);
-    const R = TOKEN.r * sk;
-    ctx.drawImage(bmp, -R, -R, R * 2, R * 2);
-    ctx.restore();
     if (w.type === 'Explore' && working) {
       // the explorer's lamp: a soft cone ahead of the token
       const a = w.hd, ux = Math.cos(a), uy = Math.sin(a), px = -uy, py = ux;
@@ -1070,12 +1117,57 @@ export class Scene2D {
     ctx.globalAlpha = 1;
   }
 
-  // A token's own bitmap, refreshed every other frame (staggered) or when the zoom changes its resolution.
-  tokenBitmap(holder, scale, o) {
-    const res = Math.min(4, Math.ceil(scale * this.cam.z * this.dpr * 1.25 * 8) / 8);
+  // One token at (x, y), turned by `turn`: its bitmap, and over it the two paws of somebody at work (they move much
+  // faster than the rest, so they are two small images of their own).
+  drawToken(ctx, holder, x, y, turn, scale, o) {
+    const R = TOKEN.r * scale, res = Math.min(4, Math.ceil(scale * this.cam.z * this.dpr * 1.25 * 8) / 8);
+    const kept = !o.walking && this.standing(res, o), bmp = kept || this.tokenBitmap(holder, res, o);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(turn);
+    ctx.drawImage(bmp, -R, -R, R * 2, R * 2);
+    if (kept && o.working) {
+      const paw = this.kept(`paw|${res}|${o.morph.body}|${o.outline}`, Math.ceil(7 * res), res, 3.5, (g) => drawPaw(g, o, 0, 0), true);
+      for (const s of [-1, 1]) ctx.drawImage(paw, (pawX(o.t, s) - 3.5) * scale, (s * 8 - 3.5) * scale, 7 * scale, 7 * scale);
+    }
+    ctx.restore();
+  }
+  // The picture of a standing token in the pose it is in now, or null where it is not worth keeping (zoomed in close there
+  // are more and bigger poses than fit): then it is drawn afresh like a walking one.
+  standing(res, o) {
+    if (res > 2.5) return null;
+    const M = o.morph, P = standPose(o.t, o.phase, res / (1.25 * this.dpr)), lamp = o.hat === 'antenna' && Math.sin(o.t * 6) > 0;
+    const look = `${res}|${M.body}${M.gill}${o.vest || M.ui}|${o.hat}|${o.outline}|${o.blink < 0 || o.think ? 1 : 0}${o.oops ? 1 : 0}${lamp ? 1 : 0}|`;
+    return this.kept(look + P.id, Math.ceil(TOKEN.r * 2 * res), res, TOKEN.r, (g) => drawAxoToken(g, { ...o, sway: P.sway, wig: P.wig, paws: false }));
+  }
+  // Small square pictures by key: paint(g) draws round (0, 0), `mid` units from the corner, at res pixels a unit. Once they
+  // take KEPT_BYTES the longest unused one is painted over, but not one that is still wanted at this zoom: with more poses on the sheet
+  // than fit, each would push out the next one needed and all would be painted all the time. Then this is null, unless `must`.
+  kept(key, size, res, mid, paint, must) {
+    const all = this.poses || (this.poses = new Map()), zoom = Math.round(this.cam.z * this.dpr * 50);
+    let c = all.get(key);
+    if (c) { all.delete(key); all.set(key, c); c.at = this.time; c.zoom = zoom; return c; } // the newest at the end
+    if ((this.poseBytes || 0) + size * size * 4 > KEPT_BYTES) {
+      for (const [k, old] of all) {
+        if (!must && old.zoom === zoom && Math.abs(this.time - old.at) < POSES_ROUND) return null;
+        all.delete(k); this.poseBytes -= old.width * old.height * 4; c = old; if (this.poseBytes + size * size * 4 <= KEPT_BYTES) break;
+      }
+    }
+    if (!c) c = document.createElement('canvas');
+    c.width = c.height = size; // also wipes it and resets its state
+    c.zoom = zoom; c.at = this.time;
+    this.poseBytes = (this.poseBytes || 0) + size * size * 4;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.setTransform(res, 0, 0, res, mid * res, mid * res);
+    paint(g);
+    all.set(key, c);
+    return c;
+  }
+
+  // A token's own bitmap, refreshed every other frame (staggered), when the zoom changes its resolution, or when it was not
+  // used for a while (a kept picture stood in for it).
+  tokenBitmap(holder, res, o) {
     let sp = holder.token2;
     if (!sp) { const c = document.createElement('canvas'); sp = holder.token2 = { c, g: c.getContext('2d', { willReadFrequently: true }), n: (this.spriteSeq = (this.spriteSeq || 0) + 1), res: 0 }; }
-    if (sp.res !== res || sp.theme !== this.themeName || (this.frame + sp.n) % 2 === 0) {
+    if (sp.res !== res || sp.theme !== this.themeName || this.frame - sp.f > 1 || (this.frame + sp.n) % 2 === 0) {
       const b = Math.ceil(TOKEN.r * 2 * res);
       if (sp.c.width !== b || sp.c.height !== b) { sp.c.width = b; sp.c.height = b; }
       const g = sp.g;
@@ -1085,6 +1177,7 @@ export class Scene2D {
       drawAxoToken(g, o);
       sp.res = res; sp.theme = this.themeName;
     }
+    sp.f = this.frame;
     return sp.c;
   }
 
@@ -1104,11 +1197,12 @@ export class Scene2D {
     const font = '600 12px Inter, "Segoe UI", sans-serif';
     const order = [...ents].filter((w) => w.alpha >= 0.3).sort((a, b) => ((b.id === this.selected || b.id === this.hover) - (a.id === this.selected || a.id === this.hover)) || a.dy - b.dy);
     const placed = [];
-    const tokens = ents.map((w) => ({ id: w.id, x: w.dx, y: w.dy - TOKEN.lift * sk, r: 24 * sk }));
-    const over = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    const tr = 24 * sk, tokens = ents.map((w) => { const x = w.dx, y = w.dy - TOKEN.lift * sk; return { id: w.id, r: [x - tr, y - tr, x + tr, y + tr] }; });
+    // how much of a the box b covers; most pairs are far apart and leave at the first test
+    const over = (a, b) => { const x = Math.min(a[2], b[2]) - Math.max(a[0], b[0]); if (x <= 0) return 0; const y = Math.min(a[3], b[3]) - Math.max(a[1], b[1]); return y > 0 ? x * y : 0; };
     // a room plate with its badge is taken space too
     const plates = Object.values(this.titleRects || {}).map((p) => [p[0], p[1], p[2] + 34, p[3]]).concat(this.staffRects());
-    const overTok = (rc, id) => { let s = 0; for (const t of tokens) { if (t.id === id) continue; s += over(rc, [t.x - t.r, t.y - t.r, t.x + t.r, t.y + t.r]); } return s; };
+    const overTok = (rc, id) => { let s = 0; for (const t of tokens) { if (t.id !== id) s += over(rc, t.r); } return s; };
     for (const w of order) {
       const sel = w.id === this.selected || w.id === this.hover;
       const tw = this.textW(ctx, w.name, font) + 26, bw = tw * k, bh = 19 * k;

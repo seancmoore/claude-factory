@@ -587,11 +587,14 @@ imports from app.js (they read `window.factory` and click existing controls):
   `watchPerf()` drops to DPR 1 only after 3 s under 30 fps with no single stall over 200 ms in those seconds
   (screenshots and rebuilds are stalls, not a slow machine). Per frame: `layoutCrew()` (display-only separation:
   `w.dx/w.dy` nudged at most 18 sk so tokens in one room keep 56 sk apart; the sim is never touched; `pick()`,
-  tags and bubbles use the drawn position), `drawTrails()` (footsteps, `w.trail2`), tokens through `tokenBitmap()`
-  (`w.token2`, every other frame), the Foreman at `FOREMAN_SEAT` facing his desk, `drawNameTags()` (greedy
+  tags and bubbles use the drawn position), `drawTrails()` (footsteps, `w.trail2`), tokens through `drawToken()`
+  (walking: `tokenBitmap()`, `w.token2`, every other frame; standing: `standing()` + `standPose()`, poses half a CSS px apart
+  at the tips, each drawn once and kept by `kept()`, at most `KEPT_BYTES`, the busy paws copied on top), the boards, inbox and
+  parked truck through `still()` (painted on their exact device pixels when they change), the Foreman at `FOREMAN_SEAT` facing his desk, `drawNameTags()` (greedy
   non-overlapping pills, returns their rects so `drawBubbles()` collapses bubbles that would cover one), ink
   balloons. Tubes are in the static layer; only capsules move. Block view (`drawBlock()`): a site plan cached at
-  panel resolution (`site`), plus labels, occupancy glyphs per busy room and the selection ring per frame;
+  panel resolution (`site`), plus labels, occupancy glyphs per busy room and the selection ring, drawn only when
+  the line of text naming all of it (`site.shows`) changes: whatever new thing it shows must go into that line;
   `siteLayout()` places it and `pickBuilding()` hit-tests the footprints and their label plates.
 - `public/blueprint-art.js` (visual round 6): pure canvas drawing for the Blueprint, no state. `PAPER` (night and day
   sheets; `ink(T, a)`), `drawSheet()` (paper gradient, canvas-made grain tile, vignette; `frame` adds desk, shadow

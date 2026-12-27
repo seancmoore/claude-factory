@@ -807,11 +807,13 @@ export function compass(g, T, px, cx, cy, R) {
 // A top-down axolotl facing +x, centred on (0, 0), in token units (about 1 floor px at sprite scale 1): head 37 wide
 // across the gill crown's base, three rounded gill stalks a side, a pear body, four legs and a tail fin. o.outline is
 // the ink every shape is outlined in. Fits inside a radius of 33.
+// o.sway and o.wig (the tail's and the gills' angle) are given by whoever keeps finished pictures of a standing token
+// (standPose, scene2d.js tokenBitmap); such a picture also leaves out the busy paws (o.paws false), drawn by drawPaw().
 export function drawAxoToken(g, o) {
   const M = o.morph, t = o.t || 0, ph = o.phase || 0;
   const step = o.walking ? Math.sin(ph) : 0;
-  const sway = Math.sin(t * 3 + ph) * (o.walking ? 0.3 : 0.12);
-  const wig = Math.sin(t * 4 + ph) * 0.09;
+  const sway = o.sway ?? Math.sin(t * 3 + ph) * (o.walking ? 0.3 : 0.12);
+  const wig = o.wig ?? Math.sin(t * 4 + ph) * 0.09;
   const OL = o.outline || '#efe9f6', ow = 1.4;
   g.lineJoin = 'round'; g.lineCap = 'round';
   const legC = hexMix(M.body, '#000000', 0.14), gillTip = hexMix(M.gill, '#ffffff', 0.22);
@@ -859,11 +861,19 @@ export function drawAxoToken(g, o) {
   g.strokeStyle = o.oops ? '#c0392b' : hexMix(M.body, '#000000', 0.42); g.lineWidth = 1;
   g.beginPath(); if (o.oops) g.arc(25.5, 0, 3.4, 2.3, 3.98); else g.arc(19.5, 0, 3.6, -0.85, 0.85); g.stroke();
   hatTop(g, o.hat, t, OL);
-  if (o.working) { // busy paws at the front
-    const k = Math.sin(t * 14) * 1.3;
-    g.fillStyle = legC; g.strokeStyle = OL; g.lineWidth = 1;
-    for (const s of [-1, 1]) { g.beginPath(); g.arc(24 + k * s, s * 8, 2.6, 0, TAU); g.fill(); g.stroke(); }
-  }
+  if (o.working && o.paws !== false) for (const s of [-1, 1]) drawPaw(g, o, pawX(t, s), s * 8); // busy paws at the front
+}
+export const pawX = (t, s) => 24 + Math.sin(t * 14) * 1.3 * s;
+export function drawPaw(g, o, x, y) {
+  g.fillStyle = hexMix(o.morph.body, '#000000', 0.14); g.strokeStyle = o.outline || '#efe9f6'; g.lineWidth = 1;
+  g.beginPath(); g.arc(x, y, 2.6, 0, TAU); g.fill(); g.stroke();
+}
+// A standing token only sways its tail (0.12 rad, 21 units long) and its gills (0.09 rad, 11 units). In steps of half a
+// CSS pixel at the tip (px: CSS pixels per token unit) that is a handful of poses, each of them drawn once and kept.
+export function standPose(t, ph, px) {
+  const a = 0.5 / (21 * px), b = 0.5 / (11 * px);
+  const i = Math.round(Math.sin(t * 3 + ph) * 0.12 / a), j = Math.round(Math.sin(t * 4 + ph) * 0.09 / b);
+  return { id: i + ',' + j, sway: i * a, wig: j * b };
 }
 
 // Hats seen from above, centred on the crown of the head (9, 0).

@@ -743,6 +743,7 @@ export const THINK_DESK = 2.2; // seconds of thinking with nothing queued before
 const TOOL_CAP = 600; // seconds a tool with no result and nothing queued after it is shown running before giving up
 
 const GLYPHS = '01>$_{}'; // Engine Room sparks
+const LIT = Object.keys(STATIONS); // the stations with a light, listed once: step() runs through them every frame
 export class FloorSim {
   constructor(opts = {}) {
     this.opts = opts;
@@ -1457,9 +1458,10 @@ export class FloorSim {
     const occ = {};
     for (const w of this.workers.values()) if (w.state === 'work' && w.cur && w.cur.station && !w.path.length) occ[w.cur.station] = (occ[w.cur.station] || 0) + 1;
     if (f.state === 'thinking' || f.state === 'typing' || f.state === 'dispatching') occ.office = (occ.office || 0) + 1;
-    for (const key of Object.keys(this.stationLight)) {
+    const fade = 1 - Math.pow(0.2, dt), light = this.stationLight;
+    for (const key of LIT) {
       const target = Math.min(1, (occ[key] || 0) * 0.45);
-      this.stationLight[key] = lerp(this.stationLight[key], target, 1 - Math.pow(0.2, dt));
+      if (light[key] !== target) light[key] = lerp(light[key], target, fade);
     }
     this.occupancy = occ;
 
@@ -1469,20 +1471,20 @@ export class FloorSim {
       c.t += dt / c.dur;
       if (c.t >= 1 && !c.done) { c.done = true; c.onArrive && c.onArrive(); }
     }
-    this.capsules = this.capsules.filter((c) => !c.done);
+    if (this.capsules.length) this.capsules = this.capsules.filter((c) => !c.done);
     for (const p of this.particles) {
       p.life += dt;
       p.x += p.vx * dt; p.y += p.vy * dt;
       if (p.kind === 'confetti' || p.kind === 'spark') p.vy += 260 * dt;
       if (p.kind === 'page') { p.vx *= 0.98; p.rot += dt * 3; }
     }
-    this.particles = this.particles.filter((p) => p.life < p.max);
+    if (this.particles.length) this.particles = this.particles.filter((p) => p.life < p.max);
     if (this.handoffs.length) {
       for (const h of this.handoffs) h.t += dt / h.dur;
       this.handoffs = this.handoffs.filter((h) => h.t < 1);
     }
     for (const ft of this.floaters) ft.t += dt;
-    this.floaters = this.floaters.filter((ft) => ft.t < 1.6);
+    if (this.floaters.length) this.floaters = this.floaters.filter((ft) => ft.t < 1.6);
 
     // truck: leaves once the shift's answer is shipped and nobody is mid-turn
     const tr = this.truck;
@@ -1520,7 +1522,8 @@ export class FloorSim {
     }
 
     // Catch up when the animation lags behind the real event stream: a late worker walks and works faster.
-    const backlog = w.queue.filter((a) => a.kind === 'tool').length;
+    let backlog = 0;
+    for (const q of w.queue) if (q.kind === 'tool') backlog++;
     let oldest = w.cur ? w.cur.at : null;
     for (let k = 0; oldest == null && k < w.queue.length; k++) oldest = w.queue[k].at;
     const lag = this.time - (oldest ?? this.time);
