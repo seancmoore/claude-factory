@@ -43,6 +43,11 @@ test('the line on the page moves up into the buildings the server gave', async (
   assert.deepEqual(m.finish(block, 'c').map((v) => [v.job, v.building]), [['x', 2]], 'not told: the usual rules');
 });
 
+test('a replay in line has no say in which building it gets', () => {
+  const want = new Function('S', 'tracks', APP.match(/\nblock\.want = (.*?); \/\//)[1].replace(/^/, 'return '))({ jobs: [{ id: 'live', building: 2 }, { id: 'old', building: 0 }] }, new Map([['live', {}], ['old', { replay: {} }]]));
+  assert.deepEqual([want('live'), want('old'), want('unheard of')], [2, null, undefined]);
+});
+
 const freePort = () => new Promise((resolve, reject) => {
   const srv = net.createServer();
   srv.on('error', reject);

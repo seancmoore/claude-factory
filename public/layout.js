@@ -171,9 +171,11 @@ export function createLayout(A) {
   }
 
   // ---------- the Foreman's last line, over the pill ----------
-  let capT = 0;
+  let capT = 0, capKeep = 0; // keep: what the page itself clears on the way (the order box is open) leaves this one be
   function caption(text, o = {}) {
     const c = $('caption');
+    if (!text && Date.now() < capKeep) return;
+    capKeep = o.keep ? Date.now() + 8000 : 0;
     clearTimeout(capT);
     if (!text) { c.classList.remove('on'); return; }
     c.firstElementChild.textContent = text.length > 150 ? text.slice(0, 149).replace(/\s+\S*$/, '') + '…' : text;

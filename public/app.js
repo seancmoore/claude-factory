@@ -436,7 +436,7 @@ function resetPanels() {
 // runs only when the shift is the one in the panels. Switching the viewed shift re-reads the track's events into
 // the panels (attachPanels) and never touches a building's simulation.
 const block = createBlock();
-block.want = (job) => S.jobs.find((j) => j.id === job)?.building;
+block.want = (job) => (tracks.get(job)?.replay ? null : S.jobs.find((j) => j.id === job)?.building); // a replay has no say
 const tracks = new Map(); // job id -> track
 function newTrack(job, o = {}) {
   return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
@@ -639,7 +639,7 @@ function seat(tr) {
 // The server says which building a shift works in (its Foreman runs it), so every page and every reload agrees. False
 // when it did not say (a replay, an older server, a shift in line) or somebody is still at work there on this page.
 function settle(tr) {
-  const at = tr.replay ? null : block.want(tr.job);
+  const at = block.want(tr.job);
   if (!Number.isInteger(at)) return false;
   const { building, evicted } = seatIn(block, tr.job, at);
   if (building < 0) return false;
@@ -651,8 +651,8 @@ function settle(tr) {
   if (S.target === at && !S.mine.has(tr.job) && !S.starting) {
     const next = block.slots.indexOf(null);
     S.target = next < 0 ? null : next;
-    if (next >= 0) focusBuilding(next);
-    layout?.caption(`Another shift just started in ${factoryName(at)}. Your order goes to ${next < 0 ? 'the next free factory' : factoryName(next)}.`);
+    if (next >= 0 && S.block) { S.focus = next; syncForeman(); } else if (next >= 0) focusBuilding(next);
+    layout?.caption(`Another shift just started in ${factoryName(at)}. Your order goes to ${next < 0 ? 'the next free factory' : factoryName(next)}.`, { keep: true });
   }
   return true;
 }
@@ -1455,7 +1455,7 @@ function renderLiveCard(st) {
   if (title.startsWith('Directing')) bits.shift();
   if (bits.length < 2) bits.push(`${st.tools} tool ${st.tools === 1 ? 'call' : 'calls'}`);
   const at = viewedBuilding(), who = STAFF.foreman.name;
-  setHTML($('lcWho'), at < 0 ? '' : `${who === STAFF_DEFAULTS.foreman.name ? '' : `<b>${esc(who)}</b>`}<span>${esc(factoryName(at))}</span>`);
+  setHTML($('lcWho'), at < 0 ? '' : `<b>${esc(who === STAFF_DEFAULTS.foreman.name ? factoryName(at) : who)}</b>`);
   if ($('lcTitle').textContent !== title) $('lcTitle').textContent = title;
   const sub = bits.join(' · ');
   if ($('lcSub').textContent !== sub) $('lcSub').textContent = sub;
@@ -2450,6 +2450,7 @@ function onLiveEvent(ev) {
     else ticker(`New shift started${tr.b >= 0 ? ' in ' + factoryName(tr.b) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
   if (ev.kind === 'job.end') S.live.delete(ev.job);
+  if (!tr && S.catching) { markDirty(); return; } // resync() opens it in a moment, once the ended ones have made room
   if (!tr && S.live.has(ev.job)) tr = openTrack(ev.job); // a running shift this page had not heard of: load it
   if (!tr || tr.replay) { markDirty(); return; }
   if (tr.attaching) { tr.pending.push(ev); return; }
@@ -2474,7 +2475,8 @@ async function resync({ first } = {}) {
   const stale = [...tracks.values()].filter((tr) => !tr.replay && !tr.ended && !tr.attaching);
   const catchUp = (list) => Promise.all(list.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e))));
   // the ones that are over first: what goes on in their buildings now can only move in once they have closed
-  await catchUp(stale.filter((tr) => !S.live.has(tr.job)));
+  S.catching = (S.catching || 0) + 1;
+  try { await catchUp(stale.filter((tr) => !S.live.has(tr.job))); } finally { S.catching--; }
   for (const id of startOrder(S.live, S.jobs)) if (!tracks.has(id)) openTrack(id);
   if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null && (first || !($('prompt').value.trim() || document.activeElement === $('prompt')))) viewSomething({ snap: first }); // never from under an order being written
   await Promise.all([catchUp(stale.filter((tr) => !tr.ended && tracks.get(tr.job) === tr)), ...[...tracks.values()].map((tr) => tr.loading)]);

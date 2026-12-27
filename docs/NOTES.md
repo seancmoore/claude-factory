@@ -1694,5 +1694,5 @@ Same day: static files answer 304 by ETag, `/events?kinds=a,b` filters by kind, 
   every change of view; for any other building ask `foremanOf(b)`. scene3d keeps one model per look (`seatForeman`).
 - **The order box's live line** (`#lcFeed`) used to copy every row of the live feed, so it could show news of another
   factory. Now only steps of the shift on screen reach it (`ticker(text, color, true)`), it is emptied on a change of view,
-  and `#lcWho` says whose shift it is.
+  and `#lcWho` names its Foreman (the factory, while he has no name of his own).
 - Colour `black`: for picking only, never dealt out to a hire (not in `MORPH_ORDER`).
