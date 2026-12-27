@@ -191,7 +191,7 @@ input[type="range"] { accent-color: var(--accent); }
 .lc-h b { font-size: 1rem; letter-spacing: -.01em; } .lc-h small { font-size: var(--fs-s); color: var(--faint); overflow: hidden; text-overflow: ellipsis; }
 /* whose shift this is: the factory on screen and its Foreman */
 .lc-who { display: inline-flex; gap: .35rem; flex: 0 1 auto; min-width: 0; max-width: 45%; align-self: center; padding: .1rem .55rem; border-radius: 1rem; background: var(--hair); font-size: var(--fs-s); color: var(--soft); } .lc-who:empty { display: none; }
-.lc-h .lc-who b { font-size: inherit; letter-spacing: 0; color: var(--text); } .lc-who span { overflow: hidden; text-overflow: ellipsis; }
+.lc-h > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .lc-h .lc-who b { font-size: inherit; letter-spacing: 0; color: var(--text); } .lc-who > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .lc-feed { display: block; font-size: var(--fs-s); color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 1.45em; } .lc-feed i { display: none; }
 .lc-crew { display: none; }
 .lc-strip { position: absolute; left: 1.7rem; right: 1.7rem; bottom: .32rem; display: flex; gap: .2rem; } .lc-strip i { flex: 1; height: .16rem; border-radius: 1rem; background: var(--hair); transition: background var(--d3); }
@@ -310,7 +310,7 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
   :root { --under-top: calc(var(--gap) * 3 + 6rem); } .hud.tl.hud { top: calc(var(--gap) * 1.6 + 3rem); } .stats { gap: 0; } .stat { margin-right: .7rem; } :is(.stats:hover, .stats:focus-visible, body.nums-open .stats) .stat:not(.x) { display: none; } /* no room for all five: the two others take their place */
 }
 @media (max-width: 760px) {
-  :root { --gap: .7rem; }
+  :root { --gap: .7rem; } .lc-who { display: none; } /* the factory's tab says it */
   .hud.tl { max-width: calc(100vw - 2 * var(--gap)); } .hud.tl .logo { display: none; }
   .bldg-bar .bc:not(.on):not(.blk) b, .bldg-bar .nm-pen, .stat:has(#stToday) span, .bc.blk b { display: none; }
   .hud.tl .bc { padding: 0 .65rem; } .hud.tl .bc.on b { max-width: 6.5rem; } .stats { padding: 0 .8rem; }

@@ -59,7 +59,8 @@ Code pass 2 (2026-12-14), behavior worth knowing:
   ('!' + smoke for errors). A deskless worker's queue in `settle()` keeps only the walk-in and an unresolved last tool.
   `opts.catchupSlices` (opt-in, unused by the scenes yet) spreads tab-return catch-up over frames.
 - App: a `sending` flag stops double submits; a shift from elsewhere never takes over a composer with text in it;
-  `assignAvoiding()` keeps the owner's picked building free for other shifts until it is the last one; the Hiring hall
+  `assignAvoiding()` keeps the owner's picked building free for other shifts until it is the last one (a shift
+  the server put there does take it: the order being written moves to a free building and a caption says so); the Hiring hall
   waits for focus to leave a field before re-rendering on a crew broadcast; single-key shortcuts ignore Ctrl/Alt/Meta
   and the open hall.
 - Render: no particles spawn while the blueprint is shown; the unused skyline theme's GPU texture is disposed; fewer

@@ -436,6 +436,7 @@ function resetPanels() {
 // runs only when the shift is the one in the panels. Switching the viewed shift re-reads the track's events into
 // the panels (attachPanels) and never touches a building's simulation.
 const block = createBlock();
+block.want = (job) => S.jobs.find((j) => j.id === job)?.building;
 const tracks = new Map(); // job id -> track
 function newTrack(job, o = {}) {
   return { job, b: -1, replay: !!o.replay, events: [], lastSeq: 0, attaching: false, pending: [], token: null, loading: null, closed: false, ...freshTrackState() };
@@ -638,7 +639,7 @@ function seat(tr) {
 // The server says which building a shift works in (its Foreman runs it), so every page and every reload agrees. False
 // when it did not say (a replay, an older server, a shift in line) or somebody is still at work there on this page.
 function settle(tr) {
-  const at = tr.replay ? null : S.jobs.find((j) => j.id === tr.job)?.building;
+  const at = tr.replay ? null : block.want(tr.job);
   if (!Number.isInteger(at)) return false;
   const { building, evicted } = seatIn(block, tr.job, at);
   if (building < 0) return false;
@@ -646,6 +647,13 @@ function settle(tr) {
   tr.b = building;
   clearFloor(building);
   syncBuildings();
+  // The owner had picked this very building for an order still being written: the order moves on, and says so.
+  if (S.target === at && !S.mine.has(tr.job) && !S.starting) {
+    const next = block.slots.indexOf(null);
+    S.target = next < 0 ? null : next;
+    if (next >= 0) focusBuilding(next);
+    layout?.caption(`Another shift just started in ${factoryName(at)}. Your order goes to ${next < 0 ? 'the next free factory' : factoryName(next)}.`);
+  }
   return true;
 }
 // assign(), except that a free building `avoid` (the one the owner picked) is held back while any other free or
@@ -2370,7 +2378,7 @@ function renderRestartNote({ restarting, restartNote: n }) {
   $('restartNote').classList.toggle('hidden', !text);
 }
 // The Foreman on screen: of the factory the panels show, else of the one in front of the camera.
-const bossName = () => (STAFF.foreman.name === STAFF_DEFAULTS.foreman.name ? 'the Foreman' : STAFF.foreman.name);
+const bossName = () => (viewedTrack()?.b < 0 || STAFF.foreman.name === STAFF_DEFAULTS.foreman.name ? 'the Foreman' : STAFF.foreman.name);
 function syncForeman() {
   const b = viewedBuilding();
   if (showForeman(b >= 0 ? b : S.focus)) foremanChanged();
@@ -2464,10 +2472,12 @@ async function watch(id) {
 const RESYNC_REPLAY_MAX = 80; // more missed events than this and the floor jumps to the current state
 async function resync({ first } = {}) {
   const stale = [...tracks.values()].filter((tr) => !tr.replay && !tr.ended && !tr.attaching);
+  const catchUp = (list) => Promise.all(list.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e))));
+  // the ones that are over first: what goes on in their buildings now can only move in once they have closed
+  await catchUp(stale.filter((tr) => !S.live.has(tr.job)));
   for (const id of startOrder(S.live, S.jobs)) if (!tracks.has(id)) openTrack(id);
   if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null && (first || !($('prompt').value.trim() || document.activeElement === $('prompt')))) viewSomething({ snap: first }); // never from under an order being written
-  const jobs = stale.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e)));
-  await Promise.all([...jobs, ...[...tracks.values()].map((tr) => tr.loading)]);
+  await Promise.all([catchUp(stale.filter((tr) => !tr.ended && tracks.get(tr.job) === tr)), ...[...tracks.values()].map((tr) => tr.loading)]);
 }
 async function resyncTrack(tr) {
   const id = tr.job;
@@ -2623,6 +2633,7 @@ async function startShift(prompt, { forceNew } = {}) {
     S.starting--;
   }
   S.mine.add(job.id);
+  if (!S.jobs.some((x) => x.id === job.id)) S.jobs = [job, ...S.jobs]; // the stream may bring it a moment later; its seat depends on it
   if (forceNew || !viewed(tracks.get(job.id))) await watch(job.id);
 }
 $('composer').addEventListener('submit', async (e) => {
@@ -2679,6 +2690,7 @@ async function startDemoOnce(o) {
     S.starting++;
     try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed, building: S.target }) })); } finally { S.starting--; }
     S.mine.add(job.id);
+    if (!S.jobs.some((x) => x.id === job.id)) S.jobs = [job, ...S.jobs]; // the stream may bring it a moment later; its seat depends on it
     S.armedDemo = null;
     clearSent(prompt, to);
     if (!viewed(tracks.get(job.id))) await watch(job.id);

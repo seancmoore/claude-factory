@@ -22,7 +22,7 @@ test('a shift gets the building picked for it, else the one it was in, else the 
   for (const junk of [7, -1, 1.5, '1', null, undefined]) assert.equal(pick(next, junk, [], []), 0);
   assert.equal(pick({ ...next, resumeFrom: 's1' }, null, [], [j('a', 1, { sessionId: 's1' })]), 1, 'a reply goes on where the shift was');
   assert.equal(pick({ ...next, resumeFrom: 's1' }, null, [j('b', 1)], [j('a', 1, { sessionId: 's1' })]), 0);
-  assert.equal(pick({ ...next, standing: 'o1' }, null, [], [j('a', 2, { standing: 'o1' })]), 2, 'the next round of a standing order');
+  assert.equal(pick({ ...next, standing: { id: 'o1', round: 2 } }, null, [], [j('b', 1, { standing: { id: 'o2', round: 1 } }), j('a', 2, { standing: { id: 'o1', round: 1 } })]), 2, 'the next round of a standing order');
   assert.equal(pick(next, null, [], [j('a', 0, { endedAt: 50 }), j('b', 1, { endedAt: 20 }), j('c', 2, { endedAt: 30 })]), 1);
   assert.equal(pick(next, null, [j('a', 0), j('b', 1), j('c', 2)], []), null, 'all taken: in line');
 });
@@ -31,6 +31,16 @@ test('a building that comes free goes to the shift that has waited longest', () 
   const live = [{ id: 'late', createdAt: 5, building: null }, { id: 'a', createdAt: 1, building: 0 }, { id: 'b', createdAt: 2, building: 2 }, { id: 'early', createdAt: 4, building: null }];
   assert.deepEqual(moveIn(live, live).map((m) => m.id), ['early']);
   assert.deepEqual(live.map((m) => m.building), [null, 0, 2, 1]);
+});
+
+test('the line on the page moves up into the buildings the server gave', async () => {
+  const m = await load('block.js'), block = m.createBlock();
+  for (const id of ['a', 'b', 'c', 'x', 'y']) m.assign(block, id);
+  const given = {};
+  block.want = (job) => given[job];
+  given.y = 1; // the server let y in first, where b was
+  assert.deepEqual(m.finish(block, 'b').map((v) => [v.job, v.building]), [['y', 1]]);
+  assert.deepEqual(m.finish(block, 'c').map((v) => [v.job, v.building]), [['x', 2]], 'not told: the usual rules');
 });
 
 const freePort = () => new Promise((resolve, reject) => {

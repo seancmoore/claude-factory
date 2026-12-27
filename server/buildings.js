@@ -12,7 +12,7 @@ function pick(meta, want, live, jobs) {
   const free = (b) => valid(b) && !taken.has(b);
   if (free(want)) return want;
   const before = jobs.find((j) => j !== meta && valid(j.building)
-    && ((meta.resumeFrom && j.sessionId === meta.resumeFrom) || (meta.standing && j.standing === meta.standing)));
+    && ((meta.resumeFrom && j.sessionId === meta.resumeFrom) || (meta.standing && j.standing?.id === meta.standing.id)));
   if (before && free(before.building)) return before.building;
   let best = null, quietest = Infinity;
   for (let b = 0; b < BUILDINGS; b++) {
