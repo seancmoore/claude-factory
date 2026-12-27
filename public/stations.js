@@ -440,7 +440,7 @@ function waveTex() {
 // faded in the vertex shader from its handle (uWS / uWA), additive. Polish round 2's rule stays: they fade out at the
 // Radio Room's inner walls (rect = x0, x1, z0, z1 in metres from the dish, kept a little in from the walls). The handles are
 // plain objects with the old ring meshes' fields, so Scene3D.renderFloor drives them unchanged.
-function waveRings(rect) {
+export function waveRings(rect) {
   const n = G.ring.attributes.position.count, idx = G.ring.index;
   const geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 9), ring = new Float32Array(n * 3), ix = [];
   for (let k = 0; k < 3; k++) {
@@ -454,6 +454,7 @@ function waveRings(rect) {
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2.7); // the largest ring (scale 2.6)
   const U = { uClip: { value: new THREE.Vector4(...rect) }, uWS: { value: [1, 1, 1] }, uWA: { value: [0, 0, 0] } };
   const m = new THREE.MeshBasicMaterial({ color: '#b59cff', transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true });
+  m.userData.live = true; // the rings grow and fade in the shader
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>

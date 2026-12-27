@@ -183,6 +183,8 @@ function mergeParts(parts) {
   return out;
 }
 const tmpC = new THREE.Color();
+// white instance colours: nothing changes on screen, but a set without any needs another shader than its neighbours with them, on the same material
+const whiten = (m) => { tmpC.set('#ffffff'); for (let i = 0; i < m.count; i++) m.setColorAt(i, tmpC); return m; };
 function paintRoles(geo) {
   const a = geo.attributes.color.array, sh = geo.userData.shade;
   for (const r of geo.userData.ranges) {
@@ -493,6 +495,9 @@ export class City {
     this.painted = []; // vertex-coloured geometries to repaint on a theme switch
     this.recolour = []; // [InstancedMesh, roles[]]: instance colours to repaint on a theme switch
     this.vcMat = lam({ vertexColors: true }, { glow: true });
+    // the same for instanced sets, which all have instance colours: one material on both kinds of mesh is built anew at every change of kind
+    this.vcMatI = lam({ vertexColors: true }, { glow: true });
+    this.vcMatI.color = this.vcMat.color; // one colour object: liftStreets() sets it for both
     this.bridgeX = this.ring.x0; // the west side of the ring road carries on over the river
     const R = this.ring, out = this.RW + this.WALK;
     this.river = { near: R.z0 - this.RW - 0.95, far: R.z0 - this.RW - 0.95 - 5.1 };
@@ -643,7 +648,7 @@ export class City {
     this.lampAt = lit;
     const lampG = mergeParts(lampParts(0, 0, 0));
     this.painted.push(lampG);
-    this.poles = new THREE.InstancedMesh(lampG, this.vcMat, lit.length);
+    this.poles = new THREE.InstancedMesh(lampG, this.vcMatI, lit.length);
     lit.forEach(([x, z, gy, , , k = 1], i) => {
       o.position.set(x, gy, z); o.scale.setScalar(1); o.rotation.set(0, 0, 0); o.updateMatrix(); this.poles.setMatrixAt(i, o.matrix);
       this.poles.setColorAt(i, tmpC.setScalar(k < 1 ? 0.62 : 1));
@@ -1111,7 +1116,7 @@ export class City {
     rotor.position.y = y;
     const cabin = mergeParts([[rbox(0.44, 0.26, 0.42, 0.08, 1), TM(0, -0.36, 0), 'tugCab'], [BOX, TM(0, -0.12, 0, 0.36, 0.2, 0.34), 'boatWin', 0.9], [new THREE.ConeGeometry(0.32, 0.18, 8), TM(0, 0.07, 0), 'tugCab']]);
     this.painted.push(cabin);
-    const cabins = new THREE.InstancedMesh(cabin, this.vcMat, n), tint = ['#d9705c', '#e8d6b0', '#6da0d0', '#e8d6b0'];
+    const cabins = new THREE.InstancedMesh(cabin, this.vcMatI, n), tint = ['#d9705c', '#e8d6b0', '#6da0d0', '#e8d6b0'];
     for (let k = 0; k < n; k++) cabins.setColorAt(k, tmpC.set(tint[k % 4]));
     cabins.position.y = y; cabins.frustumCulled = false;
     g.add(rotor, cabins); this.group.add(g);
@@ -1236,7 +1241,7 @@ export class City {
     const cg = carGeometry();
     this.painted.push(cg);
     const carRoles = N.cars.map((c) => (c[3] < 4 ? `carTint${c[3]}` : 'cab'));
-    this.parked = this.instanceSet(cg, this.vcMat, N.cars.map(([x, z, ry]) => [x, -0.012, z, 1, 1, 1, ry]), carRoles.map((r) => this.roleColor(r)));
+    this.parked = this.instanceSet(cg, this.vcMatI, N.cars.map(([x, z, ry]) => [x, -0.012, z, 1, 1, 1, ry]), carRoles.map((r) => this.roleColor(r)));
     this.parked.castShadow = this.parked.receiveShadow = true;
     this.recolour.push([this.parked, carRoles]);
     yield;
@@ -1491,7 +1496,7 @@ export class City {
           const m = new THREE.InstancedMesh(geo, this.carMat, ids.length);
           m.frustumCulled = false;
           ids.forEach((i, j) => { this.cabs[i].mesh = m; this.cabs[i].j = j; if (k === 'sedan') m.setColorAt(j, this.roleColor('#ffffff').set(PAL[THEME].carTints[j % 4])); });
-          if (k === 'sedan') m.userData.tinted = true;
+          if (k === 'sedan') m.userData.tinted = true; else whiten(m);
           this.group.add(m);
           meshes[k] = m;
         }
@@ -1657,8 +1662,8 @@ export class City {
     this.painted.push(lights);
     const order = ['taxi', 'sedan', 'van', 'taxi', 'sedan', 'taxi', 'sedan', 'van', 'taxi', 'sedan', 'sedan'];
     const n = order.length;
-    this.cabBodies = new THREE.InstancedMesh(body, this.carMat, n);
-    this.cabLights = new THREE.InstancedMesh(lights, this.vcMat, n);
+    this.cabBodies = whiten(new THREE.InstancedMesh(body, this.carMat, n));
+    this.cabLights = whiten(new THREE.InstancedMesh(lights, this.vcMatI, n));
     this.cabBodies.frustumCulled = this.cabLights.frustumCulled = false;
     this.group.add(this.cabBodies, this.cabLights);
     this.cabs = order.map((kind, i) => ({ kind, s: (i / n) * this.loopLen, ph: i * 2.1, mesh: this.cabBodies, j: i, len: this.carLen[kind] }));

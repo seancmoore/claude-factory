@@ -510,11 +510,17 @@ export function* setSteps(scene) { // a generator: each yield is a place to paus
   const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.66, shadowSide: THREE.DoubleSide });
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
   const beamMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, forceSinglePass: true }); // light adds up in any order: one draw
-  const glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.16, roughness: 0.12, depthWrite: false, side: THREE.DoubleSide });
+  // back faces first, then front ones: three.js does that for one two-sided mesh too, but looks its shader up twice a frame for it
+  const glassMat = (side) => new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.16, roughness: 0.12, depthWrite: false, side });
   const fab = assetMaps('fabric', 3), woolMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, map: fab.map || null, normalMap: fab.normalMap || null, roughnessMap: fab.roughnessMap || null });
   const all = [];
   const put = (pen, mat, o = {}) => { const m = pen.mesh(mat); if (!m) return null; m.castShadow = !!o.cast; m.receiveShadow = o.receive !== false; m.renderOrder = o.order || 0; m.userData.dyn = true; world.add(m); all.push(m); return m; };
-  put(tiles, tileMat); yield; put(wool, woolMat); yield; put(props, propMat, { cast: true }); yield; put(glow, glowMat, { receive: false }); put(beam, beamMat, { receive: false, order: 3 }); put(glass, glassMat, { receive: false, order: 4 });
+  put(tiles, tileMat); yield; put(wool, woolMat); yield; put(props, propMat, { cast: true }); yield; put(glow, glowMat, { receive: false }); 
+  // light shafts and glass are drawn over the crew, so they go down after them on every frame (still.js)
+  const shafts = put(beam, beamMat, { receive: false, order: 3 }), drum = put(glass, glassMat(THREE.BackSide), { receive: false, order: 4 });
+  shafts.userData.live = drum.userData.live = true;
+  const front = new THREE.Mesh(drum.geometry, glassMat(THREE.FrontSide));
+  front.receiveShadow = false; front.renderOrder = 4; front.userData.dyn = front.userData.live = true; world.add(front);
 
   // what moves by itself: the globe and the chamber's scanning ring (userData.live: post.js accumulates still frames)
   const live = [];
