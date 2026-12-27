@@ -28,7 +28,7 @@ import { watched, skips } from './pace.js';
 import { MARK_COLOR,
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
-  CARD_LEAD, STAFF,
+  CARD_LEAD, foremanOf,
 } from './sim.js';
 
 // Sibling modules of visual round 3 are read through guards (ST.buildEngine ? ... : fallback), so a missing export never
@@ -621,7 +621,7 @@ export class Scene3D {
       if (this.quality === 'low') this.sparks.keep = this.bits.keep = 0.5;
     }
     this.sun.shadow.mapSize.setScalar(TIERS[this.quality].shadow || 1024);
-    this.buildForeman();
+    this.seatForeman();
     yield;
     this.buildFrontDeskClerk();
     yield;
@@ -2032,6 +2032,7 @@ export class Scene3D {
     this.clearEffects();
     for (const w of this.sim.workers.values()) if (!w.gone) this.floor.add(figure(this.ensureVis(i, w).parts.root));
     for (const h of this.sim.handoffs) h.seen3d = true; // arcs already under way are not replayed
+    this.seatForeman();
     this.placeFloor();
   }
   clearEffects() {
@@ -2044,9 +2045,26 @@ export class Scene3D {
     this.shower = 0; this.inboxBounce = -1;
   }
 
-  // The Foreman: his suit, headset and mug always; colour and hat from the Staff tab (sim.js STAFF, see setStaff).
-  buildForeman() {
-    const parts = buildAxo(STAFF.foreman.morph, STAFF.foreman.hat, { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
+  // The Foreman of the open floor (each factory has its own) takes his desk, under his own name. A model once built is
+  // kept, one per look, so going from factory to factory only swaps them.
+  seatForeman() {
+    const F = foremanOf(this.shown), look = `${F.morph}|${F.hat}`;
+    if (look !== this.foremanLook) {
+      const all = this.foremen || (this.foremen = new Map());
+      if (this.foremanParts) this.floor.remove(this.foremanParts.root);
+      if (!all.has(look)) all.set(look, this.buildForeman(F));
+      this.foremanLook = look;
+      const { parts, anim } = all.get(look);
+      this.floor.add(parts.root);
+      this.foremanParts = parts;
+      this.foremanAnim = anim;
+    }
+    const tag = this.foremanTag && this.foremanTag.querySelector('span');
+    if (tag && tag.textContent !== F.name) { tag.textContent = F.name; this.foremanTag.mk = (this.foremanTag.mk | 0) + 1; }
+  }
+  // His suit, headset and mug always; colour and hat from the Staff tab (sim.js foremanOf).
+  buildForeman(F) {
+    const parts = buildAxo(F.morph, F.hat, { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' });
     parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) crewLit(o.material); });
     dressCrew(parts, THREE, 0.3);
     parts.root.scale.setScalar(1.55);
@@ -2073,9 +2091,7 @@ export class Scene3D {
       parts.mug = mug;
     }
     figure(parts.root);
-    this.floor.add(parts.root);
-    this.foremanParts = parts;
-    this.foremanAnim = createAnim('foreman', parts);
+    return { parts, anim: createAnim('foreman', parts) };
   }
 
   // Hand-off arcs (sim.handoffs), drawn by fx.js: a comet ribbon readable from the fitted camera, a parcel riding its
@@ -2141,7 +2157,7 @@ export class Scene3D {
       ov.appendChild(el);
       this.labelEls[key] = { el, badge: el.querySelector('em'), last: -1, open: false, with: el.querySelector('.f3-with') };
     }
-    this.foremanTag = this.mkTag(STAFF.foreman.name, '#e2bd6a', true);
+    this.foremanTag = this.mkTag(foremanOf(this.shown).name, '#e2bd6a', true);
     this.foremanBubble = this.mkBubble();
     this.deskTag = this.mkTag(FRONT_DESK_LOOK.name, (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui, false);
     this.deskBubble = this.mkBubble();
@@ -2199,12 +2215,7 @@ export class Scene3D {
   // The Staff tab renamed or restyled the Foreman or the Secretary (app.js applyStaff; changed = { foreman, secretary }):
   // swap their models in place and rename their tags.
   setStaff(changed = { foreman: true, secretary: true }) {
-    if (changed.foreman && this.foremanParts) {
-      this.floor.remove(this.foremanParts.root);
-      this.buildForeman();
-      this.foremanTag.querySelector('span').textContent = STAFF.foreman.name;
-      this.foremanTag.mk = (this.foremanTag.mk | 0) + 1;
-    }
+    if (changed.foreman && this.foremanParts) this.seatForeman();
     if (changed.secretary && this.deskParts) {
       this.floor.remove(this.deskParts.root);
       this.buildFrontDeskClerk();

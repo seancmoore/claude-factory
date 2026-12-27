@@ -45,6 +45,7 @@ import { surface } from './textures.js';
 import { white } from './programs.js';
 
 const TAU = Math.PI * 2;
+const DARK = new Set(['melanoid', 'black']); // dark skins: a stronger rim and paler eye rings, so the face still reads
 const SPOTTED = new Set(['wild', 'copper', 'melanoid']);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -536,12 +537,12 @@ function morphMats(key) {
     const mkSkin = () => addRim(phys({
       map: clayTexture(body, belly, gill, spots), vertexColors: true, roughness: 0.58,
       clearcoat: 0.12, clearcoatRoughness: 0.5, sheen: 0.45, sheenColor: new THREE.Color(mix(belly, '#ff9fb4', 0.35)), sheenRoughness: 0.5,
-    }), mix(belly, '#ffffff', 0.35), key === 'melanoid' ? 0.34 : 0.24, 0.05);
+    }), mix(belly, '#ffffff', 0.35), DARK.has(key) ? 0.34 : 0.24, 0.05);
     const skin = mkSkin();
     // the floor's skin: same look plus the outline; head and gills ride in its one skinned draw (see floorMerge)
     const floorSkin = addBackRim(addOutline(mkSkin()));
     // gills: the base-to-tip gradient lives in vertex colours; a faint emissive glow in the tip colour
-    const tip = key === 'melanoid' ? mix(gill, '#8d96b8', 0.35) : mix(gill, '#ff8fa3', 0.12);
+    const tip = DARK.has(key) ? mix(gill, '#8d96b8', 0.35) : mix(gill, '#ff8fa3', 0.12);
     const gillMat = addRim(phys({ color: '#ffffff', vertexColors: true, roughness: 0.5, emissive: tip, emissiveIntensity: 0.32, sheen: 0.7, sheenColor: new THREE.Color(mix(tip, '#ffffff', 0.5)), sheenRoughness: 0.4 }), mix(tip, '#ffffff', 0.5), 0.22, 0.05);
     return { M, body, belly, gill, skin, floorSkin, gillMat, gillBase: mix(body, tip, 0.3), gillTip: tip, fin: mix('#ffffff', tip, 0.32) };
   });
@@ -1236,7 +1237,7 @@ function buildAxoAt(morphKey, hat, opts) {
   body.add(head);
   parts.head = head;
   if (!floor) add(head, headGeoAO(), skin, 0, 0, 0);
-  const ring = morphKey === 'melanoid' ? 'pale' : 'none';
+  const ring = DARK.has(morphKey) ? 'pale' : 'none';
   let open = true, faceName = 'neutral', sad = false;
   const fg = faceGeo(ring, 'neutral', true);
   const face = add(head, fg.eyes, VC.face, 0, 0, 0);

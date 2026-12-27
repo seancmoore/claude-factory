@@ -3,7 +3,7 @@
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, STAFF, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
+import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
@@ -990,9 +990,9 @@ export class Scene2D {
   }
 
   // The Foreman sits on his pouf behind the desk, facing it: a big token (by default gold with the crown; his colour
-  // and hat come from the Staff tab, sim.js STAFF), his monitors live, and his nameplate on the desk front.
+  // and hat come from the Staff tab, sim.js foremanOf), his monitors live, and his nameplate on the desk front.
   drawForeman(ctx) {
-    const f = this.foreman, T = this.T, t = this.time;
+    const f = this.foreman, boss = foremanOf(this.focus), T = this.T, t = this.time;
     const x = FOREMAN_SEAT.x, y = FOREMAN_SEAT.y;
     const sel = this.selected === 'foreman' || this.hover === 'foreman';
     const S = 1.42;
@@ -1012,12 +1012,12 @@ export class Scene2D {
       ctx.strokeStyle = T.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 37 * S, 0, 7); ctx.stroke();
     }
     this.drawToken(ctx, f, x, y, Math.PI / 2 + (f.state === 'thinking' ? Math.sin(t * 1.5) * 0.12 : 0), S, {
-      morph: morphOf(STAFF.foreman.morph), hat: STAFF.foreman.hat, t, phase: 0, walking: false, blink: f.blink, think: f.state === 'thinking',
+      morph: morphOf(boss.morph), hat: boss.hat, t, phase: 0, walking: false, blink: f.blink, think: f.state === 'thinking',
       working: f.state === 'typing', vest: '#2b3150', outline: T.outline,
     });
     // nameplate on the desk front (gold: his)
     const kp = Math.max(1, this.k * 0.75);
-    const fname = STAFF.foreman.name;
+    const fname = boss.name;
     this.fmPlate = [x - 44 * kp, 214, x + 44 * kp, 214 + 26 * kp]; // taken space for tags and bubbles (staffRects)
     this.stamp(ctx, `fmplate|${this.themeName}|${fname}`, x - 50 * kp, 214, 100, 26, kp, (g) => {
       g.fillStyle = alpha(T.gold, 0.96); rr(g, 6, 1, 88, 24, 12); g.fill();

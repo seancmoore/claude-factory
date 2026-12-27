@@ -1,8 +1,9 @@
 'use strict';
-// The built-in staff: the Foreman and the Secretary (the front desk). Every install has both. The owner can rename
+// The built-in staff: the Foremen, one per factory, and the Secretary (the front desk). Every install has them. The owner can rename
 // and restyle them in the Hiring hall (Staff tab), and nothing else: their instructions are built in (crew.js
 // foremanPrompt, front-desk.js PROMPT) and no field here ever reaches a prompt except the name.
-// Stored in data/config.json under "staff": { foreman: { name, morph, hat }, secretary: { name, morph, hat } }.
+// Stored in data/config.json under "staff": { foreman: { name, morph, hat }, secretary: { name, morph, hat } }; each
+// factory's own Foreman is kept with that factory (names.js). "staff.foreman" is the one a factory without its own gets.
 
 const { MORPHS, HATS } = require('./crew');
 
@@ -70,4 +71,9 @@ function applyStaffPatch(current, patch) {
   return next;
 }
 
-module.exports = { ROLES, STAFF_DEFAULTS, STAFF_HATS, NAME_MAX, normalizeStaff, applyStaffPatch };
+// Every factory gets a full, valid Foreman; one that has none yet (older data) takes over the shared one.
+const withForemen = (factories, shared) => factories.map((f) => ({ ...f, foreman: normalizeStaff({ foreman: { ...shared, ...f.foreman } }).foreman }));
+// PUT /api/factories/<i> { foreman }: one factory's Foreman, under the same strict rules as above.
+const applyForemanPatch = (current, patch) => applyStaffPatch({ foreman: current }, { foreman: patch }).foreman;
+
+module.exports = { withForemen, applyForemanPatch, ROLES, STAFF_DEFAULTS, STAFF_HATS, NAME_MAX, normalizeStaff, applyStaffPatch };
