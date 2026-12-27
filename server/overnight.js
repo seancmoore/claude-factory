@@ -46,4 +46,16 @@ function cutOff(jobs, schedule, lastSeen, now = Date.now()) {
     && (j.sessionId || j.resumeFrom) && (j.restarts || 0) < RESTART_MAX && now - lastSeen(j) < RESTART_MAX_AGE);
 }
 
-module.exports = { isConnectionTrouble, retryDelay, target, reachable, cutOff, RESTART_MAX, RESTART_MAX_AGE };
+// A clock (ms) that stands still while the computer sleeps, so a night's sleep is not taken for a shift's silence. It has to be
+// read at least once per `beat`; a longer gap between two readings was sleep. A clock that was set back counts as no time.
+function awakeClock(beat = 60000, now = Date.now) {
+  let last = now(), asleep = 0;
+  return () => {
+    const t = now(), gap = t - last;
+    last = t;
+    if (gap < 0 || gap > 2 * beat) asleep += gap;
+    return t - asleep;
+  };
+}
+
+module.exports = { awakeClock, isConnectionTrouble, retryDelay, target, reachable, cutOff, RESTART_MAX, RESTART_MAX_AGE };

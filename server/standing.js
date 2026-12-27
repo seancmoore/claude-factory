@@ -65,7 +65,35 @@ function next(o, { isError, result, ms }) {
   return { wait: 1000, weak: 0, idle: 0 };
 }
 
+// Is this round stuck? `quiet`: ms (awake) since it said something or was told something. While a turn, a worker or a
+// background command is `open` the patience is long: the longest silence of a working turn in 110 real shifts was about 10
+// minutes. The short limit is for one that never said a word, and for one that has nothing open and was told to end but does
+// not (a program it started may hold it). Ordinary shifts are the owner's: a dev server may run there on purpose.
+const HUNG_MS = Number(process.env.FACTORY_HUNG_MS || 45 * MIN);
+const DEAD_MS = Number(process.env.FACTORY_DEAD_MS || 10 * MIN);
+function stuck({ round, turn, spoke, closing, open, quiet }) {
+  if (!round) return null;
+  if (turn) return spoke ? (quiet > HUNG_MS ? 'hung' : null) : quiet > DEAD_MS ? 'mute' : null;
+  return closing && quiet > (open ? HUNG_MS : DEAD_MS) ? 'unclosed' : null;
+}
+const mins = (ms) => `${Math.round(ms / MIN)} minutes`;
+const STUCK_TEXT = {
+  hung: `The factory stopped this round: it had said nothing for ${mins(HUNG_MS)} in the middle of its work. The next one starts by itself.`,
+  mute: `The factory stopped this round: it never said a word in ${mins(DEAD_MS)}. The next one starts by itself.`,
+  unclosed: 'The factory ended this round: it had answered, but something it had started kept it open.',
+};
+
+// How long a restart waits before it is given up, because planned rounds stand still meanwhile (index.js tryRestart). A round
+// is asked to take 30 to 60 minutes, so 90 cover a long one. When only ordinary shifts are left it is 20: one that waits
+// for an order is clocked out after 10, so what is still there after 20 is really at work and can go on for hours.
+const RESTART_MAX_MS = Number(process.env.FACTORY_RESTART_MAX_MS || 90 * MIN);
+const RESTART_ALONE_MS = Number(process.env.FACTORY_RESTART_ALONE_MS || 20 * MIN);
+function restartGivenUp({ waited, alone }) {
+  if (alone > RESTART_ALONE_MS) return `an ordinary shift was still at work after ${mins(alone)}`;
+  return waited > RESTART_MAX_MS ? `the running shifts were not done after ${mins(waited)}` : null;
+}
+
 const load = (list) => (Array.isArray(list) ? list : []).filter((o) => o && o.id && o.prompt && o.cwd && o.stateFile);
 const publicOrder = ({ prompt, ...o }) => o;
 
-module.exports = { clean, roundPrompt, next, load, publicOrder, IDLE_WORD, LEAN_ARGS, LEAN_ENV, ROUND_ENV };
+module.exports = { stuck, STUCK_TEXT, restartGivenUp, clean, roundPrompt, next, load, publicOrder, IDLE_WORD, LEAN_ARGS, LEAN_ENV, ROUND_ENV };
