@@ -331,7 +331,7 @@ export class Arcs {
     this.ribbon.visible = false;
     parent.add(this.ribbon);
     // parcels: an envelope (rounded, with a cream flap stripe through instance colour) and a paper plane
-    const paper = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, emissive: '#3a3226', emissiveIntensity: 1 });
+    const paper = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, emissive: '#3a3226', emissiveIntensity: 1, side: THREE.DoubleSide }); // a closed box: two-sided only to share the plane's shader
     this.env = new THREE.InstancedMesh(new RoundedBoxGeometry(0.23, 0.05, 0.16, 2, 0.018), paper, n);
     this.plane = new THREE.InstancedMesh(planeGeometry(), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, side: THREE.DoubleSide, emissive: '#3a3446', emissiveIntensity: 1 }), n);
     for (const m of [this.env, this.plane]) { m.count = 0; m.visible = false; m.frustumCulled = false; m.renderOrder = 4; m.castShadow = false; parent.add(m); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.setColorAt(0, new THREE.Color()); }

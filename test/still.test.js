@@ -274,3 +274,34 @@ test('nothing in the town or on the floor makes three.js look a shader up on eve
   assert.ok(!/InstancedMesh\([^;]*this\.vcMat,/.test(city)); assert.ok(!/instanceSet\(\w+, this\.vcMat,/.test(city));
   assert.strictEqual((city.match(/whiten\(/g) || []).length, 3);
 });
+
+// What the floor hands to the kept picture. Anything here that is not said to be live would freeze in it.
+test('the light shafts, both sides of the glass and the radio rings are drawn on every frame, in their old order', async () => {
+  const any = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : any()), apply: () => any(), set: () => true });
+  const before = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: any }), createElementNS: () => ({ addEventListener() {}, removeEventListener() {} }) };
+  try {
+    const THREE = await load('vendor/three.module.js'), { setSteps } = await load('setdress.js'), { waveRings } = await load('stations.js'), { shareShaders } = await load('programs.js');
+    const world = new THREE.Group(), steps = setSteps({ world, themeName: 'night' });
+    let r; do r = steps.next(); while (!r.done);
+    const over = world.children.filter((m) => m.renderOrder > 0);
+    assert.deepStrictEqual(over.map((m) => [m.renderOrder, m.material.side]), [[3, THREE.DoubleSide], [4, THREE.BackSide], [4, THREE.FrontSide]], 'shafts, then the back of the glass, then its front');
+    for (const m of over) assert.ok(m.userData.live && m.material.transparent && !m.material.depthWrite);
+    const [, back, front] = over, was = Array.from(back.geometry.attributes.color.array);
+    for (const m of [back, front]) m.material.customProgramCacheKey = () => m.material.onBeforeCompile + '|roomlight';
+    shareShaders(world); r.value.applyTheme('day'); r.value.applyTheme('night');
+    assert.strictEqual(front.geometry, back.geometry, 'one shape for both sides, so a new theme colours both');
+    assert.deepStrictEqual(Array.from(back.geometry.attributes.color.array), was);
+    const rings = waveRings([-1, 1, -1, 1]);
+    assert.ok(rings.material.userData.live && rings.material.forceSinglePass);
+  } finally { globalThis.document = before; }
+});
+
+test('the floor works its places out once a frame, before anything is drawn, and tells the picture what fades', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'scene3d.js'), 'utf8').replace(/\r\n/g, '\n');
+  const order = ['o.updateMatrixWorld();', 'this.scene.matrixWorldAutoUpdate = false;', 'this.crewInstances();', 'this.updateStill(rawDt);', 'this.post.render();', 'finally { this.scene.matrixWorldAutoUpdate = true; }'].map((s) => src.indexOf(s));
+  assert.ok(order[0] > 0); assert.deepStrictEqual(order, [...order].sort((a, b) => a - b));
+  assert.match(src, /\n      st\.ease = `/);
+  const reach = +src.match(/\nconst REACH = ([\d.]+);/)[1];
+  assert.ok(reach >= 1.9, "the explorer's lamp beam reaches 1.89 m");
+});

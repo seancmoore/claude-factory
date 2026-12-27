@@ -540,7 +540,7 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
 @media (prefers-reduced-motion: reduce) {
   .entry, .detail, .wcard[data-fx], .hg-stack canvas.av.hs.pop, .wcard[data-fx] .mini::after, .wcard[data-fx] .wst .chk path { animation: none !important; }
   .hg-list, .hg-chev, .sb-legend, .wcard, .tpl, .cp, .hl-item, .tabs button { transition: none !important; }
-  .wst.working > i, .tl-st.run i, canvas.av[data-st] { animation: none !important; }
+  .wst.working > i, .tl-st.run i, .pw.run::after { animation: none !important; }
   .tpl:hover, .cp:hover { transform: none; }
 }
 
@@ -557,7 +557,6 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
    the disc, never clipped by border-radius), the 2 px sticker ring when --av-ring is set, and a round hole at the
    lower right when --av-pip is 1. CSS paints the status pip in that hole (8 px dot, 2 px gap) so it can breathe.
    Size tiers (portrait.js): under 40 px a sticker head, 40 to 80 px head and shoulders, the banner hat to belly. */
-@property --pip-a { syntax: '<number>'; inherits: false; initial-value: 1; }
 canvas.av, canvas.av.fm, canvas.av.big, .wcard canvas.av, .wcard.sel canvas.av, .detail .dh canvas.av { border-radius: 0; background: none; box-shadow: none; padding: 0; }
 /* canvases share a class name with their container (stack, tpl): never inherit its padding; and no square
    box-shadow from the older round-avatar rules in style.css (the disc's own shadow is drawn in the canvas) */
@@ -565,16 +564,17 @@ canvas.av, canvas.av.fm, canvas.av.big, .wcard canvas.av, .wcard.sel canvas.av, 
 [data-theme] canvas.av, .stack canvas.av.stack, .hl-item.on .stack canvas.av.stack, .hl-item:hover .stack canvas.av.stack { box-shadow: none; }
 .wcard canvas.av.rc[data-st]:not([data-st=""]), .entry.ret canvas.av.log[data-st]:not([data-st=""]), .cg canvas.av[data-st]:not([data-st=""]) {
   --av-pip: 1;
-  background: radial-gradient(circle at calc(100% - 4.5px) calc(100% - 4.5px), color-mix(in srgb, var(--pip) calc(var(--pip-a) * 100%), transparent) 0 3.6px, transparent 4.1px);
+  background: radial-gradient(circle at calc(100% - 4.5px) calc(100% - 4.5px), var(--pip) 0 3.6px, transparent 4.1px);
 }
 canvas.av[data-st] { --pip: var(--faint); }
 canvas.av[data-st="working"], canvas.av[data-st="running"] { --pip: var(--live); }
-:is(.wcard canvas.av.rc, .entry.ret canvas.av.log, .cg canvas.av):is([data-st="working"], [data-st="running"]) { animation: av-breathe 2s ease-in-out infinite; }
+.pw { position: relative; display: flex; flex: none; }
+.pw.run canvas.av { background: none !important; }
+.pw.run::after { content: ""; position: absolute; right: 0; bottom: 0; width: 9px; height: 9px; /* whole pixels from the corner: it lands on the hole in the portrait however the layer is rounded */ background: radial-gradient(circle, var(--live) 0 3.6px, transparent 4.1px); animation: cf-breathe 2s ease-in-out infinite; pointer-events: none; }
 canvas.av[data-st="waiting"], canvas.av[data-st="open"] { --pip: var(--ok); }
 canvas.av[data-st="done"], canvas.av[data-st="completed"] { --pip: var(--ok); } /* the same green as the "done" text beside it */
 canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="interrupted"] { --pip: var(--bad); }
-body:not([data-right="crew"]) #crew canvas.av { animation-play-state: paused; } /* folded away: nothing to see, but it would restyle every frame */
-@keyframes av-breathe { 0%, 100% { --pip-a: 1; } 50% { --pip-a: .35; } }
+body:not([data-right="crew"]) #crew .pw::after { animation-play-state: paused; } /* folded away: nothing to see */
 /* the selected crew card already wears the one accent ring (its border): the portrait stays as it is */
 
 /* ================= factory icons (visual round 8): sprite icons in the tiles, a small picker in the editor ================= */

@@ -123,8 +123,8 @@ function kitOf(s) {
     if (!ref.userData.roomLit) return m;
     const own = m.onBeforeCompile, ownKey = m.customProgramCacheKey;
     const roleHook = own !== THREE.Material.prototype.onBeforeCompile ? own : null;
-    m.onBeforeCompile = roleHook ? function (sh, r) { ref.onBeforeCompile.call(this, sh, r); roleHook.call(this, sh, r); } : ref.onBeforeCompile;
-    m.customProgramCacheKey = roleHook ? function () { return ref.customProgramCacheKey.call(this) + '|' + ownKey.call(this); } : ref.customProgramCacheKey;
+    m.onBeforeCompile = roleHook ? function (sh, r) { roleHook.call(this, sh, r); ref.onBeforeCompile.call(this, sh, r); } : ref.onBeforeCompile; // in this order: the same shader as the interior's roles
+    m.customProgramCacheKey = roleHook ? function () { return ownKey.call(this) + '|roomlight'; } : ref.customProgramCacheKey;
     m.userData.roomLit = true;
     return m;
   };
@@ -440,7 +440,7 @@ function waveTex() {
 // faded in the vertex shader from its handle (uWS / uWA), additive. Polish round 2's rule stays: they fade out at the
 // Radio Room's inner walls (rect = x0, x1, z0, z1 in metres from the dish, kept a little in from the walls). The handles are
 // plain objects with the old ring meshes' fields, so Scene3D.renderFloor drives them unchanged.
-function waveRings(rect) {
+export function waveRings(rect) {
   const n = G.ring.attributes.position.count, idx = G.ring.index;
   const geo = new THREE.BufferGeometry(), pos = new Float32Array(n * 9), ring = new Float32Array(n * 3), ix = [];
   for (let k = 0; k < 3; k++) {

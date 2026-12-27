@@ -246,7 +246,7 @@ async function load({ force = false, quiet = false } = {}) {
       ...workers.map((w, i) => ({ worker: w.id, name: names[w.id].name, items: per[i]?.items })),
     ]);
     state.data = data; state.names = names; state.error = '';
-    if (!isLive(job)) state.cache.set(job, { data, names });
+    if (!isLive(job)) { state.cache.set(job, { data, names }); if (state.cache.size > 4) state.cache.delete(state.cache.keys().next().value); } // (whole diffs: the last few shifts looked at)
     else state.cache.delete(job);
   } catch (e) {
     if (token !== state.token) return;

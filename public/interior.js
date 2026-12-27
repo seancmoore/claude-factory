@@ -82,7 +82,9 @@ function plain(src, matrix, mat) {
 // emissive radiance, and unlit (1 = the vertex colour as is, like a MeshBasicMaterial). m.userData.roles holds the
 // uniform arrays: col[i] (Color, linear), rm[i] (Vector2 roughness, metalness), em[i] (Color), unlit[i] (0..1).
 // Another onBeforeCompile (scene3d.js roomLit) may wrap this one; it runs first either way.
+const ROLES_MAX = 6; // every role material has this many: one shader for the interior's and the stations'
 export function roleMaterial(n, name = 'roles') {
+  n = Math.max(n, ROLES_MAX);
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   const u = {
     uRoleCol: { value: Array.from({ length: n }, () => new THREE.Color(1, 1, 1)) },

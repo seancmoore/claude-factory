@@ -22,6 +22,7 @@ import { RoundedBoxGeometry } from './vendor/addons/geometries/RoundedBoxGeometr
 import * as FX from './fx.js';
 import { paintPortrait } from './portrait.js';
 import { drain, inSlices } from './slices.js';
+import { shareShaders } from './programs.js';
 import { flat } from './flat.js';
 import { watched, skips } from './pace.js';
 import { MARK_COLOR,
@@ -283,7 +284,7 @@ G.disc.rotateX(-Math.PI / 2);
 // when the room is busy); uRLRect: world centre x/z + half size x/z of the room.
 // still.js: this object (and all below it) moves by itself, so it is never part of the kept picture
 const live = (o) => { if (o) o.userData.live = true; return o; };
-const REACH = 1.6; // m round a figure's feet that hold all of it, hat, tools and the Foreman's size included (still.js leaves out who is off the screen)
+const REACH = 2; // m round a figure's feet that hold all of it, hat, tools, the explorer's lamp beam (1.9) and the Foreman's size included (still.js leaves out who is off the screen)
 const figure = (root) => { root.userData.reach = REACH; return live(root); };
 const RL_N = 10;
 const RL = {
@@ -638,6 +639,7 @@ export class Scene3D {
     this.placeFloor();
     this.resize();
     this.fit(true);
+    shareShaders(this.scene);
     // the arrival flight: the camera waits at its start pose until the third drawn frame (the first ones compile
     // the shaders), then flies; see startArrival
     this.warmK = 1;
@@ -3695,6 +3697,7 @@ export class Scene3D {
         if (cap.kind === 'crate') add(g, G.box, mat('#c49a68'), 0, 0, 0, 0.16);
         else if (cap.kind === 'letter') { add(g, G.box, mat('#fffaf0', { emissive: '#ffe7a8', ei: 0.4 }), 0, 0, 0, [0.16, 0.1, 0.02]); add(g, G.box, glow, 0, 0, 0.012, [0.05, 0.05, 0.01]); }
         else add(g, G.sphere, glow, 0, 0, 0, [0.07, 0.05, 0.05]);
+        shareShaders(g);
         this.floor.add(g);
         this.capsuleMeshes.set(cap, g);
         m = g;
