@@ -246,7 +246,7 @@ async function fetchAnswers(j) {
   const have = st.answers.get(j.id), stamp = `${j.turns || 0}:${j.status}`;
   if (have && have.stamp === stamp && !have.error) return;
   try {
-    const res = await fetch(`/api/jobs/${encodeURIComponent(j.id)}/events`, { cache: 'no-store' });
+    const res = await fetch(`/api/jobs/${encodeURIComponent(j.id)}/events?kinds=job.created,job.message,foreman.text,job.result`, { cache: 'no-store' }); // what answersOf() reads
     if (!res.ok) throw new Error(res.status === 404 ? 'This shift’s record is gone.' : `The factory answered ${res.status}.`);
     const { events } = await res.json();
     st.answers.set(j.id, { stamp, list: answersOf(events, j).reverse(), error: '' });

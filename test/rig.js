@@ -1,0 +1,112 @@
+'use strict';
+// A real server with a stand-in for Claude Code, for the tests of standing orders and restarts. Files in the rig's folder tell
+// the stand-in what to do (see FAKE). No tests in here.
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const net = require('net');
+const { spawn, spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const IS_WIN = process.platform === 'win32';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const base = { title: 'Sheet', prompt: 'Improve the sheet', cwd: '/w', stateFile: '/w/STATE.md', mode: 'full' };
+
+const FAKE = `
+const fs = require('fs'), path = require('path');
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const args = process.argv.slice(2);
+const has = (f) => fs.existsSync(path.join(__dirname, f));
+const ms = (f) => Number(fs.readFileSync(path.join(__dirname, f), 'utf8'));
+const finished = () => fs.appendFileSync(path.join(__dirname, 'finished'), JSON.stringify({ pid: process.pid, t: Date.now() }) + '\\n');
+let buf = '', busy = false, eof = false;
+process.stdin.on('data', (d) => {
+  buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
+  const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
+  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
+  out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
+  const done = () => out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} });
+  if (fs.existsSync(path.join(__dirname, 'hang'))) return setInterval(() => { if (fs.existsSync(path.join(__dirname, 'go'))) { fs.rmSync(path.join(__dirname, 'go')); done(); } }, 50);
+  if (fs.existsSync(path.join(__dirname, 'leave'))) { // ends, and leaves a program behind that holds its output
+    require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 25000)'], { cwd: require('os').tmpdir(), stdio: ['ignore', 'inherit', 'ignore'], detached: true, windowsHide: true }).unref();
+    done();
+    return setTimeout(() => process.exit(0), 100);
+  }
+  if (has('slow')) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
+    busy = true;
+    return setTimeout(() => { busy = false; finished(); done(); if (eof && !has('deaf')) process.exit(0); }, ms('slow'));
+  }
+  if (has('bg')) { // answers, and a background worker (agent) or command goes on for so many ms without a word
+    busy = true;
+    out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a', task_type: has('agent') ? 'local_agent' : 'local_bash' }] });
+    setTimeout(() => { busy = false; finished(); out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }); if (eof) process.exit(0); }, ms('bg'));
+  }
+  if (has('limit-soon')) { fs.rmSync(path.join(__dirname, 'limit-soon')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + Math.floor(Date.now() / 1000), session_id: 'x', usage: {} }); }
+  if (fs.existsSync(path.join(__dirname, 'limit'))) { fs.rmSync(path.join(__dirname, 'limit')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + (Math.floor(Date.now() / 1000) - 100), session_id: 'x', usage: {} }); }
+  out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} });
+});
+process.stdin.on('end', () => {
+  eof = true;
+  if (has('again')) { // told to end, it starts one more turn by itself, which takes so many ms
+    const n = ms('again'); fs.rmSync(path.join(__dirname, 'again'));
+    out({ type: 'assistant', message: { content: [{ type: 'text', text: 'back' }] } });
+    return setTimeout(() => { finished(); out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} }); process.exit(0); }, n);
+  }
+  if (has('deaf')) return setInterval(() => {}, 1000); if (!busy) process.exit(0); // deaf: something it started keeps it open
+});
+`;
+const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+function request(port, method, p, body) {
+  return new Promise((resolve, reject) => {
+    const data = body ? JSON.stringify(body) : '';
+    const r = http.request({ host: '127.0.0.1', port, method, path: p, headers: { 'x-factory': '1', 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+      let s = ''; res.on('data', (d) => { s += d; }); res.on('end', () => resolve(JSON.parse(s)));
+    });
+    r.on('error', reject); r.end(data);
+  });
+}
+async function rig(t, flags = [], env = {}, script = 'server/index.js') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-stand-')), data = path.join(dir, 'data');
+  fs.mkdirSync(data);
+  fs.writeFileSync(path.join(dir, 'fake.js'), FAKE);
+  for (const f of flags) fs.writeFileSync(path.join(dir, f), '');
+  const bin = path.join(dir, IS_WIN ? 'claude.cmd' : 'claude');
+  fs.writeFileSync(bin, IS_WIN ? '@node "%~dp0fake.js" %*\r\n' : '#!/bin/sh\nexec node "$(dirname "$0")/fake.js" "$@"\n', { mode: 0o755 });
+  const port = await freePort();
+  let log = '', proc = null, pid = 0; // pid: the server on the port, also when it has replaced the one we started
+  const r = {
+    dir, port, set: (f, v = '') => fs.writeFileSync(path.join(dir, f), String(v)), unset: (f) => fs.rmSync(path.join(dir, f), { force: true }), log: () => log, order: { ...base, cwd: dir, stateFile: path.join(dir, 'STATE.md'), effort: 'medium' },
+    calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
+    finished: () => { try { return fs.readFileSync(path.join(dir, 'finished'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
+    state: () => request(port, 'GET', '/api/state'),
+    req: (m, p, b) => request(port, m, p, b),
+    async boot() {
+      log = '';
+      proc = spawn(process.execPath, [path.resolve(ROOT, script), '--no-open'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+        env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
+      pid = proc.pid;
+      proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
+      await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
+    },
+    async kill() {
+      if (IS_WIN) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(pid, 'SIGKILL');
+      await r.until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+    },
+    started: () => proc,
+    async adopt(p) { await r.until(() => proc.exitCode != null); pid = p; }, // the old one ends once the new one has answered for 2 seconds
+    async until(fn, ms = 30000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
+  };
+  t.after(async () => {
+    try { for (const o of (await r.state()).standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true }); await wait(300); } catch { /* not up */ }
+    try { process.kill(pid, 0); await r.kill(); } catch { /* gone */ }
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  await r.boot();
+  return r;
+}
+const job = async (r, i) => (await r.state()).jobs.slice().reverse()[i]; // oldest first
+const lastEvent = async (r, id) => (await r.req('GET', `/api/jobs/${id}/events`)).events.at(-1);
+
+module.exports = { rig, wait, job, lastEvent, base, ROOT };

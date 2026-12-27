@@ -49,6 +49,14 @@ On Windows, `scripts/launch-windows.ps1` starts the server in the background and
 
 Your shifts, saved crew and settings live in `data/`, which git ignores, so an update leaves them alone. Restarting the server interrupts every running shift, so let those save their work first.
 
+**Or let the factory do it.** Run `git pull`, then ask the running factory to restart once its shifts are done. Nothing is cut off, no planned work starts meanwhile, and the new version goes on with the plans by itself:
+
+```bash
+curl -X POST -H "x-factory: 1" http://127.0.0.1:8795/api/restart
+```
+
+By hand:
+
 1. **Pause the work.** Send each running shift a message such as *Save your progress and the next steps, then stop.* When it says it is done, press **Clock out**.
 2. **Stop the server.** Press Ctrl+C in its terminal. If you started it with `scripts/launch-windows.ps1` there is no terminal, so run this in PowerShell instead:
 

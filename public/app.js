@@ -2247,8 +2247,17 @@ function onJobs(msg) {
   S.jobs = nameShifts(msg.jobs);
   S.live = new Set(msg.live);
   S.schedule = msg.schedule || []; S.standing = msg.standing || [];
+  renderRestartNote(msg);
   renderShifts();
   markDirty();
+}
+// One line under the status: an update waits for the shifts, or was given up (said for two hours).
+function renderRestartNote({ restarting, restartNote: n }) {
+  const old = n && Date.now() - n.at > 2 * 36e5;
+  const text = restarting ? 'An update waits until the running shifts are done. Planned rounds start again after it.'
+    : n && !old ? `The update was not put in place at ${fmtClock(n.at)}: ${n.text}. Work goes on as before.` : '';
+  say($('restartNote'), text);
+  $('restartNote').classList.toggle('hidden', !text);
 }
 // The Foreman's and the Secretary's names and looks (Hiring hall, Staff tab), from /api/state and 'staff' broadcasts.
 // Everything already on the page follows: the front desk's worker cards, Foreman portraits and name labels, both
@@ -2276,9 +2285,12 @@ function applyStaff(staff) {
 
 let helloSeen = false;
 function connect() {
-  const es = new EventSource('/api/stream');
+  const es = new EventSource('/api/stream?rows=1');
+  let rows = new Map(); // the shift list as the server has it: hello brings all of it, a change only its own rows
   es.onmessage = (m) => {
     const msg = JSON.parse(m.data);
+    if (msg.rows) { for (const j of msg.rows) rows.set(j.id, j); msg.jobs = msg.ids.map((id) => rows.get(id)).filter(Boolean); }
+    if (msg.jobs) rows = new Map(msg.jobs.map((j) => [j.id, j]));
     // the page's one stream: the inbox (attention.js) listens here. A browser allows six connections to one server, so a
     // second stream per page left three open windows with none for anything else.
     if (msg.type === 'hello') window.factory.hello = msg;
@@ -2341,12 +2353,13 @@ async function resyncTrack(tr) {
   if (S.live.has(id)) {
     const hold = holdTrack(tr), b0 = tr.b;
     try {
-      const { events } = await api(`/api/jobs/${id}/events`);
+      const { events: missed } = await api(`/api/jobs/${id}/events?after=${tr.lastSeq}`);
       if (!hold.mine() || !alive()) return;
-      const missed = events.filter((e) => e.seq > tr.lastSeq);
       // moved into a building while this was loading (moveIn only cleared the floor): it needs the whole history
-      if (missed.length > RESYNC_REPLAY_MAX || tr.b !== b0) loadTrack(tr, events);
-      else for (const ev of missed) deliver(tr, ev);
+      if (missed.length > RESYNC_REPLAY_MAX || tr.b !== b0) {
+        const { events } = await api(`/api/jobs/${id}/events`);
+        if (hold.mine() && alive()) loadTrack(tr, events);
+      } else for (const ev of missed) deliver(tr, ev);
     } finally {
       hold.release();
     }

@@ -9,10 +9,11 @@ Details go in `docs/NOTES.md` (long: never read it whole; `grep -n -i "<word>" d
 ## Run and test
 - `npm start` starts the server and opens the page. Server: http://127.0.0.1:8795 (localhost only). `npm test` runs node:test.
 - Env: `FACTORY_PORT`, `FACTORY_WORKSPACE`, `FACTORY_DATA`, `CLAUDE_BIN` (point it at a stub in tests; empty falls back to the real one).
+- Update a running factory without cutting work off: pull, then `POST /api/restart` (it waits until nothing is running).
 - Changing requests need header `x-factory: 1`. `data/` is private and gitignored. The repo is public: no personal data, paths or shift output.
 
 ## Where things are
-- `server/index.js` HTTP + SSE, shift runner, resume schedule. `standing.js` orders that repeat until stopped. `lines.js` cuts the stream into lines and drops pictures. `normalize.js` stream-json to
+- `server/index.js` HTTP + SSE, shift runner, resume schedule. `standing.js` orders that repeat until stopped. `lines.js` cuts the stream into lines and drops pictures. `history.js` reads saved shifts in pieces, `log.js` writes them. `normalize.js` stream-json to
   events. `crew.js` saved workers and prompts. `guard.js` limits. `overnight.js` lost connection and restarts. `front-desk.js`, `staff.js`.
 - `public/app.js` event reducer and panels. `sim.js` the floor simulation (positions, walks). `block.js` which shift is in which building.
 - `public/scene3d.js` 3D renderer, `still.js` the kept picture, `post.js`, `city.js`, `shell.js`, `skyline.js`, `decor.js`, `scene2d.js` Blueprint.
