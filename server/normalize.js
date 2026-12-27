@@ -369,8 +369,10 @@ class Normalizer {
 
     if (m.type === 'rate_limit_event') {
       const w = m.rate_limit_info?.unifiedWindows || {};
+      const at = (x) => (x?.resetsAt > 0 ? x.resetsAt * 1000 : null);
       push('job.rate', {
         fiveHour: w.five_hour?.utilization ?? null, sevenDay: w.seven_day?.utilization ?? null,
+        fiveHourReset: at(w.five_hour), sevenDayReset: at(w.seven_day),
         status: m.rate_limit_info?.status,
       });
       return ev;

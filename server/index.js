@@ -25,6 +25,8 @@ const { openLog } = require('./log');
 const guardLib = require('./guard');
 const staffLib = require('./staff');
 const frontDeskLib = require('./front-desk');
+const labelLib = require('./label');
+const usageLib = require('./usage');
 
 if (process.env.FACTORY_CHECK) process.exit(0); // every file loads: all that tryRestart() wants to know
 const LAUNCHED = process.env.FACTORY_LAUNCHER === '1';
@@ -46,6 +48,7 @@ const CONFIG = path.join(DATA, 'config.json');
 const CREW = path.join(DATA, 'crew.json');
 const SCHEDULE = path.join(DATA, 'schedule.json');
 const STANDING = path.join(DATA, 'standing.json');
+const USAGE = path.join(DATA, 'usage.json');
 const DEFAULT_CWD = process.env.FACTORY_WORKSPACE || path.join(ROOT, 'workspace');
 const KEEP_JOBS = Number(process.env.FACTORY_KEEP_SHIFTS || 200);
 const IS_WIN = process.platform === 'win32';
@@ -77,7 +80,7 @@ function findClaude() {
 const CLAUDE = findClaude();
 // .cmd/.bat shims need a shell on Windows; native binaries do not.
 const CLAUDE_SHELL = IS_WIN && /\.(cmd|bat)$/i.test(CLAUDE);
-const shellQuote = (a) => (/[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
+const shellQuote = (a) => (!a ? '""' : /[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
 // With shell:true Node joins command and args with plain spaces, so the shim path itself must be quoted too
 // (a profile such as C:\Users\First Last would otherwise split it).
 const CLAUDE_CMD = CLAUDE_SHELL ? `"${CLAUDE}"` : CLAUDE;
@@ -163,6 +166,9 @@ const saveConfig = () => writeJSONAtomic(CONFIG, () => config);
 const saveCrew = () => writeJSONAtomic(CREW, () => crew);
 const saveSchedule = () => writeJSONAtomic(SCHEDULE, () => schedule);
 const saveStanding = () => writeJSONAtomic(STANDING, () => standing);
+const saveUsage = () => writeJSONAtomic(USAGE, () => usage);
+const usage = usageLib.load(readJSON(USAGE, null)); // what all factories together have used (usage.js)
+usageLib.catchUp(usage, jobs);
 
 const eventsFile = (id) => path.join(JOBS, id + '.events.jsonl');
 const rawFile = (id) => path.join(JOBS, id + '.raw.jsonl');
@@ -223,6 +229,18 @@ function sendJobs() {
 
 // ---------- running shifts ----------
 const live = new Map(); // jobId -> run
+// The numbers of the whole town, for the bar at the top. They go out when they change, a second and a half apart at most;
+// the clock changes them too (midnight, a usage window that starts again).
+const usageView = () => usageLib.view(usage, [...live.values()].reduce((n, r) => (r.meta.demo ? n : n + r.guardTally.estimate), 0), Date.now());
+let usageTold = '', usageTimer = null;
+function tellUsage() {
+  usageTimer ||= setTimeout(() => {
+    usageTimer = null;
+    const msg = JSON.stringify({ type: 'usage', usage: usageView() });
+    if (msg !== usageTold) { usageTold = msg; tell(msg); }
+  }, 1500).unref();
+}
+setInterval(tellUsage, 30000).unref();
 const flushing = new Map(); // jobId -> promise for an ended shift whose events file is still being flushed
 // Resolves once every event emitted so far is on disk.
 function eventsOnDisk(id) {
@@ -243,7 +261,7 @@ function emit(run, ev) {
   tally(run, ev);
   sendJobs();
   if (clients.size) tell(`{"type":"event","event":${line}}`);
-  if (ev.kind === 'worker.usage' || ev.kind === 'foreman.usage' || ev.kind === 'job.result') guardTick(run, ev);
+  if (ev.kind === 'worker.usage' || ev.kind === 'foreman.usage' || ev.kind === 'job.result') { guardTick(run, ev); if (!run.meta.demo) tellUsage(); }
 }
 
 // ---------- shift limits (logic in guard.js) ----------
@@ -301,7 +319,9 @@ function tally(run, ev) {
       meta.costUsd = ev.costUsd; meta.sessionId = ev.sessionId || meta.sessionId;
       meta.resultPreview = String(ev.result || '').slice(0, 280); meta.isError = ev.isError;
       meta.turns = (meta.turns || 0) + 1;
+      if (!meta.demo) { usageLib.book(usage, meta.sessionId, ev.costUsd, Date.now()); saveUsage(); }
       break;
+    case 'job.rate': if (!meta.demo) { usageLib.setRate(usage, ev, Date.now()); saveUsage(); tellUsage(); } break;
     default: break;
   }
 }
@@ -327,7 +347,7 @@ function newMeta(body, demo) {
   return {
     id: newId(),
     prompt,
-    title: prompt.replace(/\s+/g, ' ').slice(0, 90),
+    title: demo ? prompt.replace(/\s+/g, ' ').slice(0, 90) : labelLib.shortTitle(prompt), // until the Secretary has named it
     createdAt: Date.now(),
     status: 'running',
     demo: !!demo,
@@ -540,6 +560,7 @@ function endRun(run, status, extra = {}) {
   run.meta.endedAt = Date.now();
   run.meta.durationMs = run.meta.endedAt - run.meta.createdAt;
   emit(run, { kind: 'job.end', status, ...extra });
+  if (!run.meta.demo && run.guardTally.estimate > 0) { usageLib.bookTail(usage, run.meta.sessionId, run.guardTally.estimate, Date.now()); saveUsage(); tellUsage(); }
   // Until the file is flushed, a read of its history waits for it (so it ends with job.end).
   const id = run.meta.id;
   const flushed = Promise.all([run.eventsStream, run.rawStream].map((log) => new Promise((r) => log.end(r))));
@@ -658,11 +679,78 @@ function runReal(body, extra = {}) {
   }, EXIT_WAIT_MS).unref());
   proc.stdin.on('error', () => {});
   writeTurn(run, meta.prompt);
+  if (!extra.title) nameJob(run, meta.prompt);
 
   config.recentCwds = [cwd, ...(config.recentCwds || []).filter((c) => c.toLowerCase() !== cwd.toLowerCase())].slice(0, 10);
   saveConfig();
   return meta;
 }
+
+// ---------- names for the jobs (label.js) ----------
+// The name a session has: the newest shift of it that was given one.
+const labelOf = (meta) => (meta.named ? meta : jobs.find((j) => j.named && meta.sessionId && j.sessionId === meta.sessionId))?.title || '';
+const toName = new Map(); // shift id -> { run, text }: the newest order of each shift that waits for its name
+let naming = false; // one call at a time
+function nameJob(run, text) {
+  const { meta } = run;
+  if (process.env.FACTORY_NAMING === 'off' || meta.demo || meta.standing) return; // a standing order has its own title
+  const had = labelOf(meta);
+  if (had && !labelLib.says(text)) return;
+  // Without a name so far ("yes, do it" carries on a shift from before there were names) the first order says what it is about.
+  const first = had ? meta : jobs.filter((j) => meta.sessionId && j.sessionId === meta.sessionId).at(-1) || meta;
+  toName.set(meta.id, { run, text: had || first.prompt === text ? text : `${first.prompt}\n\nLater:\n${text}` });
+  nextName();
+}
+// At the start: the shifts of the last days that have none yet (from an older version), the newest of each session.
+function nameRecent() {
+  const seen = new Set();
+  for (const j of jobs) {
+    if (seen.size >= 12 || j.createdAt < Date.now() - 3 * 864e5) break;
+    if (j.demo || j.standing || !j.sessionId || !j.prompt || seen.has(j.sessionId)) continue;
+    seen.add(j.sessionId);
+    if (!labelOf(j)) nameJob({ meta: j }, j.prompt);
+  }
+}
+function nextName() {
+  if (naming || shuttingDown || !toName.size) return;
+  const [id, { run: { meta }, text }] = toName.entries().next().value;
+  toName.delete(id);
+  naming = true;
+  const had = labelOf(meta);
+  let out = '', proc = null, done = false;
+  const finish = (code) => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    naming = false;
+    const label = code === 0 ? labelLib.cleanLabel(out) : '';
+    if (label && owner && !toName.has(id) && jobs.includes(meta)) {
+      meta.title = label;
+      meta.named = true;
+      settled.delete(meta); // also when the shift is over by now
+      saveIndex();
+      pushJobs();
+    }
+    nextName();
+  };
+  const timer = setTimeout(() => { if (proc?.pid) killTree(proc.pid); finish(1); }, NAMING_MS);
+  try {
+    const file = path.join(RUNS, id, 'name.md');
+    fs.writeFileSync(file, labelLib.PROMPT);
+    const args = [...labelLib.ARGS, '--system-prompt-file', file];
+    const env = { ...process.env };
+    delete env.CLAUDECODE;
+    delete env.CLAUDE_CODE_ENTRYPOINT;
+    proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd: path.join(RUNS, id), env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN, stdio: ['pipe', 'pipe', 'ignore'] });
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (d) => { if (out.length < 4000) out += d; });
+    proc.on('error', () => finish(1));
+    proc.on('close', finish);
+    proc.stdin.on('error', () => {});
+    proc.stdin.end(labelLib.request(text, had));
+  } catch (e) { console.error('Could not name a shift:', e.message); finish(1); }
+}
+const NAMING_MS = 60000;
 
 function sendMessage(id, text, opts = {}) {
   const run = live.get(id);
@@ -680,6 +768,7 @@ function sendMessage(id, text, opts = {}) {
   writeTurn(run, text);
   emit(run, { kind: 'job.message', text, queued: run.meta.status === 'running' });
   setStatus(run, 'running');
+  if (!opts.auto) nameJob(run, text);
 }
 
 // Close stdin: Claude finishes the current turn and exits on its own.
@@ -1007,6 +1096,7 @@ function ownWhenAlone() {
   for (const e of schedule) armSchedule(e);
   keepStanding(RESTART_WAIT_MS);
   pushJobs();
+  setTimeout(nameRecent, 3000).unref();
 }
 // Its number alone does not tell: Windows gives the number of an ended process to another program within seconds. So the
 // launcher says when the old server has ended, and without one the old server's line to this one closes.
@@ -1177,7 +1267,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      res.write(`data: ${JSON.stringify({ type: 'hello', ...publicState(), factories: namesLib.publicFactories(config.factories) })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'hello', usage: usageView(), ...publicState(), factories: namesLib.publicFactories(config.factories) })}\n\n`);
       res.rows = url.searchParams.has('rows');
       clients.add(res);
       req.on('close', () => clients.delete(res));
@@ -1186,7 +1276,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/pid' && req.method === 'GET') return send(res, 200, { pid: process.pid });
     if (p === '/api/state' && req.method === 'GET') {
       return send(res, 200, {
-        ...publicState(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
+        ...publicState(), usage: usageView(), defaultCwd: DEFAULT_CWD, recentCwds: config.recentCwds || [], claude: CLAUDE, crew,
         settings: publicSettings(),
         staff: config.staff, staffDefaults: staffLib.STAFF_DEFAULTS, factories: namesLib.publicFactories(config.factories),
         options: { morphs: crewLib.MORPHS, hats: crewLib.HATS, staffHats: staffLib.STAFF_HATS, toolsets: Object.keys(crewLib.TOOLSETS), models: crewLib.MODELS },
@@ -1422,7 +1512,7 @@ server.listen(PORT, HOST);
 
 function saveAll() {
   clearTimeout(saveTimer);
-  return [[INDEX, jobs], [SCHEDULE, schedule], [STANDING, standing], [CREW, crew], [CONFIG, config]].map(([f, v]) => flushSync(f, v)).every(Boolean);
+  return [[INDEX, jobs], [SCHEDULE, schedule], [STANDING, standing], [CREW, crew], [CONFIG, config], [USAGE, usage]].map(([f, v]) => flushSync(f, v)).every(Boolean);
 }
 function shutdown() {
   shuttingDown = true;

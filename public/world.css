@@ -117,10 +117,9 @@ header.top { display: contents; }
 .stat b { font-size: var(--fs-m); font-weight: 620; } .stat span { font-size: var(--fs-xs); color: var(--faint); font-weight: 520; }
 .stat.x { max-width: 0; opacity: 0; margin-right: 0; transition: max-width var(--d3) var(--out), opacity var(--d2), margin var(--d3) var(--out); }
 .stats:hover .stat.x, .stats:focus-visible .stat.x, body.nums-open .stat.x { max-width: 9rem; opacity: 1; margin-right: .95rem; }
-[data-shift="none"] .stat.busy, [data-shift="none"] .stat.x { display: none; }
 .stat.limit { align-items: center; }
 .ring { --pct: 0%; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: conic-gradient(var(--accent) var(--pct), var(--chip) 0); -webkit-mask: radial-gradient(closest-side, transparent 68%, #000 72%); mask: radial-gradient(closest-side, transparent 68%, #000 72%); }
-.ring i { display: none; }
+.ring i { display: none; } .stat.hot .ring { background: conic-gradient(var(--warn) var(--pct), var(--chip) 0); } .stat.hot b { color: var(--warn); }
 .p.pop { position: absolute; right: 0; top: 3.6rem; width: 18rem; max-height: calc(100vh - 6rem); overflow-y: auto; border-radius: var(--r-l); padding: .5rem; box-shadow: var(--sh2), var(--rim); transform-origin: 88% 0; opacity: 0; transform: scale(.9) translateY(-.4rem); visibility: hidden; transition: opacity var(--d1), transform var(--d1) var(--in), visibility 0s var(--d1); }
 .p.pop.on { opacity: 1; transform: none; visibility: visible; transition: opacity var(--d1), transform var(--d3) var(--spring); }
 .p.pop hr { border: 0; height: 1px; background: var(--hair); margin: .35rem .7rem; }
@@ -259,6 +258,8 @@ body:not(.no-msg)[data-order="status"] #btnCompose, [data-order="reply"] #btnCom
 .w-tabs button { padding: 0 .65rem; } [data-left="read"] .w-tabs button { padding: 0 .85rem; }
 .w-sub { padding: .1rem 1.3rem .55rem; display: grid; gap: .1rem; } .w-sub > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .w-sub > b:empty { display: none; }
 .w-meta { display: flex; gap: .7rem; align-items: center; font-size: var(--fs-s); color: var(--faint); white-space: nowrap; overflow: hidden; }
+.w-nums { display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; } .w-nums b { font-weight: 620; color: var(--soft, inherit); font-variant-numeric: tabular-nums; }
+[data-shift="none"] .w-nums { display: none; }
 .w-meta #sessionLabel { overflow: hidden; text-overflow: ellipsis; }
 .pill { display: inline-flex; align-items: center; gap: .5rem; color: var(--soft); font-variant-numeric: tabular-nums; flex: none; } .pill b { font-weight: 560; } .pill i { margin-left: .2rem; }
 .pill.running i { --bc: var(--live); } .pill.waiting i, .pill.done i { --bc: var(--ok); } .pill:is(.failed, .error, .interrupted) i { --bc: var(--bad); } .pill.paused i { --bc: var(--warn); }
@@ -302,10 +303,13 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
   .hud.tl .bc { padding: 0 .7rem; } .hud.tl .bc b { max-width: 7.5rem; }
   .logo .wordmark, [data-shift="none"] .logo .wordmark { max-width: 0; opacity: 0; margin-right: -.65rem; }
 }
+@media (max-width: 600px) { /* a phone: the factories get a line of their own under the numbers */
+  :root { --under-top: calc(var(--gap) * 3 + 6rem); } .hud.tl.hud { top: calc(var(--gap) * 1.6 + 3rem); } .stats { gap: 0; } .stat { margin-right: .7rem; }
+}
 @media (max-width: 760px) {
   :root { --gap: .7rem; }
   .hud.tl { max-width: calc(100vw - 2 * var(--gap)); } .hud.tl .logo { display: none; }
-  .bldg-bar .bc:not(.on):not(.blk) b, .bldg-bar .nm-pen, .stat.busy:has(#stCost), .stat.limit span, .bc.blk b { display: none; }
+  .bldg-bar .bc:not(.on):not(.blk) b, .bldg-bar .nm-pen, .stat:has(#stToday) span, .bc.blk b { display: none; }
   .hud.tl .bc { padding: 0 .65rem; } .hud.tl .bc.on b { max-width: 6.5rem; } .stats { padding: 0 .8rem; }
   .bc.blk { margin-left: .5rem; } .bc.blk::before { left: -.25rem; }
   .words, [data-left="read"] .words { width: calc(100vw - 2 * var(--gap)); } [data-left="talk"] .words { bottom: calc(var(--gap) * 2 + var(--oh, 4rem)); }

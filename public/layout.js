@@ -109,8 +109,10 @@ export function createLayout(A) {
     $('btnTalk').inert = !f.meta || f.block || !!left;
     if (f.said && f.said !== ui.said) { ui.said = f.said; if (!left && !f.block && !f.quiet && shape === 'status' && !f.waiting) caption(f.said); }
     else if (left || right || shape !== 'status') caption('');
-    const lim = $('stLimitBar').style.width || '0%', ring = $('stLimitBar').parentElement;
-    if (ring.style.getPropertyValue('--pct') !== lim) ring.style.setProperty('--pct', lim);
+    for (const id of ['stLimitBar', 'stWeekBar']) {
+      const lim = $(id).style.width || '0%', ring = $(id).parentElement;
+      if (ring.style.getPropertyValue('--pct') !== lim) ring.style.setProperty('--pct', lim);
+    }
     const wide = left === 'read' ? 'Narrower' : 'Wider';
     if ($('btnWide').title !== wide) $('btnWide').title = wide;
     last = f;

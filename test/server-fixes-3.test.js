@@ -36,7 +36,7 @@ async function startServer(t) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-data3-'));
   const port = await freePort();
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: data, CLAUDE_BIN: 'claude-not-used', FACTORY_DEMO_MAX_SPEED: '40' },
+    env: { ...process.env, FACTORY_NAMING: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: data, CLAUDE_BIN: 'claude-not-used', FACTORY_DEMO_MAX_SPEED: '40' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';

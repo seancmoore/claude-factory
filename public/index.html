@@ -80,13 +80,12 @@
       <nav class="p bldg-bar" id="bldgBar" aria-label="Factories" data-hud></nav>
     </div>
     <div class="hud tr">
-      <div class="p stats" id="stats" role="button" tabindex="0" aria-label="Numbers of this shift" title="Click to show or hide the rest (N)" data-hud>
-        <div class="stat x" title="Workers on the floor, of everyone hired"><span>On the floor</span><b id="stWorkers">0</b></div>
-        <div class="stat x"><span>Tool calls</span><b id="stTools">0</b></div>
-        <div class="stat x"><span>Tokens</span><b id="stTokens">0</b></div>
-        <div class="stat busy" title="Shift time"><span class="sr">Shift time</span><b id="stTime">0:00</b></div>
-        <div class="stat busy" title="Equivalent API cost reported by Claude Code (subscription plans are not billed this). While a turn is running this is an estimate."><span class="sr">Cost</span><b id="stCost">$0.00</b></div>
-        <div class="stat limit" title="5-hour usage window"><em class="ring"><i id="stLimitBar"></i></em><span>5h</span><b id="stLimit">n/a</b></div>
+      <div class="p stats" id="stats" role="button" tabindex="0" aria-label="Numbers of all factories together" title="All factories together. Click to show or hide the rest (N)" data-hud>
+        <div class="stat x"><span>Working now</span><b id="stBusy">0</b></div>
+        <div class="stat x"><span>This week</span><b id="stWeekCost">$0.00</b></div>
+        <div class="stat"><span>Today</span><b id="stToday">$0.00</b></div>
+        <div class="stat limit"><em class="ring"><i id="stLimitBar"></i></em><span>5h</span><b id="stLimit">n/a</b></div>
+        <div class="stat limit"><em class="ring"><i id="stWeekBar"></i></em><span>Week</span><b id="stWeek">n/a</b></div>
       </div>
       <div class="p top-actions" data-hud>
         <button type="button" class="ib" id="btnMenu" aria-label="Menu" title="Everything else (M)" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-dots"/></svg></button>
@@ -123,7 +122,8 @@
       <button type="button" class="ib sm" id="btnWide" title="Wider" aria-label="Wider or narrower"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-arrows-out"/></svg></button>
       <button type="button" class="ib sm" id="btnFold" title="Fold away (T)" aria-label="Fold the conversation away"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-close"/></svg></button>
     </div>
-    <div class="w-sub"><b id="shiftTitle"></b><span class="w-meta"><span id="statusPill" class="pill idle"><i></i><b>Floor is quiet</b></span><span id="sessionLabel">Foreman · no session yet</span></span></div>
+    <div class="w-sub"><b id="shiftTitle"></b><span class="w-meta"><span id="statusPill" class="pill idle"><i></i><b>Floor is quiet</b></span><span id="sessionLabel">Foreman · no session yet</span></span>
+      <span class="w-nums" id="shiftNums"><span title="Shift time"><b id="stTime">0:00</b></span><span title="Equivalent API cost of this shift, as Claude Code reports it (subscription plans are not billed this). While a turn is running this is an estimate."><b id="stCost">$0.00</b></span><span><b id="stWorkers">0</b> on the floor</span><span><b id="stTools">0</b> tool calls</span><span><b id="stTokens">0</b> tokens</span></span></div>
     <div class="wait-note hidden" id="waitNote" role="status"></div>
     <p class="restart-note hidden" id="restartNote" role="status"></p>
     <div class="log" id="log" tabindex="0" aria-label="Shift log"></div>

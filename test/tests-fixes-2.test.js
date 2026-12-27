@@ -77,7 +77,7 @@ async function startServer(t) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-http2-'));
   const fake = noClaude(tmp);
   const child = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '20' },
+    env: { ...process.env, FACTORY_NAMING: 'off', FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: path.join(tmp, 'workspace'), CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '20' },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
