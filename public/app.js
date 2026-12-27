@@ -2369,8 +2369,8 @@ function connect() {
     // second stream per page left three open windows with none for anything else.
     if (msg.type === 'hello') window.factory.hello = msg;
     window.dispatchEvent(new CustomEvent('factory:stream', { detail: msg }));
-    if (msg.usage) { S.usage = msg.usage; markDirty(); }
     if (msg.type === 'hello' || msg.type === 'jobs') onJobs(msg);
+    if (msg.usage) { S.usage = msg.usage; markDirty(); }
     // The first hello seats the shifts that are already running (their history is fetched only now, with the
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
