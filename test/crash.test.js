@@ -71,11 +71,33 @@ test('a server that is ended from outside is not started again', async (t) => {
 });
 
 test('only what a session itself started counts as its leftovers', () => {
-  const { family } = require('../server/leftovers'), P = (pid, parent, born) => ({ pid, parent, born });
+  const { family: f } = require('../server/leftovers'), family = (...a) => f(...a).map((p) => p.pid), P = (pid, parent, born) => ({ pid, parent, born });
   const session = [{ pid: 10, at: 100000 }], until = 500000;
   assert.deepEqual(family([P(10, 1, 100010), P(11, 10, 100100), P(12, 11, 200000)], session, until), [10, 11, 12]);
   assert.deepEqual(family([P(11, 10, 100100), P(12, 11, 200000)], session, until), [11, 12], 'the one in between is gone already');
   assert.deepEqual(family([P(10, 1, 100010), P(13, 10, 600000)], session, until), [10, 13], 'it still lives and has started something since');
   assert.deepEqual(family([P(20, 10, 5000)], session, until), [], 'older than the session: its parent had the same number once');
   assert.deepEqual(family([P(10, 1, 503000), P(21, 10, 504000)], session, until), [], 'the number was given to another program since');
+});
+
+const { spawn } = require('child_process');
+const sleeper = (t) => { const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }); t.after(() => p.kill()); return p; };
+const clear = (sessions, o) => new Promise((r) => require('../server/leftovers').endLeftovers(sessions, Date.now(), o, r));
+
+test('without a list of processes the session itself is ended, and the wait is over', { skip: process.platform !== 'win32' }, async (t) => {
+  const p = sleeper(t), at = Date.now();
+  let asked = 0;
+  await clear([{ pid: p.pid, at }], { list: (then) => { asked++; then(null); } });
+  assert.ok(gone(p.pid)); assert.ok(asked >= 3 && asked < 10, asked + ' tries');
+});
+
+test('what was found once is not lost when its parent ends first', { skip: process.platform !== 'win32' }, async (t) => {
+  const child = sleeper(t), at = Date.now(), P = (pid, parent) => ({ pid, parent, born: at });
+  let look = 0;
+  const seen = [];
+  await clear([{ pid: 999990, at }], { list: (then) => { // 999990 > 999991 > child; the one in between is gone at the second look
+    look++; seen.push(gone(child.pid));
+    then(look === 1 ? [P(999990, 1), P(999991, 999990)] : gone(child.pid) ? [] : [P(child.pid, 999991)]);
+  } });
+  assert.ok(gone(child.pid)); assert.equal(look, 3);
 });

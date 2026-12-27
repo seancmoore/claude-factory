@@ -30,10 +30,21 @@ const LOG = path.join(process.env.FACTORY_DATA || path.join(__dirname, '../data'
 function say(text) { console.error(text); try { fs.appendFileSync(LOG, `${new Date().toISOString()} ${text}\n`); } catch { /* printed at least */ } }
 let crashes = [], closing = false;
 let server = null, opened = args.includes('--no-open');
+// The server failed: end what it left, then start another one, unless that happens too often.
+function again(why, code, sessions = []) {
+  const now = Date.now(), clear = (then) => endLeftovers(sessions, now, { say, stopped: () => closing }, then);
+  crashes = [...crashes.filter((at) => now - at < 24 * 3600000), now];
+  for (const [n, ms, name] of LIMITS) {
+    const times = crashes.filter((at) => now - at < ms).length;
+    if (times > n) { say(`The server failed ${times} times in ${name}. It stays closed.`); return clear(() => process.exit(code)); }
+  }
+  say(`The server failed (${why}) and is started again.`);
+  clear(() => setTimeout(() => (closing ? process.exit(code) : start(null)), WAIT_MS));
+}
 function start(old) {
   const tell = (m) => { if (old && old.connected) old.send(m, () => {}); };
   let next = null, p, up = false, sessions = []; // sessions: what it has running, as it tells us
-  const failed = (why) => { if (old && p !== server) return tell({ gone: why }); console.error(`Could not start the server: ${why}`); process.exit(1); };
+  const failed = (why) => { if (old && p !== server) return tell({ gone: why }); if (crashes.length) return again(why, 1); console.error(`Could not start the server: ${why}`); process.exit(1); };
   try { p = spawn(process.execPath, [path.join(__dirname, '../server/index.js')], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...process.env, FACTORY_LAUNCHER: '1', ...(old ? { FACTORY_AFTER: String(old.pid) } : {}) } }); } catch (e) { return failed(e.message); }
   if (!old) server = p;
   p.on('message', (m) => {
@@ -47,14 +58,7 @@ function start(old) {
     const heir = next && next.exitCode == null && !next.signalCode; // in the middle of a hand-over the new one is there already
     const bad = crashed(code, signal) || (crashes.length > 0 && !up && code !== 0); // or it did not come up after a crash
     if (bad && !heir && !closing) {
-      const now = Date.now(), clear = (then) => endLeftovers(sessions, now, { say, stopped: () => closing }, then);
-      crashes = [...crashes.filter((at) => now - at < 24 * 3600000), now];
-      for (const [n, ms, name] of LIMITS) {
-        const times = crashes.filter((at) => now - at < ms).length;
-        if (times > n) { say(`The server failed ${times} times in ${name}. It stays closed.`); return clear(() => process.exit(code || 1)); }
-      }
-      say(`The server failed (${signal || `code ${code}`}) and is started again.`);
-      return clear(() => setTimeout(() => (closing ? process.exit(code || 1) : start(null)), WAIT_MS));
+      return again(signal || `code ${code}`, code || 1, sessions);
     }
     if ((code !== RESTART_CODE && !bad) || !next) process.exit(code ?? 1);
     server = next;

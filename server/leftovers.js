@@ -19,19 +19,24 @@ function family(table, sessions, until) {
     if (own) found.set(own.pid, own);
     add(s.pid, s.at);
   }
-  return [...found.keys()];
+  return [...found.values()];
 }
 const LIST = "Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }";
 function processes(then) {
-  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', LIST], { windowsHide: true, timeout: 30000, maxBuffer: 1 << 24 }, (e, out) => {
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', LIST], { windowsHide: true, timeout: 20000, maxBuffer: 1 << 24 }, (e, out) => {
     const table = String(out || '').split(/\r?\n/).map((l) => l.trim().split(' ').map(Number)).filter((n) => n.length === 3 && n.every(Number.isFinite)).map(([pid, parent, born]) => ({ pid, parent, born }));
     then(e || !table.length ? null : table);
   });
 }
+const lives = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const groupLives = (pid) => { try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // Ends them and calls then() once a look finds none of them. stopped(): the owner is closing everything, do not wait.
-function endLeftovers(sessions, until, { say = () => {}, stopped = () => false } = {}, then) {
+// list: tests put their own in the place of the process list.
+function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, list = processes } = {}, then) {
+  const seen = new Map(); // all found so far: one can outlive the parent it was found by
+  let blind = 0;
+  const end = (pids, flags, round) => execFile('taskkill', [...pids.flatMap((pid) => ['/PID', String(pid)]), ...flags], { windowsHide: true, timeout: 20000 }, () => again(round, pids.length));
   const again = (round, n) => {
     if (round === 30) say(`Still waiting for ${n || 'the'} sessions of the last server to end.`);
     setTimeout(look, 1000, round + 1);
@@ -44,11 +49,17 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false }
       for (const s of left) { try { process.kill(-s.pid, 'SIGKILL'); } catch { /* gone */ } }
       return again(round, left.length);
     }
-    processes((table) => {
-      if (!table) return again(round); // no list, no certainty
-      const left = family(table, sessions, until);
+    list((table) => {
+      if (!table) { // no list, no certainty: tried three times, then the sessions' own numbers have to do
+        if (++blind < 3) return again(round);
+        const left = sessions.map((s) => s.pid).filter(lives);
+        return left.length ? end(left, ['/T', '/F'], round) : then();
+      }
+      blind = 0;
+      const left = family(table, [...sessions, ...[...seen].map(([pid, at]) => ({ pid, at }))], until);
       if (!left.length) return then();
-      execFile('taskkill', [...left.flatMap((pid) => ['/PID', String(pid)]), '/F'], { windowsHide: true, timeout: 20000 }, () => again(round, left.length));
+      for (const p of left) seen.set(p.pid, p.born);
+      end(left.map((p) => p.pid), ['/F'], round);
     });
   }
   look(0);
