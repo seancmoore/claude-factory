@@ -20,7 +20,8 @@ if (-not (Test-Factory)) {
     [System.Windows.MessageBox]::Show("Port $port is in use by another program, so Claude Factory could not start. Close that program or set FACTORY_PORT to another port.", 'Claude Factory') | Out-Null
     exit 1
   }
-  Start-Process node -ArgumentList 'server/index.js' -WorkingDirectory $root -WindowStyle Hidden
+  # (the launcher stays: it starts the server again when that fails)
+  Start-Process node -ArgumentList 'bin/claude-factory.js', '--no-open' -WorkingDirectory $root -WindowStyle Hidden
   $deadline = (Get-Date).AddSeconds(15)
   while (-not (Test-Factory)) {
     if ((Get-Date) -gt $deadline) {

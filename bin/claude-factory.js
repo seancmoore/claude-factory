@@ -17,6 +17,11 @@ if (args.includes('--help') || args.includes('-h')) {
 // new one ({ start }), waits until that answers, and ends with RESTART_CODE (server/index.js). The new one does nothing until
 // the old one (FACTORY_AFTER) has ended; if it does not come up, the old one is still there and carries on.
 const RESTART_CODE = 85;
+// A server that ran into an error of its own (CRASH_CODE), or that the system ended for want of memory or worse, is started
+// again, or the orders would rest until somebody looks. Not one that was closed or killed, and not a fourth time in half an hour.
+const CRASH_CODE = 70, TRIES = 3, WITHIN_MS = 30 * 60000;
+const crashed = (code) => code === CRASH_CODE || code === 134 || (code >= 0xC0000005 && code < 0xFFFFFFFF && code !== 0xC000013A); // (the last one is Ctrl+C)
+let crashes = [], closing = false;
 let server = null, opened = args.includes('--no-open');
 function start(old) {
   const tell = (m) => { if (old && old.connected) old.send(m, () => {}); };
@@ -31,7 +36,13 @@ function start(old) {
   p.on('error', (e) => failed(e.message));
   p.on('exit', (code) => {
     if (p !== server) return tell({ gone: `it ended with code ${code}` });
-    if (code !== RESTART_CODE || !next) process.exit(code ?? 1);
+    if (crashed(code) && !closing && !(next && next.exitCode == null && !next.signalCode)) {
+      crashes = [...crashes.filter((at) => Date.now() - at < WITHIN_MS), Date.now()];
+      if (crashes.length > TRIES) { console.error(`The server failed ${crashes.length} times in half an hour. It stays closed.`); process.exit(code); }
+      console.error('The server failed and is started again.');
+      return setTimeout(() => (closing ? process.exit(code) : start(null)), 2000);
+    }
+    if ((code !== RESTART_CODE && !crashed(code)) || !next) process.exit(code ?? 1);
     server = next;
     next.send('alone', () => {});
     if (next.exitCode != null || next.signalCode) process.exit(next.exitCode ?? 1); // gone in the same moment
@@ -39,8 +50,8 @@ function start(old) {
   tell({ next: p.pid });
   return p;
 }
-process.on('SIGINT', () => {}); // Ctrl+C reaches the server too: it saves and ends, and then so does this
-process.on('SIGTERM', () => server.kill('SIGTERM'));
+process.on('SIGINT', () => { closing = true; }); // Ctrl+C reaches the server too: it saves and ends, and then so does this
+process.on('SIGTERM', () => { closing = true; server.kill('SIGTERM'); });
 start(null);
 
 function openPage() {
