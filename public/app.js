@@ -1844,14 +1844,16 @@ function keepDrafts() {
   if (to === draftOf) return;
   const p = $('prompt');
   if (S.armedDemo) S.armedDemo = null; // loaded from the Shift log, not written: nothing to keep
-  else if (p.value.trim()) drafts.set(draftOf, p.value);
+  else if (p.value.trim()) {
+    drafts.set(draftOf, p.value);
+    if (document.activeElement === p) p.blur(); // in the middle of a word: the rest of it must not land in the other box
+  }
   draftOf = to;
   p.value = drafts.get(to) || '';
   drafts.delete(to);
 }
-function clearSent(text) { // only what was sent: more may have been written meanwhile
-  if ($('prompt').value.trim() === text) $('prompt').value = '';
-  for (const [k, v] of drafts) if (v.trim() === text) drafts.delete(k);
+function clearSent(text, to) { // only what was sent, and only from whom it was written to: more may have been written meanwhile
+  if (draftOf === to) { if ($('prompt').value.trim() === text) $('prompt').value = ''; } else if (drafts.get(to)?.trim() === text) drafts.delete(to);
 }
 function renderStatus() {
   keepDrafts();
@@ -2535,7 +2537,7 @@ async function startShift(prompt, { forceNew } = {}) {
   // Whatever real shift is on screen, the box writes to it. A new order starts with New order or New shift.
   if (!forceNew && (liveShiftOpen() || canReply())) { await pickUpShift(S.meta.id, prompt); return; }
   if (!forceNew && S.meta && !S.meta.demo) throw new Error('This shift ended before it got going, so there is nobody to reply to. New order starts another one.');
-  if (S.mode === 'replay') exitReplay(true);
+  if (S.mode === 'replay') { exitReplay(true); S.ended = true; } // only a shift that is over has a replay
   const w = +opt.workers.value;
   const body = {
     prompt, model: opt.model.value, mode: opt.mode.value, maxWorkers: w >= 33 ? 0 : w, delegate: opt.delegate.checked, profileId: opt.profile.value,
@@ -2563,7 +2565,7 @@ $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (sending) return;
   keepDrafts();
-  const prompt = $('prompt').value.trim();
+  const prompt = $('prompt').value.trim(), to = draftOf;
   if (!prompt) { $('prompt').focus(); return; }
   sending = true;
   $('btnSend').disabled = true;
@@ -2571,7 +2573,7 @@ $('composer').addEventListener('submit', async (e) => {
   try {
     if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
     await startShift(prompt);
-    clearSent(prompt);
+    clearSent(prompt, to);
     $('composer').dispatchEvent(new Event('sent'));
   } catch (err) {
     logEntry('err', esc(err.message));
@@ -2584,11 +2586,11 @@ $('composer').addEventListener('submit', async (e) => {
 $('btnNew').onclick = async () => {
   if (sending) return;
   keepDrafts();
-  const prompt = $('prompt').value.trim();
+  const prompt = $('prompt').value.trim(), to = draftOf;
   if (!prompt) { $('prompt').focus(); $('prompt').placeholder = 'Write the order for the new shift, then press New shift'; return; }
   sending = true;
   $('btnSend').disabled = true;
-  try { await startShift(prompt, { forceNew: true }); clearSent(prompt); $('composer').dispatchEvent(new Event('sent')); } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
+  try { await startShift(prompt, { forceNew: true }); clearSent(prompt, to); $('composer').dispatchEvent(new Event('sent')); } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
 };
 // ?seed=123 in the address bar makes every demo started from this tab repeatable.
 const urlSeed = new URLSearchParams(location.search).get('seed');
@@ -2605,7 +2607,7 @@ async function startDemo(o = {}) {
 }
 async function startDemoOnce(o) {
   if (S.mode === 'replay') exitReplay(true);
-  const prompt = $('prompt').value.trim();
+  const prompt = $('prompt').value.trim(), to = draftOf;
   const armed = S.armedDemo && S.armedDemo.prompt === prompt ? S.armedDemo : null;
   const seed = o.seed ?? armed?.seed ?? urlSeed ?? undefined;
   try {
@@ -2614,7 +2616,7 @@ async function startDemoOnce(o) {
     try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) })); } finally { S.starting--; }
     S.mine.add(job.id);
     S.armedDemo = null;
-    clearSent(prompt);
+    clearSent(prompt, to);
     if (!viewed(tracks.get(job.id))) await watch(job.id);
   } catch (err) { logEntry('err', esc(err.message)); }
   renderStatus();
