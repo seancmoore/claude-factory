@@ -74,23 +74,6 @@ test('Foreman panel: Hires is every worker this shift, Tool calls is the header\
   assert.match(fnSource(APP, 'renderPanels'), /const toolsText = fmtNum\(st\.tools\), stTools = \$\('stTools'\);/);
 });
 
-test('5h chip: "demo" for the whole of a demo shift, never n/a then a scripted %', () => {
-  const chip = fnSource(APP, 'paintLimitChip');
-  assert.match(chip, /if \(S\.meta\?\.demo\) \{ text = 'demo';/);
-  assert.match(chip, /else if \(S\.rate && S\.rate\.fiveHour != null\)/);
-  const $ = (id) => els[id];
-  const els = { stLimit: { textContent: 'n/a', closest: () => ({ title: '' }) }, stLimitBar: { style: {} } };
-  const paint = new Function('S', '$', `${chip}; return paintLimitChip;`);
-  paint({ meta: { demo: true }, rate: { fiveHour: 0.12 } }, $)();
-  assert.equal(els.stLimit.textContent, 'demo');
-  paint({ meta: { demo: false }, rate: { fiveHour: 0.12 } }, $)();
-  assert.equal(els.stLimit.textContent, '12%');
-  paint({ meta: null, rate: null }, $)();
-  assert.equal(els.stLimit.textContent, 'n/a');
-  assert.match(fnSource(APP, 'renderPanels'), /paintLimitChip\(\);/);
-  assert.equal((APP.match(/\$\('stLimit'\)/g) || []).length, 1, 'nothing else writes the chip');
-});
-
 test('Staff tab: the sheet fits its cards (no empty band, no stray rule) and the banner keeps headroom', () => {
   assert.match(CSS, /\.sheet \.hall-card:has\(\.staff\) \{ height: auto;/);
   assert.match(CSS, /\.staff \.hall-actions \{ border-top: 0;/);

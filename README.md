@@ -103,7 +103,7 @@ For a busier floor, type `rush hour` in the order box and press **Demo** (twelve
 4. Leave **Factory** on Auto unless you want one particular crew, and set the **Crew** slider to the most workers the foreman may hire at once.
 5. Press **Start shift**.
 
-Real shifts use your Claude Code plan or API credit like any other Claude Code session. The numbers at the top right show the crew, the cost and the time; click them (or press **N**) for tool calls, tokens and how much of your 5 hour limit is used.
+Real shifts use your Claude Code plan or API credit like any other Claude Code session. The numbers at the top right count all factories together: what they used today at API prices, and how much of your plan's 5-hour and weekly windows is gone. Hover them (or press **N**) for this week's total. What one shift took stands at the top of its own panel.
 
 While the shift runs the box folds into one line that says what the crew is doing. Press **Message** (or **/**) to write to the foreman. Each message goes to the foreman as a follow-up order. **Clock out** lets the foreman finish its turn and then closes the session. **Stop** ends the shift at once. A shift with nothing left to do says **Finished** and closes itself after the idle time set in Hiring hall, Settings (10 minutes unless you change it). It stays open while a background worker or command is still running, unless a command has been silent for 45 minutes.
 

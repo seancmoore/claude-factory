@@ -1015,9 +1015,6 @@ function panelApply(tr, ev) {
       if (w) w.report = ev.report;
       break;
     }
-    case 'job.rate':
-      S.rate = ev;
-      break;
     case 'job.result': {
       endThinking();
       st.cost = ev.costUsd;
@@ -1328,7 +1325,7 @@ function renderPanels() {
   else if (st.cost != null && !live && !st.costTail) say($('stCost'), '$' + st.cost.toFixed(2));
   else if (S.meta) { const est = Math.max(st.cost || 0, liveCostEstimate()); say($('stCost'), est ? '≈$' + est.toFixed(2) : '…'); }
   else say($('stCost'), '$0.00');
-  paintLimitChip();
+  paintTotals();
   renderStatus();
   const total = Object.values(st.byStation).reduce((a, b) => a + b, 0);
   // A soft stacked bar of where the tool calls went; hovering it shows the legend with counts.
@@ -1366,14 +1363,30 @@ function paintCrewCount() {
 }
 // The 5h limit chip. A demo shift spends nothing, so it reads "demo" from its first frame to its last (the demo's
 // scripted rate event is not the account's real window); otherwise the latest real reading, or n/a.
-function paintLimitChip() {
-  const el = $('stLimit'), bar = $('stLimitBar'), chip = el.closest('.stat');
-  let text = 'n/a', pct = 0, title = '5-hour usage window';
-  if (S.meta?.demo) { text = 'demo'; title = 'A demo shift uses none of your 5-hour window'; }
-  else if (S.rate && S.rate.fiveHour != null) { pct = Math.round(S.rate.fiveHour * 100); text = pct + '%'; }
-  if (el.textContent !== text) el.textContent = text;
-  bar.style.width = pct + '%';
-  if (chip && chip.title !== title) chip.title = title;
+// The bar at the top right counts all factories together, whichever is on screen (server/usage.js). What one shift took
+// stands with that shift, in its own panel.
+function money(n) { return '$' + (n >= 1000 ? Math.round(n).toLocaleString('en-US') : n.toFixed(2)); }
+const dayTime = (at) => new Date(at).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+function paintTotals() {
+  const u = S.usage, now = Date.now();
+  const set = (id, text, title) => { say($(id), text); const chip = $(id).closest('.stat'); if (chip && chip.title !== title) chip.title = title; return chip; };
+  const about = 'at API prices (a subscription is not billed this). A running turn is estimated.';
+  const usd = (n) => (u ? (u.estimate ? '≈' : '') + money(n) : '$0.00');
+  set('stToday', usd(u?.today), `What all factories together used since midnight, ${about}`);
+  set('stWeekCost', usd(u?.week), `What all factories together used ${u ? `since ${dayTime(u.weekFrom)}` : 'this week'}, ${about}`);
+  const busy = [...S.live].filter((id) => S.jobs.find((j) => j.id === id)?.status === 'running').length;
+  set('stBusy', String(busy), `${busy} of ${S.live.size} open ${S.live.size === 1 ? 'shift' : 'shifts'} at work, in all factories`);
+  const limit = (id, bar, w, name) => {
+    // The account's own number: Claude Code reports it while a shift works, and it counts what you use outside the factory too.
+    const over = w && (w.over || (w.reset && w.reset <= now)), pct = !w ? 0 : over ? 0 : Math.round(w.used * 100);
+    const chip = set(id, w ? pct + '%' : 'n/a', !w ? `${name}: Claude Code reports it when the next shift works`
+      : over ? `${name}: started again ${dayTime(w.over || w.reset)}. The next shift brings a new reading.`
+        : `${name}: ${pct}% used by your whole account, read ${dayTime(u.at)}${w.reset ? `. Starts again ${dayTime(w.reset)}` : ''}.`);
+    $(bar).style.width = Math.min(100, pct) + '%';
+    chip?.classList.toggle('hot', pct >= 80);
+  };
+  limit('stLimit', 'stLimitBar', u?.fiveHour, '5-hour window');
+  limit('stWeek', 'stWeekBar', u?.sevenDay, 'Weekly window');
 }
 const prewarmed = new Set();
 function renderLiveCard(st) {
@@ -1873,7 +1886,8 @@ function renderStatus() {
   if (pill.className !== 'pill ' + cls) pill.className = 'pill ' + cls;
   renderWaitNote(S.mode === 'live' ? wait : null);
   const mj = m && S.jobs.find((x) => x.id === m.id);
-  say($('shiftTitle'), m ? (mj && mj.continued ? mj.title : m.prompt).replace(/\s+/g, ' ') : '');
+  say($('shiftTitle'), m ? (mj?.title || m.prompt).replace(/\s+/g, ' ') : '');
+  if ($('shiftTitle').title !== (m?.prompt || '')) $('shiftTitle').title = m?.prompt || '';
   const open = S.mode === 'live' && m && !S.ended;
   const realOpen = open && !m.demo;
   $('btnStop').classList.toggle('hidden', !open || (!!wait && wait.kind !== 'busy')); // nothing left to stop: Clock out closes it
@@ -1921,12 +1935,15 @@ function canContinue(j) {
 }
 // A continued shift goes by the name of the shift its session began with, not by "carry on" (jobs: newest first).
 function nameShifts(jobs) {
-  const first = new Map();
-  for (const j of jobs) if (j.sessionId && !j.demo) first.set(j.sessionId, j);
-  return jobs.map((j) => {
-    const root = !j.demo && j.sessionId && first.get(j.sessionId);
-    return root && root !== j ? { ...j, title: root.title, continued: true } : j;
-  });
+  const first = new Map(), name = new Map(); // of each session: its first shift, and the name it had by then
+  const out = [];
+  for (let i = jobs.length - 1; i >= 0; i--) {
+    const j = jobs[i], s = !j.demo && j.sessionId;
+    if (s && !first.has(s)) first.set(s, j);
+    if (s && (j.named || !name.has(s))) name.set(s, j.title);
+    out[i] = s && first.get(s) !== j ? { ...j, title: name.get(s), continued: true } : j;
+  }
+  return out;
 }
 // The shift on screen is over and what is written goes back into its session. (Its session may be at work again in a newer
 // shift: pickUpShift finds that one.)
@@ -2353,6 +2370,7 @@ function connect() {
     if (msg.type === 'hello') window.factory.hello = msg;
     window.dispatchEvent(new CustomEvent('factory:stream', { detail: msg }));
     if (msg.type === 'hello' || msg.type === 'jobs') onJobs(msg);
+    if (msg.usage) { S.usage = msg.usage; markDirty(); }
     // The first hello seats the shifts that are already running (their history is fetched only now, with the
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
     if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }

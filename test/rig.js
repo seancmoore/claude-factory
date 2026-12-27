@@ -21,13 +21,25 @@ const args = process.argv.slice(2);
 const has = (f) => fs.existsSync(path.join(__dirname, f));
 const ms = (f) => Number(fs.readFileSync(path.join(__dirname, f), 'utf8'));
 const finished = () => fs.appendFileSync(path.join(__dirname, 'finished'), JSON.stringify({ pid: process.pid, t: Date.now() }) + '\\n');
+if (args.includes('--system-prompt-file')) { // asked for the name of a job (server/label.js)
+  let text = '';
+  process.stdin.on('data', (d) => { text += d; });
+  process.stdin.on('end', () => {
+    fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ name: true, text, tools: args[args.indexOf('--tools') + 1], model: args[args.indexOf('--model') + 1] }) + '\\n');
+    process.stdout.write(has('name') ? fs.readFileSync(path.join(__dirname, 'name'), 'utf8') : '');
+    process.exit(0);
+  });
+  return;
+}
 let buf = '', busy = false, eof = false;
 process.stdin.on('data', (d) => {
   buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
   const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
   fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
   out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
-  const done = () => out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} });
+  if (has('rate')) out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: JSON.parse(fs.readFileSync(path.join(__dirname, 'rate'), 'utf8')) } });
+  const cost = has('cost') ? { total_cost_usd: ms('cost'), session_id: 'sess-' + process.pid } : {};
+  const done = () => out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {}, ...cost });
   if (fs.existsSync(path.join(__dirname, 'hang'))) return setInterval(() => { if (fs.existsSync(path.join(__dirname, 'go'))) { fs.rmSync(path.join(__dirname, 'go')); done(); } }, 50);
   if (fs.existsSync(path.join(__dirname, 'leave'))) { // ends, and leaves a program behind that holds its output
     require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 25000)'], { cwd: require('os').tmpdir(), stdio: ['ignore', 'inherit', 'ignore'], detached: true, windowsHide: true }).unref();
@@ -45,7 +57,7 @@ process.stdin.on('data', (d) => {
   }
   if (has('limit-soon')) { fs.rmSync(path.join(__dirname, 'limit-soon')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + Math.floor(Date.now() / 1000), session_id: 'x', usage: {} }); }
   if (fs.existsSync(path.join(__dirname, 'limit'))) { fs.rmSync(path.join(__dirname, 'limit')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + (Math.floor(Date.now() / 1000) - 100), session_id: 'x', usage: {} }); }
-  out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {} });
+  done();
 });
 process.stdin.on('end', () => {
   eof = true;
@@ -85,7 +97,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
     async boot() {
       log = '';
       proc = spawn(process.execPath, [path.resolve(ROOT, script), '--no-open'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-        env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
+        env: { ...process.env, FACTORY_NAMING: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
       pid = proc.pid;
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });

@@ -56,7 +56,7 @@ async function startServer(t, envFor) {
   fs.mkdirSync(ws);
   const fake = noClaude(tmp);
   const proc = spawn(process.execPath, [SERVER], {
-    env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '40', ...(envFor ? envFor(tmp) : {}) },
+    env: { ...process.env, FACTORY_NAMING: 'off', FACTORY_PORT: String(port), FACTORY_DATA: path.join(tmp, 'data'), FACTORY_WORKSPACE: ws, CLAUDE_BIN: fake.bin, FACTORY_DEMO_MAX_SPEED: '40', ...(envFor ? envFor(tmp) : {}) },
     stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
   });
   let log = '';
