@@ -1835,7 +1835,26 @@ const avAttrs = (w, status = w.status) => `data-morph="${esc(isDesk(w) ? FRONT_D
 const breathes = (w) => (w.status === 'working' || w.status === 'running' ? ' run' : '');
 const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
 
+// What is being written belongs to whom it is written to: every shift (with all of its session) has a draft of its own, and
+// so have new orders. When another one comes on screen the box changes with it, so no text ever reaches the wrong Foreman.
+const drafts = new Map(); // addressee -> text
+let draftOf = 'new';
+function keepDrafts() {
+  const m = S.meta, to = m && !m.demo ? earlierShifts(m.id).at(-1) || m.id : 'new';
+  if (to === draftOf) return;
+  const p = $('prompt');
+  if (S.armedDemo) S.armedDemo = null; // loaded from the Shift log, not written: nothing to keep
+  else if (p.value.trim()) drafts.set(draftOf, p.value);
+  draftOf = to;
+  p.value = drafts.get(to) || '';
+  drafts.delete(to);
+}
+function clearSent(text) { // only what was sent: more may have been written meanwhile
+  if ($('prompt').value.trim() === text) $('prompt').value = '';
+  for (const [k, v] of drafts) if (v.trim() === text) drafts.delete(k);
+}
 function renderStatus() {
+  keepDrafts();
   const pill = $('statusPill');
   let cls = 'idle', text = 'Floor is quiet';
   const m = S.meta, wait = waitOf(viewedTrack());
@@ -1924,7 +1943,7 @@ async function replyIn(b) {
   await tr.loading;
   if (viewed(tr)) reply();
 }
-function reply() { S.armedDemo = null; renderStatus(); layout?.reply(); }
+function reply() { renderStatus(); layout?.reply(); }
 // Send an order straight into a shift's session: the order box when a shift is on screen, and Reports. One that is still
 // open just gets the message; an ended one is reopened on the settings it ran with.
 async function pickUpShift(id, text) {
@@ -2380,7 +2399,7 @@ const RESYNC_REPLAY_MAX = 80; // more missed events than this and the floor jump
 async function resync({ first } = {}) {
   const stale = [...tracks.values()].filter((tr) => !tr.replay && !tr.ended && !tr.attaching);
   for (const id of startOrder(S.live, S.jobs)) if (!tracks.has(id)) openTrack(id);
-  if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null) viewSomething({ snap: first });
+  if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null && (first || !($('prompt').value.trim() || document.activeElement === $('prompt')))) viewSomething({ snap: first }); // never from under an order being written
   const jobs = stale.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e)));
   await Promise.all([...jobs, ...[...tracks.values()].map((tr) => tr.loading)]);
 }
@@ -2515,6 +2534,7 @@ function liveShiftOpen() { return S.mode === 'live' && S.meta && !S.ended && !S.
 async function startShift(prompt, { forceNew } = {}) {
   // Whatever real shift is on screen, the box writes to it. A new order starts with New order or New shift.
   if (!forceNew && (liveShiftOpen() || canReply())) { await pickUpShift(S.meta.id, prompt); return; }
+  if (!forceNew && S.meta && !S.meta.demo) throw new Error('This shift ended before it got going, so there is nobody to reply to. New order starts another one.');
   if (S.mode === 'replay') exitReplay(true);
   const w = +opt.workers.value;
   const body = {
@@ -2542,6 +2562,7 @@ async function startShift(prompt, { forceNew } = {}) {
 $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (sending) return;
+  keepDrafts();
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); return; }
   sending = true;
@@ -2550,7 +2571,7 @@ $('composer').addEventListener('submit', async (e) => {
   try {
     if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
     await startShift(prompt);
-    $('prompt').value = '';
+    clearSent(prompt);
     $('composer').dispatchEvent(new Event('sent'));
   } catch (err) {
     logEntry('err', esc(err.message));
@@ -2562,11 +2583,12 @@ $('composer').addEventListener('submit', async (e) => {
 });
 $('btnNew').onclick = async () => {
   if (sending) return;
+  keepDrafts();
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); $('prompt').placeholder = 'Write the order for the new shift, then press New shift'; return; }
   sending = true;
   $('btnSend').disabled = true;
-  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; $('composer').dispatchEvent(new Event('sent')); } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
+  try { await startShift(prompt, { forceNew: true }); clearSent(prompt); $('composer').dispatchEvent(new Event('sent')); } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
 };
 // ?seed=123 in the address bar makes every demo started from this tab repeatable.
 const urlSeed = new URLSearchParams(location.search).get('seed');
@@ -2592,7 +2614,7 @@ async function startDemoOnce(o) {
     try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) })); } finally { S.starting--; }
     S.mine.add(job.id);
     S.armedDemo = null;
-    $('prompt').value = '';
+    clearSent(prompt);
     if (!viewed(tracks.get(job.id))) await watch(job.id);
   } catch (err) { logEntry('err', esc(err.message)); }
   renderStatus();

@@ -99,3 +99,31 @@ test('a continued shift keeps the name its session began with', () => {
   assert.deepEqual(out.map((j) => !!j.continued), [false, true, false, true, false]);
   assert.equal(jobs[1].title, 'Carry on', 'the list from the server is not changed');
 });
+
+test('what is being written stays with whom it is written to', () => {
+  const S = { jobs: [{ id: 'b2', resumeFrom: 's', sessionId: 's' }, { id: 'a', sessionId: 't' }, { id: 'b', sessionId: 's' }], meta: null }, box = { value: 'a new order' };
+  const src = app.slice(app.indexOf('const drafts = new Map();'), app.indexOf('function renderStatus()'));
+  const d = new Function('S', '$', `${app.match(/function earlierShifts[\s\S]*?\n}\n/)[0]}; ${src}; return { keepDrafts, clearSent, drafts };`)(S, () => box);
+  const go = (id) => { S.meta = id && { id }; d.keepDrafts(); return box.value; };
+  assert.equal(go('a'), '', 'Continue opens an empty box');
+  box.value = 'for a';
+  assert.equal(go('b'), '', 'and nothing written to one Foreman reaches another');
+  box.value = 'for b';
+  assert.equal(go('b2'), 'for b', 'the shift that continues b is the same addressee');
+  assert.equal(go('a'), 'for a');
+  assert.equal(go(null), 'a new order');
+  go('a'); // sent from the box of the new order; the new shift is on screen by now
+  d.clearSent('a new order');
+  assert.equal(box.value, 'for a', 'more was written meanwhile: kept');
+  assert.equal(go(null), '');
+  S.armedDemo = { prompt: 'rush hour' }; box.value = 'rush hour';
+  assert.equal(go('a'), 'for a');
+  assert.equal(S.armedDemo, null);
+  assert.equal(go(null), '', 'a demo loaded from the Shift log never turns into a real order');
+});
+
+test('a shift that died before it had a session is not answered by a new one', async () => {
+  const c = composer(state({ mode: 'live', ended: true, meta: { id: 'q' } }));
+  await assert.rejects(c.start('hello'), /nobody to reply to/);
+  assert.equal(c.sent.length, 0);
+});
