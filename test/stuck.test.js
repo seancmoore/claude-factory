@@ -125,7 +125,8 @@ test('a session that answered and was told to end, but is held open, is ended wi
 
 for (const [what, flags] of [['a background command', { bg: 5000 }], ['a background worker', { bg: 5000, agent: '' }], ['a turn it started by itself', { again: 5000 }]]) {
   test(`a round told to end is not cut off while ${what} still runs`, async (t) => {
-    const r = await rig(t, [], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '1000' });
+    // (it is clocked out by hand here, so it must not close by itself first: a slow machine never saw it wait)
+    const r = await rig(t, [], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '1000', FACTORY_ROUND_CLOSE_MS: '60000' });
     for (const [f, v] of Object.entries(flags)) r.set(f, v);
     await r.req('POST', '/api/standing', r.order);
     await r.until(async () => (await job(r, 0))?.status === 'waiting');
