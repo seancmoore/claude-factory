@@ -305,3 +305,10 @@ test('the floor works its places out once a frame, before anything is drawn, and
   const reach = +src.match(/\nconst REACH = ([\d.]+);/)[1];
   assert.ok(reach >= 1.9, "the explorer's lamp beam reaches 1.89 m");
 });
+
+test('the renders from the room lamps get everything on the floor that throws a shadow', async () => {
+  const { THREE, scene, mesh, frame, w } = await setup(), desk = mesh({ castShadow: true }), sign = mesh(), tree = new THREE.Mesh(desk.geometry, desk.material);
+  tree.castShadow = true; scene.add(tree);
+  frame(); frame();
+  assert.ok(w.casts.includes(desk)); assert.ok(!w.casts.includes(sign), 'it throws none'); assert.ok(!w.casts.includes(tree), 'it stands outside');
+});
