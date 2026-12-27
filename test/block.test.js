@@ -143,3 +143,15 @@ blockTest('a building the owner picked is used when it is free, otherwise the us
   assert.deepEqual(m.assign(b, 'd', 1), { building: -1, evicted: null }); // all busy: the line
   assert.deepEqual(m.assign(m.createBlock(), 'x', 7), { building: 0, evicted: null }); // no such building
 });
+
+blockTest('a continued shift goes on in the building it was in, whatever else is free', (m) => {
+  const b = m.createBlock();
+  m.assign(b, 'a'); m.assign(b, 'b');
+  assert.equal(m.takeOver(b, 'b', 'c'), -1, 'still at work there');
+  m.finish(b, 'b');
+  assert.equal(m.takeOver(b, 'b', 'c'), 1, 'not the free third one');
+  assert.deepEqual(seats(m, b), ['a', 'c', null]);
+  assert.ok(m.isBusy(b, 1));
+  assert.equal(m.takeOver(b, 'gone', 'd'), -1);
+  assert.equal(m.takeOver(b, 'c', 'a'), -1, 'one that has a building keeps it');
+});

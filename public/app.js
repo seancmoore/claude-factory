@@ -5,7 +5,7 @@ import { md, esc } from './md.js';
 import { markOver } from './over.js';
 import { openTranscript } from './transcript.js';
 import { createSound } from './sound.js';
-import { BUILDINGS, createBlock, assign, finish, release, buildingOf, jobIn, startOrder } from './block.js';
+import { BUILDINGS, createBlock, assign, takeOver, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 import { factoryName, setFactories, openRename } from './names.js';
 import { createLayout } from './layout.js';
 
@@ -126,6 +126,7 @@ const sceneOpts = {
   onHover: (id, x, y) => showTooltip(viewedBuilding() === S.focus ? id : null, x, y),
   onGone: () => markDirty(),
   onBuilding: (b) => pickBuilding(b),
+  onReply: (b) => replyIn(b).catch(alertInline),
   onRename: (b, at, back) => renameBuilding(b, at, back),
   onBlock: () => showBlock(),
   // Auto stepped a tier (up at most once a session, then only down): say so once per step, and keep Settings in sync
@@ -609,6 +610,16 @@ function openTrack(id, { fresh } = {}) {
 }
 // Give the track a building if one can be had. A finished shift whose floor is cleared for it stops being tracked.
 function seat(tr) {
+  // A shift that is continued goes on in the building it was in.
+  const old = (tr.replay ? [] : earlierShifts(tr.job)).map((id) => tracks.get(id)).find((t) => t && t.b >= 0);
+  if (old && old.replay && (S.mine.has(tr.job) || S.starting > 0)) { // it was opened from the Shift log: the replay makes way
+    const b = old.b;
+    exitReplay(true);
+    if (!trackIn(b)) { tr.b = assign(block, tr.job, b).building; if (tr.b >= 0) clearFloor(tr.b); syncBuildings(); return; }
+  } else if (old && !old.replay) {
+    const b = takeOver(block, old.job, tr.job);
+    if (b >= 0) { dropTrack(old.job); tr.b = b; clearFloor(b); syncBuildings(); return; }
+  }
   // A free building the owner is standing in goes only to the owner's own new order, not to whatever shows up first
   // (another tab's shift, an auto-resume, a replay).
   const own = S.mine.has(tr.job) || S.starting > 0;
@@ -806,6 +817,7 @@ function attachPanels(tr) {
   avQ.clear();
   if (faces.length) prof.time('avatars', () => paintAvatarsNow(faces));
   $('log').scrollTop = $('log').scrollHeight;
+  showEarlier(tr).catch(() => {});
   if (tr.startAt != null) S.stats.startAt = tr.startAt;
   markDirty();
 }
@@ -1723,6 +1735,11 @@ function signWord(info, crew, tools) {
   return crew ? `${crew} on the floor` : tools ? 'Foreman at work' : 'Starting';
 }
 
+// A factory whose Foreman has had his say and can be written back to.
+function answerable(tr) {
+  const j = tr && S.jobs.find((x) => x.id === tr.job), wait = waitOf(tr);
+  return !!j && !j.demo && !!j.sessionId && (tr.ended || tr.replay || (!!wait && wait.kind !== 'busy'));
+}
 // Over the town, a factory with a shift says who is in it and how it stands (the bottom row of its sign, scene3d.js).
 function renderSigns() {
   if (!S.block || !scene3d || view !== '3d') return;
@@ -1732,7 +1749,7 @@ function renderSigns() {
     if (info.status !== 'free') {
       const ws = [...bodiesIn(b).values()].filter(onTheFloor), more = ws.length - 5;
       const word = signWord(info, ws.length, trackIn(b)?.toolIds.size || 0);
-      html = `<span>${ws.slice(0, 5).map((x) => `<canvas class="av" data-morph="${esc(x.morph)}" data-hat="${esc(x.hat || 'hardhat')}"></canvas>`).join('')}</span>${more > 0 ? `<small>+${more}</small>` : ''}<strong>${esc(word)}</strong>`;
+      html = `<span>${ws.slice(0, 5).map((x) => `<canvas class="av" data-morph="${esc(x.morph)}" data-hat="${esc(x.hat || 'hardhat')}"></canvas>`).join('')}</span>${more > 0 ? `<small>+${more}</small>` : ''}<strong>${esc(word)}</strong>${answerable(trackIn(b)) ? `<button type="button" class="sg-re" title="Write back to the Foreman in ${esc(factoryName(b))}">Continue</button>` : ''}`;
     }
     const el = scene3d.setSign(b, html);
     if (el) paintAvatars(el);
@@ -1818,7 +1835,28 @@ const avAttrs = (w, status = w.status) => `data-morph="${esc(isDesk(w) ? FRONT_D
 const breathes = (w) => (w.status === 'working' || w.status === 'running' ? ' run' : '');
 const avatarHtml = (w, status) => `<canvas class="av log" ${avAttrs(w, status)}></canvas>`;
 
+// What is being written belongs to whom it is written to: every shift (with all of its session) has a draft of its own, and
+// so have new orders. When another one comes on screen the box changes with it, so no text ever reaches the wrong Foreman.
+const drafts = new Map(); // addressee -> text
+let draftOf = 'new';
+function keepDrafts() {
+  const m = S.meta, to = m && !m.demo ? earlierShifts(m.id).at(-1) || m.id : 'new';
+  if (to === draftOf) return;
+  const p = $('prompt');
+  if (S.armedDemo) S.armedDemo = null; // loaded from the Shift log, not written: nothing to keep
+  else if (p.value.trim()) {
+    drafts.set(draftOf, p.value);
+    if (document.activeElement === p) p.blur(); // in the middle of a word: the rest of it must not land in the other box
+  }
+  draftOf = to;
+  p.value = drafts.get(to) || '';
+  drafts.delete(to);
+}
+function clearSent(text, to) { // only what was sent, and only from whom it was written to: more may have been written meanwhile
+  if (draftOf === to) { if ($('prompt').value.trim() === text) $('prompt').value = ''; } else if (drafts.get(to)?.trim() === text) drafts.delete(to);
+}
 function renderStatus() {
+  keepDrafts();
   const pill = $('statusPill');
   let cls = 'idle', text = 'Floor is quiet';
   const m = S.meta, wait = waitOf(viewedTrack());
@@ -1840,9 +1878,10 @@ function renderStatus() {
   const realOpen = open && !m.demo;
   $('btnStop').classList.toggle('hidden', !open || (!!wait && wait.kind !== 'busy')); // nothing left to stop: Clock out closes it
   $('btnEnd').classList.toggle('hidden', !realOpen);
-  $('btnNew').classList.toggle('hidden', !realOpen);
+  const over = canReply(); // a real shift that is over: what is written goes back into it, also when it was opened from the Shift log
+  $('btnNew').classList.toggle('hidden', !realOpen && !over);
   $('btnDemo').classList.toggle('hidden', !!open);
-  let send = S.armedDemo ? 'Run demo' : realOpen ? 'Send' : open ? 'New shift' : 'Start shift'; // written once, at the end
+  let send = S.armedDemo ? 'Run demo' : realOpen || over ? (sending ? 'Sending' : 'Send') : open ? 'New shift' : 'Start shift'; // written once, at the end
   // the gold diet (polish round 3): gold is the one thing to press on an idle screen. While a shift runs the button
   // is a neutral "New shift" (a demo) or a lavender "Send" (a follow-up to the running Foreman).
   const sendCls = open && !S.armedDemo ? (realOpen ? 'soft' : 'ghost') : 'primary';
@@ -1850,7 +1889,7 @@ function renderStatus() {
   const sendTip = open && !realOpen && !S.armedDemo ? 'Start a separate shift with the order above, alongside this one' : '';
   if ($('btnSend').title !== sendTip) $('btnSend').title = sendTip;
   $('btnSend').disabled = sending;
-  $('setupBox').classList.toggle('collapsed', !!realOpen);
+  $('setupBox').classList.toggle('collapsed', !!realOpen || over);
   const target = S.target != null && S.mode === 'idle' && !trackIn(S.target) ? S.target : null;
   if (scene3d) scene3d.picked = target ?? (S.meta ? null : [...Array(BUILDINGS).keys()].find((b) => !trackIn(b)) ?? null); // its sign over the town says so
   if (target == null && S.mode === 'idle') S.target = null;
@@ -1863,15 +1902,8 @@ function renderStatus() {
     if (cls === 'idle') text = `${factoryName(target)} is free`;
     if (!S.armedDemo) send = `Start shift in ${factoryName(target)}`;
   }
-  // A real shift that is over can be carried on, also one opened from the Shift log (after a restart that is the only way back)
-  const canResume = m && (S.mode === 'replay' || S.ended) && canContinue(m);
-  $('resumeRow').classList.toggle('hidden', !canResume);
-  if (S.resumeFor !== (m ? m.id : null)) { S.resumeFor = m ? m.id : null; setContinue(false); } // a tick never carries over to another shift
-  if (canResume) {
-    const on = $('optResume').checked;
-    say($('resumeHint'), on ? `Same session, in ${shortPath(m.cwd)}` : 'The crew still knows everything from it');
-    if (on && !S.armedDemo && !open) send = 'Continue';
-  }
+  const to = realOpen || over ? `To the Foreman in <b>${esc(viewedTrack()?.b >= 0 ? factoryName(viewedTrack().b) : 'this shift')}</b>` : '';
+  setHTML($('orderTo'), to);
   say(pill.querySelector('b'), text);
   say($('btnSend'), send);
   // An ended shift's Time runs from its start to its end, less the time it sat finished: a result's duration_ms covers one
@@ -1896,38 +1928,38 @@ function nameShifts(jobs) {
     return root && root !== j ? { ...j, title: root.title, continued: true } : j;
   });
 }
-const CONTINUE_ORDER = 'Carry on where you left off and finish the order.';
-// On: an empty order box gets a ready order, selected, so Enter sends it and typing replaces it.
-function setContinue(on) {
-  const p = $('prompt');
-  $('optResume').checked = on;
-  if (on && !p.value.trim()) { p.value = CONTINUE_ORDER; p.focus(); p.select(); }
-  else if (on) p.focus();
-  else if (p.value === CONTINUE_ORDER) p.value = '';
-}
-$('optResume').addEventListener('change', () => { setContinue($('optResume').checked); renderStatus(); });
-// From the Shift log or the start screen: put the shift on screen, with the settings it ran on, ready to go on.
+// The shift on screen is over and what is written goes back into its session. (Its session may be at work again in a newer
+// shift: pickUpShift finds that one.)
+function canReply() { const m = S.meta; return !!m && !m.demo && !!m.sessionId && (S.mode === 'replay' || S.ended); }
+// Continue is a reply: it opens an empty box that writes to the Foreman of that very shift, and sends nothing by itself.
 async function continueShift(id) {
-  const j = S.jobs.find((x) => x.id === id);
-  if (!canContinue(j)) return;
-  if (S.meta?.id !== id || !(S.ended || S.mode === 'replay')) await startReplay(id, true);
-  if (S.meta?.id !== id) return;
-  S.armedDemo = null;
-  useSettings(j);
-  renderStatus(); // shows the card and lets go of the last shift's choice
-  setContinue(true);
-  renderStatus();
+  const tr = tracks.get(id);
+  if (tr && tr.b >= 0) { await replyIn(tr.b); return; }
+  await startReplay(id, true);
+  if (S.meta?.id === id) reply();
 }
-// Reports: send the next order straight into a shift's session. One that is still open just gets the message; an ended one
-// is reopened on the settings it ran with. Nothing of the composer is touched.
+async function replyIn(b) {
+  const tr = trackIn(b);
+  if (!tr) return;
+  openBuilding(b);
+  await tr.loading;
+  if (viewed(tr)) reply();
+}
+function reply() { renderStatus(); layout?.reply(); }
+// Send an order straight into a shift's session: the order box when a shift is on screen, and Reports. One that is still
+// open just gets the message; an ended one is reopened on the settings it ran with.
 async function pickUpShift(id, text) {
   const j = S.jobs.find((x) => x.id === id);
   if (!j || j.demo) throw new Error('That shift is not in the Shift log any more.');
   const open = S.live.has(id) ? j : j.sessionId && S.jobs.find((x) => x.sessionId === j.sessionId && S.live.has(x.id));
   if (open) {
-    await api(`/api/jobs/${open.id}/message`, { method: 'POST', body: JSON.stringify({ text }) });
-    if (S.mode === 'replay') exitReplay(true);
-    await watch(open.id);
+    try { await api(`/api/jobs/${open.id}/message`, { method: 'POST', body: JSON.stringify({ text }) }); } catch (e) {
+      // It closed itself while the reply was being written: once it is out the door the reply opens it again.
+      if (e.status !== 409) throw e;
+      for (let i = 0; S.live.has(open.id); i++) { if (i > 80) throw e; await new Promise((r) => setTimeout(r, 250)); }
+      return pickUpShift(id, text);
+    }
+    if (!viewed(tracks.get(open.id))) await watch(open.id);
     return open.id;
   }
   if (!j.sessionId) throw new Error('That shift stopped before its session began, so there is nothing to go back to.');
@@ -1936,10 +1968,35 @@ async function pickUpShift(id, text) {
   let job;
   S.starting++;
   try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify(body) })); } finally { S.starting--; }
-  if (S.mode === 'replay') exitReplay(true);
   S.mine.add(job.id);
+  if (!S.jobs.some((x) => x.id === job.id)) S.jobs = [job, ...S.jobs]; // the stream may bring it a moment later; its seat depends on it
   if (!viewed(tracks.get(job.id))) await watch(job.id);
   return job.id;
+}
+// The shifts that came before `id` in its session, the newest first.
+function earlierShifts(id) {
+  const at = S.jobs.findIndex((j) => j.id === id), me = S.jobs[at], session = me && !me.demo && (me.resumeFrom || me.sessionId);
+  return session ? S.jobs.slice(at + 1).filter((j) => !j.demo && j.sessionId === session).map((j) => j.id) : [];
+}
+// Over a continued shift stands what was said before it, so a reply never makes the answer it is about disappear.
+const EARLIER_MAX = 3, earlierSaid = new Map(); // shift id -> its orders and answers
+async function showEarlier(tr) {
+  const ids = tr.replay ? [] : earlierShifts(tr.job).filter((id) => !S.live.has(id)).slice(0, EARLIER_MAX).reverse();
+  if (!ids.length) return;
+  const said = await Promise.all(ids.map(async (id) => {
+    if (!earlierSaid.has(id)) earlierSaid.set(id, (await api(`/api/jobs/${id}/events?kinds=job.created,job.message,job.result`)).events);
+    return earlierSaid.get(id);
+  }));
+  const log = $('log');
+  if (!viewed(tr) || log.querySelector('.earlier')) return;
+  const box = document.createElement('div');
+  box.className = 'earlier';
+  box.innerHTML = said.flat().filter((ev) => !ev.auto).map((ev) => (ev.kind === 'job.result'
+    ? `<div class="entry result"><div class="who"><span class="who-t"><b>Earlier answer</b></span></div><div class="mdx">${md(stripSaves(ev.result) || '(no text)')}</div></div>`
+    : `<div class="entry user"><div class="who">You, earlier</div><div class="body">${esc(ev.kind === 'job.created' ? ev.prompt : ev.text)}</div></div>`)).join('');
+  const from = log.scrollHeight - log.scrollTop;
+  log.prepend(box);
+  log.scrollTop = log.scrollHeight - from; // what was on screen stays where it is
 }
 // The start screen offers the last real shift of the past week.
 function paintContinue() {
@@ -2239,7 +2296,7 @@ $('btnLegend').onclick = () => $('legend').classList.toggle('hidden');
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-factory': '1', ...(opts.headers || {}) } });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || res.statusText);
+  if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { status: res.status });
   return data;
 }
 
@@ -2315,7 +2372,8 @@ function onLiveEvent(ev) {
     const mine = S.mine.has(ev.job) || S.starting > 0;
     const busyElsewhere = S.mode === 'replay' || (S.mode === 'live' && S.meta && !S.ended && S.viewing !== ev.job && !mine)
       || (S.mode === 'idle' && S.target != null && !mine) // the owner picked a free building and is writing an order
-      || (!mine && $('prompt').value.trim() !== ''); // the owner is writing an order: it must not turn into a follow-up to this shift
+      || (!mine && $('prompt').value.trim() !== '')
+      || (!mine && document.activeElement === $('prompt')); // the owner is writing an order, or has just opened the box to reply to another shift: neither must turn into a follow-up to this one
     if (!busyElsewhere) viewShift(ev.job);
     else ticker(`New shift started${tr.b >= 0 ? ' in ' + factoryName(tr.b) : ', waiting for a building'}: ${ev.prompt.slice(0, 60)}`, '#e2bd6a');
   }
@@ -2343,7 +2401,7 @@ const RESYNC_REPLAY_MAX = 80; // more missed events than this and the floor jump
 async function resync({ first } = {}) {
   const stale = [...tracks.values()].filter((tr) => !tr.replay && !tr.ended && !tr.attaching);
   for (const id of startOrder(S.live, S.jobs)) if (!tracks.has(id)) openTrack(id);
-  if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null) viewSomething({ snap: first });
+  if (S.mode === 'idle' && !S.meta && tracks.size && S.target == null && (first || !($('prompt').value.trim() || document.activeElement === $('prompt')))) viewSomething({ snap: first }); // never from under an order being written
   const jobs = stale.map((tr) => resyncTrack(tr).catch((e) => console.warn('resync failed:', tr.job, e)));
   await Promise.all([...jobs, ...[...tracks.values()].map((tr) => tr.loading)]);
 }
@@ -2476,18 +2534,14 @@ $('prompt').addEventListener('keydown', (e) => {
 
 function liveShiftOpen() { return S.mode === 'live' && S.meta && !S.ended && !S.meta.demo; }
 async function startShift(prompt, { forceNew } = {}) {
-  // read before the replay closes: closing it lets go of the shift on screen
-  const from = !forceNew && !$('resumeRow').classList.contains('hidden') && $('optResume').checked && S.meta?.sessionId ? S.meta : null;
-  if (S.mode === 'replay') exitReplay(true);
-  if (!forceNew && liveShiftOpen()) {
-    await api(`/api/jobs/${S.viewing}/message`, { method: 'POST', body: JSON.stringify({ text: prompt }) });
-    return;
-  }
+  // Whatever real shift is on screen, the box writes to it. A new order starts with New order or New shift.
+  if (!forceNew && (liveShiftOpen() || canReply())) { await pickUpShift(S.meta.id, prompt); return; }
+  if (!forceNew && S.meta && !S.meta.demo) throw new Error('This shift ended before it got going, so there is nobody to reply to. New order starts another one.');
+  if (S.mode === 'replay') { exitReplay(true); S.ended = true; } // only a shift that is over has a replay
   const w = +opt.workers.value;
   const body = {
     prompt, model: opt.model.value, mode: opt.mode.value, maxWorkers: w >= 33 ? 0 : w, delegate: opt.delegate.checked, profileId: opt.profile.value,
-    cwd: from ? from.cwd : realCwd(opt.cwd.value) || S.defaultCwd,
-    resumeSessionId: from ? from.sessionId : undefined,
+    cwd: realCwd(opt.cwd.value) || S.defaultCwd,
   };
   // The panels let go of the viewed shift so the new one's job.created can take them; a failed start gives them back.
   const was = forceNew ? { mode: S.mode, meta: S.meta, ended: S.ended } : null;
@@ -2510,15 +2564,16 @@ async function startShift(prompt, { forceNew } = {}) {
 $('composer').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (sending) return;
-  const prompt = $('prompt').value.trim();
+  keepDrafts();
+  const prompt = $('prompt').value.trim(), to = draftOf;
   if (!prompt) { $('prompt').focus(); return; }
   sending = true;
   $('btnSend').disabled = true;
+  renderStatus();
   try {
     if (S.armedDemo && S.armedDemo.prompt === prompt) { await startDemo(); return; } // a reloaded demo never becomes a real shift
     await startShift(prompt);
-    $('prompt').value = '';
-    $('optResume').checked = false;
+    clearSent(prompt, to);
     $('composer').dispatchEvent(new Event('sent'));
   } catch (err) {
     logEntry('err', esc(err.message));
@@ -2530,11 +2585,12 @@ $('composer').addEventListener('submit', async (e) => {
 });
 $('btnNew').onclick = async () => {
   if (sending) return;
-  const prompt = $('prompt').value.trim();
+  keepDrafts();
+  const prompt = $('prompt').value.trim(), to = draftOf;
   if (!prompt) { $('prompt').focus(); $('prompt').placeholder = 'Write the order for the new shift, then press New shift'; return; }
   sending = true;
   $('btnSend').disabled = true;
-  try { await startShift(prompt, { forceNew: true }); $('prompt').value = ''; $('composer').dispatchEvent(new Event('sent')); } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
+  try { await startShift(prompt, { forceNew: true }); clearSent(prompt, to); $('composer').dispatchEvent(new Event('sent')); } catch (err) { logEntry('err', esc(err.message)); } finally { sending = false; $('btnSend').disabled = false; renderStatus(); }
 };
 // ?seed=123 in the address bar makes every demo started from this tab repeatable.
 const urlSeed = new URLSearchParams(location.search).get('seed');
@@ -2551,7 +2607,7 @@ async function startDemo(o = {}) {
 }
 async function startDemoOnce(o) {
   if (S.mode === 'replay') exitReplay(true);
-  const prompt = $('prompt').value.trim();
+  const prompt = $('prompt').value.trim(), to = draftOf;
   const armed = S.armedDemo && S.armedDemo.prompt === prompt ? S.armedDemo : null;
   const seed = o.seed ?? armed?.seed ?? urlSeed ?? undefined;
   try {
@@ -2560,7 +2616,7 @@ async function startDemoOnce(o) {
     try { ({ job } = await api('/api/jobs', { method: 'POST', body: JSON.stringify({ demo: true, prompt: prompt || undefined, profileId: opt.profile.value, seed }) })); } finally { S.starting--; }
     S.mine.add(job.id);
     S.armedDemo = null;
-    $('prompt').value = '';
+    clearSent(prompt, to);
     if (!viewed(tracks.get(job.id))) await watch(job.id);
   } catch (err) { logEntry('err', esc(err.message)); }
   renderStatus();
@@ -2581,6 +2637,7 @@ function useSettings(j) {
 }
 function runAgain(j) {
   closeShifts();
+  layout?.compose(); // an order of its own, never a reply to the shift that happens to be on screen
   const p = $('prompt');
   p.value = j.prompt || j.title || '';
   if (j.demo) {
@@ -2589,7 +2646,7 @@ function runAgain(j) {
   } else {
     S.armedDemo = null;
     useSettings(j);
-    ticker(liveShiftOpen() ? 'Order loaded. Send adds it to the open shift; New shift runs it on its own.' : 'Order and settings loaded. Nothing was sent.', '#e2bd6a');
+    ticker('Order and settings loaded. Nothing was sent.', '#e2bd6a');
   }
   renderStatus();
   p.focus();
@@ -2670,7 +2727,7 @@ function renderShifts() {
           ${j.demo ? '' : `<a class="icon qb" href="/api/jobs/${esc(j.id)}/raw" title="Raw Claude stream (jsonl)" aria-label="Raw stream">${icon('file')}</a>`}
           ${live ? '' : `<button class="icon qb del" data-a="del" data-id="${esc(j.id)}" title="Delete" aria-label="Delete">${icon('trash')}</button>`}
         </span>
-        ${canContinue(j) ? `<button class="cont" data-a="continue" data-id="${esc(j.id)}" title="Carry on with this shift in its own session: the crew still knows everything from it">${icon('arrow-right')}Continue</button>` : ''}
+        ${canContinue(j) ? `<button class="cont" data-a="continue" data-id="${esc(j.id)}" title="Write back to this shift's Foreman: the crew still knows everything from it">${icon('arrow-right')}Continue</button>` : ''}
         ${live ? `<button class="icon qb main" data-a="watch" data-id="${esc(j.id)}" title="Watch live" aria-label="Watch live">${icon('eye')}</button>` : `<button class="icon qb main" data-a="replay" data-id="${esc(j.id)}" title="Replay from the start" aria-label="Replay">${icon('replay')}</button>`}
       </div></div>`;
   }
@@ -3122,6 +3179,7 @@ function askForemanToBuild(kind) {
   if (hall.dirty && !confirmDiscard('row')) return;
   hall.dirty = false; hall.draft = null; hall.draftProfile = null; hall.warned = false;
   hideSheet($('hall'));
+  layout?.compose(); // a new order, not a reply to the shift on screen
   const p = $('prompt');
   const lead = kind === 'worker'
     ? 'Build me a reusable worker I can rehire for: '
@@ -3519,7 +3577,7 @@ const layoutApp = {
     const said = S.foreman?.items ? S.foreman.items.filter((x) => x.kind === 'note').length : 0;
     return { job: S.meta ? S.viewing : null, meta: !!S.meta, live, real: live && !S.meta.demo, replay: S.mode === 'replay', waiting, running: live && !waiting, done: !!S.meta && (S.ended || waiting),
       block: S.block, others: [...tracks.values()].some((t) => !t.ended && !t.replay), answers: S.answers || 0, entries: said + (S.answers || 0), said: aloud(S.finalText), quiet: S.instant,
-      crew: S.order.length, worker: !$('detail').classList.contains('hidden'), resumable: !$('resumeRow').classList.contains('hidden'), title: S.meta ? $('shiftTitle').textContent : '' };
+      crew: S.order.length, worker: !$('detail').classList.contains('hidden'), resumable: canReply(), title: S.meta ? $('shiftTitle').textContent : '' };
   },
   wordsOpen: openWords,
   crewOpens() { renderRoster(null, st(), true); },
@@ -3531,7 +3589,7 @@ const layoutApp = {
 
 // Handy for poking at the floor from the browser console.
 const shiftBusy = (id) => waitOf(tracks.get(id))?.kind === 'busy';
-window.factory = { S, tracks, block, openShift: (id) => startReplay(id, true), pickUpShift, shiftBusy, rename: (b) => renameBuilding(b), get layout() { return layout; }, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
+window.factory = { S, tracks, block, openShift: (id) => startReplay(id, true), pickUpShift, reply, shiftBusy, rename: (b) => renameBuilding(b), get layout() { return layout; }, get scene3d() { return scene3d; }, scene2d, get perf() { return perf.sample; }, togglePerf, sound, staff: STAFF, prof };
 
 // ---------- boot ----------
 // Sheet close buttons and the shift search get the sprite icons (kept if the page already has them).

@@ -160,13 +160,7 @@
       <div class="lc-crew" id="lcCrew" hidden></div>
       <div class="lc-strip" id="lcStrip"></div>
     </div>
-    <div class="resume hidden" id="resumeRow">
-      <!-- the whole card is the button; the checkbox holds the choice -->
-      <label class="rs-card"><input type="checkbox" id="optResume" aria-label="Continue this shift">
-        <svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-replay"/></svg>
-        <span class="rs-t"><b class="rs-off">Carry on with this shift?</b><b class="rs-on">Continuing this shift</b><span id="resumeHint"></span></span>
-        <span class="rs-btn rs-off" aria-hidden="true">Continue</span><span class="rs-btn rs-on" aria-hidden="true">Cancel</span></label>
-    </div>
+    <div class="o-to" id="orderTo"></div>
     <div class="live-hint hidden" id="liveHint"></div>
     <div class="o-meter" id="orderMeter"></div>
     <div class="o-well"><textarea id="prompt" rows="1" aria-label="Your order" placeholder="Give the Foreman an order"></textarea></div>
@@ -184,14 +178,13 @@
       </div>
     </div>
     <div class="actions" id="orderActs">
-      <button type="button" class="btn wl-cont hidden" id="wlContinue"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-replay"/></svg><span class="rs-t"><b>Carry on with the last shift</b><span id="wlContinueTitle"></span></span><span class="sr">Continue</span></button>
+      <button type="button" class="btn wl-cont hidden" id="wlContinue"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-replay"/></svg><span class="rs-t"><b>Continue the last shift</b><span id="wlContinueTitle"></span></span></button>
       <button type="button" class="btn" id="btnDemo" title="Plays a scripted shift. No tokens used. Type &quot;rush hour&quot; first for a packed floor."><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-play"/></svg>Watch a demo</button>
       <span class="spacer"></span>
       <button type="button" class="btn" id="btnMsg" title="Write to the Foreman (/)"><span>Message</span><kbd>/</kbd></button>
       <button type="button" class="btn hidden" id="btnEnd" title="Let the Foreman finish the current turn, then close the session">Clock out</button>
       <button type="button" class="btn stop hidden" id="btnStop" title="Stop the shift now"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-stop"/></svg>Stop</button>
       <button type="button" class="btn hidden" id="btnNew" title="Start a separate shift with this order, alongside this one">New shift</button>
-      <label class="btn acc hidden" for="optResume" id="stCarry" title="Send the next order into this shift">Continue</label>
       <button type="submit" class="primary" id="btnSend">Start shift</button>
       <button type="button" class="primary" id="btnCompose" title="Write a new order (/)"><svg class="ic" aria-hidden="true"><use href="assets/icons/icons.svg#i-pencil"/></svg>New order</button>
     </div>
@@ -204,7 +197,7 @@
     <div class="rp-speed" id="rpSpeed">
       <button type="button" data-s="1" class="on">1x</button><button type="button" data-s="2">2x</button><button type="button" data-s="4">4x</button><button type="button" data-s="8">8x</button>
     </div>
-    <label class="btn acc hidden" for="optResume" id="rpCarry" title="Send the next order into this shift">Continue</label>
+    <button type="button" class="btn acc hidden" id="rpCarry" title="Write back to the Foreman (/)">Continue</button>
     <button type="button" class="btn" id="rpClose">Exit replay</button>
   </div>
 

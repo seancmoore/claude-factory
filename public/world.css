@@ -144,7 +144,7 @@ header.top { display: contents; }
 /* ---------- bottom: the order, one object in four shapes ---------- */
 .order { position: fixed; z-index: 8; bottom: var(--gap); left: var(--cx, 50%); transform: translateX(-50%); margin: 0; max-width: calc(100vw - 2 * var(--gap)); overflow: hidden; box-shadow: var(--sh2), var(--rim); display: flex; flex-wrap: wrap; align-items: center; transition: left var(--d3) var(--out), transform var(--d2) var(--out), opacity var(--d2); }
 .order > * { min-width: 0; }
-.order:not(.x) > .o-hi, .order > .welcome, .order > .opts, .order > .live-card, .order > .resume, .order > .live-hint, .order > .o-well { display: none; }
+.order:not(.x) > .o-hi, .order > .welcome, .order > .opts, .order > .live-card, .order > .o-to, .order > .live-hint, .order > .o-well { display: none; }
 .actions { display: flex; align-items: center; gap: .5rem; flex: none; }
 .actions > *, .actions > .btn { display: none; }
 .actions > .spacer { display: block; }
@@ -196,18 +196,19 @@ input[type="range"] { accent-color: var(--accent); }
 .lc-strip i.run { background: color-mix(in srgb, var(--live) 75%, transparent); } .lc-strip i.ok { background: var(--ok-dot); } .lc-strip i.bad { background: var(--bad); }
 [data-order="status"] .actions > :is(#btnMsg, #btnStop) { display: inline-flex; }
 [data-order="status"][data-shift="waiting"] .actions > #btnEnd { display: inline-flex; }
-[data-order="status"][data-shift="ended"] .actions > :is(#btnCompose, #stCarry) { display: inline-flex; }
-[data-order="status"][data-shift="ended"] .actions > #btnMsg, body.no-msg .actions > #btnMsg { display: none; }
+[data-order="status"][data-shift="ended"] .actions > #btnCompose { display: inline-flex; }
+body.no-msg .actions > #btnMsg { display: none; }
+[data-order="status"]:is([data-shift="ended"], [data-shift="waiting"]) #btnMsg { background: var(--accent); color: var(--on-accent); } :is([data-shift="ended"], [data-shift="waiting"]) #btnMsg kbd { display: none; }
 body.no-msg[data-order="status"] .actions > #btnCompose { display: inline-flex; }
-[data-order="status"]:not([data-shift="ended"]) #btnCompose { background: var(--chip); color: var(--text); box-shadow: none; font-weight: 580; }
+body:not(.no-msg)[data-order="status"] #btnCompose, [data-order="reply"] #btnCompose { background: var(--chip); color: var(--text); box-shadow: none; font-weight: 580; }
 [data-where="town"] .detail { display: none; }
 [data-order="status"] #btnCompose { height: 2.4rem; padding: 0 1.1rem; font-size: var(--fs-m); }
 
 [data-order="reply"] .order { width: 47rem; min-height: 4rem; border-radius: 2rem; padding: .55rem .65rem .55rem 1.4rem; gap: .2rem .7rem; }
 [data-order="reply"] .order > .o-well { display: block; flex: 1; }
 [data-order="reply"] #prompt { font-size: 1rem; line-height: 1.5; max-height: 9rem; overflow-y: auto; }
-[data-order="reply"] .order > .resume:not(.hidden):has(input:checked) { display: block; flex: 1 0 100%; margin-left: -.8rem; }
-[data-order="reply"] .rs-card { padding: .5rem .8rem; }
+[data-order="reply"] .order > .o-to { display: block; flex: 1 0 100%; font-size: var(--fs-s); color: var(--faint); padding-top: .15rem; } .o-to b { color: var(--soft); font-weight: 620; }
+[data-order="reply"][data-shift="ended"]:not(.has-text) .actions > #btnCompose { display: inline-flex; } [data-order="reply"] #btnCompose { height: 2.4rem; padding: 0 1.1rem; font-size: var(--fs-m); }
 [data-order="reply"] .actions > #btnSend { display: inline-flex; }
 [data-order="reply"][data-shift="waiting"] .actions > #btnEnd, body.has-text[data-order="reply"] .actions > #btnNew { display: inline-flex; }
 [data-order="reply"] #btnSend { background: var(--accent); color: var(--on-accent); box-shadow: none; height: 2.4rem; padding: 0 1.2rem; font-size: var(--fs-m); font-weight: 640; }
@@ -391,7 +392,8 @@ body > .sheet > .tx-card { width: min(100vw - 5rem, 62rem); }
 .floor .overlay3d > .f3-label.shell.big > b { font-size: 15px; line-height: 20px; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .floor .overlay3d > .f3-label.shell.big > span { font-size: 12.5px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .floor .overlay3d > .f3-label.shell.big > .f3-badge { display: none; }
 .f3-label.shell .sg { grid-column: 2 / -1; display: flex; align-items: center; min-height: 26px; margin-top: 7px; font-size: 12px; color: var(--soft); } .f3-label.shell .sg.hidden { display: none; } .f3-label.shell .sg:not(.faces) { min-height: 0; margin-top: 2px; } .f3-label.shell .sg:not(.faces) > span { display: none; } .f3-label.shell .sg:not(.faces) strong { margin-left: 0; font-weight: 500; color: var(--soft); }
 .f3-label.shell .sg > span { display: flex; padding-left: 6px; } .f3-label.shell .sg canvas.av { position: relative; inset: auto; cursor: inherit; /* not the floor's own canvas */ width: 26px; height: 26px; margin-left: -6px; --av-ring: rgb(var(--s0)); } .f3-label.shell .sg small { margin-left: 5px; font-size: 11.5px; color: var(--faint); }
-.f3-label.shell .sg strong { margin-left: auto; font-weight: 620; color: var(--text); }
+.f3-label.shell .sg strong { margin-left: auto; font-weight: 620; color: var(--text); } .f3-label.shell .sg.faces:has(.sg-re) strong { margin-left: 8px; }
+.f3-label.shell .sg .sg-re { margin-left: auto; height: 28px; padding: 0 13px; border-radius: var(--pill); font-size: 12.5px; font-weight: 640; background: var(--accent); color: var(--on-accent); cursor: pointer; } .f3-label.shell .sg .sg-re:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); } .f3-label.shell .sg:has(.sg-re) { min-height: 28px; margin-top: 7px; }
 
 /* ---------- Hiring hall, Saved crew: the whole crew on one stage, the editor under it ---------- */
 .stage { flex: none; display: flex; align-items: flex-end; gap: .2rem; padding: 1.6rem 1.2rem 1rem; border-radius: 1.8rem; overflow-x: auto; scrollbar-width: thin; box-shadow: inset 0 0 0 1px var(--edge); background: radial-gradient(60% 40% at 50% 88%, rgb(243 180 138 / .14), transparent), linear-gradient(180deg, var(--well-hi), transparent 60%), var(--well); }

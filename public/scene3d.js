@@ -2155,7 +2155,11 @@ export class Scene3D {
       pen.title = `Rename ${factoryName(i)}`;
       pen.onclick = (e) => this.opts.onRename && this.opts.onRename(i, () => el.getBoundingClientRect(), e.detail ? null : () => pen);
       // the sign is a way in, like the building under it (its pencil is its own button)
-      el.onclick = (e) => { if (!e.target.closest('.nm-pen')) this.opts.onBuilding && this.opts.onBuilding(i); };
+      el.onclick = (e) => {
+        if (e.target.closest('.nm-pen')) return;
+        const go = e.target.closest('.sg-re') ? this.opts.onReply : this.opts.onBuilding; // Continue: straight to the reply box
+        if (go) go(i);
+      };
       ov.appendChild(el);
       return { el, dot: el.querySelector('i'), head: el.querySelector('b'), sub: el.querySelector('span'), badge: el.querySelector('em'), more: el.querySelector('.sg'), key: '', on: false, open: false };
     });
