@@ -304,7 +304,7 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
   .logo .wordmark, [data-shift="none"] .logo .wordmark { max-width: 0; opacity: 0; margin-right: -.65rem; }
 }
 @media (max-width: 600px) { /* a phone: the factories get a line of their own under the numbers */
-  :root { --under-top: calc(var(--gap) * 3 + 6rem); } .hud.tl.hud { top: calc(var(--gap) * 1.6 + 3rem); } .stats { gap: 0; } .stat { margin-right: .7rem; }
+  :root { --under-top: calc(var(--gap) * 3 + 6rem); } .hud.tl.hud { top: calc(var(--gap) * 1.6 + 3rem); } .stats { gap: 0; } .stat { margin-right: .7rem; } :is(.stats:hover, .stats:focus-visible, body.nums-open .stats) .stat:not(.x) { display: none; } /* no room for all five: the two others take their place */
 }
 @media (max-width: 760px) {
   :root { --gap: .7rem; }
