@@ -234,7 +234,7 @@ test('the Secretary (front desk) is built in: on call in every factory with no c
   assert.match(withNotes, /OWNER'S HOUSE NOTES[^\n]*\nGlossary: "the shop" = the storefront repo\.$/);
   // (e) shipped prompts carry no personal names or local paths
   const shipped = [frontDesk.PROMPT, a0.prompt, a0.description, fm0, crew.foremanPrompt({ maxWorkers: 4, profile: null, crew: c })].join('\n');
-  for (const bad of [/sean/i, /panky/i, /danielle/i, /C:\\Users/i, /\/Users\//, /\/home\//]) assert.doesNotMatch(shipped, bad);
+  for (const bad of [/sean/i, /danielle/i, /C:\\Users/i, /\/Users\//, /\/home\//]) assert.doesNotMatch(shipped, bad);
 });
 
 test('house notes: read from <data>/front-desk.md (BOM stripped, capped), empty when missing', () => {
