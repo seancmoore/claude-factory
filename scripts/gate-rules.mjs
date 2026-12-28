@@ -10,7 +10,7 @@ const isCI = (c) => c.name === CI.name && c.workflow === CI.workflow;
 
 /**
  * Every problem as { text, pending }, none when it may be merged. `pending` means that waiting may solve it.
- * flow: .github/flow.json of the base branch, or null. tier: what tierOfPull() said. checks: from toChecks().
+ * flow: .github/flow.json of the base branch, or null. tier: what tierOfPull() said, for the same head. checks: from toChecks().
  * comments: [{ author, body, createdAt, edited, url, canWrite }]; without canWrite a comment has no say at all.
  */
 export function judge({ pr, flow, defaultBranch, tier, comments, checks }) {
@@ -29,6 +29,7 @@ export function judge({ pr, flow, defaultBranch, tier, comments, checks }) {
 
   const head = /^[0-9a-f]{40}$/.test(pr.headRefOid ?? '') ? pr.headRefOid : null;
   if (!head) refuse('The full head commit is unknown.');
+  else if (tier.head !== head) refuse(`The number of reviews was worked out for commit ${tier.head}, not for the head. Run again.`);
   checkProblems(checks, flow?.noteOnly, refuse);
   verdictProblems(comments, head, tier.reviews, refuse);
   return problems;
