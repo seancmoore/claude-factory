@@ -10,6 +10,7 @@
     "server/guard.js", "public/md.js", "bin/**", "scripts/**",
     ".github/**", ".githooks/**", "**/.claude/**", "public/vendor/**", "package.json"
   ],
+  "noteOnly": ["macos"],
   "testPaths": ["test/**"],
   "forkMayNotTouch": [".github/**", ".githooks/**", "scripts/**", "bin/**", "**/.claude/**", "package.json"]
 }
