@@ -16,7 +16,7 @@ These rules are for people and for AI workers. AI workers also read `CLAUDE.md` 
 
 Nobody pushes to `main` directly or rewrites it. A pull request is merged as one commit (squash), after CI is green and
 the change was reviewed. `.github/rulesets/` holds the GitHub rules for this. To see whether GitHub enforces them today,
-run `node scripts/github-rules.mjs --check`. It changes nothing. It needs the `gh` command, and write access to this
+run `node scripts/github-rules.mjs --check`. It changes nothing. It needs the `gh` command, and admin access to this
 repo for a full answer: GitHub hides part of its settings from everybody else.
 
 ## Pull requests from outside

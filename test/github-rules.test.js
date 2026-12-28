@@ -61,18 +61,12 @@ test('the files ask for what CONTRIBUTING.md promises', async () => {
   assert.deepEqual(rule(main, 'required_status_checks').parameters.required_status_checks.map((c) => c.context), ['test']);
   assert.deepEqual(main.conditions.ref_name, { include: ['~DEFAULT_BRANCH'], exclude: [] });
   assert.deepEqual(tags.conditions.ref_name, { include: ['refs/tags/v*'], exclude: [] });
+  for (const text of [readFileSync(join(__dirname, '../CONTRIBUTING.md'), 'utf8'), (await go([], github())).text]) assert.match(text, /needs[^.]* admin access/);
   // Left alone, the form must not already say what the merge gate looks for: a number, or a reason without "<".
   const form = readFileSync(join(__dirname, '../.github/pull_request_template.md'), 'utf8').replace(/<!--[^]*?-->/g, '');
   assert.match(form, /^Closes #\nNo issue: <reason>$/m);
   assert.equal(tags.target, 'tag');
   assert.deepEqual(tags.rules.map((r) => r.type).sort(), ['deletion', 'update']);
-});
-
-test('--check: missing rules are named, and nothing is written', async () => {
-  const hub = github(), { code, text } = await go(['--check'], hub);
-  assert.equal(code, 1);
-  assert.match(text, /"main": missing on GitHub\n"version tags": missing on GitHub/);
-  assert.deepEqual(hub.writes, []);
 });
 
 test('--check: settings GitHub adds by itself and another order are no difference', async () => {
@@ -122,8 +116,8 @@ test('--check: a bypass list this login may not see is not called empty, an answ
   assert.match(refused.text, /Could not finish: HTTP 403/);
 });
 
-test('without --yes, for the real branch or with odd words nothing is written', async () => {
-  const cases = [[1, '--apply'], [1, '--trial', 'flow-trial'], [1, '--trial', 'main', '--yes'], [1, '--trial', '~ALL', '--yes'], [1, '--trial', 'rel*', '--yes'],
+test('--check, and without --yes, for the real branch or with odd words nothing is written', async () => {
+  const cases = [[1, '--check'], [1, '--apply'], [1, '--trial', 'flow-trial'], [1, '--trial', 'main', '--yes'], [1, '--trial', '~ALL', '--yes'], [1, '--trial', 'rel*', '--yes'],
     [2, '--trial', 'no-such-branch', '--yes'], [2, '--trial', '--yes'], [2], [2, '--yes'], [2, '--aply', '--yes'], [2, '--check', '--apply', '--yes']];
   for (const [want, ...argv] of cases) {
     const hub = github(), { code, text } = await go(argv, hub);
@@ -143,13 +137,18 @@ test('a required check that did not run on main, from that app, stops --apply an
   }
 });
 
-test('--apply and --trial fail when GitHub stored something else', async () => {
+test('--apply and --trial fail when GitHub stored something else, and name a write that broke off', async () => {
   const off = (v) => v.rules ? { ...v, enforcement: 'disabled' } : v, open = (v) => v.approval_policy ? { approval_policy: 'first_time_contributors' } : v;
-  const cases = [[off, /"main", enforcement: file "active", GitHub "disabled"/, '--apply'], [open, /approval_policy: wanted/, '--apply'], [off, /"main \(trial\)", enforcement/, '--trial', 'flow-trial']];
-  for (const [stored, line, ...argv] of cases) {
-    const set = settings(), { code, after } = await go([...argv, '--yes'], github([], { stored, set }));
-    assert.equal(code, 1, after);
+  const broke = (when) => (v) => when(v) ? assert.fail('HTTP 502') : v, unsure = (what, again) => new RegExp(`^Could not finish: HTTP 502\\nFailed while writing "${what}": .*may or may not be stored.*Nothing after it was written.*--check, then ${again} again\\.$`, 'm');
+  const cases = [[1, 4, off, /"main", enforcement: file "active", GitHub "disabled"/, '--apply'], [1, 4, open, /approval_policy: wanted/, '--apply'], [1, 1, off, /"main \(trial\)", enforcement/, '--trial', 'flow-trial'],
+    [2, 2, broke((v) => v.approval_policy), unsure('workflows from forks', '--apply --yes'), '--apply'], [2, 3, broke((v) => v.name === 'main'), unsure('main', '--apply --yes'), '--apply'],
+    [2, 1, broke((v) => v.rules), unsure('main \\(trial\\)', '--trial flow-trial --yes'), '--trial', 'flow-trial'],
+    [2, 4, (v, set) => (v.target === 'tag' && delete set[APPROVAL], v), /HTTP 404.*\nEverything was written, but reading it back failed.*--check/, '--apply']];
+  for (const [want, writes, stored, line, ...argv] of cases) {
+    const set = settings(), hub = github([], { stored: (v) => stored(v, set), set }), { code, after, text } = await go([...argv, '--yes'], hub);
+    assert.equal(code, want, text);
     assert.match(after, line);
+    assert.equal(hub.writes.length, writes, text); // a write that failed counts, one after it would too
   }
 });
 
@@ -160,11 +159,11 @@ test('--apply creates what is missing, repairs what is there, and reads it back'
   assert.match(first.before, /^someone\/some-repo today.*\n"main": missing.*\n"version tags": missing.*\n.*allow_merge_commit: wanted false, GitHub true\n.*approval_policy/);
   assert.deepEqual(hub.writes, ['merging', 'approval', 'POST new', 'POST new']);
   assert.deepEqual(hub.set, settings());
-  hub.live.get(100).enforcement = 'disabled';
+  hub.live.get(100).enforcement = 'disabled', hub.live.delete(101); // half there, as after a write that broke off
   assert.equal((await go(['--check'], hub)).code, 1);
   const { code, text } = await go(['--apply', '--yes'], hub);
   assert.equal(code, 0, text);
-  assert.deepEqual(hub.writes.slice(6), ['PUT 100', 'PUT 101']);
+  assert.deepEqual(hub.writes.slice(6), ['PUT 100', 'POST new']);
 });
 
 test('--trial puts the rules of main on the scratch branch only, --remove-trial takes away only those', async () => {
