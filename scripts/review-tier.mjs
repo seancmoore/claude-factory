@@ -26,9 +26,11 @@ function wrongKeys(flow) {
     ...Object.keys(flow).filter((key) => !key.startsWith('_') && !(Object.hasOwn(known, key) && known[key](flow[key])))];
 }
 
-const PICTURE_OR_FONT = /\.(png|jpe?g|gif|webp|ico|glb|woff2)$/i; // or a 3D model: nothing in these runs
+const PICTURE_OR_FONT = /\.(png|jpe?g|gif|webp|ico|glb|woff2)$/i; // or a 3D model
+const SHOWN = /^(docs|public)\//; // here a picture is only shown, never run
 const EMPTY_FILE = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'; // git's sha of no bytes at all
-const ODD_NAME = /[^\x20-\x7e]|\\/; // looks like another path, or is one on Windows
+const ODD_NAME = /[^\x20-\x7e]|[\\~]/; // looks like another path, or is one on Windows (CLAUDE~1.MD)
+const TEST_NAME = /\.test\.js$/;
 
 // Globs: * is anything within one folder, ** anything at all, "**/" also no folder. Nothing else is special.
 // anyCase is for the strict lists: on Windows and macOS PUBLIC/MD.JS lands on public/md.js.
@@ -55,9 +57,19 @@ function onlyTheVersion(flow, files, branch) {
   return changed.length === 2 && changed.every((line) => /^[+-]\s*"version": "\d+\.\d+\.\d+",?\r?$/.test(line));
 }
 
-// 0 lines and no patch: git calls it binary (one NUL byte, or a line in .gitattributes, is enough), so its size is not known.
-const noSize = (f) => !(f.additions + f.deletions > 0) && !f.hasPatch && !namesOf(f).every((p) => PICTURE_OR_FONT.test(p))
-  && !(f.status === 'added' && f.sha === EMPTY_FILE);
+// What is known of a file's size. 'free': its lines do not count. 'counts': they do. 'hidden' and 'renamed': GitHub shows no
+// patch, so nobody can tell (one NUL byte, a line in .gitattributes or a diff that is too large is enough).
+// 'fake': named like a picture, but there is text in it, and Node's require() runs any ending it does not know.
+function sizeOf(flow, f) {
+  const names = namesOf(f);
+  const lines = f.additions + f.deletions;
+  if (f.status === 'removed') return 'free';
+  if (names.some((p) => PICTURE_OR_FONT.test(p)) && (lines > 0 || f.hasPatch)) return 'fake';
+  if (names.every((p) => PICTURE_OR_FONT.test(p) && SHOWN.test(p))) return 'free';
+  if (lines > 0 && names.every((p) => onList(flow.linesNotCounted, p))) return 'free';
+  if (f.hasPatch || (f.status === 'added' && f.sha === EMPTY_FILE)) return 'counts';
+  return names.length > 1 ? 'renamed' : 'hidden';
+}
 
 // files: [{ path, previousPath, additions, deletions, patch, hasPatch, status, sha }]. askedFor: the number from "Reviews: 2" in the PR text.
 // branch and patch are only needed to know a release PR. refuse: why it may not be merged at all, whoever reviews it.
@@ -69,21 +81,21 @@ export function tierFor({ flow: rules, files, fork = false, askedFor = 0, branch
   const votes = [];
   const vote = (reviews, why, paths) => { if (!paths || paths.length) votes.push({ reviews, why: paths ? `${why}: ${say(paths)}` : why }); };
 
-  const counted = linesOf(files.filter((f) => !namesOf(f).every((p) => onList(flow.linesNotCounted, p))));
+  const sized = (...sizes) => files.filter((f) => sizes.includes(sizeOf(flow, f)));
+  const counted = linesOf(sized('counts', 'fake', 'hidden', 'renamed'));
   if (!(counted <= flow.maxLines)) refuse.push(`${counted} changed lines, the limit is ${flow.maxLines}`);
   const names = files.flatMap(namesOf);
   const forbidden = fork ? names.filter((p) => onList(flow.forkMayNotTouch, p, true)) : [];
   if (forbidden.length) refuse.push(`a fork may not change ${say(forbidden)}`);
 
-  const unknown = files.filter(noSize);
-  const renamed = unknown.filter((f) => namesOf(f).length > 1);
-  const hidden = unknown.filter((f) => !renamed.includes(f)).map((f) => f.path);
+  const hidden = sized('hidden').map((f) => f.path);
   if (hidden.length) refuse.push(`GitHub does not show the size of ${say(hidden)}`);
 
   if (!rules) vote(2, 'no .github/flow.json on the base branch');
   if (fork) vote(2, 'from a fork');
   vote(2, 'size not known', hidden);
-  vote(2, 'renamed, and GitHub does not show whether it changed', renamed.map((f) => f.path));
+  vote(2, 'renamed, and GitHub does not show whether it changed', sized('renamed').map((f) => f.path));
+  vote(2, 'named like a picture or a font, but it is text', sized('fake').map((f) => f.path));
   vote(2, 'an odd character in the name', names.filter((p) => ODD_NAME.test(p)));
   if (!files.length) vote(2, 'no changed files to judge');
   if (onlyTheVersion(flow, files, branch)) vote(0, 'a release: only the version line');
@@ -112,21 +124,22 @@ export function tierFor({ flow: rules, files, fork = false, askedFor = 0, branch
   const added = tests.reduce((sum, f) => sum + f.additions, 0);
   const removed = tests.reduce((sum, f) => sum + f.deletions, 0);
   if (removed > added) vote(2, `removes more test lines (${removed}) than it adds (${added})`);
-  vote(2, 'moved out of the tests', tests.filter((f) => !isTest(f.path)).map((f) => f.previousPath));
+  const stopped = tests.filter((f) => !isTest(f.path) || (TEST_NAME.test(f.previousPath) && !TEST_NAME.test(f.path)));
+  vote(2, 'moved out of the tests', stopped.map((f) => f.previousPath));
   if (askedFor > 0) vote(Math.min(2, askedFor), 'asked for in the PR text');
 
   const reviews = Math.max(...votes.map((v) => v.reviews));
   return { reviews, refuse, reasons: votes.filter((v) => v.reviews === reviews).map((v) => v.why) };
 }
 
-// "Reviews: 2" on a line of its own in the PR text, the highest if there are several. 0 when nobody asked.
+// "Reviews: 2" on a line of its own in the PR text, the highest if there are several (3 is 2 as well). 0 when nobody asked.
 export function askedForIn(text) {
-  return Math.max(0, ...[...(text || '').matchAll(/^[ \t>*_-]*Reviews:[\s*_]*([0-2])\b/gim)].map((m) => Number(m[1])));
+  return Math.min(2, Math.max(0, ...[...(text || '').matchAll(/^[ \t>*_#-]*Reviews[*_]*:[\s*_]*(\d+)\b/gim)].map((m) => Number(m[1]))));
 }
 
 const runGh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 
-// Reads one PR of the repo in the current folder and judges it. Only GET calls. head: the commit this was judged for.
+// Reads one PR of the repo in the current folder and judges it. Only GET calls. head and base: the commit and the branch this was judged for.
 export function tierOfPull(number, gh = runGh) {
   const read = () => JSON.parse(gh(['api', `repos/{owner}/{repo}/pulls/${number}`]));
   const pull = read();
@@ -141,15 +154,13 @@ export function tierOfPull(number, gh = runGh) {
   }
   const fork = pull.head.repo?.full_name !== pull.base.repo.full_name; // a deleted fork has no repo at all
   const tier = tierFor({ flow, files, fork, askedFor: askedForIn(pull.body), branch: pull.head.ref });
-  if (files.length !== pull.changed_files) { // GitHub lists 3000 files at most
-    tier.reviews = 2;
-    tier.refuse.push(`GitHub listed ${files.length} of ${pull.changed_files} changed files`);
-  }
-  if (read().head.sha !== pull.head.sha) {
-    tier.reviews = 2;
-    tier.refuse.push('the head moved, run again');
-  }
-  return { ...tier, head: pull.head.sha };
+  const refuse = (why) => { tier.reviews = 2; tier.refuse.push(why); };
+  const base = pull.base.ref;
+  if (flow && flow.base !== base) refuse(`the base is ${say([base])}, .github/flow.json says ${say([String(flow.base)])}`);
+  if (files.length !== pull.changed_files) refuse(`GitHub listed ${files.length} of ${pull.changed_files} changed files`); // 3000 at most
+  const now = read();
+  if (now.head.sha !== pull.head.sha || now.base.ref !== base) refuse('the head or the base moved, run again');
+  return { ...tier, head: pull.head.sha, base };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
