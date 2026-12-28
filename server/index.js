@@ -707,7 +707,7 @@ function runReal(body, extra = {}) {
 // The name a session has: the newest shift of it that was given one.
 const labelOf = (meta) => (meta.named ? meta : jobs.find((j) => j.named && meta.sessionId && j.sessionId === meta.sessionId))?.title || '';
 const toName = new Map(); // shift id -> { run, text }: the newest order of each shift that waits for its name
-let naming = false, namer = null; // one call at a time, and its process
+let naming = '', namer = null; // one call at a time: its shift, and its process
 function nameJob(run, text) {
   const { meta } = run;
   if (process.env.FACTORY_NAMING === 'off' || meta.demo || meta.standing) return; // a standing order has its own title
@@ -725,21 +725,21 @@ function nameRecent() {
     if (seen.size >= 12 || j.createdAt < Date.now() - 3 * 864e5) break;
     if (j.demo || j.standing || !j.sessionId || !j.prompt || seen.has(j.sessionId)) continue;
     seen.add(j.sessionId);
-    if (!labelOf(j)) nameJob({ meta: j }, j.prompt);
+    if (!labelOf(j) && naming !== j.id && !toName.has(j.id)) nameJob({ meta: j }, j.prompt); // (not one that is being asked for)
   }
 }
 function nextName() {
   if (naming || shuttingDown || !toName.size) return;
   const [id, { run: { meta }, text }] = toName.entries().next().value;
   toName.delete(id);
-  naming = true;
+  naming = id;
   const had = labelOf(meta);
   let out = '', proc = null, done = false;
   const finish = (code) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
-    naming = false;
+    naming = '';
     namer = null;
     const label = code === 0 ? labelLib.cleanLabel(out) : '';
     if (label && owner && !toName.has(id) && jobs.includes(meta)) {
@@ -1116,7 +1116,7 @@ function ownWhenAlone() {
   for (const e of schedule) armSchedule(e);
   keepStanding(RESTART_WAIT_MS);
   pushJobs();
-  setTimeout(nameRecent, 3000).unref();
+  setTimeout(nameRecent, Number(process.env.FACTORY_NAME_RECENT_MS || 3000)).unref();
 }
 // Its number alone does not tell: Windows gives the number of an ended process to another program within seconds. So the
 // launcher says when the old server has ended, and without one the old server's line to this one closes.
