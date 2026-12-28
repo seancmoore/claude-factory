@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { rig, wait, job, ROOT } = require('./rig');
+const { rig, remove, wait, job, ROOT } = require('./rig');
 
 describe('restart', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
@@ -37,7 +37,7 @@ for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher
 
 test('a new version that does not load is not switched to; a restart needs the header', async (t) => {
   const app = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-app-'));
-  t.after(() => fs.rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => remove(app));
   fs.cpSync(path.join(ROOT, 'server'), path.join(app, 'server'), { recursive: true });
   const r = await rig(t, [], {}, path.join(app, 'server/index.js'));
   const { pid } = await r.state();
@@ -51,7 +51,7 @@ test('a new version that does not load is not switched to; a restart needs the h
 
 const copy = (t) => { // a factory whose files can be changed under it, as an update does
   const app = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-app-'));
-  t.after(() => fs.rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => remove(app));
   for (const d of ['server', 'bin']) fs.cpSync(path.join(ROOT, d), path.join(app, d), { recursive: true });
   const f = path.join(app, 'server/index.js');
   return { app, atStart: (code) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('const PORT = ', () => `${code}\nconst PORT = `)) };
@@ -141,7 +141,7 @@ test('a server that was itself started by a restart gives a later one up as well
 
 test('a new version that is slow to go: the old one starts nothing until it is gone', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'slow-kill.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   fs.writeFileSync(pre, `const cp = require('child_process'), run = cp.execFile, kill = process.kill, say = console.error, held = []; // it goes only once the server has said that it waits
 cp.execFile = function (c, ...a) { if (c !== 'taskkill') return run.call(cp, c, ...a); held.push(() => run.call(cp, c, ...a)); };
 process.kill = (pid, s) => (s === 'SIGTERM' ? held.push(() => { try { kill.call(process, pid, s); } catch { /* gone */ } }) : kill.call(process, pid, s));
@@ -161,7 +161,7 @@ console.error = (...a) => { say(...a); if (/has not ended yet/.test(a[0])) setTi
 for (const script of ['server/index.js', 'bin/claude-factory.js']) {
   test(`the number of the old server may belong to another program at once (${script})`, async (t) => {
     const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'all-alive.js').replace(/\\/g, '/');
-    t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+    t.after(() => remove(path.dirname(pre)));
     fs.writeFileSync(pre, 'const kill = process.kill; process.kill = (pid, s) => (s === 0 ? true : kill.call(process, pid, s));');
     const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` }, script), { pid } = await r.state();
     await r.req('POST', '/api/restart');
@@ -174,7 +174,7 @@ for (const script of ['server/index.js', 'bin/claude-factory.js']) {
 
 test('a save that failed is not tried again once the new server has the files', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'no-rename.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   // the ordinary save of the shift list always fails; the last one before the hand-over (renameSync) works
   fs.writeFileSync(pre, `const fs = require('fs'), real = fs.rename;
 fs.rename = (a, b, cb) => { if (!String(b).endsWith('index.json')) return real(a, b, cb); fs.appendFileSync(__filename + '.log', process.pid + ' ' + Date.now() + '\\n'); cb(Object.assign(new Error('no'), { code: 'EIO' })); };`);
@@ -204,7 +204,7 @@ test('a new version that never answers is ended, and the old one goes on', async
 
 test('a new server the system refuses to start: the old one goes on', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'throw.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   fs.writeFileSync(pre, "const cp = require('child_process'), real = cp.spawn; cp.spawn = function (cmd, a, o) { if (o && o.detached && String(a.at(-1)).endsWith('index.js')) throw Object.assign(new Error('spawn ENOMEM'), { code: 'ENOMEM' }); return real.apply(this, arguments); };");
   const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` });
   const { pid } = await r.state();

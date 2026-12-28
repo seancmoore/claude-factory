@@ -8,6 +8,7 @@ const net = require('net');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 const names = require('../server/names');
+const { remove } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -101,7 +102,7 @@ test('API: old data gets the defaults, a rename is cleaned, pushed to open pages
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-names-'));
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ idleMinutes: 7 }));
   let s = await startServer(data);
-  t.after(async () => { await s.stop().catch(() => {}); fs.rmSync(data, { recursive: true, force: true }); });
+  t.after(async () => { await s.stop().catch(() => {}); await remove(data); });
   const boss = { name: 'Foreman', morph: 'gold', hat: 'crown' }, named = (...names) => names.map((name) => ({ name, foreman: boss })); // the Foremen: foremen.test.js
   assert.deepEqual((await s.state()).factories, named('', '', ''));
 

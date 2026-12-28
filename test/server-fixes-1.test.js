@@ -198,13 +198,15 @@ test('a queued follow-up keeps the shift running until its own result', async (t
   try {
     const id = await start(s);
     assert.equal((await s.req('POST', `/api/jobs/${id}/message`, { text: 'and a hat' })).status, 200);
-    const results = async () => (await s.req('GET', `/api/jobs/${id}/events`)).body.events.filter((e) => e.kind === 'job.result').length;
-    await s.until(async () => (await results()) >= 1);
-    const st = (await s.job(id)).status;
-    assert.equal(await results(), 1, 'still inside turn 2');
-    assert.equal(st, 'running', 'turn 2 is under way');
-    await s.until(async () => (await s.job(id)).status === 'waiting');
-    assert.equal(await results(), 2);
+    const events = async () => (await s.req('GET', `/api/jobs/${id}/events`)).body.events;
+    await s.until(async () => {
+      const end = (await events()).find((e) => e.kind === 'job.end'); // then no answer comes any more: say why, instead of waiting
+      assert.equal(end, undefined, 'the shift ended by itself: ' + JSON.stringify(end));
+      return (await s.job(id)).status === 'waiting';
+    });
+    // read afterwards: a look in the middle of turn 2 comes too late on a busy computer
+    const seen = (await events()).filter((e) => e.kind === 'job.result' || e.kind === 'job.status').map((e) => (e.kind === 'job.status' ? e.status : 'answer'));
+    assert.deepEqual(seen, ['answer', 'answer', 'waiting'], 'still at work after the first answer');
   } finally { await s.stop(); }
 });
 

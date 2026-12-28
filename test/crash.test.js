@@ -5,12 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { rig, wait, job } = require('./rig');
+const { rig, remove, wait, job } = require('./rig');
 
 // the server fails as soon as the file `boom` is there, in the way it names; with `boom-stays` it does so on every start
 function bomb(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), pre = path.join(dir, 'boom.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => remove(dir));
   fs.writeFileSync(pre, `const fs = require('fs'), f = __dirname + '/boom';
     const fail = () => { if (!fs.existsSync(f)) return; const how = fs.readFileSync(f, 'utf8'); if (!fs.existsSync(f + '-stays')) fs.rmSync(f); if (how === 'abort') process.abort(); throw new Error('boom'); };
     if (String(process.argv[1]).endsWith('index.js')) { if (fs.existsSync(__dirname + '/load')) { fs.rmSync(__dirname + '/load'); throw new Error('load'); } setInterval(fail, 300).unref(); }`);
