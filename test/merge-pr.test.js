@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const flow = require('../.github/flow.json');
+const flow = { ...require('../.github/flow.json'), noteOnly: ['macos'] };
 
 const scripts = path.join(__dirname, '..', 'scripts');
 let run, realGh, blobHash;
@@ -41,7 +41,7 @@ function hub({ views = [{}], comments = both(), reviews = [], late = [], files =
     if (line.startsWith('pr view 34 ')) {
       return JSON.stringify({ state: 'OPEN', isDraft: false, isCrossRepository: fork, baseRefName: 'main', headRefOid: HEAD, mergeable: 'MERGEABLE', body: 'Closes #12', additions: 1, deletions: 0, statusCheckRollup: [check()], ...views[Math.min(looks++, views.length - 1)] });
     }
-    if (line.includes('/files?')) return files.map((f) => JSON.stringify({ path: f, additions: 1, deletions: 0 })).join('\n');
+    if (line.includes('/files?')) return files.map((f) => JSON.stringify({ path: f, additions: 1, deletions: 0, hasPatch: true })).join('\n');
     if (/pulls\/34$/.test(line)) return JSON.stringify({ base: { ref: 'main', repo: { full_name: 'crew/app' } }, head: { ref: 'feat/x', sha: tierHead, repo: { full_name: fork ? 'far/app' : 'crew/app' } }, changed_files: files.length, body });
     if (line.startsWith('api graphql --paginate --slurp ')) {
       const all = line.includes('list: comments(') ? [...comments, ...(looks > 1 ? late : [])] : reviews;
