@@ -9,7 +9,7 @@ const { rig, wait, job, ROOT } = require('./rig');
 
 describe('restart', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
-for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher', 'bin/claude-factory.js']]) {
+for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher', 'bin/lotlworks.js'], ['by its launcher under the old name', 'bin/claude-factory.js']]) {
   test(`a restart when idle: the round finishes, none starts, a new server (started ${how}) goes on with the order`, async (t) => {
     const r = await rig(t, ['hang'], {}, script);
     const away = (m) => r.req(m, '/api/restart');
@@ -65,7 +65,7 @@ const goesOn = async (r, pid) => { // the old server gave the restart up and wor
   return s.restartNote.text;
 };
 
-for (const script of ['server/index.js', 'bin/claude-factory.js']) {
+for (const script of ['server/index.js', 'bin/lotlworks.js']) {
   test(`a new version that dies at its start changes nothing (${script})`, async (t) => {
     const c = copy(t), r = await rig(t, [], {}, path.join(c.app, script));
     const { pid } = await r.state();
@@ -87,7 +87,7 @@ const overlaps = (r) => {
 const there = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const answer = async (r) => { try { return await r.state(); } catch { return {}; /* nobody on the port for a moment */ } };
 
-for (const script of ['server/index.js', 'bin/claude-factory.js']) {
+for (const script of ['server/index.js', 'bin/lotlworks.js']) {
   test(`one restart right after the other: one server at a time owns the orders (${script})`, async (t) => {
     const r = await rig(t, [], {}, script), seen = [(await r.state()).pid];
     r.set('slow', 1500);
@@ -158,7 +158,7 @@ console.error = (...a) => { say(...a); if (/has not ended yet/.test(a[0])) setTi
   await goesOn(r, pid);
 });
 
-for (const script of ['server/index.js', 'bin/claude-factory.js']) {
+for (const script of ['server/index.js', 'bin/lotlworks.js']) {
   test(`the number of the old server may belong to another program at once (${script})`, async (t) => {
     const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'all-alive.js').replace(/\\/g, '/');
     t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));

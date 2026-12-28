@@ -94,7 +94,7 @@ test('http: the request guards refuse foreign hosts, missing headers, foreign or
   assert.ok(Array.isArray(state.json.jobs) && Array.isArray(state.json.live), 'state lists jobs and live shifts');
   const home = await request(port, { path: '/' });
   assert.equal(home.status, 200);
-  assert.match(home.text, /Claude Factory/);
+  assert.match(home.text, /Lotlworks/);
 
   // DNS rebinding: any Host that is not this machine is refused, reads included.
   assert.equal((await request(port, { path: '/api/state', headers: { host: 'evil.example:' + port } })).status, 403);
@@ -117,7 +117,7 @@ test('http: the request guards refuse foreign hosts, missing headers, foreign or
   for (const p of ['/..%2fpackage.json', '/..%2f..%2fserver%2findex.js', '/%2e%2e%2fpackage.json', '/..%5cpackage.json']) {
     const r = await request(port, { path: p });
     assert.ok(r.status === 403 || r.status === 404, `${p} gave ${r.status}`);
-    assert.ok(!/"name": "claude-factory"|require\(/.test(r.text), `${p} leaked a file outside public/`);
+    assert.ok(!/"name": "lotlworks"|require\(/.test(r.text), `${p} leaked a file outside public/`);
   }
   assert.equal((await request(port, { path: '/nope.js' })).status, 404);
   assert.equal((await request(port, { path: '/%E0%A4%A' })).status, 400, 'a malformed escape is a client error, not a 500');

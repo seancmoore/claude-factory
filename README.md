@@ -1,6 +1,8 @@
-# Claude Factory
+# Lotlworks
 
 **Watch Claude Code's subagents work on a 3D factory floor.**
+
+Formerly Claude Factory.
 
 ![A rush hour shift at night: axolotl workers in hard hats, berets and beanies walk between the Archive, the Crew Desks, the Assembly Line and the Engine Room of a cut-away factory, the crowned Foreman at his desk](docs/hero.jpg)
 
@@ -27,8 +29,8 @@ It runs on your machine on top of the real `claude` CLI, so you see what your ag
 You need [Node.js](https://nodejs.org) 18+ and [Claude Code](https://docs.anthropic.com/en/docs/claude-code) installed and logged in (`claude` should work in your terminal).
 
 ```bash
-git clone https://github.com/seancmoore/claude-factory.git
-cd claude-factory
+git clone https://github.com/seancmoore/lotlworks.git
+cd lotlworks
 npm start
 ```
 
@@ -43,9 +45,11 @@ Options: `npm start -- --port 9000 --no-open`. Environment variables:
 | `FACTORY_DATA` | Where shifts, saved crew and settings are stored (default `./data`) |
 | `CLAUDE_BIN` | Path to the `claude` binary if it isn't found automatically |
 
-On Windows, `scripts/launch-windows.ps1` starts the server in the background and opens it as a Chrome app window. Point a desktop shortcut at it.
+On Windows, `scripts/launch-windows.ps1` starts the server in the background and opens it as a Chrome app window. Point a desktop shortcut at it; its icon is `public/lotlworks.ico`.
 
 ## Update to a new version
+
+**Cloned it as `claude-factory`?** Update as usual. Your folder can keep its name, the old repo address forwards to the new one, and `bin/claude-factory.js` still starts the app. Only a desktop shortcut that uses the old icon needs the new one, `public/lotlworks.ico`.
 
 Your shifts, saved crew and settings live in `data/`, which git ignores, so an update leaves them alone. Restarting the server interrupts every running shift, so let those save their work first.
 
@@ -64,7 +68,7 @@ By hand:
    Get-NetTCPConnection -LocalPort 8795 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
    ```
 
-3. **Get the new version** from the `claude-factory` folder:
+3. **Get the new version** from the `lotlworks` folder (or whatever your clone is called):
 
    ```bash
    git pull
@@ -302,7 +306,7 @@ The server binds to `127.0.0.1` only and rejects requests from other origins. Do
 
 ## Saved workers, explained
 
-A saved worker is a Claude Code custom subagent that Claude Factory manages for you:
+A saved worker is a Claude Code custom subagent that Lotlworks manages for you:
 
 | Field | Becomes |
 |---|---|
@@ -360,4 +364,4 @@ MIT. Three.js is bundled under its own MIT license in `public/vendor/`.
 
 The axolotl crew, the factories, the logo and every screenshot and recording in `docs/` are original to this project. Other art assets come from Poly Haven, ambientCG and Kenney (CC0), the Inter and Fraunces typefaces (SIL OFL), Phosphor Icons (MIT) and the three.js examples (MIT); every file, its author and licence are listed in [docs/ASSETS.md](docs/ASSETS.md).
 
-Claude Factory is an independent project and isn't affiliated with or endorsed by Anthropic.
+Lotlworks is an independent project and isn't affiliated with or endorsed by Anthropic.

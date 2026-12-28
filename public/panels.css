@@ -1,4 +1,4 @@
-/* Claude Factory panels (visual round 5, WS2): terminal feed, crew cards, Foreman and worker panels, Hiring hall,
+/* Lotlworks panels (visual round 5, WS2): terminal feed, crew cards, Foreman and worker panels, Hiring hall,
    Shift log. Loads after style.css and overrides its panel rules; consumes the design tokens from style.css with
    fallbacks so it also reads well before they exist. Markup lives in app.js. */
 

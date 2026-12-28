@@ -1,4 +1,4 @@
-# Claude Factory: notes
+# Lotlworks: notes
 
 The long version, moved out of CLAUDE.md on 2026-12-26: at 170 KB it cost every session and every worker about 62,000 tokens before any work. Search it, never read it whole.
 
@@ -154,8 +154,8 @@ imports from app.js (they read `window.factory` and click existing controls):
   spawned-server demos with `guard`).
 
 ## Run
-- `npm start` (bin/claude-factory.js) starts the server and opens the browser. `npm test` runs node:test suites.
-- Windows: `scripts/launch-windows.ps1` (desktop shortcut "Claude Factory") starts it hidden + Chrome `--app`.
+- `npm start` (bin/lotlworks.js) starts the server and opens the browser. `npm test` runs node:test suites.
+- Windows: `scripts/launch-windows.ps1` (desktop shortcut "Lotlworks") starts it hidden + Chrome `--app`.
 - Server: http://127.0.0.1:8795 only. Env: FACTORY_PORT, FACTORY_WORKSPACE, FACTORY_DATA, CLAUDE_BIN.
 - Mutating requests need header `x-factory: 1` and a same-origin Origin; Host must be 127.0.0.1/localhost.
 
@@ -666,7 +666,7 @@ Usage-limit result: `is_error:true`, text "You've hit your session limit · rese
 ## Round 10 (2026-12-15)
 WS3 (chrome, empty states, logo, README media):
 - Logo: `public/logo.svg` is a five-shape mark (dusk squircle, front-on axolotl head, three round gill stalks a side,
-  gold crown) that reads at 16 px; `claude-factory.ico` is rendered from it (16 to 256 px PNG entries) by
+  gold crown) that reads at 16 px; `lotlworks.ico` is rendered from it (16 to 256 px PNG entries) by
   `cf-tools/scripts/make-ico.mjs`. Header shows it at 32 px. `lab.html` uses `logo.svg` as its icon and carries the
   mark and Fraunces wordmark in its header.
 - Idle card (`#empty` in index.html, style.css): docked bottom-centre over the street strip, never over a room label
@@ -1130,7 +1130,7 @@ WS3 (chrome, the gold diet, empty and early states, Foreman panel spike):
 - Done banner (`.toast .tt`): two lines (duration, then reports and tool calls), wraps, never an ellipsis; checked at
   1280x800 and 1600x1000.
 - Veil (`#floorVeil`): a CSS dusk title moment (indigo sky, lavender and peach horizon glows, eight painted stars at
-  night; cream sky by day), `.fv-word` "Claude Factory" in Fraunces at 44 px in `--text`, the shift chip with the moon
+  night; cream sky by day), `.fv-word` "Lotlworks" in Fraunces at 44 px in `--text`, the shift chip with the moon
   or sun sprite; no blur. `liftVeil()` sets `data-state="out"`: the title lifts 10 px and the veil fades over 700 ms,
   removed at 900 ms. `assets/ui/floor-veil-*.webp` are no longer used (kept on disk; safe to delete with the bake step).
 - Portraits (portrait.js): a stand-in is the look's own 2D figure (`sketch()`: scene2d `drawAxoPreview` in its real
@@ -1682,8 +1682,8 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
 - Clocking out a round by hand sets its order to off at that moment and drops its plan (`endShift()`); an ordinary shift that is clocked out during a limit pause keeps its resume.
 - A plan that finds its order's last round still alive is not dropped (`fireSchedule()`): it ends that round if it was told to end and has nothing open, and tries again after 5 s, or after a minute while it works.
 - Restart without cutting work off: `POST /api/restart` (header `x-factory: 1`, from this computer only), `DELETE` takes it back, `/api/state` says `restarting: true` meanwhile. Working shifts finish, nothing starts by itself, shifts that only wait for an order are clocked out after 10 minutes at most. Planned rounds stand still meanwhile, so it is given up after 90 minutes, or after 20 with only ordinary shifts left (`restartGivenUp()` says why these).
-- The hand-over has one rule: one server at a time owns the data and the orders (`owner` in index.js). Only the owner writes the shared lists, starts plans and takes changing requests (503 otherwise). The new files are loaded once as a trial (`FACTORY_CHECK`); then the old server stops owning, saves once, closes its port and starts the new one with its own process number in `FACTORY_AFTER`. The new one answers on the port but stays on standby until that process has ended (`ownWhenAlone()`; the launcher or the closed line to the old server says so too, because Windows reuses process numbers within seconds), which it does once the new one has answered `/api/pid` for 2 seconds. If the new one dies or says nothing for 30 s, the old one ends it and waits until it is gone for certain, however long that takes (the log says so), then takes the port back and owns again. A new version that fails after those 2 seconds is not caught. Why a restart was given up is in the server's log, in `restartNote` and on one line under the shift's status. Under `bin/claude-factory.js` the launcher starts the new one (`{ start: true }`) and the old one ends with code 85; otherwise it is started hidden and prints to `data/restart.log`.
-- A server that fails (an error nobody caught) writes nothing more and leaves with code 70. `bin/claude-factory.js` ends the sessions it left (`server/leftovers.js`: a session that lives on would do the next round's work a second time), then starts it again, three times in half an hour and ten times a day at most, also after a hard crash (out of memory) and when it does not come up after one. Why is in `data/crash.log`. What was cut off goes on as after any restart: a shift in its session, an order with its next round. A server that is closed, or ended from outside, stays closed. `scripts/launch-windows.ps1` therefore starts the launcher, not the server itself. Started with `node server/index.js`, nothing brings it back.
+- The hand-over has one rule: one server at a time owns the data and the orders (`owner` in index.js). Only the owner writes the shared lists, starts plans and takes changing requests (503 otherwise). The new files are loaded once as a trial (`FACTORY_CHECK`); then the old server stops owning, saves once, closes its port and starts the new one with its own process number in `FACTORY_AFTER`. The new one answers on the port but stays on standby until that process has ended (`ownWhenAlone()`; the launcher or the closed line to the old server says so too, because Windows reuses process numbers within seconds), which it does once the new one has answered `/api/pid` for 2 seconds. If the new one dies or says nothing for 30 s, the old one ends it and waits until it is gone for certain, however long that takes (the log says so), then takes the port back and owns again. A new version that fails after those 2 seconds is not caught. Why a restart was given up is in the server's log, in `restartNote` and on one line under the shift's status. Under `bin/lotlworks.js` the launcher starts the new one (`{ start: true }`) and the old one ends with code 85; otherwise it is started hidden and prints to `data/restart.log`.
+- A server that fails (an error nobody caught) writes nothing more and leaves with code 70. `bin/lotlworks.js` ends the sessions it left (`server/leftovers.js`: a session that lives on would do the next round's work a second time), then starts it again, three times in half an hour and ten times a day at most, also after a hard crash (out of memory) and when it does not come up after one. Why is in `data/crash.log`. What was cut off goes on as after any restart: a shift in its session, an order with its next round. A server that is closed, or ended from outside, stays closed. `scripts/launch-windows.ps1` therefore starts the launcher, not the server itself. Started with `node server/index.js`, nothing brings it back.
 - Tests: `test/rig.js` is a real server with a stand-in for Claude Code. `test/stuck.test.js`, `test/stuck-close.test.js`, `test/restart.test.js`, `test/crash.test.js`.
 
 ## The whole town's numbers, and names for the jobs (2026-12-27)

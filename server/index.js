@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Factory server. Zero dependencies.
+// Lotlworks server. Zero dependencies.
 // Runs `claude -p --input-format stream-json --output-format stream-json --verbose` sessions ("shifts"), keeps
 // stdin open so you can send follow-up orders, normalizes the stream into factory events, fans them out over SSE,
 // and persists every shift to data/jobs for replay. Any number of shifts can run at the same time.
@@ -476,7 +476,7 @@ function handleSaves(run, text) {
     // Give the foreman one chance to fix a bad block.
     if (run.proc && !run.closing && !run.saveRetried && run.proc.stdin.writable) {
       run.saveRetried = true;
-      const msg = `[Claude Factory] Your ${crewLib.SAVE_LANG} block was not saved: ${err}. Reply with a corrected ${crewLib.SAVE_LANG} block.`;
+      const msg = `[Lotlworks] Your ${crewLib.SAVE_LANG} block was not saved: ${err}. Reply with a corrected ${crewLib.SAVE_LANG} block.`;
       writeTurn(run, msg);
       emit(run, { kind: 'job.message', text: msg, auto: true });
     }
@@ -1172,7 +1172,7 @@ if (after) process.on(LAUNCHED ? 'message' : 'disconnect', (m) => { if (!LAUNCHE
 // order given by hand still starts, and the restart waits for it, but not for ever: planned rounds stand still meanwhile.
 // This server stops owning, starts the new one and ends when that answers; only then does the new one own. If it fails, this one
 // makes sure that it is gone, takes the port back and carries on.
-const RESTART_CODE = 85; // tells the launcher (bin/claude-factory.js) that the new server has taken over
+const RESTART_CODE = 85; // tells the launcher (bin/lotlworks.js) that the new server has taken over
 const HANDOVER_MS = Number(process.env.FACTORY_HANDOVER_MS || 30000);
 const RESTART_LOG = path.join(DATA, 'restart.log'); // what a server that was started by its predecessor prints
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1369,7 +1369,7 @@ const server = http.createServer(async (req, res) => {
       if (!/^[\w-]+$/.test(worker)) return send(res, 400, { error: 'worker must be a tool use id or foreman' });
       const lines = await history.rawLines(rawFile(m[1]));
       const t = buildTranscript(lines, { worker });
-      if (lines.damaged) t.items.push({ kind: 'text', text: '[Claude Factory] The stored log of this shift is damaged. This is what could still be read: the rest is missing, and the last lines may be wrong.' });
+      if (lines.damaged) t.items.push({ kind: 'text', text: '[Lotlworks] The stored log of this shift is damaged. This is what could still be read: the rest is missing, and the last lines may be wrong.' });
       // ?from=<n>: the page has the first n items already (it asks a live shift every few seconds)
       const n = Number(url.searchParams.get('from')) || 0, from = n > 0 && n <= t.items.length ? n : 0;
       return await history.sendList(res, { worker: t.worker, from, workers: listWorkers(lines) }, 'items', from ? t.items.slice(from) : t.items);
@@ -1382,7 +1382,7 @@ const server = http.createServer(async (req, res) => {
       if (!meta) return send(res, 404, { error: 'not found' });
       await eventsOnDisk(m[1]);
       const events = await history.readEvents(eventsFile(m[1]), m[1], format === 'md' ? EXPORT_KINDS : []).catch(() => []); // no events yet
-      const name = `claude-factory-${m[1]}.${format}`;
+      const name = `lotlworks-${m[1]}.${format}`;
       const body = format === 'md' ? buildMarkdown(meta, events) : JSON.stringify({ meta, events }, null, 1);
       res.writeHead(200, { 'content-type': format === 'md' ? 'text/markdown; charset=utf-8' : 'application/json; charset=utf-8', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' });
       return res.end(body);
@@ -1575,12 +1575,12 @@ const server = http.createServer(async (req, res) => {
 let listenTries = 0; // taking the port back after a restart that failed: it may take a moment to be free
 server.on('error', (e) => {
   if (listenTries-- > 0) return setTimeout(() => server.listen(PORT, HOST), 500);
-  if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is busy. Is Claude Factory already running? Set FACTORY_PORT to use another port.`);
+  if (e.code === 'EADDRINUSE') console.error(`Port ${PORT} is busy. Is Lotlworks already running? Set FACTORY_PORT to use another port.`);
   else console.error(e);
   process.exit(1);
 });
 server.on('listening', () => {
-  console.log(`Claude Factory is open at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
+  console.log(`Lotlworks is open at http://${HOST === '0.0.0.0' ? '127.0.0.1' : HOST}:${PORT}`);
   console.log(`Using Claude Code at: ${CLAUDE}`);
   if (LAUNCHED) process.send('listening', () => {});
   ownWhenAlone();
