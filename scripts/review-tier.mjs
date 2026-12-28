@@ -26,7 +26,7 @@ function wrongKeys(flow) {
     ...Object.keys(flow).filter((key) => !key.startsWith('_') && !(Object.hasOwn(known, key) && known[key](flow[key])))];
 }
 
-const PICTURE_OR_FONT = /\.(png|jpe?g|gif|webp|ico|woff2)$/i;
+const PICTURE_OR_FONT = /\.(png|jpe?g|gif|webp|ico|glb|woff2)$/i; // or a 3D model: nothing in these runs
 const EMPTY_FILE = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'; // git's sha of no bytes at all
 const ODD_NAME = /[^\x20-\x7e]|\\/; // looks like another path, or is one on Windows
 

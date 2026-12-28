@@ -78,7 +78,7 @@ test('a file GitHub shows no lines of is refused, unless it is a picture, a font
   for (const p of ['public/x.js', 'docs/a.md', 'public/x.svg']) assert.deepEqual(judge(p), [2, `GitHub does not show the size of ${p}`]);
   assert.equal(judge('public/x.js', { status: 'modified', sha: empty })[0], 2);
   assert.deepEqual(judge('public/x.js', { sha: empty }), [1, '']);
-  assert.deepEqual([judge('docs/a.png'), judge('public/a.WOFF2'), judge('public/a.js', { hasPatch: true })], [[0, ''], [1, ''], [1, '']]);
+  assert.deepEqual([judge('docs/a.png'), judge('public/a.WOFF2'), judge('public/assets/a.glb'), judge('public/a.js', { hasPatch: true })], [[0, ''], [1, ''], [1, ''], [1, '']]);
   assert.equal(judge('public/x.png', { previousPath: 'public/x.js' })[0], 2);
 });
 
