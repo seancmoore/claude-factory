@@ -28,12 +28,14 @@ for (const how of ['throw', 'abort']) {
     r.set('slow', 60000); // it would work on for a minute beside the next one
     await r.req('POST', '/api/standing', r.order);
     await r.until(async () => (await job(r, 0))?.sessionId);
-    await wait(500); // saved by now
+    await r.until(() => fs.existsSync(path.join(r.dir, `beat-${r.calls()[0].pid}`)) && r.saved('index.json')[0]?.sessionId && r.saved('standing.json')[0]?.on);
     const [old] = r.calls();
     r.unset('slow');
     b.set(how);
     await r.until(async () => { const s = await up(r); return s && s.pid !== pid; });
-    assert.ok(gone(old.pid), 'the session of the old server has ended before the next server is there');
+    const seen = Date.now(), beat = () => Number(fs.readFileSync(path.join(r.dir, `beat-${old.pid}`), 'utf8'));
+    await wait(400);
+    assert.ok(beat() > 0 && beat() <= seen, 'the session of the old server has ended before the next server is there');
     assert.equal(r.started().exitCode, null, 'the launcher stays');
     assert.match(r.log(), /The server failed \(.+\) and is started again/);
     await r.until(() => r.calls().length >= 2);
