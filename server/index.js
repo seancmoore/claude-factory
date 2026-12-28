@@ -1139,11 +1139,11 @@ function ownWhenAlone() {
   owner = true;
   if (!fs.existsSync(CREW)) flushSync(CREW, crew);
   if (interrupted.length) saveSchedule();
+  setTimeout(() => packRest().catch((e) => console.error('Shift logs left unpacked:', e.message)), 5000).unref();
   for (const e of schedule) armSchedule(e);
   keepStanding(RESTART_WAIT_MS);
   pushJobs();
   setTimeout(nameRecent, 3000).unref();
-  setTimeout(() => packRest().catch((e) => console.error('Shift logs left unpacked:', e.message)), 5000).unref();
 }
 // Its number alone does not tell: Windows gives the number of an ended process to another program within seconds. So the
 // launcher says when the old server has ended, and without one the old server's line to this one closes.
