@@ -1,0 +1,148 @@
+'use strict';
+// The harbor on the river (public/harbor3d.js): what the ship, the crane and the van do for each state the harbor panel
+// hands over, that a change in the middle of a movement ends right, and that nothing passes through anything on the way.
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+const mod = (f) => import(pathToFileURL(path.join(__dirname, '..', 'public', f)).href);
+const H = (state, waiting = 0, sent = 0, building = 0) => ({ state, waiting, sent, building });
+const DT = 1 / 20;
+// runs the harbor with its ferry for s seconds, or until done(p) says so
+function run(p, s, done, each = () => {}) {
+  for (let t = 0; t < s; t += DT) {
+    p.ferry = (p.ferry ?? 0) + DT * 0.5 * p.ferryPace(-18 + ((p.ferry ?? 0) % 48));
+    const x = -18 + (p.ferry % 48);
+    p.step(DT, { ferry: x, truck: false });
+    each(p, x);
+    if (done && done(p)) return t;
+  }
+  return done ? assert.fail(`not done after ${s} s: ${p.leg}, deck ${p.deck.length}, quay ${p.quay.length}`) : s;
+}
+const total = (p) => p.quay.length + p.deck.length;
+
+test('what the page hands over is read with care, and said in words', async () => {
+  const { readHarbor, harborWords } = await mod('harbor3d.js');
+  assert.deepEqual(readHarbor(undefined), H('locked'));
+  assert.deepEqual(readHarbor({ state: 'sunk', waiting: 4 }), H('locked'));
+  assert.deepEqual(readHarbor({ state: 'cargo', waiting: '3', sent: -1, building: 9 }), H('cargo', 3, 0, 2));
+  assert.deepEqual([H('locked'), H('idle'), H('checking', 2), H('cargo', 1), H('cargo', 30), H('trouble', 2)].map(harborWords), ['Locked', 'No new ideas', 'Checking', '1 new idea', '30 new ideas', 'Needs a look']);
+});
+
+test('a page opened late shows each state at rest, and nothing moves in it', async () => {
+  const { Harbor, MAX_CRATES } = await mod('harbor3d.js');
+  for (const [h, lamp, crates] of [[H('locked'), 'off', 0], [H('idle'), 'on', 0], [H('cargo', 3, 7), 'on', 3], [H('cargo', 40), 'on', MAX_CRATES], [H('trouble', 2), 'red', 2]]) {
+    const p = new Harbor(h), pose = () => JSON.stringify([p.ship, p.hook, p.van, p.quay, p.deck]), was = pose();
+    assert.deepEqual([p.lamp, p.quay.length, p.resting], [lamp, crates, true], h.state);
+    run(p, 20);
+    assert.equal(pose(), was, `${h.state} keeps still`);
+  }
+  const p = new Harbor(H('checking', 2));
+  assert.deepEqual([p.lamp, p.moored, p.quay.length], ['turning', false, 2]);
+});
+
+test('a check sails for as long as it takes, and its ideas come in as crates the crane lands', async () => {
+  const { Harbor } = await mod('harbor3d.js');
+  const p = new Harbor(H('idle'));
+  p.read(H('checking'));
+  run(p, 200);
+  assert.ok(!p.moored);
+  p.read(H('cargo', 3));
+  run(p, 200, () => p.deck.length === 3);
+  assert.equal(p.quay.length, 0, 'they come by ship');
+  run(p, 200, () => p.resting);
+  assert.deepEqual([p.quay.length, p.lamp], [3, 'on']);
+  // decided about: the pile shrinks; more ideas without a check seen: the ship fetches them
+  p.read(H('cargo', 1)); run(p, 5); assert.equal(total(p), 1);
+  p.read(H('cargo', 2)); run(p, 3); assert.ok(!p.moored); run(p, 200, () => p.resting); assert.equal(p.quay.length, 2);
+});
+
+test('an idea that is sent leaves the quay on the van to its factory, in either order of the two numbers', async () => {
+  const { Harbor } = await mod('harbor3d.js');
+  for (const b of [0, 1, 2]) for (const late of [false, true]) {
+    const p = new Harbor(H('cargo', 3, 5));
+    let far = [0, 0], dropped = 0;
+    if (late) { p.read(H('cargo', 3, 6, b)); run(p, 0.3); }
+    p.read(H('cargo', 2, 6, b));
+    run(p, 120, () => p.resting && p.quay.length === 2, () => { if (p.dropped.length) { dropped = 1; far = p.dropped[0].to; } });
+    assert.ok(dropped, 'it was set down');
+    assert.ok(b ? far[0] > 1 : far[0] < -1); assert.ok(b === 2 ? far[2] > 5 : far[2] < 0);
+  }
+  // three at once, one after another; an old counter that starts again sends nothing
+  const p = new Harbor(H('cargo', 3, 9));
+  p.read(H('idle', 0, 12, 1)); run(p, 300, () => p.resting); assert.equal(total(p), 0);
+  p.read(H('idle', 0, 0)); run(p, 5); assert.ok(p.resting);
+});
+
+test('a change in the middle of any movement ends in the state it names', async () => {
+  const { Harbor } = await mod('harbor3d.js');
+  for (const wait of [1, 3, 6, 15, 26, 33, 40, 55, 62, 70, 90, 100]) for (const h of [H('idle'), H('locked'), H('trouble', 2), H('cargo', 2), H('cargo', 11, 1, 2)]) {
+    const p = new Harbor(H('idle'));
+    p.read(H('checking')); run(p, wait);
+    p.read(H('cargo', 5)); run(p, wait);
+    p.read(h);
+    run(p, 400, () => p.resting && total(p) === Math.min(8, h.waiting) && p.off === 0);
+    assert.equal(p.lamp, { idle: 'on', locked: 'off', trouble: 'red', cargo: 'on' }[h.state]);
+    assert.deepEqual([p.ship.x, p.ship.z, p.van.x, p.held], [-2.8, -17.75, -3, null]);
+  }
+});
+
+// the real town, built on a stub canvas (as in city-r7.test.js)
+async function city() {
+  const ctx = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'createImageData' || k === 'getImageData' ? (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) : /Gradient/.test(String(k)) ? () => ({ addColorStop() {} }) : k === 'measureText' ? () => ({ width: 10 }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  globalThis.document = { createElement() { const c = { width: 1, height: 1, style: {} }; c.getContext = () => (c.ctx || (c.ctx = ctx())); return c; } };
+  globalThis.Path2D = class { moveTo() {} lineTo() {} closePath() {} arc() {} rect() {} };
+  const THREE = await mod('vendor/three.module.js'), { City } = await mod('city.js');
+  const lots = [[-11.5, 0], [11.5, -7.8], [11.5, 7.8]].map(([x, z]) => ({ x0: x - 9.35, x1: x + 9.35, z0: z - 5.65, z1: z + 5.65, roadZ: z }));
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog('#262046', 30, 80);
+  return new City(scene, { lots, truckReach: 10.85, streets: [{ x: 0 }], parks: [] }, {});
+}
+
+test('the ship never touches a wall, a moored boat or the ferry; the van keeps to the road; the hook hangs from the jib', async () => {
+  const { Harbor, SHIP, VAN, FERRY_Z, vanRoute, vanPose } = await mod('harbor3d.js'), c = await city();
+  const P = c.boats.geometry.attributes.position, moored = [...new Set(Array.from({ length: P.count }, (_, i) => `${P.getX(i).toFixed(1)},${P.getZ(i).toFixed(2)}`))].map((q) => q.split(',').map(Number));
+  const core = SHIP.half - SHIP.wide, gap = ({ x, z, a }, px, pz) => { const u = Math.max(-core, Math.min(core, (px - x) * Math.cos(a) - (pz - z) * Math.sin(a))); return Math.hypot(px - x - u * Math.cos(a), pz - z + u * Math.sin(a)) - SHIP.wide; };
+  for (const start of [0, 11, 24, 37, 45]) {
+    const p = new Harbor(H('idle')); p.ferry = start; p.read(H('checking'));
+    let k = 0;
+    run(p, 260, null, (q, fx) => {
+      const S = q.ship, reach = core * Math.abs(Math.sin(S.a)) + SHIP.wide;
+      assert.ok(S.z + reach < c.river.near - 0.24 && S.z - reach > c.river.far + 0.24, `a wall at ${S.x.toFixed(1)}`);
+      for (let u = -0.85; u <= 0.85; u += 0.17) assert.ok(gap(S, fx + u, FERRY_Z + 0.28) > 0.1 && gap(S, fx + u, FERRY_Z - 0.28) > 0.1, `the ferry at ${fx.toFixed(1)}, ${q.leg}`);
+      if (k++ % 20 === 0) for (const [x, z] of moored) assert.ok(gap(S, x, z) > 0.1, `a boat at ${x.toFixed(1)}, ship ${S.x.toFixed(1)}`);
+    });
+  }
+  // the van: a box with its corners, against kerbs, the boulevard's middle strips, parked cars and factory 1's truck in its dock
+  const R = c.ring, inRect = ([x, z], x0, x1, z0, z1) => x > x0 && x < x1 && z > z0 && z < z1;
+  for (const b of [0, 1, 2]) {
+    const r = vanRoute(b);
+    for (let at = 0; at < r.pts.length; at += 1) {
+      const V = vanPose(r, at), cs = [];
+      for (let u = -1; u <= 1; u += 0.25) for (const w of [-1, 1]) cs.push([V.x + u * VAN.half * Math.cos(V.a) + w * VAN.wide * Math.sin(V.a), V.z - u * VAN.half * Math.sin(V.a) + w * VAN.wide * Math.cos(V.a)]);
+      for (const q of cs) {
+        const say = `factory ${b + 1}, at ${q.map((v) => v.toFixed(2))}`;
+        const ringRoad = q[1] > R.z0 && q[1] < R.z0 + c.RW, boulevard = Math.abs(q[0]) < 1.45 && Math.abs(q[1]) < 15, bend = Math.abs(q[0]) < 2.2 && q[1] < -13.4 && q[1] > R.z0;
+        assert.ok(ringRoad || boulevard || bend, 'off the road, ' + say);
+        for (const [x, z0, z1] of c.median) assert.ok(!inRect(q, x - 0.36, x + 0.36, z0 + 0.15, z1 - 0.15), 'on the middle strip, ' + say);
+        for (const [x, z] of c.nearTown.cars) if (Math.abs(x) < 1.5) assert.ok(!inRect(q, x - 0.14, x + 0.14, z - 0.32, z + 0.32), 'in a parked car, ' + say);
+        assert.ok(!inRect(q, -4, -0.2, -0.42, 0.42), 'in the truck, ' + say);
+      }
+    }
+  }
+  // drawn: the jib stands over the hook, and a locked, an idle and a full harbor draw what they should
+  globalThis.factoryHarbor = H('cargo', 8);
+  c.setTheme('night'); c.update(DT);
+  const h = c.harbor, M = h.cargo.count;
+  assert.ok(h.lit.visible && !h.locks.visible && !h.red.visible && !h.lens.visible);
+  assert.equal(M, 10, '8 crates, a rope and a hook');
+  const tris = [h.hull, h.lit, h.van, h.jib].reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
+  assert.ok(tris < 6500, `${tris} triangles`);
+  for (const m of [h.hull, h.jib, h.van, h.cargo]) assert.ok(m.userData.live && (m.material === c.vcMat || m.material === c.vcMatI));
+  c.setView('floor', 0); assert.ok(!h.group.visible); c.update(DT);
+  globalThis.factoryHarbor = H('locked');
+  c.setView('block'); c.update(DT);
+  assert.ok(h.group.visible && h.locks.visible && !h.lit.visible); assert.equal(h.cargo.count, 2);
+  delete globalThis.factoryHarbor;
+});

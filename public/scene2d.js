@@ -3,8 +3,9 @@
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
+import { readHarbor, harborWords, openHarbor } from './harbor3d.js';
 import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
-import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
+import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, drawHarbor, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
 const THEMES = {
@@ -285,7 +286,9 @@ export class Scene2D {
       if (this.blockView) {
         this.hoverB = this.pickBuilding(e.clientX - r.left, e.clientY - r.top);
         this.hoverPen = this.pickPen(e.clientX - r.left, e.clientY - r.top);
-        cv.style.cursor = this.hoverB >= 0 || this.hoverPen >= 0 ? 'pointer' : 'default';
+        this.hoverShip = this.hoverPen < 0 && this.pickShip(e.clientX - r.left, e.clientY - r.top);
+        if (this.hoverShip) this.hoverB = -1;
+        cv.style.cursor = this.hoverShip || this.hoverB >= 0 || this.hoverPen >= 0 ? 'pointer' : 'default';
         if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; }
         return;
       }
@@ -310,12 +313,13 @@ export class Scene2D {
       if (drag && !drag.moved) {
         const pen = this.pickPen(e.clientX - r.left, e.clientY - r.top);
         if (pen >= 0 && this.opts.onRename) this.opts.onRename(pen, () => { const o = cv.getBoundingClientRect(), p = this.plates[pen]; return new DOMRect(o.left + p.x, o.top + p.y, p.w, p.h); });
+        else if (this.pickShip(e.clientX - r.left, e.clientY - r.top)) openHarbor();
         else if (this.blockView) { const b = this.pickBuilding(e.clientX - r.left, e.clientY - r.top); if (b >= 0 && this.opts.onBuilding) this.opts.onBuilding(b); }
         else { const id = this.pick(e.clientX - r.left, e.clientY - r.top); this.opts.onPick && this.opts.onPick(id); }
       }
       drag = null;
     });
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverB = this.hoverPen = -1; this.opts.onHover && this.opts.onHover(null); });
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverB = this.hoverPen = -1; this.hoverShip = false; this.opts.onHover && this.opts.onHover(null); });
     cv.addEventListener('dblclick', () => { if (!this.blockView) this.fit(); });
   }
 
@@ -410,7 +414,8 @@ export class Scene2D {
     // The plan stands still between two people changing rooms: everything it shows goes into one line of text, and while
     // that line and the sheet under it are the same, the picture on the canvas is already the right one.
     const crowds = this.sims.map((sim) => census(sim.workers.values()));
-    let shows = `${this.focus}|${this.hoverB}|${this.hoverPen}`;
+    const harbor = readHarbor();
+    let shows = `${this.focus}|${this.hoverB}|${this.hoverPen}|${harbor.state}|${harbor.waiting}|${this.hoverShip}`;
     for (const c of L.cells) {
       const sim = this.sims[c.i], info = this.info[c.i], { onFloor, moving, rooms } = crowds[c.i];
       shows += `|${factoryName(c.i)}|${info.status}|${info.title}|${onFloor},${moving}|${sim.foreman.state !== 'idle' ? Math.round((sim.stationLight.office || 1) * 100) : ''}`;
@@ -440,6 +445,9 @@ export class Scene2D {
     ctx.drawImage(this.site.bmp || this.site.c, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.save(); ctx.translate(L.ox, L.oy); ctx.scale(L.z, L.z);
+    const ship = drawHarbor(ctx, T, 1 / (dpr * L.z), harbor);
+    ctx.restore();
     for (const c of L.cells) {
       const sim = this.sims[c.i], info = this.info[c.i];
       // one glyph per room with somebody in it, where that room is under the roof: the count rule (census, sim.js), so
@@ -502,6 +510,36 @@ export class Scene2D {
       ctx.restore();
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }
+    this.drawShipPlate(L, harbor, ...ship);
+  }
+  // The harbor's plate over the ship: its state in words, and the way into it. It keeps clear of the buildings' plates.
+  // The ship's plate stands above the ship. Where the buildings' plates are in the way it goes over them, and in a
+  // narrow panel, where that is off the sheet, it is a smaller one on the river beside them.
+  drawShipPlate(L, harbor, mx, mz) {
+    const { ctx, T } = this, words = harborWords(harbor), sx = L.ox + mx * L.z, sy = L.oy + mz * L.z, plates = (this.plates || []).filter(Boolean);
+    const hits = (x, y, w, h) => plates.filter((p) => x < p.x + p.w + 4 && x + w > p.x - 4 && y < p.y + p.h + 4 && y + h > p.y - 4);
+    let small = false, ph = 28, pw, x, y;
+    const size = () => { ctx.font = `600 ${small ? 11 : 13}px ${FONT}`; pw = (small ? 30 : 38) + ctx.measureText(words).width; };
+    size();
+    x = Math.max(6, Math.min(this.cw - pw - 6, sx - pw / 2)); y = sy - 0.5 * L.z - 8 - ph;
+    for (const p of hits(x, y, pw, ph)) y = Math.min(y, p.y - 6 - ph);
+    if (y < L.paper.y + 4) {
+      small = true; ph = 22; size();
+      const spots = [];
+      for (const top of [sy - ph / 2, L.paper.y + 6]) for (const left of [sx - pw / 2, 4, this.cw - pw - 4]) spots.push([left, top]);
+      [x, y] = spots.find(([l, t]) => !hits(l, t, pw, ph).length) || spots[4];
+    }
+    this.shipPlate = { x, y, w: pw, h: ph, sx, sy };
+    ctx.fillStyle = T.plate; rr(ctx, x, y, pw, ph, ph / 2); ctx.fill();
+    ctx.strokeStyle = ink(T, this.hoverShip ? 0.8 : 0.35); ctx.lineWidth = this.hoverShip ? 1.6 : 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + (small ? 11 : 15), y + ph / 2, 3.6, 0, 7);
+    ctx.fillStyle = { trouble: STATUS_TINT.failed, checking: STATUS_TINT.running, cargo: STATUS_TINT.waiting }[harbor.state] || ink(T, 0.45); ctx.fill();
+    ctx.fillStyle = ink(T, 0.95); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(words, x + (small ? 20 : 25), y + ph / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
+  }
+  pickShip(sx, sy) {
+    const p = this.blockView && this.shipPlate, z = p && this.siteLayout().z;
+    return !!p && ((sx > p.x && sx < p.x + p.w && sy > p.y && sy < p.y + p.h) || (Math.abs(sx - p.sx) < 2.3 * z && Math.abs(sy - p.sy) < 0.8 * z && this.pickBuilding(sx, sy) < 0));
   }
 
   draw() {
