@@ -1,10 +1,12 @@
 'use strict';
 // Rounds that were told to end: what still works is waited for, what only hangs about is ended (see stuck.test.js).
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { rig, wait, job, lastEvent } = require('./rig');
+
+describe('stuck-close', { concurrency: 4 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 // FACTORY_DEAD_MS here is also how long the stand-in may take to start: seconds on a busy machine.
 test('a session that answered and was told to end, but is held open, is ended with all it started', async (t) => {
@@ -102,4 +104,6 @@ test('a round the system refuses to start is planned again, later each time', as
   assert.equal(s.standing[0].weak, 1);
   assert.equal(s.schedule.length, 1);
   assert.ok(s.schedule[0].at - Date.now() > 60000, 'in about 2 minutes, not at once');
+});
+
 });

@@ -1,12 +1,14 @@
 'use strict';
 // Sessions that hang, that do not end, or that never start: the order goes on, and nothing healthy is cut off.
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const S = require('../server/standing');
 const { awakeClock } = require('../server/overnight');
 const { rig, wait, job, lastEvent } = require('./rig');
+
+describe('stuck', { concurrency: 4 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 // FACTORY_DEAD_MS here is also how long the stand-in may take to start: seconds on a busy machine.
 test('a round that hangs is stopped and the next one starts', async (t) => {
@@ -108,4 +110,6 @@ test('who is stuck', () => {
   assert.equal(is({ turn: false, closing: true, open: true, quiet: 46 * min }), 'unclosed');
   assert.equal(is({ round: false, turn: false, closing: true, quiet: 1e9 }), null, 'nor is one that was clocked out: its dev server may be meant to stay');
   assert.equal(is({ round: false, quiet: 1e9 }), null, 'an ordinary shift at work is left alone');
+});
+
 });
