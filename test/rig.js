@@ -114,7 +114,10 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
   t.after(async () => {
     try { for (const o of (await r.state()).standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true }); await wait(300); } catch { /* not up */ }
     try { process.kill(pid, 0); await r.kill(); } catch { /* gone */ }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // A server on its way out may still write a last file. The retries of rmSync only try the emptied folder again, not that file.
+    for (let left = 5; ; left--) {
+      try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); break; } catch (e) { if (!left) throw e; await wait(200); }
+    }
   });
   await r.boot();
   return r;
