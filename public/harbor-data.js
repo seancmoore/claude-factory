@@ -81,6 +81,9 @@ export function timesOf(h, now = Date.now()) {
   return { last, next };
 }
 
+// A shared reel or link brings no video along. Only the person can help there.
+export const fileHint = (v) => (v?.needsFile > 0 ? `${v.needsFile === 1 ? '1 share' : `${v.needsFile} shares`} came without the video. Download the reel and send the file itself.` : '');
+
 // Folders are shown with ~ for the home folder, like in the order box, so no screen shows a user's path.
 const HOME = /^(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/]+|\/Users\/[^/]+|\/home\/[^/]+)(?=[\\/]|$)/i;
 export const tilde = (p) => String(p || '').replace(HOME, '~');

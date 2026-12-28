@@ -93,7 +93,10 @@ test('the sign for the ship: locked, checking, trouble, cargo, idle', async () =
 });
 
 test('times are 12-hour, and folders show no user name', async () => {
-  const { timesOf, when, tilde, realFolder } = await load();
+  const { timesOf, fileHint, when, tilde, realFolder } = await load();
+  assert.deepEqual([undefined, {}, { needsFile: 0 }].map(fileHint), ['', '', '']);
+  assert.equal(fileHint({ needsFile: 1 }), '1 share came without the video. Download the reel and send the file itself.');
+  assert.match(fileHint({ needsFile: 3 }), /^3 shares came/);
   const now = new Date(2026, 4, 10, 15, 0).getTime(), min = 60000;
   assert.equal(when(now, now), 'today, 3:00 PM');
   assert.equal(when(now - 24 * 60 * min, now), 'yesterday, 3:00 PM');
