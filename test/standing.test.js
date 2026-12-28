@@ -78,7 +78,7 @@ test('a round cut off by a restart or a usage limit starts over in a new session
   const r = await rig(t, ['hang']);
   await r.req('POST', '/api/standing', r.order);
   await r.until(() => r.calls().length === 1);
-  await r.until(() => r.saved('index.json')[0]?.sessionId && r.saved('standing.json').length);
+  await r.until(() => r.saved('jobs/index.json')[0]?.sessionId && r.saved('standing.json').length);
   await r.kill();
   fs.rmSync(path.join(r.dir, 'hang'));
   fs.writeFileSync(path.join(r.dir, 'limit'), '');

@@ -19,7 +19,7 @@ function bomb(t) {
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 const up = async (r) => { try { return await r.state(); } catch { return null; } };
 
-describe('crash', { concurrency: 4 }, () => { // side by side: they mostly wait, each with its own server, port and folder
+describe('crash', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 for (const how of ['throw', 'abort']) {
   test(`a server that fails (${how}) is started again and its order goes on, one session at a time`, async (t) => {
@@ -28,11 +28,11 @@ for (const how of ['throw', 'abort']) {
     r.set('slow', 60000); // it would work on for a minute beside the next one
     await r.req('POST', '/api/standing', r.order);
     await r.until(async () => (await job(r, 0))?.sessionId);
-    await r.until(() => fs.existsSync(path.join(r.dir, `beat-${r.calls()[0].pid}`)) && r.saved('index.json')[0]?.sessionId && r.saved('standing.json')[0]?.on);
+    await r.until(() => fs.existsSync(path.join(r.dir, `beat-${r.calls()[0].pid}`)) && r.saved('jobs/index.json')[0]?.sessionId && r.saved('standing.json')[0]?.on);
     const [old] = r.calls();
     r.unset('slow');
     b.set(how);
-    await r.until(async () => { const s = await up(r); return s && s.pid !== pid; });
+    await r.until(async () => { const s = await up(r); return s && s.pid !== pid; }, 90000); // Windows lists all programs first, twice: slow on a busy computer
     const seen = Date.now(), beat = () => Number(fs.readFileSync(path.join(r.dir, `beat-${old.pid}`), 'utf8'));
     await wait(400);
     assert.ok(beat() > 0 && beat() <= seen, 'the session of the old server has ended before the next server is there');

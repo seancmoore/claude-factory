@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { rig, wait, job, lastEvent } = require('./rig');
 
-describe('stuck-close', { concurrency: 4 }, () => { // side by side: they mostly wait, each with its own server, port and folder
+describe('stuck-close', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 // FACTORY_DEAD_MS here is also how long the stand-in may take to start: seconds on a busy machine.
 test('a session that answered and was told to end, but is held open, is ended with all it started', async (t) => {

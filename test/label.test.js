@@ -64,7 +64,7 @@ test('server: every order gets a name, also the next one in the same shift; with
   const j = await job(r, 1);
   assert.deepEqual([j.title, j.named], ['Paint the fence behind the house', undefined]);
 
-  await r.until(() => { const s = r.saved('index.json'); return s.length === 2 && s.every((x) => x.sessionId) && s[1].title === 'Winter Jackets'; });
+  await r.until(() => { const s = r.saved('jobs/index.json'); return s.length === 2 && s.every((x) => x.sessionId) && s[1].title === 'Winter Jackets'; });
   r.set('name', 'Fence Painting'); // after a restart it is asked for again; what has a name keeps it
   await r.kill();
   await r.boot();

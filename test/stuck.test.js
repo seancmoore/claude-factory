@@ -8,7 +8,7 @@ const S = require('../server/standing');
 const { awakeClock } = require('../server/overnight');
 const { rig, wait, job, lastEvent } = require('./rig');
 
-describe('stuck', { concurrency: 4 }, () => { // side by side: they mostly wait, each with its own server, port and folder
+describe('stuck', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 // FACTORY_DEAD_MS here is also how long the stand-in may take to start: seconds on a busy machine.
 test('a round that hangs is stopped and the next one starts', async (t) => {
