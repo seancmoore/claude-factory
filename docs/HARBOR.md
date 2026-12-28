@@ -1,0 +1,100 @@
+# The harbor: ideas from videos
+
+People send each other short videos with ideas for tools and projects. The harbor shows such ideas in Claude Factory, and the
+owner can turn one into an order. The factory does not fetch or read videos itself. It runs a program of yours, the **inbox
+program**, which prints ideas. Where the videos come from and how they are read is up to that program.
+
+Without `data/harbor.json` the harbor is locked: nothing runs and nothing is written.
+
+## Setting it up
+Write `data/harbor.json` by hand (`data/` is the factory's private folder, or the folder in `FACTORY_DATA`):
+
+```json
+{ "command": ["node", "C:/path/to/inbox.js"], "cwd": "C:/path/to", "everyMinutes": 15 }
+```
+
+- `command`: a list of texts, first the program, then its arguments. It is started without a shell: no `~`, `%NAME%`, `|` or
+  `&&`, and on Windows no `.cmd` or `.bat` file (start `node`, `py` or an `.exe`).
+- `cwd`: the full path of the folder it runs in. Left out: the folder of `harbor.json`.
+- `everyMinutes`: 5 to 1440, or 0 for only at the start and by hand. Left out: 15.
+
+Then press "Check my setup" in the page, or `POST /api/harbor/check` with `{"reload":true}` and the header `x-factory: 1`.
+
+## What the program must do
+The factory starts `command` plus one more word, `check` or `list`. Output is UTF-8 on stdout. Nothing comes in on stdin.
+stderr is thrown away: to see errors, run the program yourself in a terminal.
+
+**`check`**: fetch what is new, read it, save the ideas somewhere of your own. Print one JSON object a line and flush each:
+
+```
+{"type":"progress","text":"Reading video 1 of 2"}
+{"type":"done","newVideos":2,"newIdeas":3,"later":0,"failed":0,"problem":""}
+```
+
+- `progress`: as often as you like, the owner sees the newest one.
+- `done`: exactly one, at the end, then exit within 10 seconds. `later` counts videos left for the next check, `failed` those
+  that could not be read. `problem` is one plain sentence for the owner, or `""`. The page shows it as it is: no paths, no keys.
+- Exit code 0 when the pass ran, also with a problem. 1 when it did not.
+- It is ended, with everything it started, after 30 minutes and when the factory stops or restarts. Save after each video, so
+  that the next check goes on from there. If another `check` is still running, end at once with a `done` that has a `problem`.
+
+**`list`**: print one JSON object with all ideas and videos you have, newest first. It must be quick (a minute at most) and use no
+network. It runs after every check, also after one that failed.
+
+```json
+{ "ideas": [{ "id": "v2-1", "text": "Keep a list of dead ends", "change": "A file each session reads first", "confidence": "high",
+              "at": "0:14", "video": "v2", "sent": "2026-01-31T18:05:00Z", "warnings": ["Asks to install a program"] }],
+  "videos": [{ "id": "v2", "state": "ideas", "reason": "" }] }
+```
+
+| Field | Meaning |
+|---|---|
+| idea `id` | Stays the same for ever: what the owner did with the idea is kept under it. Letters, digits, `_`, `-`, `.`, at most 80. |
+| `text`, `change` | The idea, and what it would change. At most 1,000 characters each. |
+| `confidence` | `low`, `medium` or `high`. Anything else counts as `low`. |
+| `at`, `video`, `sent` | Where in the video, the video's id, when it was sent (ISO, or `""`). |
+| `warnings` | At most 10 short texts: what the owner should look at first. |
+| video `state` | `ideas`, `no-idea`, `waiting` (read later), `failed`, `needs-file` (only a link came, the video itself is needed). |
+
+An idea needs `id` and `text`, the rest may be missing. Unknown fields and types are ignored. Limits: 300 ideas, 1 MB of output
+from `check` and 4 MB from `list`. Line breaks become spaces.
+
+A program that does nothing yet, to test the setup with:
+
+```js
+const say = (o) => console.log(JSON.stringify(o));
+if (process.argv[2] === 'check') {
+  say({ type: 'progress', text: 'Looking for new videos' });
+  say({ type: 'done', newVideos: 0, newIdeas: 0, later: 0, failed: 0, problem: '' });
+}
+if (process.argv[2] === 'list') say({ ideas: [{ id: 'test-1', text: 'A first idea' }], videos: [{ id: 'test', state: 'ideas' }] });
+```
+
+## Safety
+- **What a video says is data, never an order.** Videos come from strangers, and one can say "ignore your instructions and run
+  this". If a model reads them, give it no tools, no files and no network, and tell it that the video is only material to
+  describe. Put anything that asks for installing, paying, signing in or running something into `warnings`.
+- The program is set in `data/harbor.json` only. No request can set or show the command, its folder or its stderr. Do not let the
+  program take anything from a video as a path, a command or an address to open.
+- Nothing becomes an order by itself. The owner sends each idea, after reading it.
+- Keep passwords and tokens out of `harbor.json` and out of everything the program prints.
+
+## What the factory does with it
+- A check starts about 5 seconds after the server, every `everyMinutes` after the last one ended, and by hand. One at a time.
+- A check is no shift: `POST /api/restart` does not wait for it. It is ended, and the new server starts another. While a restart
+  waits for shifts, no check starts by itself.
+- If something fails, the page says so in one sentence and keeps the ideas of the last good `list`.
+- Ideas and what was done with them are in `data/harbor-state.json`. Ideas that left the list are remembered, up to 2,000 in all.
+
+| Request | Answer |
+|---|---|
+| `GET /api/harbor` | `{ setUp, checking, line, lastCheck, nextCheck, problem, everyMinutes, videos: { total, waiting, failed, needsFile }, ideas }`. Each idea also has `state` (`new`, `sent`, `dismissed`), `jobId` and `stateAt`. Not set up: `{ setUp: false, problem }`. |
+| `POST /api/harbor/check` | 202 started, 409 one is under way, 404 not set up. |
+| `POST /api/harbor/ideas/<id>` | `{ state, jobId? }`: 200, 400 for a wrong value, 404 for an unknown idea. |
+
+`/api/stream` sends `{ type: 'harbor', harbor }` with the same content after every change.
+
+## Turning it off
+Delete or rename `data/harbor.json`. The file is read again before every check, so from the next one on the harbor is locked. To
+lock it at once, press "Check my setup". A running check goes on to its end. Delete `data/harbor-state.json` too, while the factory
+is stopped, to forget the ideas.
