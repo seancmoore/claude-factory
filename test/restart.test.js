@@ -89,21 +89,39 @@ const answer = async (r) => { try { return await r.state(); } catch { return {};
 
 for (const script of ['server/index.js', 'bin/lotlworks.js']) {
   test(`one restart right after the other: one server at a time owns the orders (${script})`, async (t) => {
-    const r = await rig(t, [], {}, script), seen = [(await r.state()).pid];
+    // The old one looks at the new one again after 2 seconds and ends. A slow computer may not get here in that time, so once
+    // it has had its first answer it is held at its next look until we have seen both.
+    const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'hold.js').replace(/\\/g, '/'), hold = pre + '.on';
+    t.after(() => remove(path.dirname(pre)));
+    fs.writeFileSync(pre, `const http = require('http'), fs = require('fs'), get = http.get; let up = false;
+http.get = (o, cb) => {
+  if (o.path !== '/api/pid') return get(o, cb);
+  while (up && fs.existsSync(__filename + '.on')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  return get(o, (res) => { up = true; cb(res); });
+};`);
+    const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` }, script), seen = [(await r.state()).pid];
+    // The rounds are counted first: if the old one is still there after that, none of them may be the new one's.
+    const noneStarts = (old, n) => { const now = r.calls().length; if (there(old)) assert.equal(now, n, 'nor does it start a round'); };
     r.set('slow', 1500);
     await r.req('POST', '/api/standing', r.order);
     await r.until(() => r.calls().length);
-    await r.req('POST', '/api/restart');
     for (let i = 0; i < 2; i++) {
+      fs.writeFileSync(hold, '');
+      assert.equal((await r.req('POST', '/api/restart')).restarting, true, 'the first one, and then the one that took over');
       const s = await r.until(async () => { const x = await answer(r); return x.pid && !seen.includes(x.pid) && x; });
       const old = seen.at(-1), n = r.calls().length;
       seen.push(s.pid);
       assert.equal(there(old), true, 'the old one watches the new one');
       assert.equal(s.restarting, true);
       assert.match((await r.req('POST', '/api/restart')).error, /restarting/, 'on standby it takes no orders, and no restart either');
-      await r.until(async () => { const x = await r.state(); assert.equal(x.pid, s.pid); if (there(old)) assert.equal(r.calls().length, n, 'nor does it start a round'); return !x.restarting; });
-      await r.until(() => !there(old), 1000); // it owns the orders once the old one has ended
-      if (!i) assert.equal((await r.req('POST', '/api/restart')).restarting, true, 'now it can be restarted itself');
+      for (const t0 = Date.now(); Date.now() - t0 < 2500; await wait(50)) { // longer than those 2 seconds
+        assert.equal((await r.state()).restarting, true, 'on standby for as long as the old one is there');
+        noneStarts(old, n);
+      }
+      assert.equal(there(old), true, 'the old one was there all the time');
+      fs.rmSync(hold);
+      await r.until(async () => { const x = await r.state(); assert.equal(x.pid, s.pid); noneStarts(old, n); return !x.restarting; });
+      await r.until(() => !there(old)); // it owns the orders once the old one has ended
     }
     if (script.startsWith('server')) await r.adopt(seen.at(-1)); else assert.equal(r.started().exitCode, null, 'the launcher stays');
     const n = r.calls().length;
