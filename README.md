@@ -81,7 +81,7 @@ By hand:
 
 A shift that was still working when the server stopped carries on by itself about 15 seconds after the new one starts, so step 1 is there to give it a clean place to pick up from. Press **Clock out** or **Stop** first if you don't want that.
 
-To go back, pick an older version from the [Releases page](https://github.com/seancmoore/lotlworks/releases) or from `git log --oneline`, then `git checkout <tag or commit>` and start the server again. `git checkout main` returns you to the newest one.
+To go back, pick an older version from the [Releases page](https://github.com/seancmoore/lotlworks/releases) or from `git log --oneline`, then `git checkout <tag or commit>` and start the server again. Do not go back further than commit `72b2036`: older versions cannot read the packed shift logs. `git checkout main` returns you to the newest one.
 
 ## Tutorial
 
