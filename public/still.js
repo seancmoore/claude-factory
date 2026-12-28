@@ -182,9 +182,10 @@ export class Watch {
     }
     const v = (o.instanceMatrix ? o.instanceMatrix.version + (o.instanceColor ? o.instanceColor.version * 3 : 0) + o.count * 7 : 0) + (P && P.position ? (P.position.version - s.skip) * 5 + (P.color ? P.color.version * 11 : 0) : 0) + (g ? g.id * 13 + (g.drawRange.count === Infinity ? 0 : g.drawRange.count) : 0);
     const fresh = s.f < 0, calm = s.ml && s.f === this.frame - 1, back = !s.live && !before && !calm; // back: hidden until now; calm: its material has come to rest
-    // more copies, or other colours, of what stays where it is: drawn on top it covers itself in the picture, so the next one has time
+    // more copies of what stays where it is: drawn on top it covers itself in the picture, so the next one has time. Not for a
+    // see-through one (never drawn on top), nor for other colours alone: a set recoloured on every frame (the light pools) is live
     const n = o.isInstancedMesh ? o.count : 0, own = v - n * 7 - (o.instanceColor ? o.instanceColor.version * 3 : 0);
-    let d = s.v !== v, more = d && n > 0 && before && !s.live && own === s.own && n >= s.n;
+    let d = s.v !== v, more = d && n > 0 && before && !s.live && own === s.own && n > s.n && !(o.material && o.material.transparent);
     s.own = own; s.n = n;
     if (!d || more) for (let i = 0; i < 16; i++) if (Math.abs(s.e[i] - e[i]) > 1e-4) { d = true; more = false; break; }
     if (d) { s.v = v; s.e.set(e); }
