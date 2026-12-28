@@ -40,7 +40,7 @@ stderr is thrown away: to see errors, run the program yourself in a terminal.
   that the next check goes on from there. If another `check` is still running, print only a `done` with a `problem` and
   exit with 1.
 
-**`list`**: print one JSON object with all ideas and videos you have, newest first. It must be quick (a minute at most) and use no
+**`list`**: print one JSON object with all ideas and videos you have. It must be quick (a minute at most) and use no
 network. It runs after every check, also after one that failed. If your
 store cannot be read, print nothing and exit with 1: the factory keeps the last good list and says that there is a problem.
 
@@ -60,7 +60,8 @@ store cannot be read, print nothing and exit with 1: the factory keeps the last 
 | video `state` | `ideas`, `no-idea`, `waiting` (read later), `failed`, `needs-file` (only a link came, the video itself is needed). |
 | video `reason` | For you, when you run `list` by hand. The factory only counts videos and never shows or saves it. |
 
-An idea needs `id` and `text`, the rest may be missing. Unknown fields and types are ignored. Limits: 300 ideas, 1 MB of output
+An idea needs `id` and `text`, the rest may be missing. Unknown fields and types are ignored. The page
+gets the ideas sorted by `sent`, newest first, those without it last. Limits: the 300 newest ideas, 1 MB of output
 from `check` and 4 MB from `list`. Line breaks become spaces.
 
 A program that does nothing yet, to test the setup with:

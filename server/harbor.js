@@ -48,9 +48,10 @@ function cleanIdeas(list) {
       at: clean(i.at, 20), video: clean(i.video, 80), sent: Number.isNaN(Date.parse(i.sent)) ? '' : clean(i.sent, 40),
       warnings: (Array.isArray(i.warnings) ? i.warnings : []).slice(0, 10).map((w) => clean(w, 300)).filter(Boolean),
     });
-    if (ideas.size >= IDEAS_MAX) break;
   }
-  return ideas;
+  // Newest first, whatever order the program has: past the limit it is the oldest that go.
+  const at = (i) => Date.parse(i.sent) || 0;
+  return new Map([...ideas].sort((a, b) => at(b[1]) - at(a[1])).slice(0, IDEAS_MAX));
 }
 function countVideos(list) { // numbers only: a video's `reason` may hold an error text with a path, and goes nowhere
   const n = (state) => list.filter((v) => v?.state === state).length;

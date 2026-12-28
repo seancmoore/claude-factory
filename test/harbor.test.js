@@ -135,6 +135,13 @@ describe('the inbox program', { concurrency: 3 }, () => {
     assert.doesNotMatch(JSON.stringify([told, h.toSave()]), /hidden|reason/);
   });
 
+  test('newest first, and past the limit the oldest go', async (t) => {
+    const p = program(t), h = harborFor(t, p);
+    p.set('list', { ideas: Array.from({ length: 310 }, (_, i) => ({ id: 'i' + i, text: 'x', sent: i ? new Date(1e12 + i * 1000).toISOString() : '' })) });
+    const { ideas } = await h.checked();
+    assert.deepEqual([ideas.length, ideas[0].id, ideas[299].id], [300, 'i309', 'i10']);
+  });
+
   test('one that hangs is ended with what it started; one check at a time', async (t) => {
     const p = program(t, 'hang'), seen = [], h = harborFor(t, p, { maxMs: 4000, running: (pid, over) => seen.push([pid, !!over]) });
     assert.equal(h.check(), 202);
