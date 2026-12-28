@@ -10,7 +10,8 @@ const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
 let minute = 0;
 const at = () => new Date(Date.UTC(2026, 0, 1, 0, minute++)).toISOString();
-const says = (body, more) => ({ author: 'crew', body, createdAt: at(), edited: false, canWrite: true, ...more });
+const says = (body, more) => ({ author: 'crew', body, at: at(), canWrite: true, ...more });
+const edited = (comment, ...versions) => ({ ...comment, versions, at: at() });
 const verdict = (reviewer, word = 'APPROVE', sha = HEAD) => `Looked at it.\n\nReviewer: ${reviewer}\nCommit: ${sha}\nVERDICT: ${word}`;
 const first = (...a) => says(verdict('pr-reviewer', ...a));
 const second = (...a) => says(verdict('code-reviewer', ...a));
@@ -116,8 +117,6 @@ test('the number of reviews: 0 none, 1 pr-reviewer, 2 both; an objection of eith
 test('a verdict is for exactly this commit, not edited, and the latest one counts', () => {
   refuses({ comments: [first('APPROVE', OLD), second()] }, /pr-reviewer is for commit b+/);
   refuses({ pr: { headRefOid: undefined } }, /head commit is unknown/, /pr-reviewer is for/, /code-reviewer is for/);
-  refuses({ comments: [first(), { ...second(), edited: true }] }, /code-reviewer was edited/);
-  refuses({ reviews: 1, comments: [first(), { ...second(), edited: true }] }, /code-reviewer was edited/); // it may have been an objection
   refuses({ comments: [first(), second(), first('CHANGES')] }, /pr-reviewer asks for changes/);
   allows({ comments: [first('CHANGES'), second(), first()] });
   const [older, newer] = [first(), first('CHANGES')];
@@ -129,6 +128,35 @@ test('who cannot write to the repo can neither approve nor block, and a bot has 
   for (const who of [{ canWrite: false }, { canWrite: undefined }, { author: 'helper[bot]' }]) {
     refuses({ comments: [says(verdict('pr-reviewer'), who), second()] }, /No verdict from pr-reviewer/);
     for (const body of [verdict('pr-reviewer', 'CHANGES'), 'My verdict is no']) allows({ comments: [first(), second(), says(body, who)] });
+  }
+});
+
+test('an edited comment blocks if any version was about a verdict, from the time of the edit', () => {
+  const [no, plain] = [verdict('code-reviewer', 'CHANGES'), says('Never mind.')];
+  for (const args of [[second(), no], [plain, no], [plain, 'hm', no], [second(), 'hm']]) {
+    refuses({ comments: [first(), second(), edited(...args)] }, /was edited.*so it blocks.*from code-reviewer\.$/);
+    allows({ comments: [first(), edited(...args), second()] });
+  }
+  refuses({ comments: [first(), second(), edited(plain, null)] }, /from pr-reviewer and from code-reviewer/); // a version that cannot be read
+  const old = says('x');
+  refuses({ comments: [old, first(), second()].map((c) => (c === old ? edited(c, no) : c)) }, /so it blocks/); // posted before the approval, edited after it
+  allows({ comments: [first(), second(), edited(plain, 'Never mimd.')] });
+  allows({ comments: [first(), second(), { ...edited(plain, no), canWrite: false }] });
+  const now = at();
+  refuses({ comments: [{ ...edited(plain, no), at: now }, first(), { ...second(), at: now }] }, /so it blocks/); // the same second: not known to be later
+});
+
+test('a GitHub review is no verdict, but its words or its request for changes block', () => {
+  const review = (body, state = 'COMMENTED') => says(body, { state });
+  allows({ comments: [first(), second(), review(''), review('Nice.', 'APPROVED'), review('', 'DISMISSED')] });
+  for (const word of ['APPROVE', 'CHANGES']) {
+    refuses({ comments: [first(), second(), review(verdict('pr-reviewer', word))] }, /is a GitHub review.*from pr-reviewer\.$/);
+    allows({ comments: [second(), review(verdict('pr-reviewer', word)), first()] });
+  }
+  for (const body of ['', 'The null case is missing.']) {
+    refuses({ comments: [first(), second(), review(body, 'CHANGES_REQUESTED')] }, /from pr-reviewer and from code-reviewer\.$/);
+    refuses({ comments: [first(), review(body, 'CHANGES_REQUESTED'), second()] }, /so it blocks/);
+    allows({ comments: [review(body, 'CHANGES_REQUESTED'), first(), second()] });
   }
 });
 
@@ -169,6 +197,18 @@ test('quoted text says nothing, and a clean verdict may end a longer review', ()
     allows({ comments: [second(), says(`${text}\n\n${verdict('pr-reviewer')}`)] });
     refuses({ comments: [first(), second(), says(`${text}\n\n${verdict('pr-reviewer', 'CHANGES')}`)] }, /pr-reviewer asks for changes/);
   }
+  const other = ['Reviewer: code-reviewer', '**REVIEWER:** Code-Reviewer', '- `Reviewer: code-reviewer`', '| Reviewer | __code-reviewer__ |', '<b>Reviewer</b>: Code Reviewer', '### Reviewers: pr-reviewer, `code-reviewer`'];
+  for (const line of other) refuses({ comments: [first(), second(), says(`${line}\nCommit: ${HEAD}\n**VERDICT: CHANGES**\n\n${verdict('pr-reviewer')}`)] }, /from pr-reviewer and from code-reviewer\.$/);
+});
+
+test('an approval below a verdict of the other reviewer counts for nobody', () => {
+  const both = ['### code-reviewer\n**Verdict: CHANGES**\n\n### pr-reviewer\nAll fine.', '# Verdict\nCHANGES, says the `Code Reviewer`.', '> code-reviewer:\n> - __verdict__ no', '1. VERDICT: no\n\nThat was code-reviewer.'];
+  for (const text of both) {
+    refuses({ comments: [first(), second(), says(`${text}\n\n${verdict('pr-reviewer')}`)] }, /from pr-reviewer and from code-reviewer\.$/);
+    allows({ comments: [says(`${text}\n\n${verdict('pr-reviewer')}`), first(), second()] });
+  }
+  const fine = ['I agree with code-reviewer.', 'The verdict of code-reviewer was CHANGES, and that is fixed.', '> Reviewer: code-reviewer\n\nis on it.', '## Verdict\nGood.', '```\nVerdict: no\n```\nis what code-reviewer tried.'];
+  for (const text of fine) allows({ comments: [second(), says(`${text}\n\n${verdict('pr-reviewer')}`)] });
 });
 
 test('text out of the PR is quoted, short and marked, and that of a fork is not shown at all', () => {
