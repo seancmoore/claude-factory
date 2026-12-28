@@ -143,3 +143,11 @@ test('the guide: five steps, prompts that keep the token out of every chat, and 
   assert.ok(html.includes('&lt;put the folder here&gt;'), 'the texts are escaped');
   assert.doesNotMatch(all, /[\w.]+@[\w.]+|\d{6,}|[\\/](?:Users|home)[\\/]|EAA\w{8}|@\w/, 'no address, id, home folder, token or account name');
 });
+
+test('only a click on Send sends an order: Enter in a field does not', () => {
+  const page = fs.readFileSync(path.join(PUBLIC, 'harbor.js'), 'utf8');
+  assert.doesNotMatch(page, /type="submit"/);
+  assert.match(page, /addEventListener\('submit', \(e\) => e\.preventDefault\(\)\)/);
+  assert.match(page, /addEventListener\('click', \(e\) => \{ if \(e\.target\.closest\('#hbSend'\)\) send\(\); \}\)/);
+  assert.strictEqual((page.match(/\bsend\(\)/g) || []).length, 2, 'send() is written once and called once');
+});
