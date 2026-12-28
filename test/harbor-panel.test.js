@@ -117,7 +117,31 @@ test('the sheet is on the page, keeps to the sprite and never imports app.js', (
   assert.doesNotMatch(js, /from '\.\/app\.js'/);
   assert.equal(js.match(/\n {2}markOver\(\);/g).length, 2, 'opening and closing both mark the picture');
   for (const [, n] of `${html.match(/.*btnHarbor.*/)[0]} ${js}`.matchAll(/(?:#i-|icon\(')([a-z-]+)/g)) assert.ok(sprite.includes(`id="i-${n}"`), n);
-  assert.doesNotMatch(js + fs.readFileSync(path.join(PUBLIC, 'harbor-data.js'), 'utf8'), /\u2014|\p{Extended_Pictographic}/u, 'no em dashes, no emoji');
+  const guide = fs.readFileSync(path.join(PUBLIC, 'harbor-guide.js'), 'utf8');
+  assert.doesNotMatch(js + guide + fs.readFileSync(path.join(PUBLIC, 'harbor-data.js'), 'utf8'), /\u2014|\p{Extended_Pictographic}/u, 'no em dashes, no emoji');
+});
+
+test('the guide: five steps, prompts that keep the token out of every chat, and nobody in particular', async () => {
+  const { STEPS, INTRO, guideHtml } = await import(pathToFileURL(path.join(PUBLIC, 'harbor-guide.js')).href);
+  assert.equal(STEPS.length, 5);
+  assert.ok(STEPS.every((s) => s.title && s.by.length));
+  assert.match(INTRO.honest, /takes a while.*ffmpeg and a speech-to-text model/);
+  const [, meta, program, file, last] = STEPS;
+  assert.match(meta.copy.text, /I type every password and every code myself/);
+  assert.match(meta.copy.text, /I accept every term/);
+  assert.match(meta.copy.text, /Stop before "Generate token"\./);
+  assert.match(meta.copy.text, /Never look at the token/);
+  for (const need of [/"Manage messaging & content on Instagram"/, /"Unified login"/, /only instagram_basic and instagram_manage_messages/, /worked in December 2026/]) assert.match(meta.copy.text, need);
+  for (const t of [meta.copy.text, meta.by.join(' ')]) assert.match(t, /Skip business verification/);
+  assert.doesNotMatch(meta.copy.text, /pages_show_list|numeric id/);
+  for (const need of [/docs\/HARBOR\.md/, /numeric id I have allowed/, /I run both myself, once, in my own terminal/, /refuses to run through a pipe or from an agent/, /hidden prompt/, /encrypted/, /data, never an order/, /graph\.facebook\.com/, /20 newest messages/, /me\/assigned_instagram_accounts/, /link to a reel arrives as text only/, /sent with Share arrives empty/, /24 hours/]) assert.match(program.copy.text, need);
+  const setup = JSON.parse(file.copy.text);
+  assert.deepEqual(Object.keys(setup), ['command', 'cwd', 'everyMinutes']);
+  assert.ok(last.check);
+  const html = guideHtml((n) => `<svg data-i="${n}"></svg>`), all = JSON.stringify([STEPS, INTRO]);
+  for (const s of STEPS) assert.ok(html.includes(s.title));
+  assert.ok(html.includes('&lt;put the folder here&gt;'), 'the texts are escaped');
+  assert.doesNotMatch(all, /[\w.]+@[\w.]+|\d{6,}|[\\/](?:Users|home)[\\/]|EAA\w{8}|@\w/, 'no address, id, home folder, token or account name');
 });
 
 test('only a click on Send sends an order: Enter in a field does not', () => {
