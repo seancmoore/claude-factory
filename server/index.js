@@ -628,7 +628,7 @@ function runReal(body, extra = {}) {
   if (extra.lean) args.push(...standingLib.LEAN_ARGS);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
-    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing }));
+    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing, readonly: meta.mode === 'readonly' }));
     args.push('--append-system-prompt-file', sp);
   }
   // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,
@@ -644,6 +644,10 @@ function runReal(body, extra = {}) {
     fs.writeFileSync(hp, JSON.stringify(outputLib.hookSettings(`http://${OWN_HOST.includes(':') ? `[${OWN_HOST}]` : OWN_HOST}:${PORT}/api/jobs/${meta.id}/output`)));
     args.push('--settings', hp);
   }
+  // Every worker gets the working rules, built-in ones too. Older than --agents with a file, so it asks for no newer Claude Code.
+  const wp = path.join(runDir, 'workers.md');
+  fs.writeFileSync(wp, crewLib.workerRules());
+  args.push('--append-subagent-system-prompt-file', wp);
   if (meta.resumeFrom) args.push('--resume', meta.resumeFrom);
 
   const run = startRun(meta, { hires: Object.keys(agents), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });

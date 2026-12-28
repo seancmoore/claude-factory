@@ -227,10 +227,25 @@ function savePromptLines() {
   ];
 }
 
+// Added to the instructions of every worker, the built-in ones too (--append-subagent-system-prompt-file, index.js): they do
+// most of the spending, and a general-purpose worker gets no other text from here. It must hold for any job and any tools.
+function workerRules() {
+  return [
+    '# Working rules of this factory',
+    'Every step sends your whole conversation again, so whatever you print or read is paid for many times. Never save on the work itself: run every test and check, and follow every rule of your job. Save on these instead:',
+    '- Files: search first, then read only the lines you need. Read a file over 30 KB whole only when your instructions say to read it in full, and then once. Do not read again what you already have, unless it changed.',
+    '- Output: print the answer, not the raw material: count, grep, head or tail. Send long output (tests, builds, logs, pages, JSON) to a file, then print its end and every failure.',
+    '- Waiting: no single command or wait over 4 minutes: after 5 quiet minutes your conversation is charged again at over ten times the price. Run longer work in the background, output to a file, look at it in between, and report only when it has ended.',
+    '- Pictures: look at all you need to judge the work, but not twice at one that did not change. Measure with a script what a script can measure.',
+    '- Size: save results as you go. If the job turns out to be several big ones, finish the first properly and report what is done, what is left and where the files are, so that a fresh worker can take the rest.',
+    '- Report: short and complete: the result with numbers, changed files with full paths, what you could not check. Put long detail in a file if you can write one, and give its path.',
+  ].join('\n');
+}
+
 // staff: data/config.json staff (names only reach the prompt; the instructions are fixed).
 // round: a round of a standing order. Its brief is written already and nobody is there to talk to, so it goes without the
-// front desk and the manual for saving crews.
-function foremanPrompt({ maxWorkers, profile, crew, staff, round }) {
+// front desk and the manual for saving crews. readonly: a Read only shift, where nobody can write a file.
+function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly }) {
   const cap = maxWorkers > 0 ? `up to ${maxWorkers} workers at once` : 'as many workers as the job genuinely benefits from';
   const fmName = staff && staff.foreman && staff.foreman.name;
   const lines = [
@@ -240,15 +255,20 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round }) {
     'Run workers in the foreground (run_in_background: false) so their reports come back to you.',
     'The factory keeps your session open for as long as a background worker or command is running, so never start a sleep or heartbeat just to hold it open.',
     'Do light coordination yourself, then combine the reports into one clear final answer. If the request is trivial, answer it directly without hiring anyone.',
+    'Give each worker one job with a clear end, and say in the prompt: the goal, what to hand back, what not to touch, and which files (and which parts of them) to read. Every step a worker takes sends its whole conversation again, so several workers with one job each cost far less than one worker with a long list. For the next piece of work hire a fresh worker; message an old one only for a short follow-up on what it just did. If a worker reports that part of its job is left, hire a fresh one for that part.',
+    `Ask workers for short reports${readonly ? '' : ' with long detail in files'}. Check their results where it matters, but do not do their work again yourself. Print only what you need: count, grep or tail instead of whole files and logs.`,
     'The user can send you more messages while the shift is open; treat each one as a follow-up order on the same job.',
     'Spreadsheets and other files live on this computer. When an order is about a sheet, edit the local file itself (back it up first, save to a temporary file and swap it in, reopen it to check) and count the job done when the local file is saved. An online copy you cannot write to is never a reason to stop, wait or hand the user manual steps: say once, in a line, that it is behind the local file. If the local file is locked because it is open in another program, save beside it under a clear name and say so. If this shift has no shell to edit an .xlsx with, write a .csv next to it instead.',
   ];
-  const line = (h) => `- ${h.id}: ${h.name}, ${h.title || 'saved worker'}. Hire for: ${h.when}`;
+  // What to hire each one for is not repeated here: Claude Code lists every worker with that text (agentDef's description),
+  // and lists them again after it has summarised the conversation.
+  const line = (h) => `- ${h.id}: ${h.name}, ${h.title || 'saved worker'}`;
+  const whatFor = 'Your list of agent types says what to hire each one for.';
   if (profile) {
     if (profile.brief) lines.push(`\nAbout this factory: ${profile.brief}`);
     const hires = profile.crew.map((id) => crew.hires.find((h) => h.id === id)).filter(Boolean);
     if (hires.length) {
-      lines.push('\nThis factory keeps a saved crew. Rehire them by passing their id as subagent_type when the work fits their specialty (you can hire the same one several times in parallel):');
+      lines.push('\nThis factory keeps a saved crew. Rehire them by passing their id as subagent_type when the work fits their specialty (you can hire the same one several times in parallel). ' + whatFor);
       for (const h of hires) lines.push(line(h));
       lines.push(profile.onlyCrew
         ? `Only hire from this saved crew${round ? '' : ' (and the front desk below)'}. Do not use the built-in worker types.`
@@ -256,7 +276,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round }) {
     }
   } else if (crew && crew.hires.length) {
     // Auto: the foreman picks the factory and crew that fit each order.
-    lines.push('\nThis Claude Factory has saved factories and a saved crew. For each order, decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type. If a factory says to only use its crew, do that for orders that belong to it. Use the built-in worker types (Explore, general-purpose) for anything no saved worker covers.');
+    lines.push('\nThis Claude Factory has saved factories and a saved crew. For each order, decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type. If a factory says to only use its crew, do that for orders that belong to it. Use the built-in worker types (Explore, general-purpose) for anything no saved worker covers. ' + whatFor);
     const onProfile = new Set();
     for (const p of crew.profiles) {
       if (!p.brief && !p.crew.length) continue;
@@ -368,4 +388,4 @@ function applySave(crew, data, { maxMode = 'edits' } = {}) {
   return { crew: cleaned, hires: savedHires, factory };
 }
 
-module.exports = { FRONT_DESK_ID, RESERVED_IDS, MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, foremanPrompt, extractSaves, applySave };
+module.exports = { FRONT_DESK_ID, RESERVED_IDS, MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, workerRules, foremanPrompt, extractSaves, applySave };
