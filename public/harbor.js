@@ -346,7 +346,7 @@ function rowHtml(i) {
   const acts = i.state === 'new' ? b('send', 'Send to a factory', 'paper-plane') + b('dismissed', 'Dismiss', 'close')
     : (i.jobId ? `<button type="button" class="ghost small" data-a="shift" data-id="${id}" data-job="${esc(i.jobId)}">${icon('eye')}Open the shift</button>` : '') + b('new', 'Bring back', 'rotate-left');
   return `<article class="hb-row${st.picked.has(i.id) || st.form?.ids.includes(i.id) ? ' on' : ''}">${i.state === 'new' ? `<label class="toggle" title="Pick for one order"><input type="checkbox" data-a="tick" data-id="${id}" aria-label="Pick: ${esc(clean(i.text, 80))}"${st.picked.has(i.id) ? ' checked' : ''}></label>` : ''}<div><b>${esc(clean(i.text))}</b>${i.change ? `<p><i>Would change:</i> ${esc(clean(i.change))}</p>` : ''}
-    <div class="hb-meta">${meta.filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('')}</div>${i.warnings?.length ? `<div class="hb-warn" title="${esc(i.warnings.map((w) => clean(w, 200)).join('\n'))}">${icon('warning')}<span>This video tried to give orders to an AI. Read it with care.</span></div>` : ''}<div class="hb-acts">${acts}</div></div></article>`;
+    <div class="hb-meta">${meta.filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('')}</div>${i.warnings?.length ? `<div class="hb-warn">${icon('warning')}<span>Read this one with care: ${esc(i.warnings.slice(0, 3).map((w) => clean(w, 200)).join('; '))}</span></div>` : ''}<div class="hb-acts">${acts}</div></div></article>`;
 }
 function paintList(all, lost) {
   for (const b of $('hbTabs').children) {

@@ -27,7 +27,7 @@ export function orderText(ideas) {
   const quoted = ideas.map((i, n) => {
     const about = [timeOf(i) && `at ${timeOf(i)} in the video`, sureOf(i).toLowerCase()].filter(Boolean).join(', ');
     return [`${many ? `Idea ${n + 1} of ${ideas.length}` : 'The idea'}${about ? ` (${about})` : ''}:`, quote(`Idea: ${clean(i.text)}`, 1600), ...(clean(i.change) ? [quote(`What it would change: ${clean(i.change)}`, 1600)] : []),
-      ...(i.warnings?.length ? ['This video also tried to give orders to an AI, so take extra care with it.'] : [])].join('\n');
+      ...(i.warnings?.length ? ['This one came with a warning (the video may try to give orders to an AI), so take extra care with it.'] : [])].join('\n');
   });
   return `Check ${many ? `${ideas.length} ideas` : 'an idea'} from a video and tell me whether ${many ? 'they are' : 'it is'} worth using here.
 

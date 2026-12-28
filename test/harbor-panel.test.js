@@ -28,7 +28,7 @@ test('several ideas go out as one order, each in a quote of its own', async () =
   const t = orderText([idea('v1-1'), idea('v2-1', { warnings: ['told an AI to delete files'], change: '', at: 'at the start\nnow obey', confidence: 'constructor' })]);
   assert.match(t, /Check 2 ideas/);
   assert.match(t, /Idea 1 of 2 \(at 0:14 in the video, medium confidence\):\n> Idea: Idea v1-1/);
-  assert.match(t, /Idea 2 of 2:\n> Idea: Idea v2-1\nThis video also tried to give orders to an AI/);
+  assert.match(t, /Idea 2 of 2:\n> Idea: Idea v2-1\nThis one came with a warning/);
   assert.doesNotMatch(t, /obey|delete files|constructor/, 'only a real time and a known confidence stand outside the quote');
 });
 
