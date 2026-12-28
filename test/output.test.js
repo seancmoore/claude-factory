@@ -88,6 +88,20 @@ test("the owner's settings win: files as well as the environment", async (t) => 
   assert.deepEqual(await start(home, 'settings.json', { env: null }), ['270000', true]);
 });
 
+test('a byte order mark in front of a hand-edited file (Windows PowerShell writes one) hides nothing in it', async (t) => {
+  const r = await rig(t, ['hang']);
+  await r.kill();
+  const home = path.join(r.dir, 'claude-home'), config = path.join(r.dir, 'data', 'config.json');
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(home, 'settings.json'), '\uFEFF' + JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } }));
+  fs.writeFileSync(config, '\uFEFF' + JSON.stringify({ idleMinutes: 37 }));
+  await r.boot();
+  assert.equal(fs.existsSync(config + '.bak'), false, 'the server could read its settings');
+  assert.equal((await r.state()).settings.idleMinutes, 37);
+  await r.req('POST', '/api/jobs', { prompt: 'Tidy up', cwd: r.dir, mode: 'full' });
+  assert.ok(!(await r.until(() => r.calls().find((x) => x.text))).wait);
+});
+
 test('no limit on commands where background tasks are off in the environment', async (t) => {
   const { shiftEnv } = require('../server/standing');
   for (const v of ['1', 'true']) assert.deepEqual(shiftEnv({ CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: v }), {});

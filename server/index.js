@@ -89,12 +89,14 @@ const shellQuote = (a) => (!a ? '""' : /[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g
 const CLAUDE_CMD = CLAUDE_SHELL ? `"${CLAUDE}"` : CLAUDE;
 
 // ---------- persistence ----------
+// Windows PowerShell and some editors put a byte order mark in front, which JSON.parse refuses.
+const parseFile = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
 // A missing file gives the default. A file that is there but does not parse is kept as <file>.bak (with a warning)
 // instead of being silently replaced by the default on the next save.
 const readJSON = (f, d) => {
   let text;
   try { text = fs.readFileSync(f, 'utf8'); } catch { return d; }
-  try { return JSON.parse(text); } catch (e) {
+  try { return parseFile(text); } catch (e) {
     try { fs.copyFileSync(f, f + '.bak'); } catch { /* best effort */ }
     console.error(`Could not read ${f} (${e.message}); kept a copy at ${f}.bak`);
     return d;
@@ -599,7 +601,7 @@ function userLine(text) {
 
 const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 function readSettings(dir, name = 'settings.json') {
-  try { return JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) || {}; } catch { return {}; }
+  try { return parseFile(fs.readFileSync(path.join(dir, name), 'utf8')) || {}; } catch { return {}; }
 }
 // The "model" in the user's Claude Code settings (what /model saves), or '' when unset or unreadable.
 const defaultModel = () => String(readSettings(claudeDir()).model || '');
