@@ -35,7 +35,7 @@ let buf = '', busy = false, eof = false;
 process.stdin.on('data', (d) => {
   buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
   const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
-  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
+  fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, wait: process.env.BASH_MAX_TIMEOUT_MS, cap: process.env.BASH_MAX_OUTPUT_LENGTH, settings: args.includes('--settings') ? JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf8')) : null, text }) + '\\n');
   out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
   if (has('chatty')) for (let i = 0; i < 800; i++) out({ type: 'assistant', message: { id: 'm' + i, role: 'assistant', content: [{ type: 'text', text: 'line ' + i + ' of a long answer' }] } });
   if (has('rate')) out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: JSON.parse(fs.readFileSync(path.join(__dirname, 'rate'), 'utf8')) } });
@@ -98,7 +98,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
     async boot() {
       log = '';
       proc = spawn(process.execPath, [path.resolve(ROOT, script), '--no-open'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-        env: { ...process.env, FACTORY_NAMING: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
+        env: { ...process.env, FACTORY_NAMING: 'off', CLAUDE_CONFIG_DIR: path.join(dir, 'claude-home'), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '', BASH_MAX_OUTPUT_LENGTH: '', BASH_MAX_TIMEOUT_MS: '', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
       pid = proc.pid;
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });

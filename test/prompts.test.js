@@ -75,6 +75,7 @@ const DESK = [
   'a distinct, specific working style and a name no saved worker already uses', '2 to 5 workers is usually right', 'Briefly tell the user what you saved', 'You do not need to hire anyone to build a crew',
 ];
 const WORKERS = [
+  'a command that is moved to the background by itself: your report can stop it, and its result is lost',
   '# Working rules of this factory', 'Every step sends your whole conversation again', 'Never save on the work itself: run every test and check, and follow every rule of your job', 'Save on these instead:',
   'search first, then read only the lines you need', 'whole only when your instructions say to read it in full, and then once', 'Do not read again what you already have, unless it changed',
   'print the answer, not the raw material', 'Send long output', 'print its end and every failure', 'no single command or wait over 4 minutes', 'Run longer work in the background, output to a file, look at it in between', 'report only when it has ended',
