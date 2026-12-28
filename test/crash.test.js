@@ -1,6 +1,6 @@
 'use strict';
 // A server that runs into an error of its own: the launcher starts it again and the order goes on, but not for ever.
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -18,6 +18,8 @@ function bomb(t) {
 }
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 const up = async (r) => { try { return await r.state(); } catch { return null; } };
+
+describe('crash', { concurrency: 4 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 for (const how of ['throw', 'abort']) {
   test(`a server that fails (${how}) is started again and its order goes on, one session at a time`, async (t) => {
@@ -100,4 +102,6 @@ test('what was found once is not lost when its parent ends first', { skip: proce
     then(look === 1 ? [P(999990, 1), P(999991, 999990)] : gone(child.pid) ? [] : [P(child.pid, 999991)]);
   } });
   assert.ok(gone(child.pid)); assert.equal(look, 3);
+});
+
 });

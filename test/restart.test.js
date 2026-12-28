@@ -1,11 +1,13 @@
 'use strict';
 // POST /api/restart: nothing is cut off, the orders go on in the new server, and whatever goes wrong one server is always there.
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { rig, wait, job, ROOT } = require('./rig');
+
+describe('restart', { concurrency: 4 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher', 'bin/claude-factory.js']]) {
   test(`a restart when idle: the round finishes, none starts, a new server (started ${how}) goes on with the order`, async (t) => {
@@ -257,4 +259,6 @@ test('an open page says that a restart waits, or that it was given up', () => {
   assert.match(el.textContent, /5:23 PM: the new version did not start/);
   show({});
   assert.deepEqual([el.textContent, el.classList.on], ['', true]);
+});
+
 });

@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const net = require('net');
-const { spawn, spawnSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
@@ -103,7 +103,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
     },
     async kill() {
-      if (IS_WIN) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(pid, 'SIGKILL');
+      if (IS_WIN) await new Promise((done) => execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, done)); else process.kill(pid, 'SIGKILL');
       await r.until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
     },
     started: () => proc,
@@ -113,7 +113,8 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
   t.after(async () => {
     try { for (const o of (await r.state()).standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true }); await wait(300); } catch { /* not up */ }
     try { process.kill(pid, 0); await r.kill(); } catch { /* gone */ }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // (a server whose launcher was ended saves once more before it goes, into a folder that is being removed)
+    await r.until(() => { try { fs.rmSync(dir, { recursive: true, force: true }); return true; } catch { return false; } });
   });
   await r.boot();
   return r;
