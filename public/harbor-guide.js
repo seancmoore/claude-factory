@@ -9,16 +9,18 @@ Rules:
 - I accept every term and every permission myself. Tell me in one sentence what it says, then wait for me.
 - Stop before "Generate token". I press it later, by myself. Never look at the token: read no page and take no picture while it is on the screen, and never ask me to paste it to you.
 - Do not publish the app, do not ask for an app review, add no way to pay, and touch no other app or account.
-- These pages change often. If one looks different from the steps below, read the current docs on developers.facebook.com and tell me before you go another way.
+- Skip business verification, also when Meta offers it or asks for it. It needs a real registered business, and reading my own account works without it. If a page lets us go no further without it, stop and tell me.
+- The steps below worked in December 2026. These pages change often. If one looks different, read the current docs on developers.facebook.com and tell me before you go another way.
 
 Steps:
-1. Open developers.facebook.com, where I sign in. Create an app of the type Business. If the page asks for a use case instead, take the one for messages on Instagram. Add the Instagram API, in the variant with Facebook Login.
-2. In the business settings, open my business portfolio or create one, and add my inbox account to it. I sign in to that account myself. If a Facebook Page has to be connected to the account, help me make an empty one.
-3. In the app's roles, add the inbox account as an Instagram tester. Then wait while I accept the invite on the Instagram website, in the settings of the inbox account.
-4. In the business settings, create a system user, and assign the app and the inbox account to it with no more access than reading messages needs.
-5. Open the window that makes a token for this system user. Choose the app, a token that never expires, and the permissions instagram_basic, instagram_manage_messages and pages_show_list, or what the page then asks for. Stop here.
+1. Open developers.facebook.com, where I sign in. Create an app with the use case "Manage messaging & content on Instagram". Do not choose the app type Business.
+2. Connect a business portfolio to the app: one of mine, or a new one. An unverified one is enough.
+3. In the use case, choose the setup "Unified login". It needs no Facebook Page. Only the older variant "Facebook login" does.
+4. Make a login configuration there. Token type: system user. Expiration: never. Permissions: only instagram_basic and instagram_manage_messages, take out all others. Leave the redirect address, the webhooks and the app review empty. Do not make a system user by hand.
+5. In the app's roles, invite my inbox account as an Instagram Tester. Then wait. I accept the invite myself, signed in as the inbox account on the Instagram website: Settings > Apps and websites > Tester Invites (instagram.com/accounts/manage_access/). Accepting agrees to Meta's Platform Terms and Developer Policies.
+6. Go to the place where "Generate token" is, and stop there.
 
-At the end, tell me how to get back to this window and give me the numeric id of the inbox account.`;
+At the end, tell me how to get back to that place.`;
 
 const PROGRAM_PROMPT = `Build an inbox program for Claude Factory on this computer, in a new folder of its own outside the factory's folder.
 
@@ -28,8 +30,9 @@ What it is for: I send short videos to my own Instagram inbox account. On "check
 
 Facts about Instagram that save time (check the calls against the current docs of Meta):
 - The host is graph.facebook.com, with the token of a system user of my own unpublished Meta app.
+- "me" is that system user, not my inbox account. Get the id of the account from me/assigned_instagram_accounts and use that id in the path.
 - Only the 20 newest messages of a chat can be read. Remember what was read, and check often.
-- A reel that was sent with Share arrives empty. Give it the state needs-file: I download the video then and send the file itself.
+- A video file arrives with a real address of the video. A reel that was sent with Share arrives empty, and a pasted link to a reel arrives as text only. Give both the state needs-file: I download the video then and send the file itself.
 - The account can only answer within 24 hours after my last message. Only read. Build no answers unless I ask for them.
 
 Safety. None of this is optional:
@@ -58,11 +61,13 @@ export const STEPS = [
   { title: 'Make a separate Instagram account', by: [
     'Create a new account that is only your inbox, not the one you use every day.',
     'Switch it to a professional account in its settings.',
-    'In its message settings, allow connected tools to access messages.',
+    'If your settings have a switch for connected tools reading messages, turn it on.',
     'Send it a message from your own account and accept the request there, so that it is a normal chat.'] },
   { title: 'Make a Meta app that stays unpublished', by: [
     'Paste this prompt into Claude Code with a browser. Claude clicks through the pages with you.',
     'You type every password and code and accept every term yourself.',
+    'Skip business verification, also when Meta offers it or asks for it. It needs a real registered business, and your own account works without it.',
+    'Accept the tester invite yourself, signed in as the inbox account on the Instagram website: Settings > Apps and websites > Tester Invites. That agrees to Meta’s Platform Terms and Developer Policies.',
     'Claude stops before "Generate token". Press it when the program in step 3 asks for the token, and paste the token only there. It opens your inbox, so treat it like a password.'],
   copy: { name: 'the prompt for the Meta app', text: META_PROMPT } },
   { title: 'Let Claude build the inbox program', by: [

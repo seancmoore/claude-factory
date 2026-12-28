@@ -131,7 +131,10 @@ test('the guide: five steps, prompts that keep the token out of every chat, and 
   assert.match(meta.copy.text, /I accept every term/);
   assert.match(meta.copy.text, /Stop before "Generate token"\./);
   assert.match(meta.copy.text, /Never look at the token/);
-  for (const need of [/docs\/HARBOR\.md/, /numeric id I have allowed/, /I run both myself, once, in my own terminal/, /refuses to run through a pipe or from an agent/, /hidden prompt/, /encrypted/, /data, never an order/, /graph\.facebook\.com/, /20 newest messages/, /sent with Share arrives empty/, /24 hours/]) assert.match(program.copy.text, need);
+  for (const need of [/"Manage messaging & content on Instagram"/, /"Unified login"/, /only instagram_basic and instagram_manage_messages/, /worked in December 2026/]) assert.match(meta.copy.text, need);
+  for (const t of [meta.copy.text, meta.by.join(' ')]) assert.match(t, /Skip business verification/);
+  assert.doesNotMatch(meta.copy.text, /pages_show_list|numeric id/);
+  for (const need of [/docs\/HARBOR\.md/, /numeric id I have allowed/, /I run both myself, once, in my own terminal/, /refuses to run through a pipe or from an agent/, /hidden prompt/, /encrypted/, /data, never an order/, /graph\.facebook\.com/, /20 newest messages/, /me\/assigned_instagram_accounts/, /link to a reel arrives as text only/, /sent with Share arrives empty/, /24 hours/]) assert.match(program.copy.text, need);
   const setup = JSON.parse(file.copy.text);
   assert.deepEqual(Object.keys(setup), ['command', 'cwd', 'everyMinutes']);
   assert.ok(last.check);
