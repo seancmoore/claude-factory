@@ -25,7 +25,7 @@ for (const how of ['throw', 'abort']) {
   test(`a server that fails (${how}) is started again and its order goes on, one session at a time`, async (t) => {
     const b = bomb(t), r = await rig(t, [], b.env, 'bin/claude-factory.js');
     const { pid } = await r.state();
-    r.set('slow', 60000); // it would work on for a minute beside the next one
+    r.set('slow', 180000); // it would work on beside the next one, for longer than the wait below
     await r.req('POST', '/api/standing', r.order);
     await r.until(async () => (await job(r, 0))?.sessionId);
     await r.until(() => fs.statSync(path.join(r.dir, `beat-${r.calls()[0].pid}`), { throwIfNoEntry: false })?.size && r.saved('jobs/index.json')[0]?.sessionId && r.saved('standing.json')[0]?.on);
