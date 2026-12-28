@@ -17,8 +17,10 @@ const at = (f) => path.join(__dirname, f), say = (o) => process.stdout.write(JSO
 const word = process.argv.at(-1), mode = fs.readFileSync(at('mode'), 'utf8');
 fs.appendFileSync(at('calls'), word + '\\n');
 process.stderr.write('SECRET on stderr\\n');
+if (word === 'list' && mode === 'damaged') process.exit(1);
 if (word === 'list') return process.stdout.write(fs.readFileSync(at('list')));
 const done = { type: 'done', newVideos: 1, newIdeas: 1, later: 0, failed: 0, problem: '' };
+if (mode === 'second') { say({ ...done, newVideos: 0, problem: 'Another check is running. Try again later.' }); process.exitCode = 1; return; }
 say({ type: 'progress', text: 'Reading video 1 of 1' });
 if (mode === 'beat') return setInterval(() => fs.writeFileSync(at('beat'), String(Date.now())), 50);
 if (mode === 'hang') { require('child_process').spawn(process.execPath, [__filename, 'x'], { cwd: require('os').tmpdir(), stdio: 'ignore', env: { ...process.env, BEAT: '1' } }); return setInterval(() => {}, 1000); }
@@ -117,6 +119,20 @@ describe('the inbox program', { concurrency: 3 }, () => {
     assert.equal(v.ideas.length, 2);
     p.setUp(); p.set('list', LIST);
     assert.equal((await h.checked()).problem, '', 'and all is well again');
+  });
+
+  test('a second check of the program keeps its own words; a damaged list keeps the last good one; a reason goes nowhere', async (t) => {
+    const p = program(t), told = [], h = harborFor(t, p, { changed: (v) => told.push(v) });
+    p.set('list', { ...LIST, videos: [{ id: 'v4', state: 'failed', reason: 'cannot open C:/hidden/v4.mp4' }] });
+    const good = await h.checked();
+    assert.equal(good.videos.failed, 1);
+    p.set('mode', 'second');
+    assert.equal((await h.checked()).problem, 'Another check is running. Try again later.');
+    p.set('mode', 'damaged');
+    const v = await h.checked();
+    assert.match(v.problem, /no list of ideas/);
+    assert.deepEqual([v.ideas, v.videos], [good.ideas, good.videos]);
+    assert.doesNotMatch(JSON.stringify([told, h.toSave()]), /hidden|reason/);
   });
 
   test('one that hangs is ended with what it started; one check at a time', async (t) => {

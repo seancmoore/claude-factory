@@ -52,7 +52,7 @@ function cleanIdeas(list) {
   }
   return ideas;
 }
-function countVideos(list) {
+function countVideos(list) { // numbers only: a video's `reason` may hold an error text with a path, and goes nowhere
   const n = (state) => list.filter((v) => v?.state === state).length;
   return { total: list.length, waiting: n('waiting'), failed: n('failed'), needsFile: n('needs-file') };
 }
@@ -142,7 +142,7 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     });
     const { code, bad } = await run(p, 'check', maxMs, CHECK_MAX, (d, l) => { leave = l; split(d); });
     split('\n'); // the last line may have no end
-    if (done) return { problem: clean(done.problem, 300) || (code ? 'The inbox program ended with an error.' : '') };
+    if (done) return { problem: clean(done.problem, 600) || (code ? 'The inbox program ended with an error.' : '') };
     return { problem: FAILED[bad || 'silent'], missing: bad === 'missing' };
   }
   async function runList(p) {

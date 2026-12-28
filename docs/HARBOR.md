@@ -32,14 +32,17 @@ stderr is thrown away: to see errors, run the program yourself in a terminal.
 ```
 
 - `progress`: as often as you like, the owner sees the newest one.
-- `done`: exactly one, at the end, then exit within 10 seconds. `later` counts videos left for the next check, `failed` those
-  that could not be read. `problem` is one plain sentence for the owner, or `""`. The page shows it as it is: no paths, no keys.
+- `done`: exactly one, at the end, then exit within 10 seconds. `newVideos` counts videos read to the end, `later` those
+  left for the next check, `failed` those that could not be read. `problem` is for the owner: `""` or a few plain sentences, at
+  most 600 characters. The page shows it as it is: no paths, no keys.
 - Exit code 0 when the pass ran, also with a problem. 1 when it did not.
 - It is ended, with everything it started, after 30 minutes and when the factory stops or restarts. Save after each video, so
-  that the next check goes on from there. If another `check` is still running, end at once with a `done` that has a `problem`.
+  that the next check goes on from there. If another `check` is still running, print only a `done` with a `problem` and
+  exit with 1.
 
 **`list`**: print one JSON object with all ideas and videos you have, newest first. It must be quick (a minute at most) and use no
-network. It runs after every check, also after one that failed.
+network. It runs after every check, also after one that failed. If your
+store cannot be read, print nothing and exit with 1: the factory keeps the last good list and says that there is a problem.
 
 ```json
 { "ideas": [{ "id": "v2-1", "text": "Keep a list of dead ends", "change": "A file each session reads first", "confidence": "high",
@@ -55,6 +58,7 @@ network. It runs after every check, also after one that failed.
 | `at`, `video`, `sent` | Where in the video, the video's id, when it was sent (ISO, or `""`). |
 | `warnings` | At most 10 short texts: what the owner should look at first. |
 | video `state` | `ideas`, `no-idea`, `waiting` (read later), `failed`, `needs-file` (only a link came, the video itself is needed). |
+| video `reason` | For you, when you run `list` by hand. The factory only counts videos and never shows or saves it. |
 
 An idea needs `id` and `text`, the rest may be missing. Unknown fields and types are ignored. Limits: 300 ideas, 1 MB of output
 from `check` and 4 MB from `list`. Line breaks become spaces.
