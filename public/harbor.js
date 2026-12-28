@@ -333,7 +333,7 @@ function paint() {
   $('btnHarbor').setAttribute('aria-label', n ? `Harbor, ${plural(n, 'new idea')}` : 'Harbor');
   if (!isOpen()) return;
   const lost = !st.h && st.error, locked = !!st.h && !h.setUp;
-  if (locked && st.form && !st.form.sending) { st.form = null; $('hbForm').innerHTML = ''; } // harbor.json was taken away; what was typed stays in st.drafts
+  if (locked && st.form && !st.form.sending) { if ($('hbForm').contains(document.activeElement)) focusCard(); st.form = null; $('hbForm').innerHTML = ''; } // harbor.json was taken away; what was typed stays in st.drafts
   $('hbTop').classList.toggle('hidden', !h.setUp);
   $('hbMain').classList.toggle('hidden', locked);
   $('hbLock').classList.toggle('hidden', !locked);
