@@ -1730,6 +1730,9 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
   result is in, then rides through the door (`RIDE` s) and its words (`shipWords`) stay on the label a moment longer. A failed tool's
   parcel goes away. Nothing in the sim waits for it, and `truck.crates` counts as before; renderers draw `sim.loaded`, which
   goes up when a parcel lands. `parcelAt()`, `parcelsSeen()` and `shipping()` are shared by both views. A replay jump clears the list.
+- The Foreman stays in the office, so their shipment comes through the ship pipe (`pipeParcel`) and hops onto the rollers; from there
+  it goes like a worker's. The result may be in before it lands (`p.ok`). It is not in `truck.crates`: the answer's crate sends the truck off.
+  After a jump, one whose tool still runs lies on the rollers. `SendMessage` gets no parcel, from anybody: it goes to another agent.
 - 3D: three copies of a truck crate are in the one skinned mesh of the moving parts, so they cost no draw; the lamp over the door is one.
   `skinNodes()` takes rest poses from the meshes: taken from the bones, whatever was hidden at that moment (the truck's
   crates) had scale 0 as its rest pose and never showed again. The two boxes modelled onto the rollers are cut away (`clearBelt`).

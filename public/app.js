@@ -515,8 +515,8 @@ function feed(tr, ev) {
     case 'job.status': if (ev.status === 'waiting') floor(b, 'waiting'); break;
     case 'foreman.thinking': floor(b, 'foremanThinking', ev.tokens); break;
     case 'foreman.text': floor(b, 'foremanText', ev.text); break;
-    case 'foreman.tool': floor(b, 'foremanTool', ev.summary, ev.station); break;
-    case 'foreman.toolResult': floor(b, 'foremanToolResult', ev.isError); break;
+    case 'foreman.tool': floor(b, 'foremanTool', ev.summary, ev.station, ev); break;
+    case 'foreman.toolResult': floor(b, 'foremanToolResult', ev.isError, ev.toolId); break;
     case 'worker.spawn': case 'worker.reopened': {
       const id = identify(tr, ev);
       floor(b, ev.kind === 'worker.spawn' ? 'spawn' : 'reopen', { id: ev.workerId, name: id.name, color: id.color, morph: id.morph, hat: id.hat, hire: id.hire, type: ev.type, description: ev.description, parentWorker: ev.parentWorker });

@@ -339,19 +339,25 @@ export const HAT_OF_TYPE = { 'general-purpose': 'hardhat', Explore: 'explorer', 
 export const MARKS_MAX = 13; // with the three plans always up, the sixteen places on the two boards
 export const MARK_COLOR = { pass: '#7fdc9c', fail: '#ff8f86' };
 // The dock's conveyor: where a parcel of `parcels` is, in floor px, with its height in metres and its size (0 to 1).
-// It waits at the west end, rides the rollers through the door (x 1750) and comes down in the truck, behind the others.
-const RIDE = 3.4;
+// The Foreman's comes out of the chute at the end of the ship pipe and hops onto the rollers (DROP s); a worker lays theirs
+// down. It waits at the west end, rides the rollers through the door (x 1750) and comes down in the truck, behind the others.
+const RIDE = 3.4, DROP = 0.5;
+const CHUTE = { x: 1614, y: 484, h: 0.36 };
 export const BELT = { x: 1640, y: 540, end: 1772, top: 0.42, truckX: 1788, truckY: 533, bed: 0.32 };
 export function parcelAt(p) {
+  if (p.state === 'wait' && p.boss && p.t < DROP) {
+    const v = p.t / DROP;
+    return { x: lerp(CHUTE.x, BELT.x, v), y: lerp(CHUTE.y, BELT.y, v), h: lerp(CHUTE.h, BELT.top, v) + Math.sin(Math.PI * v) * 0.2, size: lerp(0.6, 1, v) };
+  }
   if (p.state !== 'ride') return { x: BELT.x, y: BELT.y, h: BELT.top, size: p.state === 'back' ? Math.max(0, 1 - p.t / 0.4) : Math.min(1, p.t / 0.25) };
   const u = Math.min(1, p.t / 2.5), v = ease(Math.max(0, Math.min(1, (p.t - 2.5) / (RIDE - 2.5)))), x = BELT.x + (BELT.end - BELT.x) * u;
   return { x: x + (BELT.truckX + p.slot * 40 - BELT.end) * v, y: BELT.y + (BELT.truckY - BELT.y) * v, h: BELT.top + (BELT.bed - BELT.top) * v + Math.sin(Math.PI * v) * 0.12, size: 1 };
 }
 // The shipment the door's lamp and label are about: the newest one that is on its way or has just gone.
 export function shipping(parcels) { let last = null; for (const p of parcels) if (p.state === 'ride') last = p; return last; }
-// The ones to draw, three at most: those under way, and of those that wait the first.
+// The ones to draw, three at most: those under way, and of those that wait the first. (In the pipe it is a capsule.)
 export function parcelsSeen(parcels) {
-  const first = parcels.find((p) => p.state !== 'ride');
+  const first = parcels.find((p) => p.state !== 'ride' && p.state !== 'pipe');
   return parcels.filter((p) => p === first || (p.state === 'ride' && !p.in)).slice(0, 3);
 }
 
@@ -413,9 +419,10 @@ const SHIP_WORDS = [
   [/^(aws|scp|rsync)\b|(^|_)upload(_|$)/, 'Files uploaded'], [/\b(deploy|up|apply)\b|\s--prod\b|(^|_)deploy(_|$)/, 'Deployed'],
   [/publish/, 'Published'], [/(^|_)(send|reply|forward|post)(_|$)/, 'Message sent'],
 ];
-const SHIP_NAMES = { SendUserFile: 'File handed over', SendMessage: 'Message sent', PushNotification: 'Notification sent', Artifact: 'Page published' };
+// SendMessage has none: it goes to the crew, a helper or the Foreman, never out of the factory, so there is no parcel.
+const SHIP_NAMES = { SendUserFile: 'File handed over', SendMessage: '', PushNotification: 'Notification sent', Artifact: 'Page published' };
 export function shipWords(name, input) {
-  if (SHIP_NAMES[name]) return SHIP_NAMES[name];
+  if (name in SHIP_NAMES) return SHIP_NAMES[name];
   const shell = name === 'Bash' || name === 'PowerShell';
   const what = shell ? commandsOf(input).filter((c) => SHIP_CMD.some((re) => re.test(c))).pop() || '' : actOf(name);
   const hit = SHIP_WORDS.find(([re]) => re.test(what));
@@ -922,14 +929,17 @@ export class FloorSim {
     this.foreman.typingUntil = this.time + Math.min(6, 1.5 + text.length / 120);
     this.foreman.bubble = { text: clipText(text.replace(/[#*`|>-]/g, ' '), 54), kind: 'say', until: this.time + 4.5 };
   }
-  foremanTool(summary, station) {
+  // t: the event itself (toolId, name, input), for what ships; without it only the room lights up.
+  foremanTool(summary, station, t) {
     this.foreman.state = 'tool';
     this.foreman.toolUntil = this.time + 2.5;
     this.foreman.station = station;
     this.foreman.bubble = { text: summary, kind: 'say', until: this.time + 3 };
     if (station && this.stationLight[station] !== undefined) this.pulse(station);
+    if (t && t.toolId != null && stationOf(t) === 'dock') this.pipeParcel(t.toolId, shipWords(t.name, t.input));
   }
-  foremanToolResult(isError) {
+  foremanToolResult(isError, toolId) {
+    if (toolId != null) this.sendParcel(toolId, !isError);
     if (isError) this.floatText(FOREMAN_POS.x, FOREMAN_POS.y, '!', '#ff7a7a', 90);
   }
 
@@ -1074,6 +1084,7 @@ export class FloorSim {
     this.foreman.bubble = { text: paused ? 'Usage limit hit. Pausing the line.' : ok ? 'Shipping it!' : 'That turn ended with an error', kind: 'say', until: this.time + 5 };
     this.foreman.state = 'typing';
     this.foreman.typingUntil = this.time + 1.5;
+    this.dropUnsent();
     if (paused) return;
     if (!this.instant) this.launchCapsule(PIPE_SHIP, '#d9b25f', 1.6, () => { this.truck.crates++; this.loaded++; if (!this.quiet) this.burst(1640, 520, ok ? 'confetti' : 'smoke', 30, 40); }, 'crate');
     else { this.truck.crates++; this.loaded++; }
@@ -1081,18 +1092,30 @@ export class FloorSim {
   // A shipment, to look at: the parcel a worker brings lies on the conveyor until the tool's result is in. Gone well, it
   // rides through the door into the truck and the label says what left; failed, it goes away. Nothing in the sim waits for it.
   layParcel(a) {
-    if (!this.instant) this.parcels.push({ id: a.toolId, state: 'wait', t: 0, words: a.ships || 'Sent' });
+    if (!this.instant && a.ships) this.parcels.push({ id: a.toolId, state: 'wait', t: 0, words: a.ships });
+  }
+  // The Foreman stays in the office: their parcel comes through the ship pipe and then goes the same way. It is not counted
+  // (truck.crates): the answer's own crate is what sends the truck off. Its result may be in before it has landed (p.ok).
+  pipeParcel(id, words) {
+    if (!words || this.parcels.some((q) => q.id === id)) return;
+    const p = { id, state: 'pipe', t: 0, words, boss: true };
+    this.parcels.push(p);
+    this.launchCapsule(PIPE_SHIP, '#d9b25f', 1.6, () => { p.state = 'wait'; p.t = 0; }, 'crate');
   }
   sendParcel(id, ok) {
-    const p = this.parcels.find((q) => q.state === 'wait' && q.id === id);
-    if (p) { p.state = ok ? 'next' : 'back'; p.t = 0; }
+    const p = this.parcels.find((q) => (q.state === 'wait' || q.state === 'pipe') && q.ok === undefined && q.id === id);
+    if (p && p.boss && (p.state === 'pipe' || p.t < DROP)) p.ok = ok;
+    else if (p) { p.state = ok ? 'next' : 'back'; p.t = 0; }
   }
+  // The Foreman's turn is over: a tool of theirs without a result (stopped) will not get one any more.
+  dropUnsent() { for (const p of this.parcels) if (p.boss) this.sendParcel(p.id, false); }
   stepParcels(dt) {
     if (!this.parcels.length) return;
     const parked = this.truck.state === 'parked';
     let clear = parked; // one at a time through the door, and only to a truck that is there
     for (const p of this.parcels) {
       p.t += dt;
+      if (p.state === 'wait' && p.ok !== undefined && p.t >= DROP) { p.state = p.ok ? 'next' : 'back'; p.t = 0; }
       if (p.state === 'ride') {
         if (!p.in && (p.t >= RIDE || !parked)) { p.in = true; p.t = Math.max(p.t, RIDE); if (this.truck.state !== 'returning') this.loaded++; }
         if (p.t < RIDE * 0.6) clear = false;
@@ -1106,13 +1129,16 @@ export class FloorSim {
   }
   end(status) {
     this.shift.state = status;
+    this.dropUnsent();
     if (status === 'stopped') this.foreman.bubble = { text: 'Shift stopped.', kind: 'say', until: this.time + 4 };
   }
 
   // After an instant fast-forward (replay scrub), put everyone where their latest action would leave them.
   settle() {
     const all = [...this.workers.values()];
-    this.parcels = []; this.loaded = this.truck.crates;
+    // of the parcels only one of the Foreman's whose tool still runs stays: it lies on the rollers
+    this.parcels = this.parcels.filter((p) => p.boss && p.ok === undefined && (p.state === 'pipe' || p.state === 'wait')).map((p) => ({ ...p, state: 'wait', t: 1 }));
+    this.loaded = this.truck.crates;
     // First hand back every spot, so the floor is dealt out afresh.
     for (const w of all) {
       if (w.cur && w.cur.target) this.release(w.cur.target.claim, w.id);
@@ -1148,7 +1174,7 @@ export class FloorSim {
         w.cur = { ...lastTool, arrived: true, t: 0, target, walks: true, settled: !!lastTool.result };
         w.state = 'work';
         w.bubble = { text: lastTool.summary, kind: 'say', until: this.time + 999 };
-        if (lastTool.station === 'dock' && !lastTool.result) this.parcels.push({ id: lastTool.toolId, state: 'wait', t: 1, words: lastTool.ships || 'Sent' });
+        if (lastTool.ships && !lastTool.result) this.parcels.push({ id: lastTool.toolId, state: 'wait', t: 1, words: lastTool.ships });
       } else {
         // No tool yet, or the station is full: at their own place in Crew Desks.
         target = deskSpot(w.desk);
@@ -1574,7 +1600,7 @@ export class FloorSim {
     // truck: leaves once the shift's answer is shipped and nobody is mid-turn
     const tr = this.truck;
     if (tr.crates >= 1 && tr.state === 'parked' && this.shift.state !== 'running' && this.shift.state !== 'idle') { tr.state = 'leaving'; tr.t = 0; }
-    if (tr.state === 'leaving') { tr.t += dt; tr.x = Math.pow(tr.t, 2) * 160; if (tr.t > 2.4) { tr.state = 'returning'; tr.t = 0; tr.crates = 0; this.loaded = 0; this.parcels = this.parcels.filter((p) => p.state !== 'wait'); } }
+    if (tr.state === 'leaving') { tr.t += dt; tr.x = Math.pow(tr.t, 2) * 160; if (tr.t > 2.4) { tr.state = 'returning'; tr.t = 0; tr.crates = 0; this.loaded = 0; this.parcels = this.parcels.filter((p) => p.state !== 'wait' || p.boss); } }
     if (tr.state === 'returning') { tr.t += dt; tr.x = Math.max(0, 900 * (1 - ease(Math.min(1, tr.t / 2.2)))); if (tr.t >= 2.2) { tr.state = 'parked'; tr.x = 0; if (this.shift.state !== 'waiting') this.shift.state = 'idle'; } }
 
     this.stepParcels(dt);
