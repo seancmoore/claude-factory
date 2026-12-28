@@ -1696,3 +1696,19 @@ Same day: static files answer 304 by ETag, `/events?kinds=a,b` filters by kind, 
   factory. Now only steps of the shift on screen reach it (`ticker(text, color, true)`), it is emptied on a change of view,
   and `#lcWho` names its Foreman (the factory, while he has no name of his own).
 - Colour `black`: for picking only, never dealt out to a hire (not in `MORPH_ORDER`).
+
+## What the crew is told, and what it costs (2026-12-27)
+- Measured on one day, 27 Dec (7 ordinary shifts, 110 workers; tokens weighted by price), the first since sessions compact at
+  200k: workers are 90% of the cost, 73% of that in built-in general-purpose ones. 14% of the workers' cost is in steps with more
+  than 150k tokens of conversation and 14% is rebuilding the cache after a pause over 5 minutes. Before (22 to 25 Dec) that was
+  79 to 88% and 17 to 40%: do not use the old numbers. A new worker starts at about 35k.
+- `workerRules()` (crew.js) goes to every worker, built-in and nested ones too (not to a forked one: it keeps the
+  conversation's own prompt), with `--append-subagent-system-prompt-file`
+  (`data/runs/<id>/workers.md`; Claude Code 2.1.261+, `--agents <file>` already needs 2.1.281). Tried with a real session: a
+  general-purpose and a saved worker both had the text, the Foreman did not. Keep it short, and true for every job and toolset.
+- 4 minutes, because a worker's cache lives 5: a longer quiet wait writes the whole conversation again at 12 times the price.
+  The Foreman is not told so: his cache lives an hour, and looking in more often would cost him more.
+- `foremanPrompt()` names each worker (id, name, title) and not what to hire him for: Claude Code lists all `--agents` with their
+  descriptions and lists them again after each summary (`agent_listing_delta` in the session file). Factory briefs stay in the
+  prompt whole: they hold the owner's "never" rules.
+- Tests: `test/prompts.test.js`.
