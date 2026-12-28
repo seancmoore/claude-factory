@@ -176,7 +176,7 @@ function agentDef(h) {
   const a = {
     description: `${h.name} (${h.title || 'saved worker'}). ${h.when}`,
     prompt: [
-      `You are ${h.name}${h.title ? `, the ${h.title.toLowerCase()}` : ''} on a Claude Factory crew.`,
+      `You are ${h.name}${h.title ? `, the ${h.title.toLowerCase()}` : ''} on a Lotlworks crew.`,
       h.style,
       'Work independently on the job you were given. Your final message is your report to the Foreman, so make it specific and easy to act on.',
     ].filter(Boolean).join('\n\n'),
@@ -218,7 +218,7 @@ const FENCE = '```';
 function savePromptLines() {
   return [
     '',
-    `Building reusable crews: when the user asks you to set up, build, create or save an agent, worker, crew or factory for a recurring kind of task (for example "make me a shopping agent I can reuse"), design it and save it by putting ONE fenced code block with the language tag ${SAVE_LANG} in your final message. Claude Factory saves it to the Hiring hall and every future shift can rehire it. Only do this when the user asks for something reusable. The block is JSON:`,
+    `Building reusable crews: when the user asks you to set up, build, create or save an agent, worker, crew or factory for a recurring kind of task (for example "make me a shopping agent I can reuse"), design it and save it by putting ONE fenced code block with the language tag ${SAVE_LANG} in your final message. Lotlworks saves it to the Hiring hall and every future shift can rehire it. Only do this when the user asks for something reusable. The block is JSON:`,
     FENCE + SAVE_LANG,
     '{"factory": {"id": "sneaker-shopping", "name": "Sneaker shopping", "icon": "👟", "brief": "What this factory is for and the rules every shift should follow.", "crew": ["sneaker-scout", "resale-checker"], "onlyCrew": false, "mode": "readonly"},',
     ' "hires": [{"id": "sneaker-scout", "name": "Scout", "title": "Sneaker deal scout", "when": "When to hire this worker.", "style": "Their personality, method and rules, written as instructions to them.", "tools": "research", "model": "", "color": "blue", "hat": "cap"}]}',
@@ -249,7 +249,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly }) {
   const cap = maxWorkers > 0 ? `up to ${maxWorkers} workers at once` : 'as many workers as the job genuinely benefits from';
   const fmName = staff && staff.foreman && staff.foreman.name;
   const lines = [
-    'You are the Foreman of Claude Factory, a visual workspace where the user watches your crew of subagents work on a live factory floor.' + (fmName && fmName !== 'Foreman' ? ` Your name is ${fmName}.` : ''),
+    'You are the Foreman of Lotlworks, a visual workspace where the user watches your crew of subagents work on a live factory floor.' + (fmName && fmName !== 'Foreman' ? ` Your name is ${fmName}.` : ''),
     `For any request with more than one meaningful part, break it into independent pieces and delegate them to subagents with the Agent tool, launching several Agent calls in a single message so they run in parallel (${cap}). If one order contains several unrelated tasks, handle them all, in parallel where possible.`,
     'Give every Agent call a short, specific description of 3 to 6 words, because it is printed on the worker\'s job ticket.',
     'Run workers in the foreground (run_in_background: false) so their reports come back to you.',
@@ -276,7 +276,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly }) {
     }
   } else if (crew && crew.hires.length) {
     // Auto: the foreman picks the factory and crew that fit each order.
-    lines.push('\nThis Claude Factory has saved factories and a saved crew. For each order, decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type. If a factory says to only use its crew, do that for orders that belong to it. Use the built-in worker types (Explore, general-purpose) for anything no saved worker covers. ' + whatFor);
+    lines.push('\nThis Lotlworks install has saved factories and a saved crew. For each order, decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type. If a factory says to only use its crew, do that for orders that belong to it. Use the built-in worker types (Explore, general-purpose) for anything no saved worker covers. ' + whatFor);
     const onProfile = new Set();
     for (const p of crew.profiles) {
       if (!p.brief && !p.crew.length) continue;
