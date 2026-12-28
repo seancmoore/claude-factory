@@ -5,6 +5,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
+import { readHarbor, harborWords, openHarbor, SHIP, BERTH } from './harbor3d.js';
 import { buildAxo, buildCard, setCarry, studioEnvironment, linkStudio, AXO_LOOK } from './axo3d.js';
 import { createAnim, animateWorker, animateForeman, animateFrontDesk, callEnv, cardCarry, cardFlight, CARD_FLY, deskCard, dressCrew, OPEN_HEADING } from './axoanim.js';
 import { factoryName } from './names.js';
@@ -2179,6 +2180,12 @@ export class Scene3D {
       ov.appendChild(el);
       return { el, dot: el.querySelector('i'), head: el.querySelector('b'), sub: el.querySelector('span'), badge: el.querySelector('em'), more: el.querySelector('.sg'), key: '', on: false, open: false };
     });
+    // and one over the ship on the river: the harbor's state in words, and the way into it
+    const hb = document.createElement('div');
+    hb.className = 'f3-label shell'; hb.style.display = 'none'; hb.innerHTML = '<i></i><b></b>';
+    hb.onclick = openHarbor;
+    ov.appendChild(hb);
+    this.harborEl = { el: hb, text: hb.querySelector('b'), key: '', on: false, open: false };
     this.mergeEls = new Map(); // merged bubbles (3+ in one room saying the same thing), key -> element
     this.leads = []; // pool of hairline leaders from a nudged chip back to its anchor
     this.meas = null; // hidden twin that measures chips (made on the first frame, after this rebuild)
@@ -2903,6 +2910,14 @@ export class Scene3D {
     });
     return best;
   }
+  // The harbor's ship under a screen point, with some room round it (block view only).
+  shipAt(sx, sy) {
+    const h = this.blockView && this.city.harbor;
+    if (!h || this.buildingAt(sx, sy) >= 0) return false; // it also set the ray
+    const S = h.plan.ship, c = Math.abs(Math.cos(S.a)) * SHIP.half + 0.6, d = Math.abs(Math.sin(S.a)) * SHIP.half + 0.6;
+    this.tmpBox.min.set(S.x - c, 0, S.z - d); this.tmpBox.max.set(S.x + c, 1.6, S.z + d);
+    return !!this.ray.ray.intersectBox(this.tmpBox, this.tmpV);
+  }
   // Lids, lights and trucks of the three shells, and the hand-over of the open floor when the focus has changed.
   updateShells(rawDt) {
     // the old building closes first; then the floor moves and the new one opens
@@ -3333,7 +3348,8 @@ export class Scene3D {
         this.hover = h;
         this.hoverRoom = this.roomAt(e.clientX - r.left, e.clientY - r.top);
         this.hoverBuilding = h ? -1 : this.buildingAt(e.clientX - r.left, e.clientY - r.top);
-        cv.style.cursor = h || this.hoverBuilding >= 0 ? 'pointer' : 'grab';
+        this.hoverShip = this.shipAt(e.clientX - r.left, e.clientY - r.top);
+        cv.style.cursor = h || this.hoverShip || this.hoverBuilding >= 0 ? 'pointer' : 'grab';
         this.opts.onHover && this.opts.onHover(h, e.clientX - r.left, e.clientY - r.top);
       }
     });
@@ -3348,6 +3364,7 @@ export class Scene3D {
         const id = this.pick(e.clientX - r.left, e.clientY - r.top);
         const b = id ? -1 : this.buildingAt(e.clientX - r.left, e.clientY - r.top);
         if (b >= 0) this.askBuilding(b); // a closed building: the app decides whether to go in
+        else if (!id && this.shipAt(e.clientX - r.left, e.clientY - r.top)) openHarbor();
         else this.opts.onPick && this.opts.onPick(id);
       }
       drag = null;
@@ -3355,7 +3372,7 @@ export class Scene3D {
     };
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', up);
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverRoom = null; this.hoverBuilding = -1; this.opts.onHover && this.opts.onHover(null); });
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverRoom = null; this.hoverBuilding = -1; this.hoverShip = false; this.opts.onHover && this.opts.onHover(null); });
     cv.addEventListener('dblclick', () => this.fit());
   }
 
@@ -3363,7 +3380,10 @@ export class Scene3D {
   render(rawDt) {
     this.updateShells(rawDt);
     this.updateView();
+    this.city.truckOut = this.sims[0].truck.x > 0;
     this.city.update(rawDt);
+    const hb = this.city.harbor;
+    if (hb && hb.shadow) { hb.shadow = false; this.shadowDirty = Math.max(this.shadowDirty, 1); }
     if (this.floor.visible) this.renderFloor(rawDt);
     // the haze starts further off as the camera pulls back, so the block view stays clear
     const back = Math.max(0, this.cam.r - 20);
@@ -4264,6 +4284,24 @@ export class Scene3D {
       this.ovItem(E.el, Math.round(p[0] - (w * scale) / 2), Math.round(p[1] - (h + 9) * scale), w, h, scale, open ? 6e6 : 2e6, OFF_SHELL, { lead: [p[0], p[1]] });
     });
   }
+  // The ship's label. It rides over the wheelhouse; while the ship is out of the picture it waits over its berth.
+  renderHarborLabel(scale) {
+    const E = this.harborEl, h = this.blockView && !this.cam.flight && this.city.harbor;
+    let p = null;
+    if (h) for (const [x, z] of [[h.plan.ship.x - 1.2 * Math.cos(h.plan.ship.a), h.plan.ship.z], [BERTH.x - 1.2, BERTH.z]]) if (!(p && p[0] > 50 && p[0] < this.cw - 50)) p = this.projWorld(x, h.locks.visible ? 2 : 1.5, z);
+    if (!p || p[1] < TOP_STRIP_NARROW) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
+    if (!E.on) { E.on = true; E.el.style.display = ''; }
+    const now = readHarbor(), key = harborWords(now);
+    if (key !== E.key) {
+      E.key = E.text.textContent = key;
+      E.el.title = 'Open the harbor'; E.el.setAttribute('aria-label', `Harbor: ${key}`);
+      E.el.dataset.st = { trouble: 'failed', checking: 'running', cargo: 'waiting' }[now.state] || 'free'; // the building labels' dots
+      E.el.mk = (E.el.mk | 0) + 1;
+    }
+    if (!!this.hoverShip !== E.open) { E.open = !!this.hoverShip; E.el.classList.toggle('open', E.open); E.el.mk = (E.el.mk | 0) + 1; }
+    const [w, H2] = this.elSize(E.el);
+    this.ovItem(E.el, Math.round(p[0] - (w * scale) / 2), Math.round(p[1] - (H2 + 9) * scale), w, H2, scale, 1e6, OFF_HARBOR, { lead: [p[0], p[1]] });
+  }
   // The bottom row of a sign (faces and one word on the shift): app.js writes it, this file only measures and places it.
   setSign(i, html) {
     const E = this.shellEls && this.shellEls[i];
@@ -4365,7 +4403,8 @@ export class Scene3D {
     OV_NOW = performance.now() / 1000;
     const dist = this.cam.r;
     const up = Math.max(1, Math.min(1.5, this.ch / 760));
-    this.renderShellLabels(Math.max(0.85, Math.min(1.15, 30 / dist)) * up);
+    const chip = Math.max(0.85, Math.min(1.15, 30 / dist)) * up;
+    this.renderShellLabels(chip); this.renderHarborLabel(chip);
     // the floor's own labels wait until its lid is most of the way off (and go first when it closes)
     // polish round 3: and all of them (crew chips too) go the moment the camera heads out to the block
     if (!this.floor.visible || this.lift[this.shown] < 0.6 || this.blockView) {
@@ -5092,6 +5131,7 @@ const OFF_LABEL = [[0, 0]]; // a room label's other places come from labelSpots(
 // a merged bubble sits over a crowd, often right on the room's label: it may climb a little higher
 const OFF_MERGED = [...OFF_UP, [0, -24], [-30, -24], [30, -24], [0, -32], [0, -40], [-40, -40], [40, -40], [0, -48]];
 const OFF_SHELL = [[0, 0], [0, -8], [0, -16], [-30, 0], [30, 0]];
+const OFF_HARBOR = [...OFF_SHELL, [-60, 0], [-60, -16], [0, 44], [-60, 44]]; // it gives way to the buildings' signs
 const OFF_FLOAT = [[0, 0], [0, -10], [-16, -6], [16, -6]];
 const FLOAT_LIFE = 0.9; // s a floater chip shows (polish round 2; the sim keeps them 1.6 s)
 const BUBBLE_SIDE = 18; // px of a bubble left of its head point: the rest runs right, the tail sits near the left end

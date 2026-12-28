@@ -606,6 +606,10 @@ imports from app.js (they read `window.factory` and click existing controls):
   block in metres, copied from scene3d.js `LOTS` and city.js's ring and river because those modules import three).
   Units are floor px (1 px = 1 cm) and `px` is one device pixel in them. If furniture moves in `furniture()`, keep
   it inside its `PROPS` row in sim.js (or change the row; npm test then checks the spots).
+- `public/harbor3d.js`: the harbor's cargo ship in the block view. It only reads `globalThis.factoryHarbor` (`state`,
+  `waiting`, `sent`, `building`; missing means locked). `Harbor` is plain numbers (Node tests it), `HarborArt` draws it
+  with city.js's shapes and materials. The ship's lane (z -18.95) lies between the near boats and the ferry (z -20.2);
+  keep new boats out of both. `drawHarbor()` in blueprint-art.js draws it on the site plan. A click sends `harbor:open`.
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
   `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Staff / Settings), replay.
   - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;
