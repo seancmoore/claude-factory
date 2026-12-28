@@ -1634,7 +1634,7 @@ then on a frame is that picture (one quad that also writes depth) plus what move
 - The samples use their own sun shadow map (swapped in and out in `step()`), so live things always read the normal one;
   on the open floor it reaches `STILL.town` times further and trees, houses and lamp posts cast into it as well.
 - Memory at the panel's size: about 28 bytes a pixel while shown and 24 more while sampling, given back `STILL.keep` s after the last
-  sample (`slim()`); all of it goes in the blueprint, in a hidden tab and on Low (`free()`, `rest()`).
+  sample (`slim()`), and 8 of the 28 with it while one picture is all there is; all of it goes in the blueprint, in a hidden tab and on Low (`free()`, `rest()`).
 - Off switch: `?still=0`, or `factory.scene3d.stillOff = true` for an A/B in one page. No float targets, a shader that does
   not link or a draw that throws: `dropStill()` warns once and the normal path goes on.
 - Auto never steps up because of a finished picture and ignores frames that take samples.
@@ -1645,6 +1645,12 @@ then on a frame is that picture (one quad that also writes depth) plus what move
 - Shader lookups on every frame come from: a see-through two-sided material without `forceSinglePass`, one material on plain
   and instanced (or skinned) meshes, instanced sets with and without instance colours on one material (`whiten()`, city.js).
 - A window without the focus draws every second frame of a 60 Hz screen (24 ms gate in the loop).
+- The skipped frame is not asked for either (`nextFrame()`, pace.js): `requestAnimationFrame()` alone sends the browser through
+  styles, layout, paint and layers. All paced loops nap in one row, 20 ms from the latest drawn frame; a hand, the focus or the
+  page being shown wakes them at once. With nothing else moving on the page Chrome serves the request early, so the nap saves in
+  busy scenes and costs nothing in quiet ones. One CSS animation out of sight undoes it: `.p[inert]` pauses them (panels.css).
+- Copies added to an instanced mesh (notes on the Test Lab's board) are drawn on top of the picture and wait for the next one
+  until they have rested `STILL.grow` s: each used to cost a whole new picture. Copies taken away or moved are still urgent.
 
 ### Landing the next look (2026-12-25)
 
