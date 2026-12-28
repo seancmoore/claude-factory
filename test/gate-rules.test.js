@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const flow = require('../.github/flow.json');
+const flow = { ...require('../.github/flow.json'), noteOnly: ['macos'] };
 
 let judge, ruleOnly, sortChecks, toChecks;
 test.before(async () => { ({ judge, ruleOnly, sortChecks, toChecks } = await import('../scripts/gate-rules.mjs')); });
