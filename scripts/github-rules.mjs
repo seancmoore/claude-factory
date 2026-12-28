@@ -1,0 +1,95 @@
+// The GitHub rules of a repo, kept as files: .github/rulesets/*.json next to this script. Works on the repo of the
+// folder you run it in, through the `gh` command. Exit 0: as in the files. 1: differences or refused. 2: could not tell.
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+
+const DIR = new URL('../.github/rulesets/', import.meta.url);
+const TRIAL = 'main (trial)';
+const USAGE = `node scripts/github-rules.mjs --check                  show what differs on GitHub, change nothing
+                              --apply --yes          create or update the rules as in the files
+                              --trial <branch> --yes put the rules of main on a scratch branch that exists
+                              --remove-trial         take the trial rules away again`;
+
+const callGh = (args, input) => execFileSync('gh', args, { input, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26, stdio: ['pipe', 'pipe', 'pipe'] });
+export const readFiles = () => readdirSync(DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')));
+
+const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+// GitHub fills in settings nobody asked for, all off: off, empty and absent are the same thing.
+const isOff = (v) => !v || (typeof v === 'object' && Object.values(v).every(isOff));
+// One spelling for the same value: neither the order of a list nor that of the keys means anything here.
+const spell = (v) => Array.isArray(v) ? `[${v.map(spell).sort().join(', ')}]`
+  : isMap(v) ? `{${Object.keys(v).sort().map((k) => `${k}: ${spell(v[k])}`).join(', ')}}` : JSON.stringify(v);
+
+function compare(want, live, at) {
+  if (isOff(want) && isOff(live)) return [];
+  if (live === undefined) return [`${at}: missing on GitHub`];
+  if (want === undefined) return [`${at}: on GitHub, not in the file`];
+  if (isMap(want) && isMap(live)) return [...new Set([...Object.keys(want), ...Object.keys(live)])].flatMap((k) => compare(want[k], live[k], `${at}, ${k}`));
+  return spell(want) === spell(live) ? [] : [`${at}: file ${spell(want)}, GitHub ${spell(live)}`];
+}
+
+// `rule: true` keeps a rule without settings from counting as off.
+const shape = (r) => ({
+  target: r.target, enforcement: r.enforcement, bypass_actors: r.bypass_actors, conditions: r.conditions,
+  rules: Object.fromEntries((r.rules || []).map((x) => [x.type, { rule: true, ...x.parameters }])),
+});
+
+/** Every difference between the files and the rulesets on GitHub, one line each. */
+export function differences(files, live) {
+  const out = files.flatMap((want) => {
+    const got = live.find((r) => r.name === want.name);
+    if (!got) return [`"${want.name}": missing on GitHub`];
+    // GitHub leaves the list out for a login without write access. Not seen is not the same as empty.
+    return compare(shape(want), shape({ ...got, bypass_actors: got.bypass_actors ?? 'hidden from this login' }), `"${want.name}"`);
+  });
+  return [...out, ...live.filter((r) => !files.some((f) => f.name === r.name)).map((r) => `"${r.name}": on GitHub, not in the files`)];
+}
+
+export function run(argv, { gh = callGh, files = readFiles(), log = console.log } = {}) {
+  const yes = argv.includes('--yes');
+  const [mode, branch, ...more] = argv.filter((a) => a !== '--yes');
+  const words = mode === '--trial' ? 2 : 1;
+  if (!['--check', '--apply', '--trial', '--remove-trial'].includes(mode) || more.length || argv.length - yes !== words) return log(USAGE), 2;
+  if (mode === '--trial' && !/^[\w][\w./-]*$/.test(branch)) return log(`Refused: "${branch}" is not a plain branch name.`), 1;
+  if ((mode === '--apply' || mode === '--trial') && !yes) return log(`Refused: ${mode} changes the settings on GitHub. Add --yes if the owner agreed.`), 1;
+
+  try {
+    const { nameWithOwner: repo, defaultBranchRef } = JSON.parse(gh(['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef']));
+    const main = defaultBranchRef.name, base = `repos/${repo}/rulesets`;
+    const send = (method, path, body) => gh(['api', '-X', method, path, ...(body ? ['--input', '-'] : [])], body && JSON.stringify(body));
+    const list = () => JSON.parse(gh(['api', `${base}?includes_parents=false&per_page=100`]));
+    const put = (want, old) => {
+      send(old ? 'PUT' : 'POST', old ? `${base}/${old.id}` : base, want);
+      log(`${old ? 'Updated' : 'Created'} "${want.name}"`);
+    };
+    // Always read back from GitHub: what was sent proves nothing.
+    const check = (wanted, only = () => true) => {
+      const found = differences(wanted, list().filter(only).map((r) => JSON.parse(gh(['api', `${base}/${r.id}`]))));
+      found.forEach((line) => log(line));
+      log(found.length ? `${repo}: ${found.length} difference(s)` : `${repo}: GitHub has the rules as in the files (${wanted.map((f) => f.name).join(', ')})`);
+      return found.length ? 1 : 0;
+    };
+
+    if (mode === '--check') return check(files);
+    const live = list(), trial = live.find((r) => r.name === TRIAL);
+    if (mode === '--apply') {
+      for (const f of files) put(f, live.find((r) => r.name === f.name));
+      return check(files);
+    }
+    if (mode === '--remove-trial') {
+      if (trial) send('DELETE', `${base}/${trial.id}`);
+      return log(trial ? `Removed "${TRIAL}"` : 'There is no trial to remove'), 0;
+    }
+    if (branch.toLowerCase() === main.toLowerCase()) return log(`Refused: ${main} is the real branch, a trial needs a scratch branch.`), 1;
+    gh(['api', `repos/${repo}/branches/${encodeURIComponent(branch)}`]); // stops here when there is no such branch
+    const want = { ...files.find((f) => f.name === 'main'), name: TRIAL, conditions: { ref_name: { include: [`refs/heads/${branch}`], exclude: [] } } };
+    put(want, trial);
+    return check([want], (r) => r.name === TRIAL);
+  } catch (e) {
+    log(`Could not finish: ${String(e.stderr || e.message).trim()}`);
+    return 2;
+  }
+}
+
+if (basename(process.argv[1] || '') === 'github-rules.mjs') process.exitCode = run(process.argv.slice(2));
