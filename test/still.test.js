@@ -135,6 +135,43 @@ test('a change takes the picture again behind the old one; the frame never falls
   assert.strictEqual(low, 1); assert.ok(st.done); assert.ok(!(box.layers.mask & LIVE));
 });
 
+test('notes pinned up one after another wait on top of the picture, and one picture is taken when they have come to rest', async () => {
+  const { THREE, STILL: S, st, frame, box } = await life();
+  const notes = new THREE.InstancedMesh(box.geometry, new THREE.MeshStandardMaterial(), 80); notes.count = 3;
+  for (let i = 0; i < 80; i++) { notes.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i, 0, 0)); notes.setColorAt(i, new THREE.Color('#fff')); }
+  box.parent.add(notes);
+  let again = 0; const f = st.again; st.again = function () { again++; return f.call(this); };
+  frame(900); st.beats = 1; st.beatT = 0; again = 0;
+  for (let k = 0; k < 8; k++) {
+    notes.count++; notes.instanceColor.needsUpdate = true; frame();
+    assert.ok(notes.layers.mask & LIVE, 'the new note is seen at once'); assert.ok(notes.layers.mask & STILL); frame(180);
+  }
+  assert.strictEqual(again, 0);
+  frame(Math.ceil(S.grow[0] / 0.016) + 250);
+  assert.strictEqual(again, 1); assert.ok(st.done); assert.ok(!(notes.layers.mask & LIVE), 'and it is in the picture');
+  for (let k = 0, n = Math.ceil(S.grow[1] / 1.6) + 2; k < n; k++) { notes.count++; frame(100); if (st.beatT > 80) st.beatT = 0; }
+  assert.strictEqual(again, 2, 'nor do they wait for ever');
+  frame(900); again = 0;
+  notes.count--; frame(60); assert.strictEqual(again, 1, 'a note taken down leaves a ghost: at once');
+  frame(1000); again = 0; notes.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 3, 0)); notes.instanceMatrix.needsUpdate = true;
+  frame(60); assert.strictEqual(again, 1, 'and so does one that moves');
+});
+
+test('a set recoloured on every frame is live, see-through or not, and does not hold up the notes; a see-through one that grows is not made to wait', async () => {
+  const { THREE, STILL: S, st, frame, box } = await life();
+  const set = (n, o) => { const m = new THREE.InstancedMesh(box.geometry, new THREE.MeshStandardMaterial(o), 20); for (let i = 0; i < 20; i++) { m.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i, 0, 0)); m.setColorAt(i, new THREE.Color('#fff')); } m.count = n; box.parent.add(m); return m; };
+  const pools = set(10, { transparent: true, opacity: 0.5 }), leds = set(10), notes = set(3), glass = set(3, { transparent: true, opacity: 0.5 });
+  const live = (m) => !!(m.layers.mask & LIVE) && !(m.layers.mask & STILL);
+  const run = (n) => { for (let i = 0; i < n; i++) { pools.instanceColor.needsUpdate = leds.instanceColor.needsUpdate = true; frame(); } };
+  let again = 0; const f = st.again; st.again = function () { again++; return f.call(this); };
+  run(1200); assert.ok(st.done); assert.ok(live(pools), 'the light pools breathe'); assert.ok(live(leds));
+  st.beats = 1; st.beatT = 0; again = 0;
+  notes.count++; run(200); assert.strictEqual(again, 0);
+  run(Math.ceil(S.grow[0] / 0.016) + 50); assert.strictEqual(again, 1, 'the notes come to rest beside them');
+  run(400); again = 0; glass.count++; run(400); assert.strictEqual(again, 1, 'not drawn on top, so the picture is taken at once');
+  assert.ok(live(pools));
+});
+
 test('a moving camera leaves the picture with a short memory of it, a new theme without one', async () => {
   const { st, frame, camera } = await life();
   frame(210); camera.position.x += 0.1; camera.updateMatrixWorld(); frame();
@@ -146,7 +183,15 @@ test('a moving camera leaves the picture with a short memory of it, a new theme 
 });
 
 test('switched off or left alone it gives its memory back, and a machine without float pictures is refused', async () => {
-  const { STILL, st, frame, sun } = await life();
+  const { STILL, st, frame, sun, camera } = await life();
+  let hold = 0; st.hold.addEventListener('dispose', () => hold++);
+  frame(210); st.beats = 1; frame(200 + Math.ceil(STILL.keep / 0.016)); assert.strictEqual(hold, 1, 'the older picture too, while the new one is all there is');
+  let drawn = 0; const draw = st.draw; st.draw = function (m, t) { if (t === this.hold) drawn++; return draw.apply(this, arguments); };
+  camera.position.x += 0.1; camera.updateMatrixWorld(); frame(); assert.ok(drawn && st.leaveK === 1, 'drawn anew before the way out fades from it'); st.draw = draw;
+  frame(210); hold = 0;
+  for (const p of ['again', 'in', 'off']) { st.phase = p; st.slim(); assert.strictEqual(hold, 0, `${p}: the older picture is still read`); }
+  st.phase = 'up'; st.slim(); assert.strictEqual(hold, 1);
+  camera.position.x += 0.1; camera.updateMatrixWorld(); frame();
   let gone = 0; for (const t of st.targets()) t.addEventListener('dispose', () => gone++);
   frame(210); st.beats = 1; frame(200 + Math.ceil(STILL.keep / 0.016)); assert.ok(gone >= 4, 'the working targets after a while'); assert.ok(st.phase === 'up' && st.lean);
   gone = 0; st.on = false; frame(); assert.strictEqual(gone, st.targets().length); assert.strictEqual(st.phase, 'off');

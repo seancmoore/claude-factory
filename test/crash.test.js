@@ -1,6 +1,6 @@
 'use strict';
 // A server that runs into an error of its own: the launcher starts it again and the order goes on, but not for ever.
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -19,19 +19,24 @@ function bomb(t) {
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 const up = async (r) => { try { return await r.state(); } catch { return null; } };
 
+describe('crash', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
+
 for (const how of ['throw', 'abort']) {
   test(`a server that fails (${how}) is started again and its order goes on, one session at a time`, async (t) => {
     const b = bomb(t), r = await rig(t, [], b.env, 'bin/claude-factory.js');
     const { pid } = await r.state();
-    r.set('slow', 60000); // it would work on for a minute beside the next one
+    r.set('slow', 180000); // it would work on beside the next one, for longer than the wait below
     await r.req('POST', '/api/standing', r.order);
     await r.until(async () => (await job(r, 0))?.sessionId);
-    await wait(500); // saved by now
+    await r.until(() => fs.statSync(path.join(r.dir, `beat-${r.calls()[0].pid}`), { throwIfNoEntry: false })?.size && r.saved('jobs/index.json')[0]?.sessionId && r.saved('standing.json')[0]?.on);
     const [old] = r.calls();
     r.unset('slow');
     b.set(how);
-    await r.until(async () => { const s = await up(r); return s && s.pid !== pid; });
-    assert.ok(gone(old.pid), 'the session of the old server has ended before the next server is there');
+    await r.until(async () => { const s = await up(r); return s && s.pid !== pid; }, 90000); // Windows lists all programs first, twice: slow on a busy computer
+    const seen = Date.now(), beat = () => Number(fs.readFileSync(path.join(r.dir, `beat-${old.pid}`), 'utf8'));
+    await wait(400);
+    assert.ok(beat() > 0, 'it did work');
+    assert.ok(beat() <= seen, 'the session of the old server has ended before the next server is there');
     assert.equal(r.started().exitCode, null, 'the launcher stays');
     assert.match(r.log(), /The server failed \(.+\) and is started again/);
     await r.until(() => r.calls().length >= 2);
@@ -100,4 +105,6 @@ test('what was found once is not lost when its parent ends first', { skip: proce
     then(look === 1 ? [P(999990, 1), P(999991, 999990)] : gone(child.pid) ? [] : [P(child.pid, 999991)]);
   } });
   assert.ok(gone(child.pid)); assert.equal(look, 3);
+});
+
 });

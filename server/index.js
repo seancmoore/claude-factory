@@ -90,12 +90,14 @@ const shellQuote = (a) => (!a ? '""' : /[\s"&|<>^]/.test(a) ? `"${a.replace(/"/g
 const CLAUDE_CMD = CLAUDE_SHELL ? `"${CLAUDE}"` : CLAUDE;
 
 // ---------- persistence ----------
+// Windows PowerShell and some editors put a byte order mark in front, which JSON.parse refuses.
+const parseFile = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
 // A missing file gives the default. A file that is there but does not parse is kept as <file>.bak (with a warning)
 // instead of being silently replaced by the default on the next save.
 const readJSON = (f, d) => {
   let text;
   try { text = fs.readFileSync(f, 'utf8'); } catch { return d; }
-  try { return JSON.parse(text); } catch (e) {
+  try { return parseFile(text); } catch (e) {
     try { fs.copyFileSync(f, f + '.bak'); } catch { /* best effort */ }
     console.error(`Could not read ${f} (${e.message}); kept a copy at ${f}.bak`);
     return d;
@@ -621,7 +623,7 @@ function userLine(text) {
 
 const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 function readSettings(dir, name = 'settings.json') {
-  try { return JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) || {}; } catch { return {}; }
+  try { return parseFile(fs.readFileSync(path.join(dir, name), 'utf8')) || {}; } catch { return {}; }
 }
 // The "model" in the user's Claude Code settings (what /model saves), or '' when unset or unreadable.
 const defaultModel = () => String(readSettings(claudeDir()).model || '');
@@ -748,7 +750,7 @@ function runReal(body, extra = {}) {
 // The name a session has: the newest shift of it that was given one.
 const labelOf = (meta) => (meta.named ? meta : jobs.find((j) => j.named && meta.sessionId && j.sessionId === meta.sessionId))?.title || '';
 const toName = new Map(); // shift id -> { run, text }: the newest order of each shift that waits for its name
-let naming = false, namer = null; // one call at a time, and its process
+let naming = '', namer = null; // one call at a time: its shift, and its process
 function nameJob(run, text) {
   const { meta } = run;
   if (process.env.FACTORY_NAMING === 'off' || meta.demo || meta.standing) return; // a standing order has its own title
@@ -766,21 +768,21 @@ function nameRecent() {
     if (seen.size >= 12 || j.createdAt < Date.now() - 3 * 864e5) break;
     if (j.demo || j.standing || !j.sessionId || !j.prompt || seen.has(j.sessionId)) continue;
     seen.add(j.sessionId);
-    if (!labelOf(j)) nameJob({ meta: j }, j.prompt);
+    if (!labelOf(j) && naming !== j.id && !toName.has(j.id)) nameJob({ meta: j }, j.prompt); // (not one that is being asked for)
   }
 }
 function nextName() {
   if (naming || shuttingDown || !toName.size) return;
   const [id, { run: { meta }, text }] = toName.entries().next().value;
   toName.delete(id);
-  naming = true;
+  naming = id;
   const had = labelOf(meta);
   let out = '', proc = null, done = false;
   const finish = (code) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
-    naming = false;
+    naming = '';
     namer = null;
     const label = code === 0 ? labelLib.cleanLabel(out) : '';
     if (label && owner && !toName.has(id) && jobs.includes(meta)) {
@@ -1158,7 +1160,7 @@ function ownWhenAlone() {
   for (const e of schedule) armSchedule(e);
   keepStanding(RESTART_WAIT_MS);
   pushJobs();
-  setTimeout(nameRecent, 3000).unref();
+  setTimeout(nameRecent, Number(process.env.FACTORY_NAME_RECENT_MS || 3000)).unref();
 }
 // Its number alone does not tell: Windows gives the number of an ended process to another program within seconds. So the
 // launcher says when the old server has ended, and without one the old server's line to this one closes.

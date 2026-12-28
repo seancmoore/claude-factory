@@ -309,7 +309,7 @@ function tickText(el, nums, fmt) {
   const cur = ticks.get(el);
   if (cur && cur.key === key) return;
   const from = cur ? cur.shown : null;
-  if (!from || from.length !== nums.length || nums.some((n, i) => n < from[i]) || S.instant || reduceMotion() || document.hidden) {
+  if (!from || from.length !== nums.length || nums.some((n, i) => n < from[i]) || S.instant || reduceMotion() || document.hidden || el.closest('[inert]')) {
     ticks.set(el, { key, shown: nums.slice(), to: nums });
     el.textContent = fmt(nums);
     return;

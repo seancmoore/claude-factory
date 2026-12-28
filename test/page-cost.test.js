@@ -84,7 +84,10 @@ test('endless animations move opacity and transform only', () => {
     do { depth += all[i] === '{' ? 1 : all[i] === '}' ? -1 : 0; i++; } while (depth);
     for (const [, prop] of all.slice(from + 1, i).matchAll(/([\w-]+)\s*:/g)) assert.ok(['opacity', 'transform', 'translate', 'scale', 'rotate', 'animation-timing-function'].includes(prop), `${name} animates ${prop}`);
   }
-  assert.match(all, /body:not\(\[data-right="crew"\]\) #crew \.pw::after \{ animation-play-state: paused; \}/);
+  // in a folded panel all of them stand still: one that runs unseen keeps the whole page busy on every refresh
+  const rule = all.match(/\n\.p\[inert\] ([^{}]*)\{ animation-play-state: paused !important; \}/);
+  assert.ok(rule);
+  for (const part of ['.pw', '.pill i', '.wst > i', '.tl-st i', '.dots i', '.nap-z i', '.nap-z canvas']) assert.ok(rule[1].includes(part), part);
 });
 
 test('a page nobody touches rests at 30 frames a second, a hand on it wakes it at once', async () => {
@@ -108,4 +111,10 @@ test('a page nobody touches rests at 30 frames a second, a hand on it wakes it a
     assert.equal(skips(false, 1, 0), false);
   } finally { Object.assign(globalThis, was); }
   for (const f of ['scene2d.js', 'scene3d.js']) assert.match(read(f), /import \{ watched, skips \} from '\.\/pace\.js';/, f);
+});
+
+test('nothing is written into a folded panel for show', () => {
+  assert.match(fn(read('app.js'), 'tickText'), /el\.closest\('\[inert\]'\)/);
+  assert.doesNotMatch(read('layout.js'), /\$\('\w+'\)\.inert =/); // off() writes it only when it changes
+  assert.match(read('layout.js'), /if \(e\.inert !== v\) e\.inert = v;/);
 });
