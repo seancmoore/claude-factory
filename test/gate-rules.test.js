@@ -16,9 +16,9 @@ const first = (...a) => says(verdict('pr-reviewer', ...a));
 const second = (...a) => says(verdict('code-reviewer', ...a));
 const green = { name: 'test', workflow: 'CI', status: 'completed', conclusion: 'success' };
 
-const ask = ({ pr, comments = [first(), second()], checks = [green], reviews = 2, refuse = [], ...more } = {}) => judge({
+const ask = ({ pr, comments = [first(), second()], checks = [green], reviews = 2, refuse = [], tierHead = HEAD, ...more } = {}) => judge({
   pr: { state: 'OPEN', isDraft: false, baseRefName: 'main', headRefOid: HEAD, mergeable: 'MERGEABLE', body: 'What\n\nCloses #12', additions: 1, deletions: 1, ...pr },
-  flow, defaultBranch: 'main', tier: { reviews, refuse }, comments, checks, ...more,
+  flow, defaultBranch: 'main', tier: { reviews, refuse, head: tierHead }, comments, checks, ...more,
 });
 const allows = (change) => assert.deepEqual(ask(change), []);
 /** Refused for exactly the reasons given, so that no rule hides behind another. */
@@ -40,6 +40,11 @@ test('state, draft, base, conflicts, and what the review tier refuses', () => {
   refuses({ flow: { ...flow, base: undefined } }, /Its base/);
   refuses({ pr: { baseRefName: undefined }, flow: { ...flow, base: undefined } }, /Its base/);
   refuses({ pr: { isDraft: true, body: '' }, comments: [], checks: [] }, /draft/, /Closes/, /missing/, /pr-reviewer/, /code-reviewer/); // all at once
+});
+
+test('the number of reviews must have been worked out for the commit that is merged', () => {
+  for (const tierHead of [OLD, null, '', HEAD.slice(0, 7)]) refuses({ tierHead }, /worked out for commit .*, not for the head\. Run again/);
+  refuses({ tierHead: OLD, reviews: 0, comments: [] }, /worked out for commit b{40}/);
 });
 
 test('without a flow.json: develop or the default branch, and 400 lines', () => {
