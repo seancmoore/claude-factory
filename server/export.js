@@ -172,7 +172,7 @@ function buildMarkdown(meta = {}, events = []) {
   if (end && end.error) problems.push(`- The shift ended with an error: ${oneLine(end.error, 300)}`);
   if (problems.length) out.push('## Problems', '', ...problems, '');
 
-  out.push('---', '', '_Exported from Claude Factory._', '');
+  out.push('---', '', '_Exported from Lotlworks._', '');
   return noEmDash(out.join('\n'));
 }
 

@@ -1,5 +1,5 @@
 'use strict';
-// A server that fails leaves its sessions behind (bin/claude-factory.js starts the next one). The next server starts the orders
+// A server that fails leaves its sessions behind (bin/lotlworks.js starts the next one). The next server starts the orders
 // again, so they have to be gone for certain first, or two sessions would do the same work.
 const { execFile } = require('child_process');
 const IS_WIN = process.platform === 'win32';

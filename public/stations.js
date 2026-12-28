@@ -669,14 +669,14 @@ export function buildAssembly(s) {
 
 // =====================================================================================================
 // SHIPPING DOCK: a hopper chute under the ship tube, a horizontal roller conveyor out through a ribbed roll-up door
-// with a soft lit frame, a pallet of taped boxes, a loaded hand truck, dock bumpers, and the CLAUDE CO. truck.
+// with a soft lit frame, a pallet of taped boxes, a loaded hand truck, dock bumpers, and the LOTLWORKS truck.
 // =====================================================================================================
 export function buildDock(s) {
   const r = ROOMS.dock;
   const liveryTex = canvasTex(512, 52, (g, w, h) => {
     g.fillStyle = '#ece5d8'; g.fillRect(0, 0, w, h);
     g.fillStyle = '#5f6896'; g.font = '700 34px Inter, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('CLAUDE CO.', w / 2, h / 2 + 1);
+    g.fillText('LOTLWORKS', w / 2, h / 2 + 1);
     g.fillStyle = '#8d97c6'; for (const x of [70, w - 70]) { g.beginPath(); g.arc(x, h / 2, 7, 0, TAU); g.fill(); }
   });
   const livery = new THREE.MeshStandardMaterial({ map: liveryTex, roughness: 0.7 });

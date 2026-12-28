@@ -190,7 +190,7 @@ test('the Secretary (front desk) is built in: on call in every factory with no c
     const agents = crew.agentsFor(p, c);
     assert.ok(agents.secretary, `the secretary is on call in ${p.id}`);
     assert.equal(Object.keys(agents)[0], 'secretary', 'listed first');
-    assert.match(agents.secretary.prompt, /^You are Secretary, the front desk of Claude Factory/);
+    assert.match(agents.secretary.prompt, /^You are Secretary, the front desk of Lotlworks/);
     assert.deepEqual(agents.secretary.tools, ['Read', 'Glob', 'Grep']);
     for (const id of p.crew) { assert.ok(agents[id], `${p.id} still has ${id}`); assert.match(agents.secretary.prompt, new RegExp(`- ${id} \\(`), 'her roster lists the crew on call'); }
     assert.equal(Object.keys(agents).length, p.crew.length + 1, 'no one else is added');
@@ -206,7 +206,7 @@ test('the Secretary (front desk) is built in: on call in every factory with no c
   assert.ok(shop.onlyCrew);
   for (const [profile, cr] of [[shop, c], [c.profiles.find((p) => p.id === 'code'), c], [null, c], [null, empty]]) {
     const prompt = crew.foremanPrompt({ maxWorkers: 0, profile, crew: cr });
-    assert.match(prompt, /^You are the Foreman of Claude Factory, a visual workspace[^\n]*floor\.\n/, 'no name line by default');
+    assert.match(prompt, /^You are the Foreman of Lotlworks, a visual workspace[^\n]*floor\.\n/, 'no name line by default');
     assert.match(prompt, /Front desk: Secretary \(subagent_type "secretary"/);
     assert.match(prompt, /FIRST hire secretary in the foreground/);
     assert.match(prompt, /owner's exact words/);
@@ -219,7 +219,7 @@ test('the Secretary (front desk) is built in: on call in every factory with no c
   const staff = { foreman: { name: 'Big Boss', morph: 'gold', hat: 'crown' }, secretary: { name: 'Mina', morph: 'sky', hat: 'tiara' } };
   const fm0 = crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c });
   const fm1 = crew.foremanPrompt({ maxWorkers: 0, profile: shop, crew: c, staff });
-  assert.match(fm1, /^You are the Foreman of Claude Factory[^\n]* Your name is Big Boss\.\n/);
+  assert.match(fm1, /^You are the Foreman of Lotlworks[^\n]* Your name is Big Boss\.\n/);
   assert.match(fm1, /Front desk: Mina \(subagent_type "secretary"/);
   assert.equal(fm1.replace(' Your name is Big Boss.', '').replace('Front desk: Mina', 'Front desk: Secretary'), fm0, 'only the names differ');
   const a0 = crew.agentsFor(shop, c).secretary, a1 = crew.agentsFor(shop, c, { staff }).secretary;

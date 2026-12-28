@@ -47,7 +47,7 @@ test('what to hire a worker for is said once: in the list Claude Code makes of -
 
 // Every rule by a few of its own words. A rule that is new or worded differently is changed here too, on purpose.
 const ALWAYS = [
-  'You are the Foreman of Claude Factory', 'break it into independent pieces and delegate them to subagents with the Agent tool', 'launching several Agent calls in a single message',
+  'You are the Foreman of Lotlworks', 'break it into independent pieces and delegate them to subagents with the Agent tool', 'launching several Agent calls in a single message',
   'handle them all, in parallel where possible', 'description of 3 to 6 words', 'Run workers in the foreground (run_in_background: false)', 'never start a sleep or heartbeat just to hold it open',
   'Do light coordination yourself', 'combine the reports into one clear final answer', 'answer it directly without hiring anyone',
   'one job with a clear end', 'the goal, what to hand back, what not to touch, and which files (and which parts of them) to read', 'several workers with one job each cost far less than one worker with a long list',
@@ -59,7 +59,7 @@ const ALWAYS = [
 ];
 const HAS_CREW = ['Your list of agent types says what to hire each one for'];
 const AUTO = [
-  'This Claude Factory has saved factories and a saved crew', 'decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type',
+  'This Lotlworks install has saved factories and a saved crew', 'decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type',
   'If a factory says to only use its crew, do that for orders that belong to it', '(only hire its saved crew for these orders)', 'for anything no saved worker covers', 'Other saved workers:',
 ];
 const OWN_CREW = ['This factory keeps a saved crew', 'Rehire them by passing their id as subagent_type', 'you can hire the same one several times in parallel'];
