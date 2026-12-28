@@ -6,6 +6,30 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+const strings = (v) => Array.isArray(v) && v.every((s) => typeof s === 'string');
+const text = (v) => typeof v === 'string';
+const positive = (v) => Number.isFinite(v) && v > 0;
+// Every key flow.json must have, and what its value looks like. A missing or misspelled list would open the rules in silence.
+const SHAPE = {
+  base: text, maxLines: positive, linesNotCounted: strings, noReview: strings, noReviewReleaseBranch: text, oneReview: strings,
+  oneReviewUpToLines: (v) => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(positive),
+  alwaysTwoReviews: strings, testPaths: strings, forkMayNotTouch: strings,
+};
+const OPTIONAL = { noteOnly: strings };
+// Without a flow.json: everything gets two reviews, and these limits hold.
+const BUILT_IN = { maxLines: 400, forkMayNotTouch: ['.github/**', '.githooks/**', 'scripts/**', 'bin/**', '**/.claude/**', '**/.claude', 'package.json'] };
+
+function wrongKeys(flow) {
+  if (typeof flow !== 'object' || Array.isArray(flow)) return ['everything'];
+  const known = { ...SHAPE, ...OPTIONAL };
+  return [...Object.keys(SHAPE).filter((key) => !Object.hasOwn(flow, key)),
+    ...Object.keys(flow).filter((key) => !key.startsWith('_') && !(Object.hasOwn(known, key) && known[key](flow[key])))];
+}
+
+const PICTURE_OR_FONT = /\.(png|jpe?g|gif|webp|ico|woff2)$/i;
+const EMPTY_FILE = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'; // git's sha of no bytes at all
+const ODD_NAME = /[^\x20-\x7e]|\\/; // looks like another path, or is one on Windows
+
 // Globs: * is anything within one folder, ** anything at all, "**/" also no folder. Nothing else is special.
 // anyCase is for the strict lists: on Windows and macOS PUBLIC/MD.JS lands on public/md.js.
 export function matches(glob, path, anyCase = false) {
@@ -31,10 +55,16 @@ function onlyTheVersion(flow, files, branch) {
   return changed.length === 2 && changed.every((line) => /^[+-]\s*"version": "\d+\.\d+\.\d+",?\r?$/.test(line));
 }
 
-// files: [{ path, previousPath, additions, deletions, patch }]. askedFor: the number from "Reviews: 2" in the PR text.
+// 0 lines and no patch: git calls it binary (one NUL byte, or a line in .gitattributes, is enough), so its size is not known.
+const noSize = (f) => !(f.additions + f.deletions > 0) && !f.hasPatch && !namesOf(f).every((p) => PICTURE_OR_FONT.test(p))
+  && !(f.status === 'added' && f.sha === EMPTY_FILE);
+
+// files: [{ path, previousPath, additions, deletions, patch, hasPatch, status, sha }]. askedFor: the number from "Reviews: 2" in the PR text.
 // branch and patch are only needed to know a release PR. refuse: why it may not be merged at all, whoever reviews it.
-export function tierFor({ flow, files, fork = false, askedFor = 0, branch = '' }) {
-  if (!flow) return { reviews: 2, refuse: [], reasons: ['no .github/flow.json on the base branch'] };
+export function tierFor({ flow: rules, files, fork = false, askedFor = 0, branch = '' }) {
+  const wrong = rules ? wrongKeys(rules) : [];
+  if (wrong.length) return { reviews: 2, refuse: [`.github/flow.json on the base branch is wrong or incomplete at: ${say(wrong)}`], reasons: ['the rules cannot be trusted'] };
+  const flow = rules || BUILT_IN;
   const refuse = [];
   const votes = [];
   const vote = (reviews, why, paths) => { if (!paths || paths.length) votes.push({ reviews, why: paths ? `${why}: ${say(paths)}` : why }); };
@@ -45,7 +75,16 @@ export function tierFor({ flow, files, fork = false, askedFor = 0, branch = '' }
   const forbidden = fork ? names.filter((p) => onList(flow.forkMayNotTouch, p, true)) : [];
   if (forbidden.length) refuse.push(`a fork may not change ${say(forbidden)}`);
 
+  const unknown = files.filter(noSize);
+  const renamed = unknown.filter((f) => namesOf(f).length > 1);
+  const hidden = unknown.filter((f) => !renamed.includes(f)).map((f) => f.path);
+  if (hidden.length) refuse.push(`GitHub does not show the size of ${say(hidden)}`);
+
+  if (!rules) vote(2, 'no .github/flow.json on the base branch');
   if (fork) vote(2, 'from a fork');
+  vote(2, 'size not known', hidden);
+  vote(2, 'renamed, and GitHub does not show whether it changed', renamed.map((f) => f.path));
+  vote(2, 'an odd character in the name', names.filter((p) => ODD_NAME.test(p)));
   if (!files.length) vote(2, 'no changed files to judge');
   if (onlyTheVersion(flow, files, branch)) vote(0, 'a release: only the version line');
   else {
@@ -60,7 +99,9 @@ export function tierFor({ flow, files, fork = false, askedFor = 0, branch = '' }
       if (paths.length) vote(lines <= most ? 1 : 2, `${lines} lines in ${glob}, one review up to ${most}`);
     }
     const one = rest.filter((p) => !limited(p) && onList(flow.oneReview, p));
-    const none = rest.filter((p) => !limited(p) && !one.includes(p) && onList(flow.noReview, p));
+    // docs/claude.md is docs/CLAUDE.md on Windows and macOS: no review only for what no stricter list has in any case.
+    const stricter = [...(flow.oneReview || []), ...limits.map(([glob]) => glob)];
+    const none = rest.filter((p) => onList(flow.noReview, p) && !onList(stricter, p, true));
     vote(1, 'one review', one);
     vote(0, 'no review', none);
     vote(2, 'on no list', rest.filter((p) => !limited(p) && !one.includes(p) && !none.includes(p)));
@@ -80,16 +121,17 @@ export function tierFor({ flow, files, fork = false, askedFor = 0, branch = '' }
 
 // "Reviews: 2" on a line of its own in the PR text, the highest if there are several. 0 when nobody asked.
 export function askedForIn(text) {
-  return Math.max(0, ...[...(text || '').matchAll(/^[\s>*_-]*Reviews:[\s*_]*([0-2])\b/gim)].map((m) => Number(m[1])));
+  return Math.max(0, ...[...(text || '').matchAll(/^[ \t>*_-]*Reviews:[\s*_]*([0-2])\b/gim)].map((m) => Number(m[1])));
 }
 
 const runGh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 
-// Reads one PR of the repo in the current folder and judges it. Only GET calls.
+// Reads one PR of the repo in the current folder and judges it. Only GET calls. head: the commit this was judged for.
 export function tierOfPull(number, gh = runGh) {
-  const pull = JSON.parse(gh(['api', `repos/{owner}/{repo}/pulls/${number}`]));
+  const read = () => JSON.parse(gh(['api', `repos/{owner}/{repo}/pulls/${number}`]));
+  const pull = read();
   const files = gh(['api', '--paginate', `repos/{owner}/{repo}/pulls/${number}/files?per_page=100`, '--jq',
-    '.[] | {path: .filename, previousPath: .previous_filename, additions, deletions, patch: (if .filename == "package.json" then .patch else null end)}'])
+    '.[] | {path: .filename, previousPath: .previous_filename, additions, deletions, status, sha, hasPatch: (.patch != null), patch: (if .filename == "package.json" then .patch else null end)}'])
     .split('\n').filter(Boolean).map((line) => JSON.parse(line));
   let flow = null;
   try {
@@ -103,7 +145,11 @@ export function tierOfPull(number, gh = runGh) {
     tier.reviews = 2;
     tier.refuse.push(`GitHub listed ${files.length} of ${pull.changed_files} changed files`);
   }
-  return tier;
+  if (read().head.sha !== pull.head.sha) {
+    tier.reviews = 2;
+    tier.refuse.push('the head moved, run again');
+  }
+  return { ...tier, head: pull.head.sha };
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -113,8 +159,8 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
     process.exit(2);
   }
   try {
-    const { reviews, refuse, reasons } = tierOfPull(number);
-    console.log(`${reviews} ${reviews === 1 ? 'review' : 'reviews'} for #${number}: ${reasons.join('; ')}${refuse.length ? `. REFUSED: ${refuse.join('; ')}` : ''}`);
+    const { reviews, refuse, reasons, head } = tierOfPull(number);
+    console.log(`${reviews} ${reviews === 1 ? 'review' : 'reviews'} for #${number} at ${head.slice(0, 7)}: ${reasons.join('; ')}${refuse.length ? `. REFUSED: ${refuse.join('; ')}` : ''}`);
   } catch (err) {
     console.error(`Could not read #${number}: ${String(err.stderr || err.message).trim()}`);
     process.exit(1);
