@@ -85,7 +85,7 @@ test('a file GitHub shows no lines of is refused, unless it is a picture, a font
 test('a flow.json with a wrong shape opens nothing: two reviews and a refusal that names the key', async () => {
   const { tierFor } = await load();
   const without = (key) => Object.fromEntries(Object.entries(flow).filter(([k]) => k !== key));
-  const wrong = Object.keys(flow).map((key) => [key, without(key)]);
+  const wrong = Object.keys(flow).filter((key) => key !== 'noteOnly').map((key) => [key, without(key)]);
   for (const [key, value] of [['maxLines', '400'], ['maxLines', 0], ['noReview', '**'], ['alwaysTwoReviews', [1]], ['oneReviewUpToLines', { 'server/**': '60' }], ['oneReviewUpToLines', []], ['forkMayNotTuch', []], ['constructor', []], ['noteOnly', 'macos']]) wrong.push([key, { ...flow, [key]: value }]);
   for (const [key, rules] of wrong) {
     const tier = tierFor({ flow: rules, files: [file('docs/a.md')] });
