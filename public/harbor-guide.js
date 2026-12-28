@@ -22,9 +22,9 @@ Steps:
 
 At the end, tell me how to get back to that place.`;
 
-const PROGRAM_PROMPT = `Build an inbox program for Claude Factory on this computer, in a new folder of its own outside the factory's folder.
+const PROGRAM_PROMPT = `Build an inbox program for Lotlworks on this computer, in a new folder of its own outside the factory's folder.
 
-First read docs/HARBOR.md in the folder of Claude Factory: <put the folder here>. It says exactly what the program has to do and print. Then show me a short plan before you write code.
+First read docs/HARBOR.md in the folder of Lotlworks: <put the folder here>. It says exactly what the program has to do and print. Then show me a short plan before you write code.
 
 What it is for: I send short videos to my own Instagram inbox account. On "check" the program reads the newest messages, gets the videos, turns each one into text, and has a model look for ideas that could help my tools and projects. On "list" it prints what it has saved, without using the network.
 
@@ -71,7 +71,7 @@ export const STEPS = [
     'Claude stops before "Generate token". Press it when the program in step 3 asks for the token, and paste the token only there. It opens your inbox, so treat it like a password.'],
   copy: { name: 'the prompt for the Meta app', text: META_PROMPT } },
   { title: 'Let Claude build the inbox program', by: [
-    'Paste this prompt into Claude Code and put in the folder where Claude Factory is.',
+    'Paste this prompt into Claude Code and put in the folder where Lotlworks is.',
     'Type the token yourself, into the hidden prompt in your own terminal. Never into a chat.',
     'Allow yourself as a sender, once: in your own terminal, run the program’s command that lists the senders, then the one that allows your numeric id. Do not ask Claude to run them. Nobody else’s messages are read.'],
   copy: { name: 'the prompt for the inbox program', text: PROGRAM_PROMPT } },
