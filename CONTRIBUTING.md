@@ -21,8 +21,8 @@ repo for a full answer: GitHub hides part of its settings from everybody else.
 
 ## Pull requests from outside
 - CI waits until a maintainer has read the diff. A maintainer merges it, never an AI worker. This can take a while.
-- Changes to `.github/`, `scripts/`, `.claude/` or `package.json` are not merged from a fork. If the idea is good, we
-  build it ourselves and credit you. An issue is the quicker way.
+- Changes to `.github/`, `.githooks/`, `scripts/`, `.claude/`, `bin/` or `package.json` are not merged from a fork. If the
+  idea is good, we build it ourselves and credit you. An issue is the quicker way.
 
 ## Releases and going back
 - `main` is what everybody gets with `git pull`. A release is a tag `vX.Y.Z` on a commit of `main`, listed on the

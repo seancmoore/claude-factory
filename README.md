@@ -81,7 +81,7 @@ By hand:
 
 A shift that was still working when the server stopped carries on by itself about 15 seconds after the new one starts, so step 1 is there to give it a clean place to pick up from. Press **Clock out** or **Stop** first if you don't want that.
 
-To go back, run `git log --oneline` to find the version you had, then `git checkout <commit>` and start the server again. `git checkout main` returns you to the newest one.
+To go back, pick an older version from the [Releases page](https://github.com/seancmoore/lotlworks/releases) or from `git log --oneline`, then `git checkout <tag or commit>` and start the server again. `git checkout main` returns you to the newest one.
 
 ## Tutorial
 
@@ -356,7 +356,7 @@ Run the tests with `npm test`.
 
 ## Contributing
 
-Issues and pull requests are welcome. Some ideas: new rooms or machines, more hats, more break spots, a mobile layout, or one shared furniture table that both renderers draw from. Keep the zero-dependency, no-build setup, and keep `npm test` green: it is what stops workers walking through each other.
+Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says how a change gets in. Some ideas: new rooms or machines, more hats, more break spots, a mobile layout, or one shared furniture table that both renderers draw from. Keep the zero-dependency, no-build setup, and keep `npm test` green: it is what stops workers walking through each other.
 
 ## License
 
