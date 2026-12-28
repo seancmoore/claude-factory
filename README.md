@@ -284,7 +284,9 @@ curl -X POST http://127.0.0.1:8795/api/standing -H "x-factory: 1" -H "content-ty
   -d "{\"title\":\"Tidy the docs\",\"prompt\":\"Improve the docs, one page at a time.\",\"cwd\":\"/path/to/project\",\"stateFile\":\"/path/to/project/STATE.md\",\"mode\":\"edits\",\"maxWorkers\":2}"
 ```
 
-Rounds are built to be cheap. They start with the everyday tools only (add `"allTools": true` if yours needs connectors, skills or others), use the 5 minute prompt cache, keep command output over 12,000 characters in a file, and never let one command run for more than 4.5 minutes, because after five idle minutes the whole conversation is paid for again.
+Rounds are built to be cheap. They start with the everyday tools only (add `"allTools": true` if yours needs connectors, skills or others) and use the 5 minute prompt cache.
+
+Every shift, yours too, keeps successful command output over 12,000 characters in a file (Claude gets the beginning, the end and the path; a failed command's output is left as it is), and moves a command that takes more than 4.5 minutes to the background, because after five idle minutes a worker's whole conversation is paid for again. Workers are told to look at a moved command until it has ended, because their report stops it. The page shows long output the way Claude got it: beginning, end and path. Your own limits win: set `BASH_MAX_OUTPUT_LENGTH` or `BASH_MAX_TIMEOUT_MS` before starting the factory or in Claude Code's settings. With background tasks switched off (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`) commands keep Claude Code's own limit.
 
 ## Access levels
 

@@ -48,6 +48,7 @@ test('rounds follow each other in new sessions until the order is stopped', asyn
   assert.ok(r.calls().every((c) => !c.resume && c.effort === 'medium'));
   assert.match(r.calls()[2].text, /This is round 3/);
   assert.ok(r.calls().every((c) => c.tools && c.ttl === '5m'), 'rounds start small and with the cheap cache');
+  assert.ok(r.calls().every((c) => !c.cap && c.wait === '270000' && c.settings), 'the end of a failed command is not cut off');
   assert.equal((await r.req('PUT', `/api/standing/${order.id}`, { allTools: true })).order.allTools, true);
   const lean = r.calls().length;
   await r.until(() => r.calls().slice(lean + 1).some((c) => !c.tools));
