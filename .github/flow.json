@@ -8,8 +8,8 @@
   "oneReviewUpToLines": { "server/**": 60 },
   "alwaysTwoReviews": [
     "server/guard.js", "public/md.js", "bin/**", "scripts/**",
-    ".github/**", ".githooks/**", "**/.claude/**", "package.json"
+    ".github/**", ".githooks/**", "**/.claude/**", "public/vendor/**", "package.json"
   ],
   "testPaths": ["test/**"],
-  "forkMayNotTouch": [".github/**", "scripts/**", "**/.claude/**", "package.json"]
+  "forkMayNotTouch": [".github/**", ".githooks/**", "scripts/**", "bin/**", "**/.claude/**", "package.json"]
 }
