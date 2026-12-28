@@ -114,7 +114,8 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
     },
     started: () => proc,
     async adopt(p) { await r.until(() => proc.exitCode != null); pid = p; }, // the old one ends once the new one has answered for 2 seconds
-    async until(fn, ms = 30000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
+    // The limit only matters when something is wrong. A busy computer has taken more than 30 seconds to start a server.
+    async until(fn, ms = 60000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
   };
   t.after(async () => {
     try { for (const o of (await r.state()).standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true }); await wait(300); } catch { /* not up */ }
