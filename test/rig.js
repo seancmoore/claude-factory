@@ -103,7 +103,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
   const port = await freePort();
   let log = '', proc = null, pid = 0; // pid: the server on the port, also when it has replaced the one we started
   // Only a refused connection says that nobody is there. One that gets no answer is a server that hangs.
-  const nobody = () => Promise.race([r.state().then(() => false, (e) => e.code === 'ECONNREFUSED'), wait(5000).then(() => false)]);
+  const nobody = () => Promise.race([r.state().then(() => false, (e) => e.code === 'ECONNREFUSED'), new Promise((done) => { setTimeout(done, 5000, false).unref(); })]);
   const end = (p) => new Promise((done) => { if (IS_WIN) return execFile('taskkill', ['/pid', String(p), '/T', '/F'], { windowsHide: true }, done); try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } done(); });
   const r = {
     closeMs: 30000, dir, port, set: (f, v = '') => fs.writeFileSync(path.join(dir, f), String(v)), unset: (f) => fs.rmSync(path.join(dir, f), { force: true }), log: () => log, order: { ...base, cwd: dir, stateFile: path.join(dir, 'STATE.md'), effort: 'medium' },
