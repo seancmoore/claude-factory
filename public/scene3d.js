@@ -1808,7 +1808,7 @@ export class Scene3D {
     const gold = mat('#d9b25f', { rough: 0.45, metal: 0.2 });
     add(tr, G.box, white, 0.7, 0.48, 0, [1.4, 0.06, 0.78]);
     const bed = add(tr, G.box, white, 0.7, 0.3, 0, [1.4, 0.32, 0.8]);
-    const side = new THREE.Mesh(G.plane, new THREE.MeshStandardMaterial({ map: canvasTex(512, 128, (g, w, h) => { g.fillStyle = '#ece7db'; g.fillRect(0, 0, w, h); g.fillStyle = '#b8902f'; g.font = '700 54px Inter, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CLAUDE CO.', w / 2, h / 2); }) }));
+    const side = new THREE.Mesh(G.plane, new THREE.MeshStandardMaterial({ map: canvasTex(512, 128, (g, w, h) => { g.fillStyle = '#ece7db'; g.fillRect(0, 0, w, h); g.fillStyle = '#b8902f'; g.font = '700 54px Inter, "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('LOTLWORKS', w / 2, h / 2); }) }));
     side.scale.set(1.3, 0.3, 1);
     side.position.set(0.7, 0.3, 0.405);
     tr.add(side);

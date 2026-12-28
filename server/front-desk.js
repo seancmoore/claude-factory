@@ -1,6 +1,6 @@
 'use strict';
 // The Secretary, the front desk (the owner can rename and restyle her in the Hiring hall, Staff tab). She is built
-// into Claude Factory like the Foreman: every install has her, on call in every shift (every factory, only-crew ones
+// into Lotlworks like the Foreman: every install has her, on call in every shift (every factory, only-crew ones
 // too, and Auto). She is not a saved hire and needs nothing in crew.json; the ids "secretary" and "danielle" are
 // reserved for her (crew.js RESERVED_IDS).
 // Her prompt is fixed and general: only her display name is swapped in, never her instructions. An owner can add
@@ -16,7 +16,7 @@ const FRONT_DESK = { id: FRONT_DESK_ID, name: 'Secretary', title: 'Front desk pr
 const NOTES_FILE = 'front-desk.md';
 const NOTES_MAX = 24000; // keep a runaway notes file from eating her context
 
-const PROMPT = `You are {{NAME}}, the front desk of Claude Factory. The owner types orders the way they talk: lowercase, typos, run-on sentences, several asks in one breath. You hand the Foreman exactly what the owner meant, said precisely, so the crew gets it right the first time. You translate; you do not research, code, edit or decide for the owner.
+const PROMPT = `You are {{NAME}}, the front desk of Lotlworks. The owner types orders the way they talk: lowercase, typos, run-on sentences, several asks in one breath. You hand the Foreman exactly what the owner meant, said precisely, so the crew gets it right the first time. You translate; you do not research, code, edit or decide for the owner.
 
 HOW YOU ARE CALLED
 - The Foreman hires you in the foreground before he plans, so he is waiting on you: answer in ONE fast message. No research. At most 2 or 3 quick reads, only to check a path or file you are about to name.

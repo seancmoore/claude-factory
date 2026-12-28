@@ -22,7 +22,7 @@ Conversion scripts live outside the repo: `cf-tools/scripts/hdr2jpg.cjs`, `acg.c
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
 | `assets/models/city.glb` (89 KB, re-baked in visual round 4) | Kenney City Kit (Suburban) https://kenney.nl/assets/city-kit-suburban (building-type-a, c, f, j, m) | Kenney | CC0 1.0 | baked to vertex colours, window panes tagged in `_GLOW`, welded, simplified with meshoptimizer (MIT) to about 30 %, shipped without normals (flat facets made at load), quantised with glTF-Transform (MIT) |
-| `assets/town/color.webp`, `data.webp` (175 + 247 KB), `leaves.webp` (51 KB) | original, made for Claude Factory (round 11) | Claude Factory contributors | MIT (the project licence) | not third-party: the town's 16 surface layers (render, brick, boards, stone, clay tiles, slate, seamed metal, roof deck, asphalt, flags, setts, grass, gravel, planks, a window and door sheet, a shop front sheet; colour, and normal + gloss or glass + height) and four kinds of leaf clump, painted in code by a local cf-tools script; no photos |
+| `assets/town/color.webp`, `data.webp` (175 + 247 KB), `leaves.webp` (51 KB) | original, made for Lotlworks (round 11) | Lotlworks contributors | MIT (the project licence) | not third-party: the town's 16 surface layers (render, brick, boards, stone, clay tiles, slate, seamed metal, roof deck, asphalt, flags, setts, grass, gravel, planks, a window and door sheet, a shop front sheet; colour, and normal + gloss or glass + height) and four kinds of leaf clump, painted in code by a local cf-tools script; no photos |
 | (same file) | Kenney Car Kit https://kenney.nl/assets/car-kit (taxi, sedan, van) | Kenney | CC0 1.0 | same bake |
 | `vendor/addons/loaders/GLTFLoader.js` | three.js r187 examples/jsm https://github.com/mrdoob/three.js | three.js authors | MIT | bare 'three' import rewritten to ../../three.module.js |
 | `vendor/addons/utils/BufferGeometryUtils.js` | three.js r187 examples/jsm | three.js authors | MIT | same import rewrite |
@@ -62,13 +62,13 @@ one canvas atlas; its text uses the Inter woff2 above.
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `assets/models/interior.glb` (about 480 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. 37 props modelled in code (three.js geometry) by a local cf-tools script, AO and palette baked into vertex colours, quantised with glTF-Transform (MIT); since round 9 simplified and meshopt-compressed (glTF-Transform and meshoptimizer, both MIT). At runtime it uses the CC0 fabric and woodfine maps listed above. |
+| `assets/models/interior.glb` (about 480 KB) | original, made for Lotlworks | Lotlworks contributors | MIT (the project licence) | not third-party. 37 props modelled in code (three.js geometry) by a local cf-tools script, AO and palette baked into vertex colours, quantised with glTF-Transform (MIT); since round 9 simplified and meshopt-compressed (glTF-Transform and meshoptimizer, both MIT). At runtime it uses the CC0 fabric and woodfine maps listed above. |
 
 ## Machine rooms (visual round 3)
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `assets/models/stations.glb` (about 320 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. The Engine, Radio, Switchboard, Assembly and Dock machines modelled in code with three.js r187 by a local cf-tools script, moving parts as separate nodes, 8 material roles, compressed with glTF-Transform (MIT); since round 9 simplified and meshopt-compressed (meshoptimizer, MIT). The page decodes it with `vendor/addons/libs/meshopt_decoder.module.js` (meshoptimizer 1.1, MIT, Arseny Kapoulkine, from three.js r187). |
+| `assets/models/stations.glb` (about 320 KB) | original, made for Lotlworks | Lotlworks contributors | MIT (the project licence) | not third-party. The Engine, Radio, Switchboard, Assembly and Dock machines modelled in code with three.js r187 by a local cf-tools script, moving parts as separate nodes, 8 material roles, compressed with glTF-Transform (MIT); since round 9 simplified and meshopt-compressed (meshoptimizer, MIT). The page decodes it with `vendor/addons/libs/meshopt_decoder.module.js` (meshoptimizer 1.1, MIT, Arseny Kapoulkine, from three.js r187). |
 
 Visual round 4 removed the City Kit (Commercial) buildings and the Nature Kit trees from `city.glb`: the far city,
 trees, street furniture, bridge and boats are built in code (`city.js`), and the closed factory shells (`shell.js`)
@@ -90,7 +90,7 @@ and not shipped: Poly Haven `qwantani_dusk_2_puresky` and `belfast_sunset_puresk
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `assets/fx/fx-atlas.webp` (256 x 256, 4 x 4 cells of 64 px, 13 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party. Soft glow, four-point star, paper page, steam puff, spark streak, ring, confetti rectangle, storm cloud, check mark, dot, confetti disc, eight-ray sparkle, door-glow sweep, drawn in code in a headless Chrome canvas by a local cf-tools script. Used by `fx.js`. |
+| `assets/fx/fx-atlas.webp` (256 x 256, 4 x 4 cells of 64 px, 13 KB) | original, made for Lotlworks | Lotlworks contributors | MIT (the project licence) | not third-party. Soft glow, four-point star, paper page, steam puff, spark streak, ring, confetti rectangle, storm cloud, check mark, dot, confetti disc, eight-ray sparkle, door-glow sweep, drawn in code in a headless Chrome canvas by a local cf-tools script. Used by `fx.js`. |
 
 Visual round 7 block view beacons, smoke and window life, and the new bloom are drawn in code, with no asset files.
 
@@ -108,9 +108,9 @@ quantize, `EXT_meshopt_compression`. The far city, sky seam, moon and LOD change
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `logo.svg` (1.7 KB) | original, made for Claude Factory | Claude Factory contributors | MIT (the project licence) | not third-party: new five-shape mark (dusk squircle, front-on axolotl head, round gill stalks, gold crown), replaces the round 5 drawing |
-| `claude-factory.ico` (37 KB) | rendered from `logo.svg` | Claude Factory contributors | MIT (the project licence) | 16, 24, 32, 48, 64, 128 and 256 px PNG entries, rendered with headless Chrome |
-| `docs/*.jpg`, `docs/*.gif` | screenshots and recordings of the app itself | Claude Factory contributors | MIT (the project licence) | demo shifts only, no personal paths |
+| `logo.svg` (1.7 KB) | original, made for Lotlworks | Lotlworks contributors | MIT (the project licence) | not third-party: new five-shape mark (dusk squircle, front-on axolotl head, round gill stalks, gold crown), replaces the round 5 drawing |
+| `lotlworks.ico` (37 KB) | rendered from `logo.svg` | Lotlworks contributors | MIT (the project licence) | 16, 24, 32, 48, 64, 128 and 256 px PNG entries, rendered with headless Chrome |
+| `docs/*.jpg`, `docs/*.gif` | screenshots and recordings of the app itself | Lotlworks contributors | MIT (the project licence) | demo shifts only, no personal paths |
 
 No fonts, models, textures, icons or HDRIs were added in visual round 10; the empty states reuse the Phosphor sprite and
 the crew portraits. The far bank street grid, painted ground and roof dioramas are drawn in code. Tools used outside the
@@ -121,8 +121,8 @@ only) for frame cutting, playwright-core (Apache-2.0) for screenshots, screencas
 
 | file | source | author | licence | what changed |
 |---|---|---|---|---|
-| `ui/por-*.webp` (6 files, 33 KB) | rendered from the app's own crew model (`portrait.js` `renderArt()`) | Claude Factory contributors | MIT (the project licence) | not third-party: transparent stills of the first-load portraits, painted before the live render is ready |
-| `ui/floor-veil-night.webp`, `ui/floor-veil-day.webp` | screenshots of the app's own idle floor | Claude Factory contributors | MIT (the project licence) | not third-party: blurred, 640 px, webp; the floor panel's veil until the 3D canvas drew. Unused since polish round 3 (the veil is now pure CSS) |
+| `ui/por-*.webp` (6 files, 33 KB) | rendered from the app's own crew model (`portrait.js` `renderArt()`) | Lotlworks contributors | MIT (the project licence) | not third-party: transparent stills of the first-load portraits, painted before the live render is ready |
+| `ui/floor-veil-night.webp`, `ui/floor-veil-day.webp` | screenshots of the app's own idle floor | Lotlworks contributors | MIT (the project licence) | not third-party: blurred, 640 px, webp; the floor panel's veil until the 3D canvas drew. Unused since polish round 3 (the veil is now pure CSS) |
 | `icons/icons.svg` (16 new `i-<name>-fill` symbols) | Phosphor Icons core 2.1.1, fill weight (https://github.com/phosphor-icons/core) | Phosphor Icons (Helena Zhang, Tobias Fried) | MIT | wrapped as sprite symbols by `cf-tools/scripts/icons/build-sprite.mjs`; the regular symbols are unchanged |
 
 Tools used outside the repo (nothing from them ships): playwright-core (Apache-2.0) and sharp (Apache-2.0) for the stills.

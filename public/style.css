@@ -1,5 +1,5 @@
 /* =====================================================================================================
-   Claude Factory design system (visual round 5, WS1). Tokens live here; panels.css (WS2) and overlay.css (WS3)
+   Lotlworks design system (visual round 5, WS1). Tokens live here; panels.css (WS2) and overlay.css (WS3)
    load after this file and consume them. Spec: docs/ART_BIBLE.md section 7.
    ===================================================================================================== */
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url(assets/fonts/inter-latin-var.woff2) format("woff2"); }
