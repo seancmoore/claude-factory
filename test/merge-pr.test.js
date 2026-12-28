@@ -23,7 +23,7 @@ const http = (code) => Object.assign(new Error('gh failed'), { stderr: `gh: no (
 const ownFiles = () => fs.readdirSync(scripts).map((name) => ({ name, sha: blobHash(fs.readFileSync(path.join(scripts, name))) }));
 
 /** A pretend GitHub. views: the pull request on each reading, the last one stays. late: comments after the first reading. broken: part of a call that fails. */
-function hub({ views = [{}], comments = both(), late = [], files = ['bin/x'], base = flow, own = ownFiles(), roles = { crew: 'admin' }, merge, after = { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } }, broken, blocked = 0, log = '' } = {}) {
+function hub({ views = [{}], comments = both(), late = [], files = ['bin/x'], base = flow, own = ownFiles(), roles = { crew: 'admin' }, merge, after = { state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } }, broken, blocked = 0, log = '', tierHead = HEAD } = {}) {
   const calls = [], lines = [], naps = [];
   let looks = 0, clock = 0;
   const gh = (args) => {
@@ -39,7 +39,7 @@ function hub({ views = [{}], comments = both(), late = [], files = ['bin/x'], ba
       return JSON.stringify({ state: 'OPEN', isDraft: false, isCrossRepository: false, baseRefName: 'main', headRefOid: HEAD, mergeable: 'MERGEABLE', body: 'Closes #12', additions: 1, deletions: 0, statusCheckRollup: [check()], ...views[Math.min(looks++, views.length - 1)] });
     }
     if (line.includes('/files?')) return files.map((f) => JSON.stringify({ path: f, additions: 1, deletions: 0 })).join('\n');
-    if (/pulls\/34$/.test(line)) return JSON.stringify({ base: { ref: 'main', repo: { full_name: 'crew/app' } }, head: { ref: 'feat/x', repo: { full_name: 'crew/app' } }, changed_files: files.length, body: '' });
+    if (/pulls\/34$/.test(line)) return JSON.stringify({ base: { ref: 'main', repo: { full_name: 'crew/app' } }, head: { ref: 'feat/x', sha: tierHead, repo: { full_name: 'crew/app' } }, changed_files: files.length, body: '' });
     if (line.includes('/issues/34/comments')) { const all = [...comments, ...(looks > 1 ? late : [])]; return JSON.stringify([all.slice(0, 100), all.slice(100)]); }
     const who = line.match(/collaborators\/(.+)\/permission/)?.[1];
     if (who) { if (!roles[who]) throw http(404); return JSON.stringify({ permission: roles[who] }); }
@@ -64,8 +64,7 @@ const expect = async (github, code, writes, pattern = /./, ...argv) => {
 };
 
 test('it sets the status, then squashes exactly the commit that was judged', async () => {
-  const h = await expect({}, 0, ['success', MERGE], /^Merged #34 as ccccccc\.$/);
-  assert.equal(h.lines.length, 1);
+  assert.equal((await expect({}, 0, ['success', MERGE], /^Merged #34 as ccccccc\.$/)).lines.length, 1);
   assert.deepEqual((await expect({ blocked: 2 }, 0, ['success', MERGE])).naps, [2, 2]); // GitHub has to see the status first
   await expect({ files: ['public/a.js'], comments: [raw(verdict('pr-reviewer'))] }, 0, ['success', MERGE]);
   await expect({ files: ['docs/a.md'], comments: [] }, 0, ['success', MERGE]);
@@ -118,6 +117,7 @@ test('GitHub cannot be read: nothing is merged', async () => {
 
 test('what changes between judging and merging stops the merge', async () => {
   await expect({ views: [{}, { headRefOid: OLD }] }, 1, [], /new commit/);
+  await expect({ tierHead: OLD }, 1, ['failure'], /worked out for commit b{40}, not for the head/);
   await expect({ comments: both(), late: [raw(verdict('code-reviewer', 'CHANGES'))] }, 1, ['failure'], /code-reviewer asks for changes/);
   await expect({ views: [{}, running] }, 2, [], /not finished/);
 });
