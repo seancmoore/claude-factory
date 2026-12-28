@@ -135,6 +135,28 @@ test('a change takes the picture again behind the old one; the frame never falls
   assert.strictEqual(low, 1); assert.ok(st.done); assert.ok(!(box.layers.mask & LIVE));
 });
 
+test('notes pinned up one after another wait on top of the picture, and one picture is taken when they have come to rest', async () => {
+  const { THREE, STILL: S, st, frame, box } = await life();
+  const notes = new THREE.InstancedMesh(box.geometry, new THREE.MeshStandardMaterial(), 40); notes.count = 3;
+  for (let i = 0; i < 40; i++) { notes.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i, 0, 0)); notes.setColorAt(i, new THREE.Color('#fff')); }
+  box.parent.add(notes);
+  let again = 0; const f = st.again; st.again = function () { again++; return f.call(this); };
+  frame(900); st.beats = 1; st.beatT = 0; again = 0;
+  for (let k = 0; k < 8; k++) {
+    notes.count++; notes.instanceColor.needsUpdate = true; frame();
+    assert.ok(notes.layers.mask & LIVE, 'the new note is seen at once'); assert.ok(notes.layers.mask & STILL); frame(180);
+  }
+  assert.strictEqual(again, 0);
+  frame(Math.ceil(S.grow[0] / 0.016) + 250);
+  assert.strictEqual(again, 1); assert.ok(st.done); assert.ok(!(notes.layers.mask & LIVE), 'and it is in the picture');
+  for (let k = 0, n = Math.ceil(S.grow[1] / 1.6) + 2; k < n; k++) { if (notes.count < 40) notes.count++; else notes.instanceColor.needsUpdate = true; frame(100); if (st.beatT > 80) st.beatT = 0; }
+  assert.strictEqual(again, 2, 'nor do they wait for ever');
+  frame(900); again = 0;
+  notes.count--; frame(60); assert.strictEqual(again, 1, 'a note taken down leaves a ghost: at once');
+  frame(1000); again = 0; notes.setMatrixAt(0, new THREE.Matrix4().makeTranslation(0, 3, 0)); notes.instanceMatrix.needsUpdate = true;
+  frame(60); assert.strictEqual(again, 1, 'and so does one that moves');
+});
+
 test('a moving camera leaves the picture with a short memory of it, a new theme without one', async () => {
   const { st, frame, camera } = await life();
   frame(210); camera.position.x += 0.1; camera.updateMatrixWorld(); frame();
@@ -146,7 +168,11 @@ test('a moving camera leaves the picture with a short memory of it, a new theme 
 });
 
 test('switched off or left alone it gives its memory back, and a machine without float pictures is refused', async () => {
-  const { STILL, st, frame, sun } = await life();
+  const { STILL, st, frame, sun, camera } = await life();
+  let hold = 0; st.hold.addEventListener('dispose', () => hold++);
+  frame(210); st.beats = 1; frame(200 + Math.ceil(STILL.keep / 0.016)); assert.strictEqual(hold, 1, 'the older picture too, while the new one is all there is');
+  let drawn = 0; const draw = st.draw; st.draw = function (m, t) { if (t === this.hold) drawn++; return draw.apply(this, arguments); };
+  camera.position.x += 0.1; camera.updateMatrixWorld(); frame(); assert.ok(drawn && st.leaveK === 1, 'drawn anew before the way out fades from it'); st.draw = draw;
   let gone = 0; for (const t of st.targets()) t.addEventListener('dispose', () => gone++);
   frame(210); st.beats = 1; frame(200 + Math.ceil(STILL.keep / 0.016)); assert.ok(gone >= 4, 'the working targets after a while'); assert.ok(st.phase === 'up' && st.lean);
   gone = 0; st.on = false; frame(); assert.strictEqual(gone, st.targets().length); assert.strictEqual(st.phase, 'off');

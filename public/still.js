@@ -36,6 +36,7 @@ export const STILL = {
   fade: 0.45, // s from the per-frame picture (or the picture before) to the new one
   leave: 0.28, // s the kept picture takes to go once the camera moves
   cool: [0.4, 6], // s between two pictures: the first follows a change at once, a row of them ever more slowly
+  grow: [8, 60], // s a mesh that only gets more copies (notes on a board) must rest before a picture is taken for it, and the longest wait
   sunR: 0.055, // the sun's half size (tangent): 3 degrees, a big soft lamp over a model
   lampR: 0.13, // m a room lamp's bulb wanders in its shade
   sky: 0.85, // strength of the sky dome's shadow on everything but lamp light
@@ -93,7 +94,7 @@ const AVG = { transparent: true, blending: THREE.CustomBlending, blendEquation: 
 
 // ---------- who moves ----------
 export class Watch {
-  constructor() { this.m = new WeakMap(); this.mats = new WeakMap(); this.frame = 0; this.landed = -1; this.changed = this.moved = this.was = 0; this.tops = []; this.casts = []; this.seen = null; this.ball = new THREE.Sphere(); }
+  constructor() { this.m = new WeakMap(); this.mats = new WeakMap(); this.frame = 0; this.landed = -1; this.changed = this.moved = this.grown = this.was = 0; this.tops = []; this.casts = []; this.seen = null; this.ball = new THREE.Sphere(); }
   // Walks the visible scene once and gives every mesh its layer. changed: still things that changed in any way since the
   // last scan; moved: those that would leave a ghost (they moved, came, went, or turned out to be live). settled: the
   // scene is not easing from one state into another, so a change on every frame does mean "alive".
@@ -101,7 +102,7 @@ export class Watch {
   // kept: there is a picture already. What turns up then (a parcel in a pipe, a carried book) starts as live and only
   // joins the picture once it has kept still, so things that come and go never disturb it.
   scan(scene, floor, now, settled = true, kept = false) {
-    this.changed = this.moved = this.still = this.came = this.left = 0; this.frame++; this.now = now; this.settled = settled; this.kept = kept;
+    this.changed = this.moved = this.grown = this.still = this.came = this.left = 0; this.frame++; this.now = now; this.settled = settled; this.kept = kept;
     this.tops.length = this.casts.length = 0;
     this.walk(scene, !!scene.userData.live, false, floor, false);
     // still things of the last scan that were not met again: hidden, removed, or under a hidden parent
@@ -134,7 +135,7 @@ export class Watch {
   }
   sort(o, flag, inFloor) {
     let s = this.m.get(o);
-    if (!s) this.m.set(o, (s = { e: new Float32Array(16), v: NaN, pv: 0, skip: 0, f: -9, in: false, ml: false, pend: -1, hits: 0, t0: 0, last: 0, calm: CALM, live: false }));
+    if (!s) this.m.set(o, (s = { e: new Float32Array(16), v: NaN, own: NaN, n: 0, pv: 0, skip: 0, f: -9, in: false, ml: false, pend: -1, hits: 0, t0: 0, last: 0, calm: CALM, live: false }));
     const T = o.material, ms = flag ? null : this.mat(T), before = s.in && s.f === this.frame - 1;
     const L = flag || o.isPoints || o.isSprite || o.isSkinnedMesh || (ms && ms.live) || this.look(o, s, before);
     s.f = this.frame; s.in = !L; s.ml = !!(ms && ms.live);
@@ -181,9 +182,13 @@ export class Watch {
     }
     const v = (o.instanceMatrix ? o.instanceMatrix.version + (o.instanceColor ? o.instanceColor.version * 3 : 0) + o.count * 7 : 0) + (P && P.position ? (P.position.version - s.skip) * 5 + (P.color ? P.color.version * 11 : 0) : 0) + (g ? g.id * 13 + (g.drawRange.count === Infinity ? 0 : g.drawRange.count) : 0);
     const fresh = s.f < 0, calm = s.ml && s.f === this.frame - 1, back = !s.live && !before && !calm; // back: hidden until now; calm: its material has come to rest
-    let d = s.v !== v;
-    if (!d) for (let i = 0; i < 16; i++) if (Math.abs(s.e[i] - e[i]) > 1e-4) { d = true; break; }
+    // more copies, or other colours, of what stays where it is: drawn on top it covers itself in the picture, so the next one has time
+    const n = o.isInstancedMesh ? o.count : 0, own = v - n * 7 - (o.instanceColor ? o.instanceColor.version * 3 : 0);
+    let d = s.v !== v, more = d && n > 0 && before && !s.live && own === s.own && n >= s.n;
+    s.own = own; s.n = n;
+    if (!d || more) for (let i = 0; i < 16; i++) if (Math.abs(s.e[i] - e[i]) > 1e-4) { d = true; more = false; break; }
     if (d) { s.v = v; s.e.set(e); }
+    if (more) { this.grown++; s.pend = this.frame; return false; }
     if (d && !fresh && !(back && this.kept)) { if (!s.live) this.moved++; this.hit(s); } // hidden or not: what moves on every frame is live
     else if ((fresh || back) && this.kept) { s.live = true; s.last = this.now; }
     else if (fresh || back || calm) { this.changed++; this.moved++; s.pend = this.frame; s.last = this.now; }
@@ -199,7 +204,7 @@ export class Still {
     if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('no float pictures on this machine');
     this.r = renderer; this.scene = scene; this.camera = camera; this.o = o;
     this.watch = new Watch(); this.watch.seen = new THREE.Frustum(); this.seenM = new THREE.Matrix4(); this.over = o.over || []; // materials with userData.over
-    this.on = true; this.size = [0, 0]; this.beatT = this.beats = this.idleT = 0; this.cool = STILL.cool[0]; this.openT = this.now = this.viewT = 0; this.lean = true;
+    this.on = true; this.size = [0, 0]; this.beatT = this.beats = this.idleT = 0; this.cool = STILL.cool[0]; this.openT = this.now = this.viewT = this.grewT = 0; this.lean = true;
     const half = (depth) => { const t = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: depth }); if (depth) { t.depthTexture = new THREE.DepthTexture(1, 1); t.depthTexture.type = THREE.UnsignedIntType; } return t; };
     this.sA = half(true); this.sB = half(true); // one sample: all light but the lamps; all light
     this.accA = half(false); this.accL = half(false);
@@ -331,7 +336,7 @@ export class Still {
   targets() { return [this.sA, this.sB, this.accA, this.accL, this.accO, this.zRT, this.hold, this.tiny, this.lampRT]; }
   // No picture: the normal path draws. phase: 'off' (resting or taking the first samples), 'in' (the new picture fades in
   // over the normal frame or over `hold`), 'up' (it is all there is), 'again' (`hold` stays up while a new one is taken).
-  reset() { this.phase = 'off'; this.n = this.stage = 0; this.mix = this.restT = 0; this.kept = this.dirty = this.urgent = false; }
+  reset() { this.phase = 'off'; this.n = this.stage = 0; this.mix = this.restT = 0; this.kept = this.dirty = this.urgent = this.grew = false; }
   // the share of the frame that is a kept picture, old or new
   get cover() { return this.phase === 'off' ? 0 : this.kept ? 1 : this.mix; }
   get showing() { return this.phase !== 'off'; }
@@ -344,7 +349,7 @@ export class Still {
     this.compose(); this.phase = 'again'; this.mix = 0; this.open();
   }
   open() { this.openT = this.now; this.begin(); }
-  begin() { this.n = this.stage = 0; this.dirty = this.urgent = false; this.from = this.watch.frame; this.eased = this.ease; }
+  begin() { this.n = this.stage = 0; this.dirty = this.urgent = this.grew = false; this.from = this.watch.frame; this.eased = this.ease; }
   // Once per frame before drawing. rest: the camera and the lids stand still. look: anything whose change makes even the
   // last picture worthless (theme, tier, size); view: which part of the world is shown; near: small things that light the
   // scene. paced: the window draws half the frames, so there is room for more samples in each.
@@ -374,6 +379,8 @@ export class Still {
     if (this.restT < STILL.rest) return;
     const w = this.watch;
     if (w.changed) this.dirty = true;
+    if (w.grown) { this.grew = true; this.grewT = now; }
+    if (this.grew && this.n >= STILL.samples && (now - this.grewT > STILL.grow[0] || now - this.openT > STILL.grow[1])) this.dirty = true;
     if (w.moved || near !== this.near) this.urgent = this.dirty = true;
     this.near = near;
     if (this.phase === 'off' && this.n === 0 && this.stage === 0) { this.open(); this.leaveK = 0; }
@@ -416,8 +423,9 @@ export class Still {
     }
     this.crewN = n;
   }
-  // gives back what only sampling needs; three.js makes it again at its next use
-  slim() { this.lean = true; for (const t of [this.sA, this.sB, this.lampRT, this.tiny]) t.dispose(); this.dropMap(); }
+  // gives back what only sampling needs, and `hold` while the picture is all there is (compose() draws it anew before
+  // anybody reads it); three.js makes each again at its next use
+  slim() { this.lean = true; for (const t of [this.sA, this.sB, this.lampRT, this.tiny]) t.dispose(); if (this.phase === 'up') this.hold.dispose(); this.dropMap(); }
   dropMap() { if (this.map) { if (this.map.depthTexture) this.map.depthTexture.dispose(); this.map.dispose(); this.map = null; } }
   rest() { if (this.phase !== 'off' || this.n || !this.lean) this.free(); }
   // all of it (hidden tab, blueprint, a lost context): the next rest starts afresh
