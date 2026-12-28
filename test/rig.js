@@ -72,7 +72,17 @@ process.stdin.on('end', () => {
   if (has('deaf')) return setInterval(() => {}, 1000); if (!busy) process.exit(0); // deaf: something it started keeps it open
 });
 `;
-const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
+// Below the numbers the system gives to anybody who asks (from 32768 on): a server that is started again leaves its port for
+// seconds, and with such a number another program could have it by then.
+const isFree = (port) => new Promise((done) => { const s = net.createServer(); s.once('error', () => done(false)); s.listen(port, '127.0.0.1', () => s.close(() => done(true))); });
+async function freePort() { for (;;) { const port = 20000 + Math.floor(Math.random() * 12000); if (await isFree(port)) return port; } }
+// Deletes a folder that a server had. A second line only: the server has to have ended (kill() below waits for that). Windows lets go
+// of its files a moment later, and the retries of rmSync only try the emptied folder again, not a file that came late.
+async function remove(dir) {
+  for (let left = 5; ; left--) {
+    try { return fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch (e) { if (!left) throw e; await wait(200); }
+  }
+}
 function request(port, method, p, body) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : '';
@@ -92,8 +102,11 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
   fs.writeFileSync(bin, IS_WIN ? '@node "%~dp0fake.js" %*\r\n' : '#!/bin/sh\nexec node "$(dirname "$0")/fake.js" "$@"\n', { mode: 0o755 });
   const port = await freePort();
   let log = '', proc = null, pid = 0; // pid: the server on the port, also when it has replaced the one we started
+  // Only a refused connection says that nobody is there. One that gets no answer is a server that hangs.
+  const nobody = () => Promise.race([r.state().then(() => false, (e) => e.code === 'ECONNREFUSED'), new Promise((done) => { setTimeout(done, 5000, false).unref(); })]);
+  const end = (p) => new Promise((done) => { if (IS_WIN) return execFile('taskkill', ['/pid', String(p), '/T', '/F'], { windowsHide: true }, done); try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } done(); });
   const r = {
-    dir, port, set: (f, v = '') => fs.writeFileSync(path.join(dir, f), String(v)), unset: (f) => fs.rmSync(path.join(dir, f), { force: true }), log: () => log, order: { ...base, cwd: dir, stateFile: path.join(dir, 'STATE.md'), effort: 'medium' },
+    closeMs: 30000, dir, port, set: (f, v = '') => fs.writeFileSync(path.join(dir, f), String(v)), unset: (f) => fs.rmSync(path.join(dir, f), { force: true }), log: () => log, order: { ...base, cwd: dir, stateFile: path.join(dir, 'STATE.md'), effort: 'medium' },
     calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     finished: () => { try { return fs.readFileSync(path.join(dir, 'finished'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     saved: (name) => { try { return JSON.parse(fs.readFileSync(path.join(data, name), 'utf8')); } catch { return []; } }, // the lists are saved a moment after a change
@@ -103,28 +116,35 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
       log = '';
       proc = spawn(process.execPath, [path.resolve(ROOT, script), '--no-open'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
         env: { ...process.env, FACTORY_NAMING: 'off', CLAUDE_CONFIG_DIR: path.join(dir, 'claude-home'), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '', BASH_MAX_OUTPUT_LENGTH: '', BASH_MAX_TIMEOUT_MS: '', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
-      pid = proc.pid;
+      const p = proc;
+      pid = p.pid; p.shut = false; p.once('close', () => { p.shut = true; });
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
     },
-    // Only a server that still runs: the number of one that has ended may be that of another test's program by now.
+    // Ends the server, but only one that still runs: the number of one that has ended may be that of another test's program by now.
+    // Then waits for the last one: under the launcher the server outlives it for a moment and still saves. It holds the same
+    // output, which closes with the last of them.
     async kill() {
-      if (pid === proc.pid && over(proc)) return;
-      if (IS_WIN) await new Promise((done) => execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, done)); else process.kill(pid, 'SIGKILL');
-      await r.until(() => { if (pid === proc.pid) return over(proc); try { process.kill(pid, 0); return false; } catch { return true; } });
+      if (pid === proc.pid ? !over(proc) : !await nobody()) await end(pid);
+      await r.until(async () => proc.shut && await nobody(), r.closeMs, 'a server of this test never closed');
     },
     started: () => proc,
     async adopt(p) { await r.until(() => proc.exitCode != null); pid = p; }, // the old one ends once the new one has answered for 2 seconds
     // The limit only matters when something is wrong. A busy computer has taken more than 30 seconds to start a server.
-    async until(fn, ms = 60000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
+    async until(fn, ms = 60000, what = fn) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + what); await wait(50); } },
   };
   t.after(async () => {
-    try { for (const o of (await r.state()).standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true }); await wait(300); } catch { /* not up */ }
-    try { process.kill(pid, 0); await r.kill(); } catch { /* gone */ }
-    // A server on its way out may still write a last file. The retries of rmSync only try the emptied folder again, not that file.
-    for (let left = 5; ; left--) {
-      try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); break; } catch (e) { if (!left) throw e; await wait(200); }
-    }
+    let last = 0, open = null; // last: the one on the port, whoever started it
+    try { // the sessions first: they write to the folder too, and outlive a server that is killed
+      const s = await r.state();
+      last = s.pid;
+      for (const o of s.standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true });
+      for (const id of s.live) await r.req('POST', `/api/jobs/${id}/stop`);
+      await r.until(async () => !(await r.state()).live.length, 5000);
+    } catch { /* not up */ }
+    try { await r.kill(); } catch (e) { open = e; if (last) await end(last); proc.stdout.destroy(); proc.stderr.destroy(); } // it fails the test, but does not stay
+    await remove(dir).catch((e) => { throw open || e; });
+    if (open) throw open;
   });
   await r.boot();
   return r;
@@ -132,4 +152,4 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
 const job = async (r, i) => (await r.state()).jobs.slice().reverse()[i]; // oldest first
 const lastEvent = async (r, id) => (await r.req('GET', `/api/jobs/${id}/events`)).events.at(-1);
 
-module.exports = { rig, wait, job, lastEvent, base, ROOT };
+module.exports = { rig, remove, wait, job, lastEvent, base, ROOT };

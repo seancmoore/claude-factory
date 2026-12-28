@@ -10,6 +10,7 @@ const path = require('node:path');
 const net = require('node:net');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
+const { remove } = require('./rig');
 
 const SERVER = path.join(__dirname, '..', 'server', 'index.js');
 // A stand-in for Claude Code that only records that it ran and fails. An empty CLAUDE_BIN is not enough: findClaude()
@@ -72,7 +73,7 @@ async function startServer(t) {
       await gone;
     }
     const called = fs.existsSync(fake.marker);
-    fs.rmSync(tmp, { recursive: true, force: true });
+    await remove(tmp);
     assert.equal(called, false, 'the server tried to start Claude Code');
   });
   // Poll until it answers instead of guessing how long a cold start takes.

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { rig, wait, job, ROOT } = require('./rig');
+const { rig, remove, wait, job, ROOT } = require('./rig');
 
 describe('restart', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
@@ -37,7 +37,7 @@ for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher
 
 test('a new version that does not load is not switched to; a restart needs the header', async (t) => {
   const app = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-app-'));
-  t.after(() => fs.rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => remove(app));
   fs.cpSync(path.join(ROOT, 'server'), path.join(app, 'server'), { recursive: true });
   const r = await rig(t, [], {}, path.join(app, 'server/index.js'));
   const { pid } = await r.state();
@@ -51,7 +51,7 @@ test('a new version that does not load is not switched to; a restart needs the h
 
 const copy = (t) => { // a factory whose files can be changed under it, as an update does
   const app = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-app-'));
-  t.after(() => fs.rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => remove(app));
   for (const d of ['server', 'bin']) fs.cpSync(path.join(ROOT, d), path.join(app, d), { recursive: true });
   const f = path.join(app, 'server/index.js');
   return { app, atStart: (code) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace('const PORT = ', () => `${code}\nconst PORT = `)) };
@@ -89,21 +89,39 @@ const answer = async (r) => { try { return await r.state(); } catch { return {};
 
 for (const script of ['server/index.js', 'bin/lotlworks.js']) {
   test(`one restart right after the other: one server at a time owns the orders (${script})`, async (t) => {
-    const r = await rig(t, [], {}, script), seen = [(await r.state()).pid];
+    // The old one looks at the new one again after 2 seconds and ends. A slow computer may not get here in that time, so once
+    // it has had its first answer it is held at its next look until we have seen both.
+    const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'hold.js').replace(/\\/g, '/'), hold = pre + '.on';
+    t.after(() => remove(path.dirname(pre)));
+    fs.writeFileSync(pre, `const http = require('http'), fs = require('fs'), get = http.get; let up = false;
+http.get = (o, cb) => {
+  if (o.path !== '/api/pid') return get(o, cb);
+  while (up && fs.existsSync(__filename + '.on')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  return get(o, (res) => { up = true; cb(res); });
+};`);
+    const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` }, script), seen = [(await r.state()).pid];
+    // The rounds are counted first: if the old one is still there after that, none of them may be the new one's.
+    const noneStarts = (old, n) => { const now = r.calls().length; if (there(old)) assert.equal(now, n, 'nor does it start a round'); };
     r.set('slow', 1500);
     await r.req('POST', '/api/standing', r.order);
     await r.until(() => r.calls().length);
-    await r.req('POST', '/api/restart');
     for (let i = 0; i < 2; i++) {
+      fs.writeFileSync(hold, '');
+      assert.equal((await r.req('POST', '/api/restart')).restarting, true, 'the first one, and then the one that took over');
       const s = await r.until(async () => { const x = await answer(r); return x.pid && !seen.includes(x.pid) && x; });
       const old = seen.at(-1), n = r.calls().length;
       seen.push(s.pid);
       assert.equal(there(old), true, 'the old one watches the new one');
       assert.equal(s.restarting, true);
       assert.match((await r.req('POST', '/api/restart')).error, /restarting/, 'on standby it takes no orders, and no restart either');
-      await r.until(async () => { const x = await r.state(); assert.equal(x.pid, s.pid); if (there(old)) assert.equal(r.calls().length, n, 'nor does it start a round'); return !x.restarting; });
-      await r.until(() => !there(old), 1000); // it owns the orders once the old one has ended
-      if (!i) assert.equal((await r.req('POST', '/api/restart')).restarting, true, 'now it can be restarted itself');
+      for (const t0 = Date.now(); Date.now() - t0 < 2500; await wait(50)) { // longer than those 2 seconds
+        assert.equal((await r.state()).restarting, true, 'on standby for as long as the old one is there');
+        noneStarts(old, n);
+      }
+      assert.equal(there(old), true, 'the old one was there all the time');
+      fs.rmSync(hold);
+      await r.until(async () => { const x = await r.state(); assert.equal(x.pid, s.pid); noneStarts(old, n); return !x.restarting; });
+      await r.until(() => !there(old)); // it owns the orders once the old one has ended
     }
     if (script.startsWith('server')) await r.adopt(seen.at(-1)); else assert.equal(r.started().exitCode, null, 'the launcher stays');
     const n = r.calls().length;
@@ -141,7 +159,7 @@ test('a server that was itself started by a restart gives a later one up as well
 
 test('a new version that is slow to go: the old one starts nothing until it is gone', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'slow-kill.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   fs.writeFileSync(pre, `const cp = require('child_process'), run = cp.execFile, kill = process.kill, say = console.error, held = []; // it goes only once the server has said that it waits
 cp.execFile = function (c, ...a) { if (c !== 'taskkill') return run.call(cp, c, ...a); held.push(() => run.call(cp, c, ...a)); };
 process.kill = (pid, s) => (s === 'SIGTERM' ? held.push(() => { try { kill.call(process, pid, s); } catch { /* gone */ } }) : kill.call(process, pid, s));
@@ -161,7 +179,7 @@ console.error = (...a) => { say(...a); if (/has not ended yet/.test(a[0])) setTi
 for (const script of ['server/index.js', 'bin/lotlworks.js']) {
   test(`the number of the old server may belong to another program at once (${script})`, async (t) => {
     const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'all-alive.js').replace(/\\/g, '/');
-    t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+    t.after(() => remove(path.dirname(pre)));
     fs.writeFileSync(pre, 'const kill = process.kill; process.kill = (pid, s) => (s === 0 ? true : kill.call(process, pid, s));');
     const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` }, script), { pid } = await r.state();
     await r.req('POST', '/api/restart');
@@ -174,7 +192,7 @@ for (const script of ['server/index.js', 'bin/lotlworks.js']) {
 
 test('a save that failed is not tried again once the new server has the files', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'no-rename.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   // the ordinary save of the shift list always fails; the last one before the hand-over (renameSync) works
   fs.writeFileSync(pre, `const fs = require('fs'), real = fs.rename;
 fs.rename = (a, b, cb) => { if (!String(b).endsWith('index.json')) return real(a, b, cb); fs.appendFileSync(__filename + '.log', process.pid + ' ' + Date.now() + '\\n'); cb(Object.assign(new Error('no'), { code: 'EIO' })); };`);
@@ -204,7 +222,7 @@ test('a new version that never answers is ended, and the old one goes on', async
 
 test('a new server the system refuses to start: the old one goes on', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'throw.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   fs.writeFileSync(pre, "const cp = require('child_process'), real = cp.spawn; cp.spawn = function (cmd, a, o) { if (o && o.detached && String(a.at(-1)).endsWith('index.js')) throw Object.assign(new Error('spawn ENOMEM'), { code: 'ENOMEM' }); return real.apply(this, arguments); };");
   const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` });
   const { pid } = await r.state();
