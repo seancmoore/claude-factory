@@ -1723,3 +1723,13 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
   descriptions and lists them again after each summary (`agent_listing_delta` in the session file). Factory briefs stay in the
   prompt whole: they hold the owner's "never" rules.
 - Tests: `test/prompts.test.js`.
+
+## The Shipping Dock shows what leaves (2026-12-28)
+
+- `sim.parcels` is for the eye only (sim.js `layParcel`, `sendParcel`, `stepParcels`): a parcel lies on the rollers until its tool's
+  result is in, then rides through the door (`RIDE` s) and its words (`shipWords`) stay on the label a moment longer. A failed tool's
+  parcel goes away. Nothing in the sim waits for it, and `truck.crates` counts as before; renderers draw `sim.loaded`, which
+  goes up when a parcel lands. `parcelAt()`, `parcelsSeen()` and `shipping()` are shared by both views. A replay jump clears the list.
+- 3D: three copies of a truck crate are in the one skinned mesh of the moving parts, so they cost no draw; the lamp over the door is one.
+  `skinNodes()` takes rest poses from the meshes: taken from the bones, whatever was hidden at that moment (the truck's
+  crates) had scale 0 as its rest pose and never showed again. The two boxes modelled onto the rollers are cut away (`clearBelt`).

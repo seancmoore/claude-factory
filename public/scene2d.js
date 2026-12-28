@@ -3,7 +3,7 @@
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
+import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, parcelAt, parcelsSeen, shipping, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
@@ -34,10 +34,16 @@ function shade(hex, amt) {
   return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
 const alpha = rgba;
+// A crate seen from above, 22 px square, its corner at x, y: on the truck and on the dock's rollers.
+function crate(ctx, T, x, y) {
+  const edge = (a) => { ctx.strokeStyle = ink(T, a); ctx.lineWidth = 1; ctx.stroke(); };
+  rr(ctx, x, y, 22, 22, 2); ctx.fillStyle = mix(T.sheet1, '#d8c9a6', 0.5); ctx.fill(); edge(0.8);
+  ctx.beginPath(); ctx.moveTo(x + 3, y + 3); ctx.lineTo(x + 19, y + 19); ctx.moveTo(x + 19, y + 3); ctx.lineTo(x + 3, y + 19); edge(0.4);
+}
 
 // What the drawing code reads from "the floor": each is a getter onto the focused building's sim (see the end of
 // the class), so the blueprint draws building `focus` exactly the way it drew the only floor before.
-const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'inboxCount', 'stickies', 'marks', 'truck', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
+const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'inboxCount', 'stickies', 'marks', 'truck', 'loaded', 'parcels', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
 // CSS px at the top of the canvas kept clear for controls drawn over it. 0 since the Blueprint canvas became the
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
@@ -888,17 +894,36 @@ export class Scene2D {
       ctx.beginPath(); ctx.moveTo(tx + 120, ty + 10); ctx.lineTo(tx + 120, ty + 2); ctx.moveTo(tx + 120, ty + 70); ctx.lineTo(tx + 120, ty + 78); edge(0.8, 2);
       ctx.fillStyle = ink(T, 0.7); ctx.font = '600 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.save(); ctx.translate(tx + 48, ty + 40); ctx.fillText('Claude Co.', 0, -24); ctx.restore();
-      for (let i = 0; i < Math.min(3, this.truck.crates); i++) {
-        const cx = tx + 10 + i * 27, cy = ty + 36;
-        rr(ctx, cx, cy, 22, 22, 2); ctx.fillStyle = mix(T.sheet1, '#d8c9a6', 0.5); ctx.fill(); edge(0.8, 1);
-        ctx.beginPath(); ctx.moveTo(cx + 3, cy + 3); ctx.lineTo(cx + 19, cy + 19); ctx.moveTo(cx + 19, cy + 3); ctx.lineTo(cx + 3, cy + 19); edge(0.4, 1);
-      }
+      for (let i = 0; i < Math.min(3, this.loaded); i++) crate(ctx, T, tx + 10 + i * 27, ty + 36);
       ctx.textBaseline = 'alphabetic';
       ctx.restore();
     };
-    if (this.truck.x === 0) this.still(ctx, 'truck', `${Math.min(3, this.truck.crates)}|${T.name}`, tx - 4, ty - 4, tx + 146, ty + 92, truck); // parked, which is nearly always
+    if (this.truck.x === 0) this.still(ctx, 'truck', `${Math.min(3, this.loaded)}|${T.name}`, tx - 4, ty - 4, tx + 146, ty + 92, truck); // parked, which is nearly always
     else if (ta > 0) truck(ctx);
+    if (this.parcels.length) this.drawShipping(ctx);
     ctx.textAlign = 'left';
+  }
+
+  // What is leaving through the Shipping Dock (sim.parcels): the parcels on the rollers, the lamp at the door, and on a
+  // plate over it what has just left, in words.
+  drawShipping(ctx) {
+    const T = this.T, r = ROOMS.dock, out = shipping(this.parcels);
+    for (const p of parcelsSeen(this.parcels)) {
+      const at = parcelAt(p);
+      ctx.save(); ctx.translate(at.x, at.y); ctx.scale(at.size, at.size); crate(ctx, T, -11, -11); ctx.restore();
+    }
+    if (!out) return;
+    const x = r.x + r.w, y = r.y + 26;
+    ctx.fillStyle = alpha(T.gold, 0.28 + Math.sin(out.t * 7) * 0.08); ctx.beginPath(); ctx.arc(x, y, 15, 0, 7); ctx.fill();
+    ctx.fillStyle = T.gold; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill();
+    ctx.strokeStyle = ink(T, 0.85); ctx.lineWidth = 1.1; ctx.stroke();
+    const k = Math.min(1.35, this.k);
+    ctx.font = `700 ${14 * k}px ${FONT}`;
+    const w = ctx.measureText(out.words).width + 20 * k, h = 25 * k, px = x + 24, py = y - h / 2;
+    rr(ctx, px, py, w, h, 5); ctx.fillStyle = T.sheet0; ctx.fill(); ctx.strokeStyle = T.gold; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = ink(T, 0.95); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(out.words, px + w / 2, py + h / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
   }
 
   // A piece of the floor that changes now and then (the boards, the inbox, the parked truck): painted once, on exactly the

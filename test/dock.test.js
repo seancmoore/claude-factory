@@ -73,6 +73,68 @@ test('a worker carries the parcel to the dock, works there, and it leaves with t
   assert.equal(sim.truck.crates, crates + 1);
 });
 
+test('the parcel waits for the result, rides to the truck, and the label says what left', async () => {
+  const { FloorSim, BELT, shipping, parcelAt, parcelsSeen } = await loadSim();
+  const sim = new FloorSim({ now: () => 0 });
+  const step = (s) => { for (let t = 0; t < s; t += 0.05) sim.update(0.05); };
+  const push = (id, name = 'Bash') => { sim.tool('a', { toolId: id, name, input: { command: 'git push' }, summary: 's' }); step(1); while (sim.parcels.length === 0) step(0.05); };
+  sim.spawn({ id: 'a', name: 'a', color: '#f28ba8', morph: 'pink', type: 'general-purpose', description: 'Ship it' });
+  step(14);
+  push('t');
+  step(3);
+  assert.equal(sim.parcels[0].state, 'wait');
+  assert.equal(shipping(sim.parcels), null, 'no lamp and no label before the tool has succeeded');
+  sim.toolResult('a', 't', false);
+  let x = 0, words = null;
+  for (let t = 0; t < 8; t += 0.05) {
+    sim.update(0.05);
+    const p = shipping(sim.parcels);
+    if (!p) continue;
+    const at = parcelAt(p);
+    words = p.words;
+    assert.ok(at.x >= x && at.x >= BELT.x && at.h >= 0.3, 'only onward, never under the rollers or the truck bed');
+    x = at.x;
+  }
+  assert.equal(words, 'Pushed');
+  assert.ok(x >= BELT.truckX, 'it ends in the truck');
+  assert.deepEqual([sim.loaded, sim.truck.crates, sim.parcels.length], [1, 1, 0], 'and then nothing is left that moves');
+
+  push('bad', 'SendMessage');
+  sim.toolResult('a', 'bad', true);
+  for (let t = 0; t < 3; t += 0.05) { sim.update(0.05); assert.equal(shipping(sim.parcels), null, 'what failed is not said to have left'); }
+  assert.deepEqual([sim.loaded, sim.parcels.length], [1, 0]);
+
+  sim.parcels = [1, 2, 3, 4, 5].map((id) => ({ id, state: 'next', t: 0, words: 'Pushed' }));
+  let most = 0;
+  for (let t = 0; t < 30; t += 0.05) { sim.update(0.05); most = Math.max(most, parcelsSeen(sim.parcels).length); }
+  assert.ok(most > 1 && most <= 3, `${most} drawn at once`);
+  assert.deepEqual([sim.loaded, sim.parcels.length], [6, 0]);
+});
+
+test('the label names every kind of shipment in plain words', async () => {
+  const { shipWords } = await loadSim();
+  const sh = (command) => shipWords('Bash', { command });
+  assert.deepEqual(['git add -A; git push', 'gh pr create --title "a"', 'gh pr merge 12', 'npm publish', 'npx firebase deploy --only hosting', 'vercel --prod', 'scp a.zip host:/srv'].map(sh),
+    ['Pushed', 'Pull request sent', 'Pull request merged', 'Package published', 'Deployed', 'Deployed', 'Files uploaded']);
+  assert.deepEqual(['SendMessage', 'SendUserFile', 'mcp__slack__send_message', 'mcp__github__create_pull_request', 'mcp__github__add_issue_comment', 'Odd'].map((n) => shipWords(n, {})),
+    ['Message sent', 'File handed over', 'Message sent', 'Pull request sent', 'Comment sent', 'Sent']);
+});
+
+test('jumping through a recording leaves no parcel on its way, only what is in the truck', async () => {
+  const { FloorSim } = await loadSim();
+  const sim = new FloorSim({ now: () => 0 });
+  sim.parcels = [{ id: 't', state: 'ride', t: 1, words: 'Pushed' }];
+  sim.truck.crates = 2;
+  sim.settle();
+  assert.deepEqual([sim.parcels.length, sim.loaded], [0, 2]);
+});
+
+test('a part of the floor that is hidden while the moving parts are joined keeps a rest pose (the truck\'s crates)', () => {
+  const src = read('public/stations.js').match(/function skinNodes[\s\S]*?\n}\n/)[0];
+  assert.match(src, /rest\.push\(m\.matrixWorld\.clone\(\)\.invert\(\)\)/);
+  assert.match(src, /new THREE\.Skeleton\(bones, rest\)/);
+});
+
 test('every demo that builds something ships it: five times in the rush hour', async () => {
   const { stationOf } = await loadSim();
   const ships = (prompt) => {

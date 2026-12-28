@@ -28,7 +28,7 @@ import { watched, skips } from './pace.js';
 import { MARK_COLOR,
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
-  CARD_LEAD, foremanOf,
+  CARD_LEAD, foremanOf, parcelAt, parcelsSeen, shipping,
 } from './sim.js';
 
 // Sibling modules of visual round 3 are read through guards (ST.buildEngine ? ... : fallback), so a missing export never
@@ -3683,7 +3683,8 @@ export class Scene3D {
     const tr = this.truck;
     this.truckG.position.x = X(ROOMS.dock.x + ROOMS.dock.w + 8 + tr.x);
     this.truckG.visible = tr.x < 1400;
-    this.truckCrates.forEach((cm, i) => { cm.visible = i < Math.min(3, tr.crates); });
+    this.truckCrates.forEach((cm, i) => { cm.visible = i < Math.min(3, this.sim.loaded); });
+    this.renderShipping();
     // lamps flicker a touch at night
     // room lights breathe a touch at night and brighten with their station's work
     const P = RL.uRLPos.value, night = this.themeName === 'night';
@@ -4339,6 +4340,7 @@ export class Scene3D {
   }
   // Floating "+1" style labels on screen are tracked here, so pruning them needs no DOM query each frame.
   dropFloaterEls() {
+    if (this.shipEl) { this.shipEl.remove(); this.shipEl = null; }
     if (!this.floatEls) return;
     for (const el of this.floatEls) el.remove();
     this.floatEls.clear();
@@ -4597,6 +4599,7 @@ export class Scene3D {
       if (OV_NOW - el.goneT > 0.6) { el.remove(); this.mergeEls.delete(gk); } else { setOp(el, 0); el.lmode = 'none'; el.lshown = false; }
     }
     this.renderFloaters(tagScale);
+    this.renderShipLabel(tagScale);
     this.layoutOverlay();
     for (const c of cands) if (!c.merged && !c.muted) c.v.bShown = !!c.v.bubble.el.lshown && !c.v.bubble.quiet;
     // a worker whose line has no room (or is folded into a merged bubble) shows a pip inside their name tag: a ring
@@ -4643,6 +4646,39 @@ export class Scene3D {
       this.ovItem(el, Math.round(p[0] - (w * sc) / 2), Math.round(p[1] - h * sc), w, h, sc, 0.6e6, OFF_FLOAT, { alpha: a, instant: true });
     }
     for (const el of floatEls) if (el.mark !== mark) { el.remove(); floatEls.delete(el); }
+  }
+
+  // What is leaving through the Shipping Dock (sim.parcels): the parcels on the rollers, and the lamp over the door.
+  renderShipping() {
+    const list = parcelsSeen(this.sim.parcels), out = shipping(this.sim.parcels);
+    this.dockParcels.forEach((m, i) => {
+      const p = list[i];
+      m.visible = !!p;
+      if (!p) return;
+      const at = parcelAt(p);
+      m.position.set(X(at.x), at.h, Z(at.y)); m.scale.setScalar(Math.max(0.01, at.size));
+    });
+    const k = out ? 2.6 + (REDUCED_MOTION ? 0 : Math.sin(out.t * 7) * 0.7) : 0;
+    if (this.dockLamp.material.emissiveIntensity !== k) this.dockLamp.material.emissiveIntensity = k;
+  }
+  // The label by the dock door: what has just left, in words, for as long as the lamp is lit.
+  renderShipLabel(sc) {
+    const out = shipping(this.sim.parcels), was = this.shipEl;
+    if (was && was.words !== (out && out.words)) { was.remove(); this.shipEl = null; }
+    if (!out) return;
+    let el = this.shipEl;
+    if (!el) {
+      el = this.shipEl = document.createElement('div');
+      el.className = 'f3-float'; el.words = out.words;
+      el.style.setProperty('--c', STATIONS.dock.tint);
+      el.innerHTML = `<span class="fl-in">${ICON('package')}<span>${escapeHtml(out.words)}</span></span>`;
+      el.style.opacity = '0'; el.lop = '0';
+      this.overlay.appendChild(el);
+    }
+    const p = this.proj(X(1850), 1.6, Z(533)); // over the truck: the room's plate and the worker's name keep their places
+    if (!p) { setOp(el, 0); return; }
+    const [w, h] = this.elSize(el);
+    this.ovItem(el, Math.round(p[0] - (w * sc) / 2), Math.round(p[1] - h * sc), w, h, sc, 0.8e6, OFF_FLOAT, { alpha: 1, instant: true });
   }
 
   // How much of a worker's head the room walls and the furniture hide from the camera (polish round 3; round 4, WS2:
