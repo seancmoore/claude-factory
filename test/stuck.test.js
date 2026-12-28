@@ -1,6 +1,6 @@
 'use strict';
 // Sessions that hang, that do not end, or that never start: the order goes on, and nothing healthy is cut off.
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +8,10 @@ const S = require('../server/standing');
 const { awakeClock } = require('../server/overnight');
 const { rig, wait, job, lastEvent } = require('./rig');
 
-// FACTORY_DEAD_MS here is also how long the stand-in may take to start: seconds on a busy machine.
+describe('stuck', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
+
+// FACTORY_DEAD_MS here is also how long the stand-in may take to start. With 4 seconds a busy machine lost rounds that had
+// only just begun: the kill was on its way while the round still answered.
 test('a round that hangs is stopped and the next one starts', async (t) => {
   const r = await rig(t, ['hang'], { FACTORY_TICK_MS: '500', FACTORY_HUNG_MS: '6000' });
   await r.req('POST', '/api/standing', r.order);
@@ -38,13 +41,13 @@ test('a session the system refuses to start does not stay on the list as working
 });
 
 test('a round that works quietly is left alone, also when it was clocked out in the middle of its turn', async (t) => {
-  const r = await rig(t, [], { FACTORY_TICK_MS: '300', FACTORY_HUNG_MS: '20000', FACTORY_DEAD_MS: '4000' });
-  r.set('slow', 10000);
+  const r = await rig(t, [], { FACTORY_TICK_MS: '300', FACTORY_HUNG_MS: '30000', FACTORY_DEAD_MS: '10000' });
+  r.set('slow', 14000);
   await r.req('POST', '/api/standing', r.order);
   await r.until(async () => (await job(r, 0))?.sessionId);
   r.unset('slow');
-  await r.req('POST', `/api/jobs/${(await job(r, 0)).id}/end`); // the short limit passes twice before it answers
-  await r.until(async () => !(await r.state()).live.length);
+  await r.req('POST', `/api/jobs/${(await job(r, 0)).id}/end`); // the short limit passes before it answers
+  await r.until(async () => !(await r.state()).live.length, 60000);
   const j = await job(r, 0);
   assert.equal(j.status, 'done');
   assert.ok(fs.existsSync(path.join(r.dir, 'finished')), 'its turn was finished');
@@ -52,7 +55,7 @@ test('a round that works quietly is left alone, also when it was clocked out in 
 });
 
 test('a clock out by hand stays one when the idle close comes after it', async (t) => {
-  const r = await rig(t, ['deaf'], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '4000' });
+  const r = await rig(t, ['deaf'], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '10000' });
   r.set('slow', 1500);
   await r.req('POST', '/api/standing', r.order);
   await r.until(async () => (await job(r, 0))?.sessionId);
@@ -108,4 +111,6 @@ test('who is stuck', () => {
   assert.equal(is({ turn: false, closing: true, open: true, quiet: 46 * min }), 'unclosed');
   assert.equal(is({ round: false, turn: false, closing: true, quiet: 1e9 }), null, 'nor is one that was clocked out: its dev server may be meant to stay');
   assert.equal(is({ round: false, quiet: 1e9 }), null, 'an ordinary shift at work is left alone');
+});
+
 });

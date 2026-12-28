@@ -1,11 +1,13 @@
 'use strict';
 // POST /api/restart: nothing is cut off, the orders go on in the new server, and whatever goes wrong one server is always there.
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { rig, wait, job, ROOT } = require('./rig');
+
+describe('restart', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
 for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher', 'bin/claude-factory.js']]) {
   test(`a restart when idle: the round finishes, none starts, a new server (started ${how}) goes on with the order`, async (t) => {
@@ -18,7 +20,7 @@ for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher
     assert.equal(live.length, 1); assert.equal(restarting, true);
     await wait(400);
     assert.equal((await r.state()).restarting, true, 'it waits for the round');
-    assert.equal((await away('DELETE')).restarting, false, 'and can be taken back');
+    assert.deepEqual(await away('DELETE'), { restarting: false, live }, 'and can be taken back');
     assert.equal((await r.state()).restarting, undefined);
     await away('POST');
     fs.rmSync(path.join(r.dir, 'hang'));
@@ -140,9 +142,10 @@ test('a server that was itself started by a restart gives a later one up as well
 test('a new version that is slow to go: the old one starts nothing until it is gone', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'slow-kill.js').replace(/\\/g, '/');
   t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
-  fs.writeFileSync(pre, `const cp = require('child_process'), run = cp.execFile, kill = process.kill;
-cp.execFile = function (c, ...a) { if (c !== 'taskkill') return run.call(cp, c, ...a); setTimeout(() => run.call(cp, c, ...a), 12000); };
-process.kill = (pid, s) => (s === 'SIGTERM' ? setTimeout(() => { try { kill.call(process, pid, s); } catch { /* gone */ } }, 12000) : kill.call(process, pid, s));`);
+  fs.writeFileSync(pre, `const cp = require('child_process'), run = cp.execFile, kill = process.kill, say = console.error, held = []; // it goes only once the server has said that it waits
+cp.execFile = function (c, ...a) { if (c !== 'taskkill') return run.call(cp, c, ...a); held.push(() => run.call(cp, c, ...a)); };
+process.kill = (pid, s) => (s === 'SIGTERM' ? held.push(() => { try { kill.call(process, pid, s); } catch { /* gone */ } }) : kill.call(process, pid, s));
+console.error = (...a) => { say(...a); if (/has not ended yet/.test(a[0])) setTimeout(() => held.splice(0).forEach((f) => f()), 1000); };`);
   const c = copy(t), r = await rig(t, [], { FACTORY_HANDOVER_MS: '1500', NODE_OPTIONS: `--require "${pre}"` }, path.join(c.app, 'server/index.js'));
   const { pid } = await r.state(), mark = path.join(r.dir, 'next.pid');
   await r.req('POST', '/api/standing', r.order);
@@ -150,7 +153,7 @@ process.kill = (pid, s) => (s === 'SIGTERM' ? setTimeout(() => { try { kill.call
   c.atStart(`fs.writeFileSync(${JSON.stringify(mark)}, String(process.pid)); setInterval(() => {}, 1000); return;`);
   await r.req('POST', '/api/restart');
   const next = Number(await r.until(() => { try { return fs.readFileSync(mark, 'utf8'); } catch { return ''; } })), n = r.calls().length;
-  await r.until(() => { const on = there(next); if (on) assert.equal(r.calls().length, n); return !on; });
+  await r.until(() => { const on = there(next); if (on) assert.equal(r.calls().length, n); return !on; }, 60000);
   assert.match(r.log(), /has not ended yet\. No round starts until it has/);
   await goesOn(r, pid);
 });
@@ -257,4 +260,6 @@ test('an open page says that a restart waits, or that it was given up', () => {
   assert.match(el.textContent, /5:23 PM: the new version did not start/);
   show({});
   assert.deepEqual([el.textContent, el.classList.on], ['', true]);
+});
+
 });

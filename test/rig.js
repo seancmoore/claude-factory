@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const net = require('net');
-const { spawn, spawnSync } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
@@ -26,8 +26,7 @@ if (args.includes('--system-prompt-file')) { // asked for the name of a job (ser
   process.stdin.on('data', (d) => { text += d; });
   process.stdin.on('end', () => {
     fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ name: true, text, tools: args[args.indexOf('--tools') + 1], model: args[args.indexOf('--model') + 1] }) + '\\n');
-    process.stdout.write(has('name') ? fs.readFileSync(path.join(__dirname, 'name'), 'utf8') : '');
-    process.exit(0);
+    setTimeout(() => { process.stdout.write(has('name') ? fs.readFileSync(path.join(__dirname, 'name'), 'utf8') : ''); process.exit(0); }, has('name-slow') ? ms('name-slow') : 0);
   });
   return;
 }
@@ -36,6 +35,7 @@ process.stdin.on('data', (d) => {
   buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
   const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
   fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, wait: process.env.BASH_MAX_TIMEOUT_MS, cap: process.env.BASH_MAX_OUTPUT_LENGTH, settings: args.includes('--settings') ? JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf8')) : null, text }) + '\\n');
+  const slow = has('slow') && ms('slow'), bg = has('bg') && ms('bg'); // read before it speaks: tests take the file away once they have heard from it
   out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
   if (has('rate')) out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: JSON.parse(fs.readFileSync(path.join(__dirname, 'rate'), 'utf8')) } });
   const cost = has('cost') ? { total_cost_usd: ms('cost'), session_id: 'sess-' + process.pid } : {};
@@ -46,14 +46,16 @@ process.stdin.on('data', (d) => {
     done();
     return setTimeout(() => process.exit(0), 100);
   }
-  if (has('slow')) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
+  if (slow !== false) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
     busy = true;
-    return setTimeout(() => { busy = false; finished(); done(); if (eof && !has('deaf')) process.exit(0); }, ms('slow'));
+    const beat = fs.openSync(path.join(__dirname, 'beat-' + process.pid), 'w'); // it lives: its number says little, Windows gives it to another program
+    setInterval(() => fs.writeSync(beat, String(Date.now()), 0), 50).unref(); // written over in place: never empty, also when it is ended in the middle
+    return setTimeout(() => { busy = false; finished(); done(); if (eof && !has('deaf')) process.exit(0); }, slow);
   }
-  if (has('bg')) { // answers, and a background worker (agent) or command goes on for so many ms without a word
+  if (bg !== false) { // answers, and a background worker (agent) or command goes on for so many ms without a word
     busy = true;
     out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a', task_type: has('agent') ? 'local_agent' : 'local_bash' }] });
-    setTimeout(() => { busy = false; finished(); out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }); if (eof) process.exit(0); }, ms('bg'));
+    setTimeout(() => { busy = false; finished(); out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }); if (eof) process.exit(0); }, bg);
   }
   if (has('limit-soon')) { fs.rmSync(path.join(__dirname, 'limit-soon')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + Math.floor(Date.now() / 1000), session_id: 'x', usage: {} }); }
   if (fs.existsSync(path.join(__dirname, 'limit'))) { fs.rmSync(path.join(__dirname, 'limit')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + (Math.floor(Date.now() / 1000) - 100), session_id: 'x', usage: {} }); }
@@ -79,6 +81,7 @@ function request(port, method, p, body) {
     r.on('error', reject); r.end(data);
   });
 }
+const over = (p) => p.exitCode != null || p.signalCode != null;
 async function rig(t, flags = [], env = {}, script = 'server/index.js') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-stand-')), data = path.join(dir, 'data');
   fs.mkdirSync(data);
@@ -92,6 +95,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
     dir, port, set: (f, v = '') => fs.writeFileSync(path.join(dir, f), String(v)), unset: (f) => fs.rmSync(path.join(dir, f), { force: true }), log: () => log, order: { ...base, cwd: dir, stateFile: path.join(dir, 'STATE.md'), effort: 'medium' },
     calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     finished: () => { try { return fs.readFileSync(path.join(dir, 'finished'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
+    saved: (name) => { try { return JSON.parse(fs.readFileSync(path.join(data, name), 'utf8')); } catch { return []; } }, // the lists are saved a moment after a change
     state: () => request(port, 'GET', '/api/state'),
     req: (m, p, b) => request(port, m, p, b),
     async boot() {
@@ -102,13 +106,16 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
     },
+    // Only a server that still runs: the number of one that has ended may be that of another test's program by now.
     async kill() {
-      if (IS_WIN) spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(pid, 'SIGKILL');
-      await r.until(() => { try { process.kill(pid, 0); return false; } catch { return true; } });
+      if (pid === proc.pid && over(proc)) return;
+      if (IS_WIN) await new Promise((done) => execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, done)); else process.kill(pid, 'SIGKILL');
+      await r.until(() => { if (pid === proc.pid) return over(proc); try { process.kill(pid, 0); return false; } catch { return true; } });
     },
     started: () => proc,
     async adopt(p) { await r.until(() => proc.exitCode != null); pid = p; }, // the old one ends once the new one has answered for 2 seconds
-    async until(fn, ms = 30000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
+    // The limit only matters when something is wrong. A busy computer has taken more than 30 seconds to start a server.
+    async until(fn, ms = 60000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
   };
   t.after(async () => {
     try { for (const o of (await r.state()).standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true }); await wait(300); } catch { /* not up */ }
