@@ -32,7 +32,7 @@ function hub({ views = [{}], comments = both(), reviews = [], late = [], files =
     const line = args.join(' ');
     calls.push(line);
     if (broken && line.includes(broken) && spared-- <= 0) throw http(502);
-    if (line.includes('/claude-factory/contents/scripts')) { if (!own) throw http(404); return JSON.stringify(own); }
+    if (line.includes('repos/seancmoore/lotlworks/contents/scripts')) { if (!own) throw http(404); return JSON.stringify(own); }
     if (line.includes('/contents/.github/flow.json?ref=main')) { if (!base) throw http(404); return JSON.stringify(base); }
     if (line.startsWith('repo view')) return '{"nameWithOwner":"crew/app","defaultBranchRef":{"name":"main"}}';
     assert.ok(/ --repo crew\/app$|repos\/crew\/app\/|owner=crew -f name=app -F number=34$/.test(line), line); // every call is about the same repo

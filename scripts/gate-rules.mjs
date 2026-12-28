@@ -160,9 +160,13 @@ export function readVerdict(raw) {
   const [, ending, reviewer, commit, verdict] = said.match(CLEAN) ?? [];
   const shown = visible(said); // a clean verdict is also the end, and the only one, of what GitHub shows as text
   if (ending && shown.endsWith(ending) && shown.match(/^VERDICT:/gm).length === 1) {
-    const above = visible(said, true).slice(0, -ending.length).replace(/<[^>\n]*>|[*_`~\\]/g, '');
+    const plain = (text) => text.replace(/<[^>\n]*>|[*_`~\\]/g, '');
+    const above = plain(visible(said, true).slice(0, -ending.length));
+    const withQuotes = [above, ...(raw.match(/^>.*$/gm) ?? []).map(plain)].join('\n');
     const other = REVIEWERS.find((r) => r !== reviewer).replace('-', '.?');
-    return new RegExp(`^[^a-z\n]*reviewer.*${other}`, 'im').test(above) ? { mustFollow: REVIEWERS } : { reviewer, commit, verdict }; // two in one comment
+    const twoInOne = new RegExp(`^[^a-z\n]*reviewer.*${other}`, 'im').test(above)
+      || (new RegExp(other, 'i').test(withQuotes) && /^[^a-z\n]*verdict/im.test(withQuotes));
+    return twoInOne ? { mustFollow: REVIEWERS } : { reviewer, commit, verdict };
   }
   if (!/verdict|reviewer/i.test(said)) return null; // code counts here: taking it out could take an objection with it
   const lines = said.toLowerCase().match(/^[^a-z\n]*reviewer[^a-z\n]*:.*$/gm) ?? [];
