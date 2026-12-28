@@ -20,7 +20,7 @@ for (const [how, script] of [['by itself', 'server/index.js'], ['by its launcher
     assert.equal(live.length, 1); assert.equal(restarting, true);
     await wait(400);
     assert.equal((await r.state()).restarting, true, 'it waits for the round');
-    assert.equal((await away('DELETE')).restarting, false, 'and can be taken back');
+    assert.deepEqual(await away('DELETE'), { restarting: false, live }, 'and can be taken back');
     assert.equal((await r.state()).restarting, undefined);
     await away('POST');
     fs.rmSync(path.join(r.dir, 'hang'));
