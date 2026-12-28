@@ -15,6 +15,7 @@ import { drain } from './slices.js';
 import { flat } from './flat.js';
 import { U, BACKDROP, HAZE_LAT, FOOT_GLSL, HAZE_PARS, HAZE_VERT, hazeFrag, LAYER, townTheme, townTextures, restoreTownTextures } from './town-mat.js';
 import { Pen, KINDS } from './town-kit.js';
+import { HarborArt, BERTH, FERRY_Z } from './harbor3d.js';
 import { Homes, GROUND, groundMaterial, pad, padPoly, outline, patchOn, ribbon, disc, geoPart, plant } from './town-build.js';
 
 const TAU = Math.PI * 2;
@@ -50,7 +51,7 @@ export const PAL = {
     cab: '#c9a55c', van: '#7f93a6', carPaint: '#d0cac0', cabDark: '#2a2934', headlight: '#ffe2b0', tail: '#ff5a4a',
     carTints: ['#8e5f5c', '#5f7187', '#7d8a78', '#b7b0a6'],
     tugHull: '#6a3f3d', tugCab: '#d8cfc0', boatWood: '#8a6248', houseboat: '#5f7183', boatRoof: '#46445a', boatWin: '#ffcf96',
-    tire: '#22222c', stallLit: '#ffb06a', craneA: '#b4543f', craneB: '#d8cbb4',
+    tire: '#22222c', stallLit: '#ffb06a', craneA: '#b4543f', craneB: '#d8cbb4', crateA: '#cf5f49', crateB: '#4f8ac2', crateC: '#62a876',
     ferry: '#e4ddd0', ferryDeck: '#b9876b',
     // round 10: far-bank chimneys, festoon bulbs (warm white, peach, pale blue; never the UI gold), the far ground's
     // street lamp light (pool, core)
@@ -75,7 +76,7 @@ export const PAL = {
     cab: '#dcbc6e', van: '#9fb2c2', carPaint: '#f1ede6', cabDark: '#3a3946', headlight: '#fff6e0', tail: '#e0574a',
     carTints: ['#c98a84', '#8ea4bd', '#a9b79e', '#ece6dc'],
     tugHull: '#9a5a55', tugCab: '#f3ede2', boatWood: '#b98d68', houseboat: '#8ea4b8', boatRoof: '#7d7a8c', boatWin: '#f6e6c4',
-    tire: '#2c2c36', stallLit: '#f3d9b0', craneA: '#dc6a4e', craneB: '#f4ead6',
+    tire: '#2c2c36', stallLit: '#f3d9b0', craneA: '#dc6a4e', craneB: '#f4ead6', crateA: '#dd6c52', crateB: '#5b96cf', crateC: '#6cb482',
     ferry: '#f6f1e6', ferryDeck: '#d9a07e',
     bandRoof: '#c48a78', bandTrim: '#f4ede0', bandPost: '#f8f2e6', sand: '#e6d6b8', playA: '#d59aa2', playB: '#93acc8', playC: '#a3bf98',
     yard: '#b9cba0', awnA: '#c98a8c', awnB: '#88a6a3', awnC: '#a59bb8', farLeaf: '#84af79',
@@ -534,6 +535,7 @@ export class City {
     this.group.traverse((o) => { if (o.isInstancedMesh && o.frustumCulled) o.computeBoundingSphere(); });
     // what moves by itself (still.js keeps the rest as one finished picture)
     for (const m of [this.cabBodies, this.cabLights, this.boats, this.ferry, this.decals, this.walkers.mesh]) m.userData.live = true;
+    this.reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.view = 'block';
     this.cullF = new THREE.Vector2(0, -1);
     // built in slices, the cars are in before the first theme is painted; built in one go they come when they are loaded
@@ -1134,40 +1136,34 @@ export class City {
   }
 
   // Round 12: the quay crane, the tall shape between the two factories: a portal over the promenade, a slewed cabin with a
-  // lit window, a lattice jib reaching over a barge of crates, bulbs along its back.
-  quayCrane(x, boats) {
-    const parts = this.street, near = this.river.near, zc = near + 0.5, OCT = new THREE.OctahedronGeometry(1, 0);
-    const first = parts.length, firstB = boats.length;
-    const bar = (a, b, r, role, to = parts) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); to.push([BOX, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, L, r)), role]); };
+  // lit window, a lattice jib, bulbs along its back. The portal stands still; what turns above it works the harbor's ship (harbor3d.js).
+  quayCrane(x) {
+    const portal = this.street, upper = [], near = this.river.near, zc = near + 0.5, OCT = new THREE.OctahedronGeometry(1, 0);
+    const first = portal.length;
+    const bar = (a, b, r, role, to = upper) => { const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); to.push([BOX, new THREE.Matrix4().compose(new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new THREE.Vector3(r, L, r)), role]); };
     const W = 0.8, D = 0.4, H = 2.1, top = 0.34;
     for (const s of [-1, 1]) for (const e of [-1, 1]) {
-      bar([x + s * W, 0.02, zc + e * D], [x + s * top, H, zc + e * top * 0.8], 0.1, 'craneA');
-      parts.push([BOX, TM(x + s * W, 0.07, zc + e * D, 0.22, 0.13, 0.17), 'iron']);
-      bar([x + s * W * 0.93, 0.35, zc + e * D * 0.95], [x - s * (W * 0.62), 1.3, zc + e * D * 0.88], 0.04, 'craneB');
+      bar([x + s * W, 0.02, zc + e * D], [x + s * top, H, zc + e * top * 0.8], 0.1, 'craneA', portal);
+      portal.push([BOX, TM(x + s * W, 0.07, zc + e * D, 0.22, 0.13, 0.17), 'iron']);
+      bar([x + s * W * 0.93, 0.35, zc + e * D * 0.95], [x - s * (W * 0.62), 1.3, zc + e * D * 0.88], 0.04, 'craneB', portal);
     }
-    for (const e of [-1, 1]) bar([x - W * 0.62, 1.3, zc + e * D * 0.88], [x + W * 0.62, 1.3, zc + e * D * 0.88], 0.06, 'craneA');
-    parts.push([CYL10, TM(x, H + 0.05, zc, 0.5, 0.1, 0.5), 'iron'], [rbox(1.15, 0.6, 0.66, 0.06, 1), TM(x + 0.22, H + 0.42, zc), 'craneA'], [rbox(1.25, 0.07, 0.76, 0.03, 1), TM(x + 0.22, H + 0.75, zc), 'craneB'], [BOX, TM(x + 0.2, H + 0.46, zc + 0.335, 0.62, 0.26, 0.02), 'boatWin', 1.25], [BOX, TM(x - 0.365, H + 0.46, zc, 0.02, 0.26, 0.4), 'boatWin', 1.25]);
+    for (const e of [-1, 1]) bar([x - W * 0.62, 1.3, zc + e * D * 0.88], [x + W * 0.62, 1.3, zc + e * D * 0.88], 0.06, 'craneA', portal);
+    portal.push([CYL10, TM(x, H + 0.05, zc, 0.5, 0.1, 0.5), 'iron']);
+    upper.push([rbox(1.15, 0.6, 0.66, 0.06, 1), TM(x + 0.22, H + 0.42, zc), 'craneA'], [rbox(1.25, 0.07, 0.76, 0.03, 1), TM(x + 0.22, H + 0.75, zc), 'craneB'], [BOX, TM(x + 0.2, H + 0.46, zc + 0.335, 0.62, 0.26, 0.02), 'boatWin', 1.25], [BOX, TM(x - 0.365, H + 0.46, zc, 0.02, 0.26, 0.4), 'boatWin', 1.25]);
     // the jib: two chords and lacing, up and out to the north-west; its stay runs over a mast to the counterweight
     const foot = [x - 0.25, H + 0.55, zc - 0.05], tip = [x - 3.3, H + 3.1, near - 1.5], mast = [x + 0.35, H + 2.0, zc], n = 9;
     const at = (t, up) => [foot[0] + (tip[0] - foot[0]) * t, foot[1] + (tip[1] - foot[1]) * t + up * 0.3 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.1)), foot[2] + (tip[2] - foot[2]) * t];
     for (let k = 0; k < n; k++) { const a = k / n, b = (k + 1) / n; bar(at(a, 0), at(b, 0), 0.055, 'craneA'); bar(at(a, 1), at(b, 1), 0.055, 'craneA'); bar(at(a, k % 2), at(b, 1 - (k % 2)), 0.032, 'craneB'); }
     bar([x + 0.35, H + 0.75, zc], mast, 0.08, 'craneA'); bar(mast, at(0.96, 1), 0.024, 'iron'); bar(mast, [x + 0.95, H + 0.75, zc], 0.03, 'iron');
-    parts.push([rbox(0.4, 0.4, 0.6, 0.05, 1), TM(x + 0.95, H + 0.4, zc), 'iron']);
-    for (let k = 0; k <= 16; k++) { const p = at(k / 16, 1); parts.push([OCT, TM(p[0], p[1] + 0.08, p[2], 0.045, 0.05, 0.045), 'festA', 1.8]); }
-    parts.push([BALL6, TM(tip[0], tip[1] + 0.14, tip[2], 0.085, 0.085, 0.085), 'tail', 2.2]);
-    // the hook, a crate in its slings, and the barge that waits for it
-    const drop = 1.75;
-    bar([tip[0], tip[1], tip[2]], [tip[0], drop + 0.42, tip[2]], 0.02, 'iron');
-    for (const s of [-1, 1]) bar([tip[0], drop + 0.42, tip[2]], [tip[0] + s * 0.24, drop, tip[2]], 0.016, 'iron');
-    parts.push([rbox(0.56, 0.38, 0.4, 0.03, 1), TM(tip[0], drop - 0.18, tip[2]), 'playC']);
-    const bx = tip[0] + 0.5, bz = near - 1.35;
-    boats.push([slab(4.4, 0.95, 0.24, 0.3, 0.05, 4, 2), TM(bx, -0.05, bz), 'tugHull'], [rbox(0.6, 0.42, 0.6, 0.06, 1), TM(bx + 1.7, 0.36, bz), 'tugCab'], [BOX, TM(bx + 1.7, 0.42, bz + 0.306, 0.36, 0.13, 0.01), 'boatWin', 1.3], [rbox(0.7, 0.05, 0.7, 0.02, 1), TM(bx + 1.7, 0.59, bz), 'boatRoof']);
-    for (const [u, w, r, h2] of [[-1.7, -0.18, 'playA', 0], [-1.7, 0.2, 'playB', 0], [-1.12, 0, 'playC', 0], [-1.65, 0, 'boatWood', 1], [0.35, -0.16, 'playB', 0], [0.4, 0.22, 'boatWood', 0], [0.95, 0, 'playA', 0], [0.7, 0, 'playC', 1]]) boats.push([rbox(0.5, 0.32, 0.35, 0.03, 1), TM(bx + u, 0.36 + h2 * 0.33, bz + w), r]);
+    upper.push([rbox(0.4, 0.4, 0.6, 0.05, 1), TM(x + 0.95, H + 0.4, zc), 'iron']);
+    for (let k = 0; k <= 16; k++) { const p = at(k / 16, 1); upper.push([OCT, TM(p[0], p[1] + 0.08, p[2], 0.045, 0.05, 0.045), 'festA', 1.8]); }
+    upper.push([BALL6, TM(tip[0], tip[1] + 0.14, tip[2], 0.085, 0.085, 0.085), 'tail', 2.2]);
     // built at a handy size, then half as big again about its own feet
     const K = 1.4, grow = new THREE.Matrix4().makeTranslation(x, 0.02, zc).multiply(new THREE.Matrix4().makeScale(K, K, 1.15)).multiply(new THREE.Matrix4().makeTranslation(-x, -0.02, -zc));
-    for (let i = first; i < parts.length; i++) parts[i][1].premultiply(grow);
-    for (let i = firstB; i < boats.length; i++) boats[i][1].premultiply(new THREE.Matrix4().makeTranslation((tip[0] - x) * (K - 1), 0, 0));
-    return [bx + (tip[0] - x) * (K - 1), bz, 4.4];
+    for (let i = first; i < portal.length; i++) portal[i][1].premultiply(grow);
+    grow.premultiply(new THREE.Matrix4().makeTranslation(-x, 0, -zc)); // the upper works about the middle of their ring
+    for (const p of upper) p[1].premultiply(grow);
+    return { parts: upper, at: (t) => new THREE.Vector3(...at(t, 0)).applyMatrix4(grow).toArray() };
   }
 
   // The near town's pads (round 11): between the streets of its grid each plot is a raised pad with a kerb, a flagged
@@ -1548,14 +1544,14 @@ export class City {
       }
     }
     // promenade lamps and benches facing the water; fewer lamps along the far quay
-    for (let x = -32 - 5.4 * 4; x < 62; x += 5.4) { if (Math.abs(x - bx) < 1.4) continue; this.lampAt.push([x, near + 0.3, 0.02]); if (Math.abs(x + 2.3 - bx) > 1.4 && Math.abs(x + 2.3 - (this.b.x1 - 3.4)) > 1.2) parts.push(...benchParts(x + 2.3, 0.02, near + 0.5, Math.PI)); }
+    for (let x = -32 - 5.4 * 4; x < 62; x += 5.4) { if (Math.abs(x - bx) < 1.4) continue; this.lampAt.push([x, near + 0.3, 0.02]); if (Math.abs(x + 2.3 - BERTH.x) > 1 && Math.abs(x + 2.3 - bx) > 1.4 && Math.abs(x + 2.3 - (this.b.x1 - 3.4)) > 1.2) parts.push(...benchParts(x + 2.3, 0.02, near + 0.5, Math.PI)); }
     for (let x = -36 - 4.2 * 5; x < 64; x += 4.2) if (Math.abs(x - bx) > 1.4) this.lampAt.push([x, far - 0.3, 0.02]);
     // round 10: festoons of little bulbs strung lamp to lamp along both quays, sagging between the posts (warm white
     // with a peach and a pale blue one now and then; self-lit at night, cream beads by day)
     const OCT = new THREE.OctahedronGeometry(1, 0), fest = (z, xs) => {
       for (let i = 0; i + 1 < xs.length; i++) {
         const a = xs[i], b = xs[i + 1], L = b - a;
-        if (L > 7 || (bx > a && bx < b)) continue; // never across the bridge
+        if (L > 7 || (bx > a && bx < b) || (z > far && a < BERTH.x && b > BERTH.x)) continue; // never across the bridge, nor where the crane works
         const n = Math.round(L / 0.3);
         for (let k = 1; k < n; k++) { const t = k / n, x = a + t * L, y = 0.56 - 0.13 * 4 * t * (1 - t); parts.push([OCT, TM(x, y, z, 0.026, 0.03, 0.026), k % 7 === 3 ? 'festB' : k % 11 === 5 ? 'festC' : 'festA', 1.6]); }
       }
@@ -1615,9 +1611,8 @@ export class City {
     for (const s of [-1, 1]) boats.push([BOX, TM(cx2 - 0.15, 0.29, cz2 + s * 0.192, 0.4, 0.07, 0.01), 'boatWin', 1.2]);
     boats.push([CYL6, TM(cx2 + 0.15, 0.75, cz2, 0.014, 1.0, 0.014), 'iron']);
     bulbs([[cx2 - 0.72, 0.18, cz2], [cx2 + 0.15, 1.24, cz2], [cx2 + 0.74, 0.18, cz2]], 14);
-    const barge = this.quayCrane(1.7, boats);
     this.boats = this.vc(boats);
-    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6], barge]; // ripple rings round the moored boats (decals)
+    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6], [BERTH.x, BERTH.z, 4.2]]; // ripple rings round the moored boats (decals)
     // a little ferry crossing the river: a cream hull, a cabin with a lit window band, a wheelhouse and string lights
     // from bow to stern over a short mast (round 10; was a glowing box)
     const fp = [[slab(1.7, 0.56, 0.22, 0.26, 0.05, 4, 2), TM(0, -0.05, 0), 'ferry'], [rbox(1.1, 0.24, 0.44, 0.07, 2), TM(-0.12, 0.28, 0), 'tugCab'], [rbox(1.2, 0.04, 0.5, 0.02, 1), TM(-0.12, 0.42, 0), 'ferryDeck']];
@@ -1625,8 +1620,9 @@ export class City {
     fp.push([rbox(0.26, 0.16, 0.3, 0.05, 1), TM(0.3, 0.5, 0), 'tugCab'], [rbox(0.24, 0.05, 0.02, 0.01, 1), TM(0.43, 0.52, 0), 'boatWin', 1.2], [CYL6, TM(0.05, 0.72, 0, 0.012, 0.6, 0.012), 'iron']);
     for (let k = 0; k <= 14; k++) { const t = k / 14, x = -0.85 + t * 1.7, y = 0.2 + 0.82 * (1 - Math.abs(x - 0.05) / 0.9); fp.push([BALL4, TM(x, Math.max(0.2, y), 0, 0.026, 0.026, 0.026), k % 4 === 2 ? 'festB' : 'festA', 1.5]); }
     const ferry = this.vc(fp);
-    ferry.position.set(-20, -0.05, mid + width * 0.1);
+    ferry.position.set(-20, -0.05, FERRY_Z); // beyond the ship's lane
     this.ferry = ferry;
+    this.harbor = new HarborArt(this, { THREE, TM, rbox, slab, mergeParts, BOX, CYL8, CYL10, BALL6 }, this.quayCrane(1.7));
     // the lamps mirrored on the water: painted into one texture the ripples bend (lightsTexture), no mesh of their own
     this.paintLights = () => {
       const rnd = mulberry(77), rows = [], W = near - far, V = (z) => (near - z) / W, WARM = '255,190,118', PALE = '255,222,176', ROSE = '255,164,120', COOL = '186,204,255';
@@ -1704,6 +1700,7 @@ export class City {
     this.liftK = -1; this.liftStreets();
     U.uGlowI.value = night ? 1 : 0.15;
     if (this.decals) this.decals.visible = night;
+    this.harbor.draw();
     // by day the far buildings keep more of their shape (pale blocks with soft shadows); ground and backdrop as before
     // round 9: every range ends before the backdrop (BACKDROP m), so ground and far city are pure haze at its foot;
     // the middle band of the far city (30 to 40 m out) sits in the haze's middle: stepped, lower contrast
@@ -1756,7 +1753,7 @@ export class City {
   }
   applyView(lot) {
     const floor = lot !== null;
-    for (const m of [this.boats, this.ferry, this.wheel, this.farGround, ...(this.farTrees || []), this.marks]) if (m) m.visible = !floor;
+    for (const m of [this.boats, this.ferry, this.harbor.group, this.wheel, this.farGround, ...(this.farTrees || []), this.marks]) if (m) m.visible = !floor;
     // (p8: the lane marks too: from the floor camera the ring road's centre dashes were lone white slashes at the panel's edge)
     this.streetMesh.geometry.setDrawRange(0, floor ? this.streetMesh.userData.nearVerts : Infinity);
     let keep = null, keepTree = null;
@@ -1843,7 +1840,12 @@ export class City {
     for (const m of touched) m.instanceMatrix.needsUpdate = true;
     this.cabLights.instanceMatrix.needsUpdate = true;
     if (this.boats) this.boats.position.y = Math.sin(t * 1.1) * 0.008;
-    if (this.ferry) { this.ferry.position.x = -18 + ((t * 0.5) % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.012; }
+    // the harbor (harbor3d.js): the ship, the crane and its van; the ferry gives way while the ship swings round
+    if (this.ferry) {
+      const pace = this.view === 'block' ? this.harbor.update(dt, this.ferry.position.x, this.truckOut, this.reduced) : (this.harbor.away = true, 1);
+      this.ferryS = (this.ferryS || 0) + dt * 0.5 * pace;
+      this.ferry.position.x = -18 + (this.ferryS % 48); this.ferry.position.y = -0.05 + Math.sin(t * 1.5) * 0.012;
+    }
     this.turnWheel(t);
     U.uTime.value = t;
     // floor view: an orbit turned the camera more than about 25 degrees since the last cull, so cull again
@@ -1852,6 +1854,7 @@ export class City {
     if (dec) {
       const n = this.cabs.length;
       if (this.ferry) { DM.makeTranslation(this.ferry.position.x - 0.62 - 1.6, 0.01, this.ferry.position.z); DM.scale(this.wakeS); dec.setMatrixAt(n, DM); }
+      if (this.view === 'block') this.harbor.decals(dec, n + this.boatAt.length);
       dec.instanceMatrix.needsUpdate = true;
       this.decalU.uT.value = t;
     }
@@ -1873,7 +1876,7 @@ export class City {
   // behind the ferry and slow ripple rings round the moored boats (additive flat decals, drawn in the shader); and a
   // few tiny rounded walkers and a cyclist along the promenade (instanced capsules).
   buildLife() {
-    const n = this.cabs.length, rows = n + 1 + this.boatAt.length;
+    const n = this.cabs.length, rows = n + 3 + this.boatAt.length; // the last three are the harbor ship's: its rings, its wake, its searching lamp
     const U2 = (this.decalU = { uT: { value: 0 }, uA: { value: 1 } });
     const mat = new THREE.ShaderMaterial({
       uniforms: U2, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
@@ -1910,6 +1913,7 @@ void main() {
     for (let i = 0; i < n; i++) aD.set([0, 1, 0, 0], i * 4);
     aD.set([1, 0.32, 0, 0], n * 4);
     this.boatAt.forEach((_, i) => aD.set([2, 0.5, i * 0.37, 0], (n + 1 + i) * 4));
+    aD.set([1, 0.4, 0, 0, 0, 0.8, 0, 0], (rows - 2) * 4);
     geo.setAttribute('aD', new THREE.InstancedBufferAttribute(aD, 4));
     const dec = new THREE.InstancedMesh(geo, mat, rows);
     dec.frustumCulled = false;
@@ -1920,6 +1924,7 @@ void main() {
     this.wakeS = new THREE.Vector3(3.2, 1, 1.5);
     const o = new THREE.Object3D();
     this.boatAt.forEach(([x, z, s], i) => { o.position.set(x, 0.01, z); o.scale.set(s * 1.6, 1, s); o.updateMatrix(); dec.setMatrixAt(n + 1 + i, o.matrix); });
+    this.harbor.decals(dec, rows - 3);
     this.group.add(dec);
     this.decals = dec;
     // promenade walkers: three tiny capsules and a cyclist, east of the bridge, keeping right

@@ -3,8 +3,9 @@
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
-import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
+import { readHarbor, harborWords, openHarbor } from './harbor3d.js';
+import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, parcelAt, parcelsSeen, shipping, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
+import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, drawHarbor, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
 const THEMES = {
@@ -34,10 +35,16 @@ function shade(hex, amt) {
   return `rgb(${r | 0},${g | 0},${b | 0})`;
 }
 const alpha = rgba;
+// A crate seen from above, 22 px square, its corner at x, y: on the truck and on the dock's rollers.
+function crate(ctx, T, x, y) {
+  const edge = (a) => { ctx.strokeStyle = ink(T, a); ctx.lineWidth = 1; ctx.stroke(); };
+  rr(ctx, x, y, 22, 22, 2); ctx.fillStyle = mix(T.sheet1, '#d8c9a6', 0.5); ctx.fill(); edge(0.8);
+  ctx.beginPath(); ctx.moveTo(x + 3, y + 3); ctx.lineTo(x + 19, y + 19); ctx.moveTo(x + 19, y + 3); ctx.lineTo(x + 3, y + 19); edge(0.4);
+}
 
 // What the drawing code reads from "the floor": each is a getter onto the focused building's sim (see the end of
 // the class), so the blueprint draws building `focus` exactly the way it drew the only floor before.
-const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'inboxCount', 'stickies', 'marks', 'truck', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
+const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'inboxCount', 'stickies', 'marks', 'truck', 'loaded', 'parcels', 'capsules', 'particles', 'floaters', 'handoffs', 'occupancy'];
 // CSS px at the top of the canvas kept clear for controls drawn over it. 0 since the Blueprint canvas became the
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
@@ -285,7 +292,9 @@ export class Scene2D {
       if (this.blockView) {
         this.hoverB = this.pickBuilding(e.clientX - r.left, e.clientY - r.top);
         this.hoverPen = this.pickPen(e.clientX - r.left, e.clientY - r.top);
-        cv.style.cursor = this.hoverB >= 0 || this.hoverPen >= 0 ? 'pointer' : 'default';
+        this.hoverShip = this.hoverPen < 0 && this.pickShip(e.clientX - r.left, e.clientY - r.top);
+        if (this.hoverShip) this.hoverB = -1;
+        cv.style.cursor = this.hoverShip || this.hoverB >= 0 || this.hoverPen >= 0 ? 'pointer' : 'default';
         if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true; }
         return;
       }
@@ -310,12 +319,13 @@ export class Scene2D {
       if (drag && !drag.moved) {
         const pen = this.pickPen(e.clientX - r.left, e.clientY - r.top);
         if (pen >= 0 && this.opts.onRename) this.opts.onRename(pen, () => { const o = cv.getBoundingClientRect(), p = this.plates[pen]; return new DOMRect(o.left + p.x, o.top + p.y, p.w, p.h); });
+        else if (this.pickShip(e.clientX - r.left, e.clientY - r.top)) openHarbor();
         else if (this.blockView) { const b = this.pickBuilding(e.clientX - r.left, e.clientY - r.top); if (b >= 0 && this.opts.onBuilding) this.opts.onBuilding(b); }
         else { const id = this.pick(e.clientX - r.left, e.clientY - r.top); this.opts.onPick && this.opts.onPick(id); }
       }
       drag = null;
     });
-    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverB = this.hoverPen = -1; this.opts.onHover && this.opts.onHover(null); });
+    cv.addEventListener('pointerleave', () => { this.hover = null; this.hoverB = this.hoverPen = -1; this.hoverShip = false; this.opts.onHover && this.opts.onHover(null); });
     cv.addEventListener('dblclick', () => { if (!this.blockView) this.fit(); });
   }
 
@@ -410,7 +420,8 @@ export class Scene2D {
     // The plan stands still between two people changing rooms: everything it shows goes into one line of text, and while
     // that line and the sheet under it are the same, the picture on the canvas is already the right one.
     const crowds = this.sims.map((sim) => census(sim.workers.values()));
-    let shows = `${this.focus}|${this.hoverB}|${this.hoverPen}`;
+    const harbor = readHarbor();
+    let shows = `${this.focus}|${this.hoverB}|${this.hoverPen}|${harbor.state}|${harbor.waiting}|${this.hoverShip}`;
     for (const c of L.cells) {
       const sim = this.sims[c.i], info = this.info[c.i], { onFloor, moving, rooms } = crowds[c.i];
       shows += `|${factoryName(c.i)}|${info.status}|${info.title}|${onFloor},${moving}|${sim.foreman.state !== 'idle' ? Math.round((sim.stationLight.office || 1) * 100) : ''}`;
@@ -440,6 +451,9 @@ export class Scene2D {
     ctx.drawImage(this.site.bmp || this.site.c, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.save(); ctx.translate(L.ox, L.oy); ctx.scale(L.z, L.z);
+    const ship = drawHarbor(ctx, T, 1 / (dpr * L.z), harbor);
+    ctx.restore();
     for (const c of L.cells) {
       const sim = this.sims[c.i], info = this.info[c.i];
       // one glyph per room with somebody in it, where that room is under the roof: the count rule (census, sim.js), so
@@ -502,6 +516,36 @@ export class Scene2D {
       ctx.restore();
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }
+    this.drawShipPlate(L, harbor, ...ship);
+  }
+  // The harbor's plate over the ship: its state in words, and the way into it. It keeps clear of the buildings' plates.
+  // The ship's plate stands above the ship. Where the buildings' plates are in the way it goes over them, and in a
+  // narrow panel, where that is off the sheet, it is a smaller one on the river beside them.
+  drawShipPlate(L, harbor, mx, mz) {
+    const { ctx, T } = this, words = harborWords(harbor), sx = L.ox + mx * L.z, sy = L.oy + mz * L.z, plates = (this.plates || []).filter(Boolean);
+    const hits = (x, y, w, h) => plates.filter((p) => x < p.x + p.w + 4 && x + w > p.x - 4 && y < p.y + p.h + 4 && y + h > p.y - 4);
+    let small = false, ph = 28, pw, x, y;
+    const size = () => { ctx.font = `600 ${small ? 11 : 13}px ${FONT}`; pw = (small ? 30 : 38) + ctx.measureText(words).width; };
+    size();
+    x = Math.max(6, Math.min(this.cw - pw - 6, sx - pw / 2)); y = sy - 0.5 * L.z - 8 - ph;
+    for (const p of hits(x, y, pw, ph)) y = Math.min(y, p.y - 6 - ph);
+    if (y < L.paper.y + 4) {
+      small = true; ph = 22; size();
+      const spots = [];
+      for (const top of [sy - ph / 2, L.paper.y + 6]) for (const left of [sx - pw / 2, 4, this.cw - pw - 4]) spots.push([left, top]);
+      [x, y] = spots.find(([l, t]) => !hits(l, t, pw, ph).length) || spots[4];
+    }
+    this.shipPlate = { x, y, w: pw, h: ph, sx, sy };
+    ctx.fillStyle = T.plate; rr(ctx, x, y, pw, ph, ph / 2); ctx.fill();
+    ctx.strokeStyle = ink(T, this.hoverShip ? 0.8 : 0.35); ctx.lineWidth = this.hoverShip ? 1.6 : 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x + (small ? 11 : 15), y + ph / 2, 3.6, 0, 7);
+    ctx.fillStyle = { trouble: STATUS_TINT.failed, checking: STATUS_TINT.running, cargo: STATUS_TINT.waiting }[harbor.state] || ink(T, 0.45); ctx.fill();
+    ctx.fillStyle = ink(T, 0.95); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(words, x + (small ? 20 : 25), y + ph / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
+  }
+  pickShip(sx, sy) {
+    const p = this.blockView && this.shipPlate, z = p && this.siteLayout().z;
+    return !!p && ((sx > p.x && sx < p.x + p.w && sy > p.y && sy < p.y + p.h) || (Math.abs(sx - p.sx) < 2.3 * z && Math.abs(sy - p.sy) < 0.8 * z && this.pickBuilding(sx, sy) < 0));
   }
 
   draw() {
@@ -888,17 +932,36 @@ export class Scene2D {
       ctx.beginPath(); ctx.moveTo(tx + 120, ty + 10); ctx.lineTo(tx + 120, ty + 2); ctx.moveTo(tx + 120, ty + 70); ctx.lineTo(tx + 120, ty + 78); edge(0.8, 2);
       ctx.fillStyle = ink(T, 0.7); ctx.font = '600 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.save(); ctx.translate(tx + 48, ty + 40); ctx.fillText('Lotlworks', 0, -24); ctx.restore();
-      for (let i = 0; i < Math.min(3, this.truck.crates); i++) {
-        const cx = tx + 10 + i * 27, cy = ty + 36;
-        rr(ctx, cx, cy, 22, 22, 2); ctx.fillStyle = mix(T.sheet1, '#d8c9a6', 0.5); ctx.fill(); edge(0.8, 1);
-        ctx.beginPath(); ctx.moveTo(cx + 3, cy + 3); ctx.lineTo(cx + 19, cy + 19); ctx.moveTo(cx + 19, cy + 3); ctx.lineTo(cx + 3, cy + 19); edge(0.4, 1);
-      }
+      for (let i = 0; i < Math.min(3, this.loaded); i++) crate(ctx, T, tx + 10 + i * 27, ty + 36);
       ctx.textBaseline = 'alphabetic';
       ctx.restore();
     };
-    if (this.truck.x === 0) this.still(ctx, 'truck', `${Math.min(3, this.truck.crates)}|${T.name}`, tx - 4, ty - 4, tx + 146, ty + 92, truck); // parked, which is nearly always
+    if (this.truck.x === 0) this.still(ctx, 'truck', `${Math.min(3, this.loaded)}|${T.name}`, tx - 4, ty - 4, tx + 146, ty + 92, truck); // parked, which is nearly always
     else if (ta > 0) truck(ctx);
+    if (this.parcels.length) this.drawShipping(ctx);
     ctx.textAlign = 'left';
+  }
+
+  // What is leaving through the Shipping Dock (sim.parcels): the parcels on the rollers, the lamp at the door, and on a
+  // plate over it what has just left, in words.
+  drawShipping(ctx) {
+    const T = this.T, r = ROOMS.dock, out = shipping(this.parcels);
+    for (const p of parcelsSeen(this.parcels)) {
+      const at = parcelAt(p);
+      ctx.save(); ctx.translate(at.x, at.y); ctx.scale(at.size, at.size); crate(ctx, T, -11, -11); ctx.restore();
+    }
+    if (!out) return;
+    const x = r.x + r.w, y = r.y + 26;
+    ctx.fillStyle = alpha(T.gold, 0.28 + Math.sin(out.t * 7) * 0.08); ctx.beginPath(); ctx.arc(x, y, 15, 0, 7); ctx.fill();
+    ctx.fillStyle = T.gold; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill();
+    ctx.strokeStyle = ink(T, 0.85); ctx.lineWidth = 1.1; ctx.stroke();
+    const k = Math.min(1.35, this.k);
+    ctx.font = `700 ${14 * k}px ${FONT}`;
+    const w = ctx.measureText(out.words).width + 20 * k, h = 25 * k, px = x + 24, py = y - h / 2;
+    rr(ctx, px, py, w, h, 5); ctx.fillStyle = T.sheet0; ctx.fill(); ctx.strokeStyle = T.gold; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.fillStyle = ink(T, 0.95); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(out.words, px + w / 2, py + h / 2 + 0.5);
+    ctx.textBaseline = 'alphabetic';
   }
 
   // A piece of the floor that changes now and then (the boards, the inbox, the parked truck): painted once, on exactly the

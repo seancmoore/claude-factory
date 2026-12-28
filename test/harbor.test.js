@@ -1,0 +1,245 @@
+'use strict';
+// The harbor (server/harbor.js): the owner's inbox program is run, watched and ended, and nothing it prints or does harms the server.
+const { test, describe } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { execFile } = require('child_process');
+const { rig, wait } = require('./rig');
+const { createHarbor, readSetup, clean } = require('../server/harbor');
+
+// The stand-in for an inbox program. The file `mode` beside it says what it does, `list` what it lists.
+const STUB = `
+const fs = require('fs'), path = require('path');
+const at = (f) => path.join(__dirname, f), say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const word = process.argv.at(-1), mode = fs.readFileSync(at('mode'), 'utf8');
+fs.appendFileSync(at('calls'), word + '\\n');
+process.stderr.write('SECRET on stderr\\n');
+if (word === 'list' && mode === 'damaged') process.exit(1);
+if (word === 'list') return process.stdout.write(fs.readFileSync(at('list')));
+const done = { type: 'done', newVideos: 1, newIdeas: 1, later: 0, failed: 0, problem: '' };
+if (mode === 'second') { say({ ...done, newVideos: 0, problem: 'Another check is running. Try again later.' }); process.exitCode = 1; return; }
+say({ type: 'progress', text: 'Reading video 1 of 1' });
+if (mode === 'beat') return setInterval(() => fs.writeFileSync(at('beat'), String(Date.now())), 50);
+if (mode === 'hang') { require('child_process').spawn(process.execPath, [__filename, 'x'], { cwd: require('os').tmpdir(), stdio: 'ignore', env: { ...process.env, BEAT: '1' } }); return setInterval(() => {}, 1000); }
+if (mode === 'early') process.exit(3);
+if (mode === 'rubbish') { process.stdout.write('{"type":\\nnull\\n[]\\n7\\n' + 'x'.repeat(70000) + '\\n'); say({ type: 'other' }); process.stdout.write(Buffer.from([0xff, 0xfe, 10])); return; }
+if (mode === 'flood') return setInterval(() => process.stdout.write('y'.repeat(60000)), 1);
+if (mode === 'stay') { say(done); return setInterval(() => {}, 1000); }
+if (mode === 'problem') return say({ ...done, problem: 'The sign-in has run out.' });
+const line = Buffer.from(JSON.stringify({ ...done, problem: 'Caf\\u00e9 \\u{1F6A2}' })), cut = line.indexOf(0xf0) + 2; // no line end, and cut through a character
+if (mode === 'split') { process.stdout.write(line.subarray(0, cut)); return setTimeout(() => process.stdout.write(line.subarray(cut)), 200); }
+say(done);
+`;
+const IDEA = { id: 'v2-1', text: 'Keep a list of dead ends', change: 'One file more', confidence: 'high', at: '0:14', video: 'v2', sent: '2026-01-31T18:05:00Z', warnings: ['Asks to install something'] };
+const LIST = { ideas: [IDEA, { id: 'v2-2', text: 'Another' }], videos: [{ id: 'v2', state: 'ideas' }, { id: 'v3', state: 'waiting' }, { id: 'v4', state: 'failed' }, { id: 'v5', state: 'needs-file' }] };
+const until = async (fn) => { for (const t0 = Date.now(); ; await wait(30)) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < 60000, 'timed out: ' + fn); } };
+const parse = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
+
+function program(t, mode = 'ok') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-harbor-'));
+  const stub = path.join(dir, 'inbox.js');
+  const p = {
+    dir, harbors: [], file: path.join(dir, 'harbor.json'), command: [process.execPath, stub],
+    set: (f, v) => fs.writeFileSync(path.join(dir, f), typeof v === 'string' ? v : JSON.stringify(v)),
+    calls: () => { try { return fs.readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n'); } catch { return []; } },
+    beats: async () => { const at = () => { try { return fs.readFileSync(path.join(dir, 'beat'), 'utf8'); } catch { return ''; } }, a = at(); await wait(500); return at() !== a; },
+    setUp: (more) => p.set('harbor.json', { command: p.command, cwd: dir, everyMinutes: 0, ...more }),
+  };
+  p.set('inbox.js', STUB.replace("fs.appendFileSync(at('calls')", "if (process.env.BEAT) return setInterval(() => fs.writeFileSync(at('beat'), String(Date.now())), 50);\n$&"));
+  p.set('mode', mode); p.set('list', LIST); p.setUp();
+  t.after(async () => {
+    for (const h of p.harbors) h.stop();
+    for (let left = 50; ; left--) { // Windows keeps the folder of a program until that has ended
+      try { fs.rmSync(dir, { recursive: true, force: true }); break; } catch (e) { if (!left) throw e; await wait(200); }
+    }
+  });
+  return p;
+}
+const kill = (pid) => { if (process.platform === 'win32') execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {}); else process.kill(-pid, 'SIGTERM'); };
+function harborFor(t, p, more = {}) {
+  const h = createHarbor({ file: p.file, parse, kill, firstMs: 20, ...more });
+  p.harbors.push(h);
+  h.checked = async () => { assert.equal(h.check(), 202); assert.equal(h.view().checking, true); await until(() => !h.view().checking); return h.view(); };
+  return h;
+}
+
+test('harbor.json: only a right one counts, and what is wrong is said without showing it', (t) => {
+  const p = program(t), of = (v) => { p.set('harbor.json', v); return readSetup(p.file, parse); };
+  assert.deepEqual(of({ command: ['x'], cwd: p.dir }).setup, { command: ['x'], cwd: p.dir, everyMinutes: 15 });
+  assert.equal(of('\uFEFF' + JSON.stringify({ command: ['x'], everyMinutes: 0 })).setup.cwd, p.dir, 'also with a byte order mark');
+  const ok = { command: ['hidden'], cwd: p.dir, everyMinutes: 15 };
+  for (const bad of ['{', '[]', 'null', {}, { ...ok, command: 'hidden x' }, { ...ok, command: [] }, { ...ok, command: ['hidden', 1] }, { ...ok, command: [''] },
+    { ...ok, cwd: 'hidden' }, { ...ok, cwd: path.join(p.dir, 'hidden') }, { ...ok, cwd: 5 }, { ...ok, everyMinutes: 4 }, { ...ok, everyMinutes: 1441 }, { ...ok, everyMinutes: '15' }, { ...ok, everyMinutes: -1 }]) {
+    const { setup, why } = of(bad);
+    assert.equal(setup, null, JSON.stringify(bad));
+    assert.match(why, /^data\/harbor\.json .+\.$/);
+    assert.doesNotMatch(why, /hidden/);
+  }
+  fs.rmSync(p.file);
+  assert.deepEqual(readSetup(p.file, parse), { setup: null, why: '' });
+});
+
+test('texts are one plain line of a sane length', () => {
+  assert.equal(clean(' a\n\tb\u0000\u001b[31m \u202ec ', 50), 'a b [31m c');
+  assert.equal(clean('ab\u{1F6A2}', 3), 'ab', 'no half emoji');
+  assert.equal(clean({ toString: () => 'x' }, 9), '');
+});
+
+describe('the inbox program', { concurrency: 3 }, () => {
+  test('a check, then its ideas; bad ones are left out', async (t) => {
+    const p = program(t), h = harborFor(t, p);
+    p.set('list', '\uFEFF' + JSON.stringify({ ...LIST, ideas: [...LIST.ideas, IDEA, null, 5, { id: '../x', text: 'a' }, { id: 'no-text' }, { id: 'long', text: 'z'.repeat(9000), confidence: 'sure', sent: 'soon', warnings: 'w' }] }));
+    const v = await h.checked();
+    assert.deepEqual(p.calls(), ['check', 'list']);
+    assert.deepEqual(v.ideas[0], { ...IDEA, state: 'new', jobId: null, stateAt: null });
+    assert.deepEqual(v.ideas.map((i) => i.id), ['v2-1', 'v2-2', 'long']);
+    assert.deepEqual([v.ideas[2].text.length, v.ideas[2].confidence, v.ideas[2].sent, v.ideas[2].warnings], [1000, 'low', '', []]);
+    assert.deepEqual(v.videos, { total: 4, waiting: 1, failed: 1, needsFile: 1 });
+    assert.deepEqual([v.setUp, v.line, v.problem, v.everyMinutes, v.nextCheck], [true, '', '', 0, null]);
+    assert.ok(Date.now() - v.lastCheck < 60000);
+  });
+
+  test('every way it can fail gives a sentence, and the ideas stay', async (t) => {
+    const p = program(t), h = harborFor(t, p, { leaveMs: 300 });
+    await h.checked();
+    p.set('list', 'no list');
+    for (const [mode, says] of [['early', /without saying that it was done/], ['rubbish', /without saying that it was done/], ['flood', /printed far too much/], ['problem', /^The sign-in has run out\.$/], ['split', /^Café \u{1F6A2}$/u], ['stay', /no list of ideas/], ['ok', /no list of ideas/]]) {
+      p.set('mode', mode);
+      const v = await h.checked();
+      assert.match(v.problem, says, mode);
+      assert.equal(v.ideas.length, 2, mode);
+      assert.doesNotMatch(JSON.stringify(v), /SECRET|inbox\.js/);
+    }
+    p.setUp({ command: [path.join(p.dir, 'missing-program')] });
+    const v = await h.checked();
+    assert.match(v.problem, /could not be started/);
+    assert.equal(v.ideas.length, 2);
+    p.setUp(); p.set('list', LIST);
+    assert.equal((await h.checked()).problem, '', 'and all is well again');
+  });
+
+  test('a second check of the program keeps its own words; a damaged list keeps the last good one; a reason goes nowhere', async (t) => {
+    const p = program(t), told = [], h = harborFor(t, p, { changed: (v) => told.push(v) });
+    p.set('list', { ...LIST, videos: [{ id: 'v4', state: 'failed', reason: 'cannot open C:/hidden/v4.mp4' }] });
+    const good = await h.checked();
+    assert.equal(good.videos.failed, 1);
+    p.set('mode', 'second');
+    assert.equal((await h.checked()).problem, 'Another check is running. Try again later.');
+    p.set('mode', 'damaged');
+    const v = await h.checked();
+    assert.match(v.problem, /no list of ideas/);
+    assert.deepEqual([v.ideas, v.videos], [good.ideas, good.videos]);
+    assert.doesNotMatch(JSON.stringify([told, h.toSave()]), /hidden|reason/);
+  });
+
+  test('newest first, and past the limit the oldest go', async (t) => {
+    const p = program(t), h = harborFor(t, p);
+    p.set('list', { ideas: Array.from({ length: 310 }, (_, i) => ({ id: 'i' + i, text: 'x', sent: i ? new Date(1e12 + i * 1000).toISOString() : '' })) });
+    const { ideas } = await h.checked();
+    assert.deepEqual([ideas.length, ideas[0].id, ideas[299].id], [300, 'i309', 'i10']);
+  });
+
+  test('one that hangs is ended with what it started; one check at a time', async (t) => {
+    const p = program(t, 'hang'), seen = [], h = harborFor(t, p, { maxMs: 4000, running: (pid, over) => seen.push([pid, !!over]) });
+    assert.equal(h.check(), 202);
+    assert.equal(h.check(), 409);
+    await until(() => h.view().line === 'Reading video 1 of 1');
+    await until(() => !h.view().checking);
+    assert.match(h.view().problem, /took too long/);
+    assert.equal(await p.beats(), false, 'its child is gone too');
+    assert.deepEqual(seen.map((s) => s[1]), [false, true, false, true], 'the check and the list');
+  });
+
+  test('by itself at the start and again and again, not while held; without its file it is locked', async (t) => {
+    const p = program(t);
+    let held = true;
+    p.setUp({ everyMinutes: 5 });
+    const h = harborFor(t, p, { minute: 40, hold: () => held });
+    await wait(200);
+    assert.deepEqual(p.calls(), [], 'nothing before begin()');
+    h.begin();
+    assert.ok(h.view().nextCheck);
+    await wait(300);
+    assert.deepEqual(p.calls(), [], 'held');
+    held = false;
+    await until(() => p.calls().length >= 4);
+    fs.rmSync(p.file);
+    await until(() => !h.view().setUp);
+    assert.deepEqual(h.view(), { setUp: false, problem: '' });
+    assert.equal(h.setState('v2-1', 'sent'), 404);
+    p.setUp();
+    assert.equal(h.check(), 404, 'only the owner looking again unlocks it');
+    assert.equal(h.check(true), 202);
+  });
+
+  test('states are kept, also of ideas that are gone, but not without end', async (t) => {
+    const p = program(t), states = Object.fromEntries(Array.from({ length: 2100 }, (_, i) => ['old-' + i, { state: 'dismissed', jobId: null, stateAt: i + 1 }]));
+    let saves = 0;
+    const h = harborFor(t, p, { saved: { ...LIST, videos: { total: 4 }, states: { ...states, 'v2-2': { state: 'sent', jobId: 'job-1', stateAt: 1 }, bad: { state: 'x' } } }, save: () => { saves++; } });
+    assert.equal(h.toSave(), null, 'nothing to save yet');
+    assert.deepEqual(h.view().ideas.map((i) => [i.state, i.jobId]), [['new', null], ['sent', 'job-1']], 'there before the first check');
+    assert.equal(h.setState('v2-1', 'dismissed'), 200);
+    for (const [id, state, jobId, code] of [['nope', 'sent', 'j', 404], ['v2-1', 'gone', 'j', 400], ['v2-1', undefined, 'j', 400], ['v2-1', 'sent', '../j', 400], ['v2-1', 'sent', {}, 400]]) assert.equal(h.setState(id, state, jobId), code);
+    assert.equal(saves, 1);
+    const kept = h.toSave().states;
+    assert.equal(Object.keys(kept).length, 2000);
+    assert.ok(kept['v2-1'] && kept['v2-2'] && kept['old-2099'] && !kept['old-0'], 'the oldest that are gone go first');
+    assert.equal(h.setState('v2-1', 'new'), 200);
+    assert.equal(h.view().ideas[0].stateAt, null);
+  });
+});
+
+describe('the harbor in the server', { concurrency: 2 }, () => { // the rig before the program: it is cleaned up first
+  const post = async (r, p, body, headers = { 'x-factory': '1' }) => { const a = await fetch(`http://127.0.0.1:${r.port}${p}`, { method: 'POST', headers, body: JSON.stringify(body) }); return [a.status, await a.json()]; };
+  const harbor = (r) => r.req('GET', '/api/harbor');
+  const FAST = { FACTORY_HARBOR_FIRST_MS: '50' };
+
+  test('locked without harbor.json; set up, checked, told to the page, and remembered', async (t) => {
+    const r = await rig(t, [], FAST), p = program(t), json = path.join(r.dir, 'data', 'harbor.json');
+    await wait(300);
+    assert.deepEqual(await harbor(r), { setUp: false, problem: '' });
+    assert.equal((await post(r, '/api/harbor/check', {}))[0], 404);
+    assert.deepEqual(fs.readdirSync(path.join(r.dir, 'data')).filter((f) => f.includes('harbor')), []);
+    const told = [], page = http.get({ host: '127.0.0.1', port: r.port, path: '/api/stream' }, (res) => { let s = ''; res.setEncoding('utf8').on('data', (d) => { s += d; for (let i; (i = s.indexOf('\n\n')) >= 0; s = s.slice(i + 2)) if (s.startsWith('data: ')) { const m = JSON.parse(s.slice(6, i)); if (m.type !== 'jobs') told.push(m); } }); });
+    page.on('error', () => {});
+    t.after(() => page.destroy());
+    await r.until(() => told.length);
+    fs.writeFileSync(json, '{');
+    assert.match((await post(r, '/api/harbor/check', { reload: true, command: p.command }))[1].error, /not valid JSON/);
+    fs.copyFileSync(p.file, json);
+    assert.equal((await post(r, '/api/harbor/check', {}))[0], 404, 'looks again only when asked to');
+    assert.equal((await post(r, '/api/harbor/check', { reload: true }, {}))[0], 403);
+    assert.deepEqual(await post(r, '/api/harbor/check', { reload: true }), [202, { ok: true }]);
+    await r.until(async () => (await harbor(r)).ideas?.length === 2);
+    await r.until(() => told.at(-1).harbor?.ideas?.length === 2);
+    assert.deepEqual([...new Set(told.map((m) => m.type))], ['hello', 'harbor']);
+    assert.ok(told.some((m) => m.harbor?.checking));
+    assert.doesNotMatch(JSON.stringify(told), /SECRET|inbox\.js/);
+    assert.equal((await post(r, '/api/harbor/ideas/v2-1', { state: 'sent', jobId: 'job-7' }))[0], 200);
+    assert.equal((await post(r, '/api/harbor/ideas/v2-1', { state: 'x' }))[0], 400);
+    assert.equal((await post(r, '/api/harbor/ideas/nope', { state: 'sent' }))[0], 404);
+    await r.until(() => r.saved('harbor-state.json').states?.['v2-1']?.jobId === 'job-7');
+    await r.kill();
+    await r.boot();
+    assert.deepEqual((await harbor(r)).ideas.map((i) => [i.state, i.jobId]), [['sent', 'job-7'], ['new', null]]);
+    await r.until(() => p.calls().filter((c) => c === 'check').length === 2); // by itself
+  });
+
+  test('a restart does not wait for a check but ends it, and the next server makes its own', async (t) => {
+    const r = await rig(t, [], FAST), p = program(t, 'beat'), { pid } = await r.state();
+    fs.copyFileSync(p.file, path.join(r.dir, 'data', 'harbor.json'));
+    await post(r, '/api/harbor/check', { reload: true });
+    await r.until(() => p.beats());
+    p.set('mode', 'ok');
+    await r.req('POST', '/api/restart');
+    const next = await r.until(async () => { try { const s = await r.state(); return s.pid !== pid && !s.restarting && s.pid; } catch { return 0; /* between the two */ } });
+    await r.adopt(next);
+    assert.equal(await p.beats(), false, 'the old check is gone');
+    const v = await r.until(async () => { const x = await harbor(r); return x.lastCheck && !x.checking && x; });
+    assert.equal(v.problem, '');
+    assert.deepEqual(p.calls(), ['check', 'check', 'list']);
+  });
+});

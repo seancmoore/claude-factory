@@ -4,7 +4,7 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { rig, wait, job, lastEvent } = require('./rig');
+const { rig, remove, wait, job, lastEvent } = require('./rig');
 
 describe('stuck-close', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
@@ -95,7 +95,7 @@ test('a plan does not cut off what the last round still has running', async (t) 
 
 test('a round the system refuses to start is planned again, later each time', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'cf-pre-')), 'throw.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   fs.writeFileSync(pre, "const cp = require('child_process'), real = cp.spawn; cp.spawn = function (cmd) { if (String(cmd).includes('claude')) throw Object.assign(new Error('spawn ENOMEM'), { code: 'ENOMEM' }); return real.apply(this, arguments); };");
   const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"`, FACTORY_ROUND_GAP: '1' });
   await r.req('POST', '/api/standing', r.order);

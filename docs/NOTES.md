@@ -606,6 +606,10 @@ imports from app.js (they read `window.factory` and click existing controls):
   block in metres, copied from scene3d.js `LOTS` and city.js's ring and river because those modules import three).
   Units are floor px (1 px = 1 cm) and `px` is one device pixel in them. If furniture moves in `furniture()`, keep
   it inside its `PROPS` row in sim.js (or change the row; npm test then checks the spots).
+- `public/harbor3d.js`: the harbor's cargo ship in the block view. It only reads `globalThis.factoryHarbor` (`state`,
+  `waiting`, `sent`, `building`; missing means locked). `Harbor` is plain numbers (Node tests it), `HarborArt` draws it
+  with city.js's shapes and materials. The ship's lane (z -18.95) lies between the near boats and the ferry (z -20.2);
+  keep new boats out of both. `drawHarbor()` in blueprint-art.js draws it on the site plan. A click sends `harbor:open`.
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
   `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Staff / Settings), replay.
   - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;
@@ -1723,3 +1727,16 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
   descriptions and lists them again after each summary (`agent_listing_delta` in the session file). Factory briefs stay in the
   prompt whole: they hold the owner's "never" rules.
 - Tests: `test/prompts.test.js`.
+
+## The Shipping Dock shows what leaves (2026-12-28)
+
+- `sim.parcels` is for the eye only (sim.js `layParcel`, `sendParcel`, `stepParcels`): a parcel lies on the rollers until its tool's
+  result is in, then rides through the door (`RIDE` s) and its words (`shipWords`) stay on the label a moment longer. A failed tool's
+  parcel goes away. Nothing in the sim waits for it, and `truck.crates` counts as before; renderers draw `sim.loaded`, which
+  goes up when a parcel lands. `parcelAt()`, `parcelsSeen()` and `shipping()` are shared by both views. A replay jump clears the list.
+- The Foreman stays in the office, so their shipment comes through the ship pipe (`pipeParcel`) and hops onto the rollers; from there
+  it goes like a worker's. The result may be in before it lands (`p.ok`). It is not in `truck.crates`: the answer's crate sends the truck off.
+  After a jump, one whose tool still runs lies on the rollers. `SendMessage` gets no parcel, from anybody: it goes to another agent.
+- 3D: three copies of a truck crate are in the one skinned mesh of the moving parts, so they cost no draw; the lamp over the door is one.
+  `skinNodes()` takes rest poses from the meshes: taken from the bones, whatever was hidden at that moment (the truck's
+  crates) had scale 0 as its rest pose and never showed again. The two boxes modelled onto the rollers are cut away (`clearBelt`).

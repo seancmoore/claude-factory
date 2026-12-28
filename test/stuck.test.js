@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const S = require('../server/standing');
 const { awakeClock } = require('../server/overnight');
-const { rig, wait, job, lastEvent } = require('./rig');
+const { rig, remove, wait, job, lastEvent } = require('./rig');
 
 describe('stuck', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
@@ -80,7 +80,7 @@ test('a round cut off after it was clocked out says that the factory did it', as
 
 test('a night asleep in the middle of a turn is not silence', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'cf-pre-')), 'sleep.js').replace(/\\/g, '/');
-  t.after(() => fs.rmSync(path.dirname(pre), { recursive: true, force: true }));
+  t.after(() => remove(path.dirname(pre)));
   // from the moment the file is there, the server's clock is 439 minutes on
   fs.writeFileSync(pre, "const fs = require('fs'), now = Date.now; let on = 0; if (process.argv[1]?.endsWith('index.js')) Date.now = () => { on ||= fs.existsSync(__filename + '.on') ? 439 * 60000 : 0; return now() + on; };");
   const r = await rig(t, [], { FACTORY_TICK_MS: '500', FACTORY_HUNG_MS: '20000', NODE_OPTIONS: `--require "${pre}"` });

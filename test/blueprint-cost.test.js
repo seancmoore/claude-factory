@@ -126,3 +126,25 @@ test('the boards, the inbox and the parked truck are copied, and painted again w
   assert.notEqual(s.stills.boards, c);
   assert.ok(quiet < 260, `${Math.round(quiet)} calls a frame on an empty floor`);
 });
+
+test('the ship on the plan is drawn again when the harbor has news, and a click on its plate opens the harbor', async () => {
+  const { s, frame, play } = await blueprint();
+  s.showBlock(); play(1);
+  for (const h of [{ state: 'idle' }, { state: 'checking' }, { state: 'cargo', waiting: 3 }, { state: 'cargo', waiting: 2 }, { state: 'trouble' }]) {
+    globalThis.factoryHarbor = h;
+    assert.ok(frame() > 10, h.state);
+    assert.equal(frame(), 0);
+    const p = s.shipPlate;
+    assert.ok(s.pickShip(p.x + 5, p.y + 5) && s.pickShip(p.sx, p.sy) && !s.pickShip(p.x - 60, p.y + 90));
+    for (const q of s.plates) assert.ok(p.x > q.x + q.w || p.x + p.w < q.x || p.y > q.y + q.h || p.y + p.h < q.y, 'on a building\'s plate');
+  }
+  // a narrow panel: still on the sheet, still beside the buildings' plates
+  s.canvas.parentElement.clientWidth = 386; s.resize();
+  for (const h of [{ state: 'idle' }, { state: 'cargo', waiting: 6 }]) {
+    globalThis.factoryHarbor = h; frame();
+    const p = s.shipPlate;
+    assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= s.cw, JSON.stringify(p));
+    for (const q of s.plates) assert.ok(p.x > q.x + q.w || p.x + p.w < q.x || p.y > q.y + q.h || p.y + p.h < q.y, 'on a building\'s plate');
+  }
+  delete globalThis.factoryHarbor;
+});

@@ -3,6 +3,7 @@
 // Nothing here keeps state or reads the DOM except paperGrain() (one cached canvas per theme). Every function draws
 // in floor px (1 px = 1 cm, 100 px = 1 m) unless it says otherwise; `px` is one device pixel in the current units,
 // so hairlines stay one device pixel wide at every zoom.
+import { MAX_CRATES, BERTH, LANE, SHIP } from './harbor3d.js';
 import { W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, DESK_AISLE_Y, PROPS, FOREMAN_SEAT, FRONT_DESK, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, deskSpot } from './sim.js';
 
 // A Crew Desks desk as the Blueprint draws it: its 2D PROPS row (y0..y1) and the side its worker stands on
@@ -1044,6 +1045,40 @@ export function drawSitePlan(g, T, px) {
     rr(g, tx, tz - 0.62, 1.34 + 0.4, 1.24, 0.15); g.fillStyle = T.sheet1; g.fill(); L(0.75, 0.05); g.stroke();
     line(g, [[tx + 0.94, tz - 0.62], [tx + 0.94, tz + 0.62]]); g.stroke();
   });
+}
+// The harbor on the site plan, at rest in its state: the ship at its berth (out on the river while it checks), the crane
+// and one crate on the quay for each waiting idea. Returns where the ship is, in metres.
+const CRATES = ['#c98a72', '#d9c08a', '#9fbfae'];
+export function drawHarbor(g, T, px, { state, waiting }) {
+  const dz = SITE.river.near + 16.8; // the plan's streets lie a little further out than the 3D town's (SITE.B)
+  const out = state === 'checking', dark = state === 'locked', x = out ? 7 : BERTH.x, z = (out ? LANE.z : BERTH.z) + dz, { half, wide } = SHIP;
+  const L = (a, w = 0.05) => { g.strokeStyle = ink(T, a); g.lineWidth = hw(px, w); };
+  const hull = (hx, hz) => { g.beginPath(); g.moveTo(hx - half + 0.2, hz - wide); g.lineTo(hx + half - 0.9, hz - wide); g.quadraticCurveTo(hx + half - 0.2, hz - wide * 0.7, hx + half, hz); g.quadraticCurveTo(hx + half - 0.2, hz + wide * 0.7, hx + half - 0.9, hz + wide); g.lineTo(hx - half + 0.2, hz + wide); g.quadraticCurveTo(hx - half, hz, hx - half + 0.2, hz - wide); g.closePath(); };
+  if (out) { // the empty berth, the way it took and its wake
+    const bz = BERTH.z + dz;
+    g.setLineDash([0.35, 0.3]); L(0.45); hull(BERTH.x, bz); g.stroke();
+    g.beginPath(); g.moveTo(BERTH.x + half, bz); g.bezierCurveTo(BERTH.x + half + 2, bz, 1.5, z, x - half - 0.3, z); g.stroke(); g.setLineDash([]);
+    L(0.4); line(g, [[x - half - 1.6, z - 0.75], [x - half + 0.3, z - 0.25]]); g.stroke(); line(g, [[x - half - 1.6, z + 0.75], [x - half + 0.3, z + 0.25]]); g.stroke();
+  }
+  hull(x, z); g.fillStyle = T.sheet1; g.fill(); L(dark ? 0.55 : 0.95, 0.09); g.stroke();
+  if (dark) { // under its tarp, with a padlock
+    g.save(); hull(x, z); g.clip(); L(0.45, 0.04); hatch(g, x - half, z - wide, x + half, z + wide, 0.3); g.stroke(); g.restore();
+    rr(g, x - 0.36, z - 0.2, 0.72, 0.56, 0.08); g.fillStyle = T.sheet1; g.fill(); L(0.95, 0.07); g.stroke();
+    g.beginPath(); g.arc(x, z - 0.2, 0.23, Math.PI, 0); g.stroke();
+  } else { // the wheelhouse and the hatches
+    rr(g, x - half + 0.35, z - 0.33, 0.85, 0.66, 0.08); g.fillStyle = ink(T, 0.16); g.fill(); L(0.8, 0.06); g.stroke();
+    L(0.5); for (let i = 0; i < 3; i++) g.strokeRect(x - 0.6 + i * 0.6, z - 0.26, 0.5, 0.52);
+    if (state === 'trouble') { g.beginPath(); g.arc(x - half + 0.78, z, 0.2, 0, TAU); g.fillStyle = '#ff6a5e'; g.fill(); L(0.9, 0.05); g.stroke(); }
+  }
+  // the crane on its two rails, its jib over the berth
+  const cx = 1.7, cz = -16.3 + dz;
+  g.fillStyle = T.sheet1; g.fillRect(cx - 0.4, cz - 0.4, 0.8, 0.8); L(0.85, 0.07); g.strokeRect(cx - 0.4, cz - 0.4, 0.8, 0.8);
+  L(0.75, 0.06); line(g, [[cx + 0.9, cz + 0.2], [-2.2, BERTH.z + dz + 0.25]]); g.stroke(); line(g, [[cx + 0.9, cz - 0.1], [-2.2, BERTH.z + dz + 0.05]]); g.stroke();
+  for (let i = 0; i < Math.min(MAX_CRATES, waiting); i++) { // in two rows, where the 3D town stacks them
+    const qx = -3.4 + (i % 4) * 0.55, qz = cz - 0.32 + (i >> 2) * 0.4;
+    g.fillStyle = CRATES[i % 3]; g.fillRect(qx - 0.22, qz - 0.16, 0.44, 0.32); L(0.9, 0.05); g.strokeRect(qx - 0.22, qz - 0.16, 0.44, 0.32);
+  }
+  return [x, z];
 }
 function tree(g, T, px, x, z, r, rnd) {
   const n = 9;

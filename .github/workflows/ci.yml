@@ -5,28 +5,27 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 # A newer push to the same pull request replaces the run that is still going; main always runs to the end.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 jobs:
-  test:
-    # Hosted macOS runners are sometimes never acquired: a stuck leg must not hang for 18 minutes or turn the
-    # badge red when every test passed. macOS runs on one Node and is advisory; Linux and Windows gate.
+  # macOS is in macos.yml. A new system or Node version goes in this matrix; the job `test` below needs no change.
+  unit:
     timeout-minutes: 10
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         # 18 is the oldest version package.json `engines` promises; 22 and 24 are the current LTS lines.
         node: [18, 22, 24]
-        include:
-          - os: macos-latest
-            node: 22
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
@@ -34,18 +33,16 @@ jobs:
       # Node 18 does not know the flag and would exit before running a single test.
       - run: npm test ${{ matrix.node != 18 && '-- --test-timeout=120000' || '' }}
       - name: Server boots
-        shell: bash
-        run: |
-          export FACTORY_PORT=8799 FACTORY_DATA="$RUNNER_TEMP/cf-data" FACTORY_WORKSPACE="$RUNNER_TEMP/cf-workspace"
-          node server/index.js > "$RUNNER_TEMP/server.log" 2>&1 &
-          pid=$!
-          trap 'kill $pid 2>/dev/null || true' EXIT
-          ok=
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8799/api/state > /dev/null; then ok=1; break; fi
-            sleep 1
-          done
-          if [ -z "$ok" ]; then cat "$RUNNER_TEMP/server.log"; exit 1; fi
-          # to a file first: grep -q stops at the first match, and curl then calls the closed pipe an error (exit 23)
-          curl -sf http://127.0.0.1:8799/ -o "$RUNNER_TEMP/page.html"
-          grep -q "Lotlworks" "$RUNNER_TEMP/page.html"
+        uses: ./.github/actions/boot
+  # The one result a merge looks at: keep the name `test`. Without always() a red `unit` would skip this job, and
+  # GitHub counts a skipped check as passed.
+  test:
+    needs: [unit]
+    if: always()
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every unit job passed
+        env:
+          UNIT: ${{ needs.unit.result }}
+        run: echo "unit ended as $UNIT"; [ "$UNIT" = success ]
