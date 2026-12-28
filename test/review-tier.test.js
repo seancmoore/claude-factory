@@ -23,6 +23,8 @@ test('each path gets its number, and the strictest file decides', async () => {
   const expected = {
     'docs/NOTES.md': 0, 'docs/hero.jpg': 0,
     'docs/ART_BIBLE.md': 1, 'docs/CLAUDE.md': 1, 'CLAUDE.md': 1, 'README.md': 1, 'CONTRIBUTING.md': 1, 'public/app.js': 1, 'test/a.test.js': 1, 'server/index.js': 1,
+    'docs/CLAUDE.local.md': 1, 'docs/claude.md': 2, 'docs/art_bible.md': 2, 'Public/x.js': 2, '.claude': 2, 'public/.claude': 2, 'public/.gitattributes': 2,
+    'docs/a\\b.md': 2, 'docs/a\nb.md': 2, 'docs/\u0430.md': 2, 'public/assets/icons/new.svg': 1,
     'docs/tool.js': 2, 'server/guard.js': 2, 'public/md.js': 2, 'public/MD.js': 2, 'bin/claude-factory.js': 2, 'scripts/x.mjs': 2, '.github/flow.json': 2, '.githooks/pre-push': 2, '.claude/settings.json': 2, 'public/.claude/settings.json': 2, 'package.json': 2,
     'LICENSE': 2, 'new-folder/x.js': 2, 'Server/index.js': 2,
   };
@@ -45,7 +47,9 @@ test('a renamed file counts under both names', async () => {
   const moved = (previousPath, p) => tierFor({ flow, files: [file(p, 0, 0, { previousPath })] });
   assert.equal(moved('bin/x.js', 'public/x.js').reviews, 2);
   assert.equal(moved('public/x.js', 'bin/x.js').reviews, 2);
-  assert.equal(moved('public/x.js', 'public/y.js').reviews, 1);
+  assert.equal(tierFor({ flow, files: [file('public/y.js', 1, 0, { previousPath: 'public/x.js' })] }).reviews, 1);
+  assert.deepEqual([moved('public/x.js', 'public/y.js').reviews, moved('public/x.js', 'public/y.js').refuse], [2, []], 'nobody can say it is unchanged');
+  assert.equal(moved('public/x.png', 'public/y.png').reviews, 1);
   assert.match(moved('test/a.test.js', 'public/a.js').reasons.join(), /moved out of the tests: test\/a\.test\.js/);
 });
 
@@ -63,13 +67,48 @@ test('over 400 lines is refused; docs and third-party files do not count', async
   assert.deepEqual(refuse(file('public/app.js', 300, 100), file('docs/NOTES.md', 900), file('public/vendor/three.core.js', 9000)), []);
   assert.match(refuse(file('public/app.js', 300, 101)).join(), /401 changed lines, the limit is 400/);
   assert.equal(refuse(file('public/app.js', 401, 0, { previousPath: 'docs/a.md' })).length, 1, 'both names must be free');
+  for (const free of ['icons/css/x.svg', 'icons/LICENSE.txt', 'fonts/x.woff2', 'fonts/OFL.txt']) assert.deepEqual(refuse(file(`public/assets/${free}`, 9000)), [], free);
+  for (const p of ['icons/x.js', 'fonts/x.js', 'icons/notes.txt']) assert.match(refuse(file(`public/assets/${p}`, 9000)).join(), /9000 changed lines/, p);
+});
+
+test('a file GitHub shows no lines of is refused, unless it is a picture, a font or empty', async () => {
+  const { tierFor } = await load();
+  const judge = (p, more) => { const t = tierFor({ flow, files: [file(p, 0, 0, { status: 'added', sha: 'f'.repeat(40), hasPatch: false, ...more })] }); return [t.reviews, t.refuse.join()]; };
+  const empty = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
+  for (const p of ['public/x.js', 'docs/a.md', 'public/x.svg']) assert.deepEqual(judge(p), [2, `GitHub does not show the size of ${p}`]);
+  assert.equal(judge('public/x.js', { status: 'modified', sha: empty })[0], 2);
+  assert.deepEqual(judge('public/x.js', { sha: empty }), [1, '']);
+  assert.deepEqual([judge('docs/a.png'), judge('public/a.WOFF2'), judge('public/a.js', { hasPatch: true })], [[0, ''], [1, ''], [1, '']]);
+  assert.equal(judge('public/x.png', { previousPath: 'public/x.js' })[0], 2);
+});
+
+test('a flow.json with a wrong shape opens nothing: two reviews and a refusal that names the key', async () => {
+  const { tierFor } = await load();
+  const without = (key) => Object.fromEntries(Object.entries(flow).filter(([k]) => k !== key));
+  const wrong = Object.keys(flow).map((key) => [key, without(key)]);
+  for (const [key, value] of [['maxLines', '400'], ['maxLines', 0], ['noReview', '**'], ['alwaysTwoReviews', [1]], ['oneReviewUpToLines', { 'server/**': '60' }], ['oneReviewUpToLines', []], ['forkMayNotTuch', []], ['constructor', []], ['noteOnly', 'macos']]) wrong.push([key, { ...flow, [key]: value }]);
+  for (const [key, rules] of wrong) {
+    const tier = tierFor({ flow: rules, files: [file('docs/a.md')] });
+    assert.equal(tier.reviews, 2, key);
+    assert.match(tier.refuse.join(), new RegExp(`flow\\.json.*\\b${key}\\b`), key);
+  }
+  assert.deepEqual(tierFor({ flow: { ...flow, noteOnly: ['macos'], _why: 1 }, files: [file('docs/a.md')] }).refuse, []);
+  assert.equal(tierFor({ flow: [], files: [file('docs/a.md')] }).reviews, 2);
+});
+
+test('without a flow.json: two reviews, 400 lines, and the same list for forks', async () => {
+  const { tierFor } = await load();
+  const judge = (files, fork) => tierFor({ flow: null, files, fork });
+  assert.deepEqual([judge([file('docs/a.md', 400)]).reviews, judge([file('docs/a.md', 400)]).refuse], [2, []]);
+  assert.match(judge([file('docs/a.md', 401)]).refuse.join(), /401 changed lines, the limit is 400/);
+  for (const glob of flow.forkMayNotTouch) assert.match(judge([file(glob.replace('**/', '').replace('**', 'x'))], true).refuse.join(), /a fork may not/, glob);
 });
 
 test('a fork always gets two and may not touch what runs on the maintainer side', async () => {
   const { tierFor } = await load();
   const fork = (...files) => tierFor({ flow, files, fork: true });
   assert.deepEqual(fork(file('docs/NOTES.md')), { reviews: 2, refuse: [], reasons: ['from a fork'] });
-  for (const p of ['.github/workflows/ci.yml', '.GitHub/x', 'scripts/x', '.claude/settings.json', 'package.json']) assert.match(fork(file(p)).refuse.join(), /a fork may not change/, p);
+  for (const p of ['.github/workflows/ci.yml', '.GitHub/x', 'scripts/x', '.claude/settings.json', 'public/.claude', 'package.json']) assert.match(fork(file(p)).refuse.join(), /a fork may not change/, p);
   assert.equal(fork(file('public/x', 0, 0, { previousPath: 'scripts/x' })).refuse.length, 1);
   assert.deepEqual(tierFor({ flow, files: [file('scripts/x')] }).refuse, []);
 });
@@ -81,6 +120,9 @@ test('the PR text can raise the number, never lower it', async () => {
   assert.equal(askedForIn('Why\n\nReviews: 2\r\nReviews: 0'), 2);
   assert.equal(askedForIn('**Reviews:** 2'), 2);
   for (const none of [null, '', 'I had Reviews: 2 before', 'Reviews: 20', 'Reviews: 0']) assert.equal(askedForIn(none), 0, String(none));
+  const start = Date.now();
+  assert.equal(askedForIn(`> - **Reviews:** 1${'\n'.repeat(65000)}`), 1);
+  assert.ok(Date.now() - start < 1000, 'blank lines take no time');
 });
 
 test('a release needs none, if only the version line changes', async () => {
@@ -97,15 +139,23 @@ test('a release needs none, if only the version line changes', async () => {
 test('a real PR: rules from the base branch, every page of files, nothing written', async () => {
   const { tierOfPull } = await load();
   const calls = [];
+  let later; // what GitHub says of the PR once its files are listed
   const gh = (pull, rules) => (args) => {
     calls.push(args.join(' '));
     if (args.some((a) => a.includes('/files'))) return '{"path":"docs/a.md","additions":1,"deletions":0}\n{"path":"docs/b.md","additions":1,"deletions":0}\n';
-    if (!args.some((a) => a.includes('/contents/'))) return JSON.stringify(pull);
+    if (!args.some((a) => a.includes('/contents/'))) return JSON.stringify((calls.some((c) => c.includes('/files')) && later) || pull);
     if (rules) return JSON.stringify(rules);
     throw Object.assign(new Error('gh'), { stderr: 'gh: Not Found (HTTP 404)' });
   };
-  const pull = { body: '', changed_files: 2, base: { ref: 'main', repo: { full_name: 'a/b' } }, head: { ref: 'feat/x', repo: { full_name: 'a/b' } } };
-  assert.equal(tierOfPull(7, gh(pull, flow)).reviews, 0);
+  const pull = { body: '', changed_files: 2, base: { ref: 'main', repo: { full_name: 'a/b' } }, head: { ref: 'feat/x', sha: 'a'.repeat(40), repo: { full_name: 'a/b' } } };
+  const tier = tierOfPull(7, gh(pull, flow));
+  assert.deepEqual([tier.reviews, tier.refuse, tier.head], [0, [], pull.head.sha]);
+  calls.length = 0;
+  later = { ...pull, head: { ...pull.head, sha: 'b'.repeat(40) } };
+  const moved = tierOfPull(7, gh(pull, flow));
+  assert.deepEqual([moved.reviews, moved.refuse, moved.head], [2, ['the head moved, run again'], pull.head.sha]);
+  later = null;
+  assert.ok(calls.some((c) => /status, sha, hasPatch: \(\.patch != null\)/.test(c)));
   assert.ok(calls.some((c) => c.includes('flow.json?ref=main')) && calls.some((c) => c.includes('--paginate')));
   assert.ok(calls.every((c) => !/ (-X|--method|-f|-F|--input)/.test(c)));
   assert.match(tierOfPull(7, gh(pull)).reasons.join(), /no \.github\/flow\.json/);

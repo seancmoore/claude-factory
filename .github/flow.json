@@ -1,15 +1,15 @@
 {
   "base": "main",
   "maxLines": 400,
-  "linesNotCounted": ["docs/**/*.md", "public/vendor/**", "public/assets/fonts/**", "public/assets/icons/**"],
+  "linesNotCounted": ["docs/**/*.md", "public/vendor/**", "public/assets/fonts/*.woff2", "public/assets/fonts/OFL*.txt", "public/assets/icons/**/*.svg", "public/assets/icons/LICENSE.txt"],
   "noReview": ["docs/**/*.md", "docs/**/*.jpg", "docs/**/*.png", "docs/**/*.gif", "docs/**/*.webp"],
   "noReviewReleaseBranch": "release/*",
-  "oneReview": ["public/**", "test/**", "README.md", "CONTRIBUTING.md", "docs/ART_BIBLE.md", "**/CLAUDE.md"],
+  "oneReview": ["public/**", "test/**", "README.md", "CONTRIBUTING.md", "docs/ART_BIBLE.md", "**/CLAUDE.md", "**/CLAUDE.local.md"],
   "oneReviewUpToLines": { "server/**": 60 },
   "alwaysTwoReviews": [
     "server/guard.js", "public/md.js", "bin/**", "scripts/**",
-    ".github/**", ".githooks/**", "**/.claude/**", "public/vendor/**", "package.json"
+    ".github/**", ".githooks/**", "**/.claude/**", "**/.claude", "**/.gitattributes", "public/vendor/**", "package.json"
   ],
   "testPaths": ["test/**"],
-  "forkMayNotTouch": [".github/**", ".githooks/**", "scripts/**", "bin/**", "**/.claude/**", "package.json"]
+  "forkMayNotTouch": [".github/**", ".githooks/**", "scripts/**", "bin/**", "**/.claude/**", "**/.claude", "package.json"]
 }
