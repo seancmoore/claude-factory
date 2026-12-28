@@ -1,7 +1,7 @@
 // Harbor sheet: ideas from videos you sent to your own inbox account, and the way to hand one to a factory (menu row
 // "Harbor", and the ship outside through the window event 'harbor:open'). Rules live in harbor-data.js. Like the other
 // add-ons it never imports app.js: it reads window.factory and hears the stream as the window event 'factory:stream'.
-import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, timesOf, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
+import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, timesOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
 import { STEPS, guideHtml } from './harbor-guide.js';
 import { factoryName } from './names.js';
 import { esc } from './md.js';
@@ -29,6 +29,7 @@ const STYLE = `
 .hb-top { display: flex; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; padding: 0 1.6rem .875rem 2.2rem; font-size: .8125rem; color: var(--faint); }
 .hb-top > div { flex: 1; min-width: 12rem; display: flex; flex-wrap: wrap; gap: .1875rem 1rem; }
 .hb-line { flex-basis: 100%; display: flex; align-items: center; gap: .5rem; color: var(--soft); }
+.hb-file { flex-basis: 100%; color: var(--soft); }
 .hb-top span:empty { display: none; }
 .hb-top .soft, .hb-form .soft, .hb-bar .soft, .hb-lock .soft { padding: .5rem 1rem; font-size: .8438rem; }
 .hb-note { display: flex; align-items: center; gap: .625rem; flex-wrap: wrap; margin: 0 1.6rem .75rem 2.2rem; padding: .625rem .875rem; border-radius: 1rem; font-size: .8125rem; line-height: 1.45; color: var(--soft); background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); }
@@ -120,7 +121,7 @@ function mount() {
   sheet.innerHTML = `<div class="sheet-card harbor-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="hbTitle">
     <div class="panel-head"><div><h2 id="hbTitle">Harbor</h2><span class="muted">Ideas from videos you sent in. Nothing reaches a factory until you send it.</span></div>
       <button class="icon" id="hbClose" title="Close (Esc)" aria-label="Close">${icon('close')}</button></div>
-    <div class="hb-top" id="hbTop"><div><span id="hbLast"></span><span id="hbNext"></span><span id="hbVideos"></span><span class="hb-line" id="hbLine" role="status"></span></div><button type="button" class="soft" id="hbCheck"></button></div>
+    <div class="hb-top" id="hbTop"><div><span id="hbLast"></span><span id="hbNext"></span><span id="hbVideos"></span><span class="hb-file" id="hbFile"></span><span class="hb-line" id="hbLine" role="status"></span></div><button type="button" class="soft" id="hbCheck"></button></div>
     <div class="hb-note bad" id="hbProblem" role="status"></div><div class="hb-note" id="hbSaid" role="status"></div>
     <div class="hb-main" id="hbMain">
       <div class="hb-side"><div class="hb-tabs"><div class="seg" id="hbTabs" role="group" aria-label="Which ideas">${FILTERS.map(([k, w]) => `<button type="button" data-f="${k}">${w} <small></small></button>`).join('')}</div></div>
@@ -202,7 +203,7 @@ async function check(reload) {
   try { await api('/api/harbor/check', reload ? { reload: true } : {}); } catch (e) { if (e.status !== 409 && e.status !== 404) bad = e.message; }
   await load();
   st.asking = false;
-  if (reload && !bad && !st.h?.setUp && !st.h?.problem) bad = st.h?.old ? 'This factory server does not know the harbor yet. Update the factory and restart it.' : 'There is no data/harbor.json yet.';
+  if (!bad && !st.error && !st.h?.setUp && !st.h?.problem) bad = st.h?.old ? 'This factory server does not know the harbor yet. Update the factory and restart it.' : 'There is no data/harbor.json yet.';
   if (bad) st.said = { text: bad, bad: true };
   paint();
   if (reload && isOpen()) { if (st.h?.setUp) focusCard(); else $('hbSetup')?.focus({ preventScroll: true }); }
@@ -291,7 +292,7 @@ function paintForm() {
 async function send() {
   const f = st.form;
   if (!f || f.sending) return;
-  const prompt = $('hbText').value.trim(), fail = (m) => { f.sending = false; $('hbErr').textContent = m; paintForm(); $('hbSend').focus(); };
+  const prompt = $('hbText').value.trim(), fail = (m) => { f.sending = false; if (st.h && !st.h.setUp) { st.said = { text: m, bad: true }; paint(); return; } $('hbErr').textContent = m; paintForm(); $('hbSend').focus(); };
   $('hbErr').textContent = '';
   if (!prompt) { $('hbText').focus(); return; } // never sends by itself
   const v = (id) => $(id)?.value || '', w = Number(v('optWorkers')), typed = v('hbCwd').trim();
@@ -301,6 +302,7 @@ async function send() {
   readMarks(); // another tab may have sent one of them
   await load();
   if (st.error) return fail(`${st.error} Nothing was sent.`);
+  if (!st.h.setUp) return fail('The harbor was closed in the meantime. Nothing was sent.');
   const fresh = new Set(ideas().filter((i) => i.state === 'new').map((i) => i.id));
   if (!f.ids.every((id) => fresh.has(id))) return fail('One of these ideas was sent or dismissed in the meantime. Nothing was sent. Cancel and pick again.');
   let job;
@@ -331,6 +333,7 @@ function paint() {
   $('btnHarbor').setAttribute('aria-label', n ? `Harbor, ${plural(n, 'new idea')}` : 'Harbor');
   if (!isOpen()) return;
   const lost = !st.h && st.error, locked = !!st.h && !h.setUp;
+  if (locked && st.form && !st.form.sending) { st.form = null; $('hbForm').innerHTML = ''; } // harbor.json was taken away; what was typed stays in st.drafts
   $('hbTop').classList.toggle('hidden', !h.setUp);
   $('hbMain').classList.toggle('hidden', locked);
   $('hbLock').classList.toggle('hidden', !locked);
@@ -344,12 +347,14 @@ function paint() {
     : said && !(locked && said.bad) ? `${icon(said.bad ? 'warning' : 'check')}<span>${esc(said.text)}</span>${said.job ? `<button type="button" class="ghost small" data-a="shift" data-job="${esc(said.job)}">Open the shift</button>` : ''}` : '');
   if (locked) paintGuide(h);
   else { paintList(all, lost); paintForm(); }
-  if (document.activeElement?.disabled) focusCard(); // a button that is off swallows every key, Escape too
+  const at = document.activeElement;
+  if (at?.disabled || ($('harbor').contains(at) && !at.getClientRects().length)) focusCard(); // a button that is off swallows every key, Escape too; one that is hidden loses the focus
 }
 function paintTop(h) {
   const t = timesOf(h), v = h.videos || {}, busy = h.checking || st.asking;
   text('hbLast', t.last); text('hbNext', t.next);
-  text('hbVideos', v.total ? [plural(v.total, 'video'), v.waiting && `${v.waiting} waiting`, v.needsFile && `${v.needsFile} came without the video`, v.failed && `${v.failed} failed`].filter(Boolean).join(', ') : '');
+  text('hbVideos', v.total ? [plural(v.total, 'video'), v.waiting && `${v.waiting} waiting`, v.failed && `${v.failed} failed`].filter(Boolean).join(', ') : '');
+  text('hbFile', fileHint(v));
   setHTML($('hbLine'), busy ? `<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(h.line || 'Checking for new videos')}</span>` : '');
   $('hbCheck').disabled = busy;
   setHTML($('hbCheck'), `${icon('rotate-right')}${busy ? 'Checking…' : 'Check for new videos'}`);
