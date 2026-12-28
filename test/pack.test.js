@@ -75,6 +75,7 @@ test('a plain log that somebody holds is deleted at the next try, and a whole pa
   assert.match(said.mock.calls[0].arguments[0], /is packed, but its plain file could not be deleted/);
   fs.writeFileSync(f, LONG.slice(0, LONG.length / 2)); // a power cut could leave it like this
   await packLog(f);
+  assert.deepEqual(left(), ['a.raw.jsonl', 'a.raw.jsonl.gz'], 'they differ: both stay');
   assert.equal(await read(await openPacked(f)), LONG);
   assert.equal((await H.rawLines(f)).length, 3000, 'the pack was checked, so it is what gets read');
   fs.writeFileSync(f, LONG);
@@ -131,16 +132,14 @@ test('what a crash left is packed at the next start; logs from before there were
   await r.until(() => list()[0]?.status === 'waiting');
   await r.kill();
   const raw = path.join(jobs, own.id + '.raw.jsonl'), old = path.join(jobs, 'old.raw.jsonl');
-  fs.writeFileSync(raw + '.gz.tmp', 'half a pack');
+  for (const f of [raw, old]) fs.writeFileSync(f + '.gz.tmp', 'half a pack');
   fs.writeFileSync(old, LONG);
   const { packs, ...before } = list()[0];
   assert.equal(packs, true);
-  fs.writeFileSync(index, JSON.stringify([...list(), { ...before, id: 'old', status: 'done' }]));
+  fs.writeFileSync(index, JSON.stringify([{ ...before, id: 'old', status: 'done' }, ...list()]));
   await r.boot();
   await r.until(() => fs.existsSync(raw + '.gz') && !fs.existsSync(raw));
-  assert.ok(!fs.existsSync(raw + '.gz.tmp'));
-  await wait(500);
-  assert.ok(fs.existsSync(old) && !fs.existsSync(old + '.gz'));
+  assert.deepEqual(fs.readdirSync(jobs).filter((f) => f.includes('.raw.')).sort(), [own.id + '.raw.jsonl.gz', 'old.raw.jsonl'].sort()); // the old one was first in the list
 });
 
 test('packing waits for the last line, and a shift that is being packed can be removed at once', async (t) => {
