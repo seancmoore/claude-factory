@@ -1,6 +1,6 @@
 # The harbor: ideas from videos
 
-People send each other short videos with ideas for tools and projects. The harbor shows such ideas in Claude Factory, and the
+People send each other short videos with ideas for tools and projects. The harbor shows such ideas in Lotlworks, and the
 owner can turn one into an order. The factory does not fetch or read videos itself. It runs a program of yours, the **inbox
 program**, which prints ideas. Where the videos come from and how they are read is up to that program.
 
