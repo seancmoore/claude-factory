@@ -2,6 +2,7 @@
 // "Harbor", and the ship outside through the window event 'harbor:open'). Rules live in harbor-data.js. Like the other
 // add-ons it never imports app.js: it reads window.factory and hears the stream as the window event 'factory:stream'.
 import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, timesOf, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
+import { STEPS, guideHtml } from './harbor-guide.js';
 import { factoryName } from './names.js';
 import { esc } from './md.js';
 import { markOver } from './over.js';
@@ -81,11 +82,24 @@ const STYLE = `
 .hb-err { margin: 0; font-size: .8125rem; line-height: 1.45; color: var(--bad); }
 .hb-send { display: flex; justify-content: flex-end; gap: .5rem; }
 .hb-lock { flex: 1; min-height: 0; overflow-y: auto; padding: .25rem 1.6rem 1.5rem 2.2rem; border-top: 1px solid var(--ring); }
-.hb-shut { display: grid; justify-items: center; text-align: center; gap: .625rem; max-width: 34rem; margin: 0 auto; padding: 2.5rem 0; color: var(--soft); font-size: .875rem; line-height: 1.55; }
+.hb-shut { display: grid; justify-items: center; text-align: center; gap: .625rem; max-width: 34rem; margin: 0 auto; padding: 1.75rem 0 1.5rem; color: var(--soft); font-size: .875rem; line-height: 1.55; }
 .hb-shut .tile { display: grid; place-items: center; width: 4rem; height: 4rem; border-radius: 1.375rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); color: var(--accent); }
 .hb-shut .tile .ic { width: 1.75rem; height: 1.75rem; }
 .hb-shut b { font-size: 1.0313rem; font-weight: 650; color: var(--text); }
 .hb-shut p { margin: 0; }
+.hb-steps { list-style: none; max-width: 46rem; margin: 0 auto; padding: 0; display: grid; gap: .625rem; }
+.hb-steps > li { display: flex; gap: .875rem; padding: 1rem 1.125rem; border-radius: 1.125rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); }
+.hb-steps > li > div { flex: 1; min-width: 0; }
+.hb-n { flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--accent-bg); color: var(--text); font-size: .7813rem; font-weight: 680; }
+.hb-steps h3 { margin: 0; font-size: .9375rem; font-weight: 640; line-height: 1.5rem; color: var(--text); }
+.hb-steps ul { margin: .25rem 0 0; padding: 0 0 0 1.125rem; font-size: .8438rem; line-height: 1.5; color: var(--soft); }
+.hb-steps ul li { margin-top: .1875rem; }
+.hb-copy { margin: .625rem 0; }
+.hb-copy summary { cursor: pointer; font-size: .8125rem; font-weight: 580; color: var(--soft); border-radius: .5rem; }
+.hb-copy summary:hover { color: var(--text); }
+.hb-copy pre { margin: .5rem 0 0; max-height: 18rem; overflow: auto; overscroll-behavior: contain; padding: .75rem .875rem; border-radius: .875rem; background: var(--well); color: var(--soft); font: .7813rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.hb-check { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .875rem; margin-top: .75rem; font-size: .8125rem; color: var(--bad); }
+.hb-check span { flex: 1; min-width: 12rem; }
 @media (max-width: 760px) {
   #harbor > .harbor-card { width: 100vw; }
   .hb-top, .hb-tabs, .hb-list, .hb-bar, .hb-lock, .hb-form { padding-left: 1.1rem; padding-right: 1.1rem; }
@@ -191,7 +205,7 @@ async function check(reload) {
   if (reload && !bad && !st.h?.setUp && !st.h?.problem) bad = st.h?.old ? 'This factory server does not know the harbor yet. Update the factory and restart it.' : 'There is no data/harbor.json yet.';
   if (bad) st.said = { text: bad, bad: true };
   paint();
-  if (reload && isOpen()) ($('hbLock').querySelector('[data-a="setup"]:not(:disabled)') && !st.h?.setUp ? $('hbLock').querySelector('[data-a="setup"]') : document.querySelector('.harbor-card')).focus({ preventScroll: true });
+  if (reload && isOpen()) { if (st.h?.setUp) focusCard(); else $('hbSetup')?.focus({ preventScroll: true }); }
 }
 async function move(id, state) {
   if (st.moving) return;
@@ -327,8 +341,8 @@ function paint() {
   $('hbSaid').classList.toggle('bad', !!(open.length && !st.marking) || !!said?.bad);
   setHTML($('hbSaid'), open.length && !st.marking
     ? `${icon('warning')}<span>The order is out, but the harbor could not note ${open.length === 1 ? 'the idea' : `${open.length} ideas`} as sent. Do not send it again, only mark it.</span><button type="button" class="ghost small" data-a="mark">Mark as sent</button>`
-    : said ? `${icon(said.bad ? 'warning' : 'check')}<span>${esc(said.text)}</span>${said.job ? `<button type="button" class="ghost small" data-a="shift" data-job="${esc(said.job)}">Open the shift</button>` : ''}` : '');
-  if (locked) setHTML($('hbLock'), lockedHtml());
+    : said && !(locked && said.bad) ? `${icon(said.bad ? 'warning' : 'check')}<span>${esc(said.text)}</span>${said.job ? `<button type="button" class="ghost small" data-a="shift" data-job="${esc(said.job)}">Open the shift</button>` : ''}` : '');
+  if (locked) paintGuide(h);
   else { paintList(all, lost); paintForm(); }
   if (document.activeElement?.disabled) focusCard(); // a button that is off swallows every key, Escape too
 }
@@ -372,14 +386,19 @@ function paintList(all, lost) {
   $('hbBar').classList.toggle('hidden', !st.picked.size || st.filter !== 'new' || !!st.form);
   text('hbPicked', `${plural(st.picked.size, 'idea')} picked`);
 }
-function lockedHtml() {
-  return `<div class="hb-shut"><span class="tile">${icon('lock')}</span><b>The harbor is not open yet</b>
-    <p>Send a video to an inbox account of your own, and the ideas in it arrive here for you to hand to a factory.</p>
-    <p>It needs a small program that reads your inbox. docs/HARBOR.md in the factory’s folder says what that program has to do and how to connect it.</p>
-    <button type="button" class="soft" data-a="setup"${st.asking ? ' disabled' : ''}>${icon('check')}${st.asking ? 'Checking…' : 'Check my setup'}</button></div>`;
+function paintGuide(h) {
+  setHTML($('hbLock'), guideHtml(icon));
+  $('hbSetup').disabled = st.asking;
+  setHTML($('hbSetup'), `${icon('check')}${st.asking ? 'Checking…' : 'Check my setup'}`);
+  text('hbSetupSaid', st.asking ? '' : st.said?.bad ? st.said.text : h.problem || '');
 }
 
 // ---------- actions ----------
+async function copy(b) {
+  const s = b.querySelector('span');
+  try { await navigator.clipboard.writeText(STEPS[b.dataset.n].copy.text); s.textContent = 'Copied'; } catch { s.textContent = 'Blocked'; }
+  setTimeout(() => { s.textContent = 'Copy'; }, 1400);
+}
 async function act(e) {
   const b = e.target.closest('button');
   if (!b) return;
@@ -388,6 +407,7 @@ async function act(e) {
   else if (a === 'setup') check(true);
   else if (a === 'retry') load();
   else if (a === 'mark') mark();
+  else if (a === 'copy') copy(b);
   else if (a === 'send') openForm([id]);
   else if (a === 'sendpicked') openForm(listOf(ideas(), 'new').map((i) => i.id).filter((x) => st.picked.has(x)));
   else if (a === 'clear') { st.picked.clear(); paint(); focusCard(); } else if (a === 'cancel') closeForm();
