@@ -1,5 +1,5 @@
-// The GitHub rules of a repo, kept as files: .github/rulesets/*.json next to this script. Works on the repo of the
-// folder you run it in, through the `gh` command. Exit 0: as in the files. 1: differences or refused. 2: could not tell.
+// The GitHub rules of a repo, kept as files: .github/rulesets/*.json next to this script, and SETTINGS below. Works on the
+// repo of the folder you run it in, through the `gh` command. Exit 0: as in the files. 1: differences or refused. 2: could not tell.
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -7,9 +7,16 @@ import { basename } from 'node:path';
 const DIR = new URL('../.github/rulesets/', import.meta.url);
 const TRIAL = 'main (trial)';
 const USAGE = `node scripts/github-rules.mjs --check                  show what differs on GitHub, change nothing
-                              --apply --yes          create or update the rules as in the files
+                              --apply --yes          create or update the rules and settings as in the files
                               --trial <branch> --yes put the rules of main on a scratch branch that exists
-                              --remove-trial         take the trial rules away again`;
+                              --remove-trial         take the trial rules away again
+A full --check needs write access to the repo: GitHub hides the bypass list and the merge settings from others.`;
+
+// The settings that belong to the rules but are not part of a ruleset. The path comes after repos/OWNER/NAME.
+const SETTINGS = [
+  { name: 'pull requests', method: 'PATCH', path: '', want: { allow_squash_merge: true, allow_merge_commit: false, allow_rebase_merge: false, delete_branch_on_merge: true } },
+  { name: 'workflows from forks', method: 'PUT', path: '/actions/permissions/fork-pr-contributor-approval', want: { approval_policy: 'all_external_contributors' } },
+];
 
 const callGh = (args, input) => execFileSync('gh', args, { input, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26, stdio: ['pipe', 'pipe', 'pipe'] });
 export const readFiles = () => readdirSync(DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')));
@@ -57,23 +64,41 @@ export function run(argv, { gh = callGh, files = readFiles(), log = console.log 
   try {
     const { nameWithOwner: repo, defaultBranchRef } = JSON.parse(gh(['repo', 'view', '--json', 'nameWithOwner,defaultBranchRef']));
     const main = defaultBranchRef.name, base = `repos/${repo}/rulesets`;
+    const get = (path) => JSON.parse(gh(['api', path]));
     const send = (method, path, body) => gh(['api', '-X', method, path, ...(body ? ['--input', '-'] : [])], body && JSON.stringify(body));
-    const list = () => JSON.parse(gh(['api', `${base}?includes_parents=false&per_page=100`]));
+    const list = () => get(`${base}?includes_parents=false&per_page=100`);
     const put = (want, old) => {
       send(old ? 'PUT' : 'POST', old ? `${base}/${old.id}` : base, want);
       log(`${old ? 'Updated' : 'Created'} "${want.name}"`);
     };
     // Always read back from GitHub: what was sent proves nothing.
-    const check = (wanted, only = () => true) => {
-      const found = differences(wanted, list().filter(only).map((r) => JSON.parse(gh(['api', `${base}/${r.id}`]))));
-      found.forEach((line) => log(line));
-      log(found.length ? `${repo}: ${found.length} difference(s)` : `${repo}: GitHub has the rules as in the files (${wanted.map((f) => f.name).join(', ')})`);
+    const check = (wanted, settings = SETTINGS, only = () => true) => {
+      const found = differences(wanted, list().filter(only).map((r) => get(`${base}/${r.id}`)));
+      found.forEach((line) => log(line)); // before the settings: without access those end in an error
+      for (const { name, path, want } of settings) {
+        const live = get(`repos/${repo}${path}`);
+        const wrong = Object.keys(want).filter((k) => live[k] !== want[k]);
+        for (const k of wrong) log(`${name}, ${k}: wanted ${spell(want[k])}, GitHub ${live[k] == null ? 'hides it from this login' : spell(live[k])}`);
+        found.push(...wrong);
+      }
+      log(found.length ? `${repo}: ${found.length} difference(s)` : `${repo}: GitHub has everything as in the files (${wanted.map((f) => f.name).join(', ')})`);
       return found.length ? 1 : 0;
     };
 
     if (mode === '--check') return check(files);
     const live = list(), trial = live.find((r) => r.name === TRIAL);
+    if (mode !== '--remove-trial') {
+      // A required check that never runs, with nobody on the bypass list, locks everybody out of merging.
+      const ran = get(`repos/${repo}/commits/heads/${main}/check-runs?per_page=100`).check_runs;
+      const needed = files.flatMap((f) => f.rules).flatMap((r) => r.parameters?.required_status_checks ?? []);
+      const missing = needed.filter((c) => !ran.some((r) => r.name === c.context && r.app.id === c.integration_id));
+      for (const c of missing) log(`Refused: the required check "${c.context}" of app ${c.integration_id} is not on the newest commit of ${main}, so nobody could merge any more. First merge the CI change that brings a check with exactly this name and let it run on ${main}, or correct .github/rulesets.`);
+      if (missing.length) return 1;
+    }
     if (mode === '--apply') {
+      log(`${repo} today, before anything is written:`);
+      check(files);
+      for (const { name, method, path, want } of SETTINGS) send(method, `repos/${repo}${path}`, want), log(`Set "${name}"`);
       for (const f of files) put(f, live.find((r) => r.name === f.name));
       return check(files);
     }
@@ -85,7 +110,7 @@ export function run(argv, { gh = callGh, files = readFiles(), log = console.log 
     gh(['api', `repos/${repo}/branches/${encodeURIComponent(branch)}`]); // stops here when there is no such branch
     const want = { ...files.find((f) => f.name === 'main'), name: TRIAL, conditions: { ref_name: { include: [`refs/heads/${branch}`], exclude: [] } } };
     put(want, trial);
-    return check([want], (r) => r.name === TRIAL);
+    return check([want], [], (r) => r.name === TRIAL);
   } catch (e) {
     log(`Could not finish: ${String(e.stderr || e.message).trim()}`);
     return 2;

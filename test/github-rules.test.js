@@ -2,12 +2,18 @@
 // scripts/github-rules.mjs against a stand-in for `gh`: no network, and every write is counted.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs'), { join } = require('node:path');
 const load = import('../scripts/github-rules.mjs');
 
+const REPO = 'repos/someone/some-repo', APPROVAL = `${REPO}/actions/permissions/fork-pr-contributor-approval`;
+const settings = () => ({
+  [REPO]: { allow_squash_merge: true, allow_merge_commit: false, allow_rebase_merge: false, delete_branch_on_merge: true },
+  [APPROVAL]: { approval_policy: 'all_external_contributors' },
+});
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
-/** GitHub as this script sees it: keeps rulesets, and like the real one adds settings nobody sent. */
-function github(rulesets = [], { hideBypass = false, broken = '' } = {}) {
+/** GitHub as this script sees it: keeps rulesets, and like the real one adds settings nobody sent. `stored` may change what is kept. */
+function github(rulesets = [], { hideBypass = false, broken = '', set = settings(), ran = [{ name: 'test', app: { id: 15368 } }], stored = (v) => v } = {}) {
   const live = new Map(copy(rulesets).map((r, i) => [i + 1, { ...r, id: i + 1 }]));
   const writes = [];
   let next = 100;
@@ -15,26 +21,33 @@ function github(rulesets = [], { hideBypass = false, broken = '' } = {}) {
     if (args[0] === 'repo') return JSON.stringify({ nameWithOwner: 'someone/some-repo', defaultBranchRef: { name: 'main' } });
     if (broken) throw Object.assign(new Error('gh failed'), { stderr: broken });
     const method = args[1] === '-X' ? args[2] : 'GET', path = args[1] === '-X' ? args[3] : args[1];
-    if (path === 'repos/someone/some-repo/branches/flow-trial') return '{}';
+    if (path === `${REPO}/branches/flow-trial`) return '{}';
+    if (path === `${REPO}/commits/heads/main/check-runs?per_page=100`) return JSON.stringify({ check_runs: ran });
+    if (set[path]) {
+      if (method === 'GET') return JSON.stringify(set[path]);
+      assert.equal(method, path === REPO ? 'PATCH' : 'PUT');
+      writes.push(path === REPO ? 'merging' : 'approval');
+      return Object.assign(set[path], stored(JSON.parse(input))), '';
+    }
     const [, id, query] = path.match(/^repos\/someone\/some-repo\/rulesets(?:\/(\d+))?(\?.*)?$/) || assert.fail(`HTTP 404 ${path}`);
     if (method !== 'GET') writes.push(`${method} ${id || 'new'}`);
     if (method === 'DELETE') return live.delete(+id), '';
     if (method !== 'GET') {
       const r = JSON.parse(input), key = id ? +id : next++;
       for (const x of r.rules) if (x.type === 'pull_request') Object.assign(x.parameters, { required_reviewers: [], dismissal_restriction: { enabled: false, allowed_actors: [] } });
-      live.set(key, { ...r, id: key, source: 'someone/some-repo' });
+      live.set(key, { ...stored(r), id: key, source: 'someone/some-repo' });
       return JSON.stringify(live.get(key));
     }
     if (!id) return assert.ok(query), JSON.stringify([...live.values()].map(({ id: n, name }) => ({ id: n, name })));
     const { bypass_actors, ...rest } = live.get(+id);
     return JSON.stringify(hideBypass ? rest : { ...rest, bypass_actors });
   };
-  return { gh, live, writes };
+  return { gh, live, writes, set };
 }
 
 async function go(argv, hub) {
-  const { run } = await load, lines = [];
-  return { code: run(argv, { gh: hub.gh, log: (l) => lines.push(l) }), text: lines.join('\n') };
+  const { run } = await load, before = [], after = []; // the first write
+  return { code: run(argv, { gh: hub.gh, log: (l) => (hub.writes.length ? after : before).push(l) }), before: before.join('\n'), after: after.join('\n'), text: [...before, ...after].join('\n') };
 }
 
 test('the files ask for what CONTRIBUTING.md promises', async () => {
@@ -46,6 +59,11 @@ test('the files ask for what CONTRIBUTING.md promises', async () => {
   assert.deepEqual(rule(main, 'pull_request').parameters.allowed_merge_methods, ['squash']);
   assert.equal(rule(main, 'pull_request').parameters.required_approving_review_count, 0);
   assert.deepEqual(rule(main, 'required_status_checks').parameters.required_status_checks.map((c) => c.context), ['test']);
+  assert.deepEqual(main.conditions.ref_name, { include: ['~DEFAULT_BRANCH'], exclude: [] });
+  assert.deepEqual(tags.conditions.ref_name, { include: ['refs/tags/v*'], exclude: [] });
+  // Left alone, the form must not already say what the merge gate looks for: a number, or a reason without "<".
+  const form = readFileSync(join(__dirname, '../.github/pull_request_template.md'), 'utf8').replace(/<!--[^]*?-->/g, '');
+  assert.match(form, /^Closes #\nNo issue: <reason>$/m);
   assert.equal(tags.target, 'tag');
   assert.deepEqual(tags.rules.map((r) => r.type).sort(), ['deletion', 'update']);
 });
@@ -78,27 +96,30 @@ test('--check: every way to weaken the rules is seen', async () => {
     [([m]) => { m.conditions.ref_name.exclude = ['refs/heads/main']; }, /exclude: file \[\], GitHub \["refs\/heads\/main"\]/],
     [([, t]) => { t.rules.push({ type: 'creation' }); }, /"version tags", rules, creation: on GitHub, not in the file/],
     [(all) => { all.push({ ...copy(all[0]), name: 'left over' }); }, /"left over": on GitHub, not in the files/],
+    [(all, set) => { set[REPO].allow_squash_merge = false; }, /pull requests, allow_squash_merge: wanted true, GitHub false/],
+    [(all, set) => { set[REPO].allow_merge_commit = true; }, /allow_merge_commit: wanted false, GitHub true/],
+    [(all, set) => { set[REPO].allow_rebase_merge = true; }, /allow_rebase_merge: wanted false, GitHub true/],
+    [(all, set) => { set[REPO].delete_branch_on_merge = false; }, /delete_branch_on_merge: wanted true, GitHub false/],
+    [(all, set) => { delete set[REPO].allow_merge_commit; }, /allow_merge_commit: .*hides it from this login/],
+    [(all, set) => { set[APPROVAL].approval_policy = 'first_time_contributors'; }, /approval_policy: wanted "all_external_contributors", GitHub "first_time_contributors"/],
   ];
   for (const [weaken, line] of cases) {
-    const live = copy(files);
-    weaken(live);
-    const { code, text } = await go(['--check'], github(live));
+    const live = copy(files), set = settings();
+    weaken(live, set);
+    const { code, text } = await go(['--check'], github(live, { set }));
     assert.equal(code, 1, String(line));
     assert.match(text, line);
     assert.match(text, /: 1 difference/);
   }
 });
 
-test('--check: a bypass list this login may not see is not called empty', async () => {
-  const { code, text } = await go(['--check'], github((await load).readFiles(), { hideBypass: true }));
-  assert.equal(code, 1);
-  assert.match(text, /hidden from this login/);
-});
-
-test('--check: an answer GitHub refuses is never "all fine"', async () => {
-  const { code, text } = await go(['--check'], github([], { broken: 'HTTP 403: Upgrade to GitHub Pro' }));
-  assert.equal(code, 2);
-  assert.match(text, /Could not finish: HTTP 403/);
+test('--check: a bypass list this login may not see is not called empty, an answer GitHub refuses never "all fine"', async () => {
+  const hidden = await go(['--check'], github((await load).readFiles(), { hideBypass: true }));
+  assert.equal(hidden.code, 1);
+  assert.match(hidden.text, /hidden from this login/);
+  const refused = await go(['--check'], github([], { broken: 'HTTP 403: Upgrade to GitHub Pro' }));
+  assert.equal(refused.code, 2);
+  assert.match(refused.text, /Could not finish: HTTP 403/);
 });
 
 test('without --yes, for the real branch or with odd words nothing is written', async () => {
@@ -111,15 +132,39 @@ test('without --yes, for the real branch or with odd words nothing is written', 
   }
 });
 
+test('a required check that did not run on main, from that app, stops --apply and --trial', async () => {
+  for (const ran of [[], [{ name: 'test (ubuntu-latest, 22)', app: { id: 15368 } }], [{ name: 'test', app: { id: 7 } }]]) {
+    for (const argv of [['--apply', '--yes'], ['--trial', 'flow-trial', '--yes']]) {
+      const hub = github([], { ran }), { code, text } = await go(argv, hub);
+      assert.equal(code, 1);
+      assert.match(text, /required check "test" of app 15368 is not on the newest commit of main.*First merge/);
+      assert.deepEqual(hub.writes, []);
+    }
+  }
+});
+
+test('--apply and --trial fail when GitHub stored something else', async () => {
+  const off = (v) => v.rules ? { ...v, enforcement: 'disabled' } : v, open = (v) => v.approval_policy ? { approval_policy: 'first_time_contributors' } : v;
+  const cases = [[off, /"main", enforcement: file "active", GitHub "disabled"/, '--apply'], [open, /approval_policy: wanted/, '--apply'], [off, /"main \(trial\)", enforcement/, '--trial', 'flow-trial']];
+  for (const [stored, line, ...argv] of cases) {
+    const set = settings(), { code, after } = await go([...argv, '--yes'], github([], { stored, set }));
+    assert.equal(code, 1, after);
+    assert.match(after, line);
+  }
+});
+
 test('--apply creates what is missing, repairs what is there, and reads it back', async () => {
-  const hub = github();
-  assert.equal((await go(['--apply', '--yes'], hub)).code, 0);
-  assert.deepEqual(hub.writes, ['POST new', 'POST new']);
+  const hub = github([], { set: { [REPO]: { ...settings()[REPO], allow_merge_commit: true }, [APPROVAL]: { approval_policy: 'first_time_contributors' } } });
+  const first = await go(['--apply', '--yes'], hub);
+  assert.equal(first.code, 0, first.text);
+  assert.match(first.before, /^someone\/some-repo today.*\n"main": missing.*\n"version tags": missing.*\n.*allow_merge_commit: wanted false, GitHub true\n.*approval_policy/);
+  assert.deepEqual(hub.writes, ['merging', 'approval', 'POST new', 'POST new']);
+  assert.deepEqual(hub.set, settings());
   hub.live.get(100).enforcement = 'disabled';
   assert.equal((await go(['--check'], hub)).code, 1);
   const { code, text } = await go(['--apply', '--yes'], hub);
   assert.equal(code, 0, text);
-  assert.deepEqual(hub.writes.slice(2), ['PUT 100', 'PUT 101']);
+  assert.deepEqual(hub.writes.slice(6), ['PUT 100', 'PUT 101']);
 });
 
 test('--trial puts the rules of main on the scratch branch only, --remove-trial takes away only those', async () => {

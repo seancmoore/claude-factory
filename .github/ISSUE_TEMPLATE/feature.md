@@ -8,5 +8,3 @@ labels: ["enhancement"]
 
 ## Done when
 - [ ] 
-
-## Not part of this
