@@ -65,7 +65,11 @@ Code pass 2 (2026-12-14), behavior worth knowing:
   and the open hall.
 - Render: no particles spawn while the blueprint is shown; the unused skyline theme's GPU texture is disposed; fewer
   per-frame allocations. Sound: a gesture that wakes audio re-arms the idle suspend.
-- CI: Linux and Windows on Node 18/22/24 gate; macOS on Node 22 is advisory; 10 min job timeout.
+- CI: Linux and Windows on Node 18/22/24 feed one job, `test`, the only check GitHub requires; macOS runs in its own
+  file and does not count.
+- Merging: `node scripts/review-tier.mjs N` says how many reviews (0, 1 or 2), `scripts/wait-ci.mjs N` waits for CI,
+  `scripts/merge-pr.mjs N` checks everything and merges. Limits and paths: `.github/flow.json`. GitHub's rules as
+  files: `.github/rulesets/`, compared by `scripts/github-rules.mjs --check`.
 Code pass 3 (2026-12-15), behavior worth knowing:
 - Server: `readBody` joins raw chunks before UTF-8 decoding; the cap is `BODY_MAX` = 2,000,000 bytes (one 413).
   The parsed raw.jsonl lines of the last 3 shifts asked for are kept 60 s (`rawLines()` in history.js, checked by size + mtime).

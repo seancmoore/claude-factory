@@ -12,6 +12,11 @@ Details go in `docs/NOTES.md` (long: never read it whole; `grep -n -i "<word>" d
 - Update a running factory without cutting work off: pull, then `POST /api/restart` (it waits until nothing is running).
 - Changing requests need header `x-factory: 1`. `data/` is private and gitignored. The repo is public: no personal data, paths or shift output.
 
+## Changing something
+- Never push to `main`. Branch from it, one topic, under 400 changed lines, pull request with `Closes #N` or `No issue: <reason>`.
+- `node scripts/review-tier.mjs N` says how many reviews it needs; merge only with `node scripts/merge-pr.mjs N`. See `CONTRIBUTING.md`.
+- A pull request from a fork is merged by the owner only.
+
 ## Where things are
 - `server/index.js` HTTP + SSE, shift runner, resume schedule. `standing.js` orders that repeat until stopped. `lines.js` cuts the stream into lines and drops pictures. `history.js` reads saved shifts in pieces, `log.js` writes them. `normalize.js` stream-json to
   events. `crew.js` saved workers and prompts. `guard.js` limits. `output.js` long command output. `overnight.js` lost connection and restarts. `front-desk.js`, `staff.js`. `buildings.js` who works where.
