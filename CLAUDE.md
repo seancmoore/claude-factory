@@ -1,4 +1,4 @@
-# Claude Factory
+# Lotlworks
 
 Visual front end for Claude Code multi-agent runs: an order typed in the page starts a `claude -p` session (a "shift") whose
 main agent (the Foreman) hires subagents, drawn as axolotl workers on a 3D floor. Zero npm dependencies, no build step, MIT.
