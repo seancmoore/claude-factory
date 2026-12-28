@@ -13,7 +13,7 @@
 //   engine       s.pistons (position.y = 0.74 + stroke), s.flywheel (rotation.x), s.leds + s.ledCount,
 //                s.engineScreens (materials, emissiveMap.offset.y)
 //   assembly     s.beltRuns, s.beltBoxes (position.x, visible), s.robotArms [{ turn, upper, elbow, tip, phase }]
-//   dock         s.truckG (Group, position.x, visible), s.truckCrates (visible)
+//   dock         s.truckG (Group, position.x, visible), s.truckCrates (visible), s.dockParcels (Groups), s.dockLamp (emissive)
 // Every footprint stays inside the PROPS rows in sim.js (the sim walks around those).
 
 import * as THREE from './vendor/three.module.js';
@@ -315,7 +315,9 @@ function skinNodes(s, nodes) {
   world.add(sk);
   world.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(sk.matrixWorld).invert(), rel = new THREE.Matrix4();
-  const bones = [], parts = [];
+  // each part's rest pose comes from its mesh, not its bone: a part that is hidden now (a crate not loaded yet) has a
+  // bone of scale 0, and with that as its rest pose it could never be seen again
+  const bones = [], rest = [], parts = [];
   for (const m of meshes) {
     const b = new PartBone(m.scale.clone());
     b.position.copy(m.position); b.quaternion.copy(m.quaternion); b.scale.copy(m.scale);
@@ -323,6 +325,7 @@ function skinNodes(s, nodes) {
     b.updateMatrixWorld(true);
     parts.push(bakeGeometry(m.geometry, rel.multiplyMatrices(inv, m.matrixWorld)));
     bones.push(b);
+    rest.push(m.matrixWorld.clone().invert());
     m.parent.remove(m);
   }
   let nv = 0, ni = 0;
@@ -348,7 +351,7 @@ function skinNodes(s, nodes) {
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeBoundingSphere();
-  sk.bind(new THREE.Skeleton(bones), sk.matrixWorld);
+  sk.bind(new THREE.Skeleton(bones, rest), sk.matrixWorld);
   sk.castShadow = false; sk.receiveShadow = true;
   sk.frustumCulled = false; // parts move about the whole floor; the bind-pose sphere would go stale
   sk.userData.dyn = true;
@@ -671,6 +674,20 @@ export function buildAssembly(s) {
 // SHIPPING DOCK: a hopper chute under the ship tube, a horizontal roller conveyor out through a ribbed roll-up door
 // with a soft lit frame, a pallet of taped boxes, a loaded hand truck, dock bumpers, and the LOTLWORKS truck.
 // =====================================================================================================
+// The model comes with two boxes standing on the rollers; they go, for the parcels that ride there now (s.dockParcels)
+// would pass through them. Cut from the shared source once; a second floor finds nothing left to cut.
+function clearBelt(gltf) {
+  const dock = gltf.scene.getObjectByName('dock'), v = new THREE.Vector3();
+  if (!dock) return;
+  dock.updateWorldMatrix(true, true);
+  dock.traverse((m) => {
+    if (!m.isMesh || !m.material || m.material.name !== 'accent' || !m.geometry.index) return;
+    const pos = m.geometry.attributes.position, ix = m.geometry.index.array, keep = [];
+    const onBelt = (i) => { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); return v.x > 7.5 && v.x < 8.25 && v.y > 0.39 && v.z > -0.02 && v.z < 0.22; };
+    for (let i = 0; i < ix.length; i += 3) if (!(onBelt(ix[i]) && onBelt(ix[i + 1]) && onBelt(ix[i + 2]))) keep.push(ix[i], ix[i + 1], ix[i + 2]);
+    if (keep.length < ix.length) m.geometry.setIndex(keep);
+  });
+}
 export function buildDock(s) {
   const r = ROOMS.dock;
   const liveryTex = canvasTex(512, 52, (g, w, h) => {
@@ -698,6 +715,11 @@ export function buildDock(s) {
   tr.position.set(X(r.x + r.w + 8), 0, Z(533));
   fb.add(tr);
   s.truckG = tr;
+  // parcels on their way out over the rollers (sim.parcels), and the lamp over the door that lights while one goes
+  s.dockParcels = [0, 1, 2].map(() => { const g = new THREE.Group(); put(g, G.box, crate, 0, 0.12, 0, 0.24); g.visible = false; fb.add(g); return g; });
+  const live = group(s, 'dock-live');
+  s.dockLamp = put(live, G.ball, new THREE.MeshStandardMaterial({ color: '#8a744a', emissive: '#ffa63a', emissiveIntensity: 0, roughness: 0.4 }), X(1748), 1.31, Z(533), 0.06, { cast: false });
+  s.dockLamp.userData.live = true;
   // the truck moves, so it gets a soft blob instead of a mapped shadow (kept across the swap)
   const blob = new THREE.Mesh(G.disc, new THREE.MeshBasicMaterial({ map: blobTex(), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false }));
   blob.scale.set(1.3, 1, 0.62); blob.position.set(0.98, 0.012, 0); blob.renderOrder = 1;
@@ -705,6 +727,7 @@ export function buildDock(s) {
 
   loadModels().then((gltf) => {
     if (!gltf) return;
+    clearBelt(gltf);
     const P = swapIn(s, gltf, fb, ['dock', 'dock_truck'], { dock_truck: { dyn: true } });
     if (!P) return;
     const g = group(s, 'dock-models');
@@ -719,7 +742,14 @@ export function buildDock(s) {
     crates.forEach((c, i) => { c.visible = s.truckCrates[i].visible; });
     s.truckG = t;
     s.truckCrates = crates;
-    skinLater(s, [t]);
+    s.dockParcels = s.dockParcels.map((old) => {
+      const p = new THREE.Group(), c = crates[0].clone(true);
+      c.position.set(0, 0, 0); c.visible = true;
+      p.add(c); p.visible = old.visible;
+      g.add(p);
+      return p;
+    });
+    skinLater(s, [t, ...s.dockParcels]);
     mergeLater(s, P.dock);
     done(s, fb);
   });
