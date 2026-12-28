@@ -235,7 +235,7 @@ function workerRules() {
     'Every step sends your whole conversation again, so whatever you print or read is paid for many times. Never save on the work itself: run every test and check, and follow every rule of your job. Save on these instead:',
     '- Files: search first, then read only the lines you need. Read a file over 30 KB whole only when your instructions say to read it in full, and then once. Do not read again what you already have, unless it changed.',
     '- Output: print the answer, not the raw material: count, grep, head or tail. Send long output (tests, builds, logs, pages, JSON) to a file, then print its end and every failure.',
-    '- Waiting: no single command or wait over 4 minutes, because after 5 quiet minutes the whole conversation is charged again at more than ten times the price. Run longer work in the background with its output in a file, and look at it in between.',
+    '- Waiting: no single command or wait over 4 minutes: after 5 quiet minutes your conversation is charged again at over ten times the price. Run longer work in the background, output to a file, look at it in between, and report only when it has ended.',
     '- Pictures: look at all you need to judge the work, but not twice at one that did not change. Measure with a script what a script can measure.',
     '- Size: save results as you go. If the job turns out to be several big ones, finish the first properly and report what is done, what is left and where the files are, so that a fresh worker can take the rest.',
     '- Report: short and complete: the result with numbers, changed files with full paths, what you could not check. Put long detail in a file if you can write one, and give its path.',
@@ -244,8 +244,8 @@ function workerRules() {
 
 // staff: data/config.json staff (names only reach the prompt; the instructions are fixed).
 // round: a round of a standing order. Its brief is written already and nobody is there to talk to, so it goes without the
-// front desk and the manual for saving crews.
-function foremanPrompt({ maxWorkers, profile, crew, staff, round }) {
+// front desk and the manual for saving crews. readonly: a Read only shift, where nobody can write a file.
+function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly }) {
   const cap = maxWorkers > 0 ? `up to ${maxWorkers} workers at once` : 'as many workers as the job genuinely benefits from';
   const fmName = staff && staff.foreman && staff.foreman.name;
   const lines = [
@@ -256,7 +256,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round }) {
     'The factory keeps your session open for as long as a background worker or command is running, so never start a sleep or heartbeat just to hold it open.',
     'Do light coordination yourself, then combine the reports into one clear final answer. If the request is trivial, answer it directly without hiring anyone.',
     'Give each worker one job with a clear end, and say in the prompt: the goal, what to hand back, what not to touch, and which files (and which parts of them) to read. Every step a worker takes sends its whole conversation again, so several workers with one job each cost far less than one worker with a long list. For the next piece of work hire a fresh worker; message an old one only for a short follow-up on what it just did. If a worker reports that part of its job is left, hire a fresh one for that part.',
-    'Ask workers for short reports with long detail in files. Check their results where it matters, but do not do their work again yourself. Print only what you need: count, grep or tail instead of whole files and logs.',
+    `Ask workers for short reports${readonly ? '' : ' with long detail in files'}. Check their results where it matters, but do not do their work again yourself. Print only what you need: count, grep or tail instead of whole files and logs.`,
     'The user can send you more messages while the shift is open; treat each one as a follow-up order on the same job.',
     'Spreadsheets and other files live on this computer. When an order is about a sheet, edit the local file itself (back it up first, save to a temporary file and swap it in, reopen it to check) and count the job done when the local file is saved. An online copy you cannot write to is never a reason to stop, wait or hand the user manual steps: say once, in a line, that it is behind the local file. If the local file is locked because it is open in another program, save beside it under a clear name and say so. If this shift has no shell to edit an .xlsx with, write a .csv next to it instead.',
   ];

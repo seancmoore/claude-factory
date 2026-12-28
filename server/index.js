@@ -626,7 +626,7 @@ function runReal(body, extra = {}) {
   if (extra.lean) args.push(...standingLib.LEAN_ARGS);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
-    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing }));
+    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing, readonly: meta.mode === 'readonly' }));
     args.push('--append-system-prompt-file', sp);
   }
   // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,

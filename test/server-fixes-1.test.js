@@ -183,6 +183,7 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
     const fm = fs.readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');
     assert.match(fm, /Your name is Big Boss\./);
     assert.match(fm, /Front desk: Mina \(subagent_type "secretary"/);
+    assert.match(fm, /Ask workers for short reports\. /, 'a shift is Read only unless asked otherwise: nobody is told to write a file');
     const rules = fs.readFileSync(args[args.indexOf('--append-subagent-system-prompt-file') + 1], 'utf8');
     assert.equal(rules, require('../server/crew.js').workerRules(), 'every worker gets the working rules');
     // null puts one back to the default
