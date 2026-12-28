@@ -97,7 +97,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
     async boot() {
       log = '';
       proc = spawn(process.execPath, [path.resolve(ROOT, script), '--no-open'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-        env: { ...process.env, FACTORY_NAMING: 'off', BASH_MAX_OUTPUT_LENGTH: '', BASH_MAX_TIMEOUT_MS: '', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
+        env: { ...process.env, FACTORY_NAMING: 'off', CLAUDE_CONFIG_DIR: path.join(dir, 'claude-home'), CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '', BASH_MAX_OUTPUT_LENGTH: '', BASH_MAX_TIMEOUT_MS: '', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: 'off', FACTORY_ROUND_CLOSE_MS: '50', FACTORY_ROUND_GAP: '0', FACTORY_RESUME_MIN_MS: '50', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
       pid = proc.pid;
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });

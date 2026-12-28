@@ -597,10 +597,17 @@ function userLine(text) {
   return JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } }) + '\n';
 }
 
+const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+function readSettings(dir, name = 'settings.json') {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) || {}; } catch { return {}; }
+}
 // The "model" in the user's Claude Code settings (what /model saves), or '' when unset or unreadable.
-function defaultModel() {
-  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  try { return String(JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8')).model || ''); } catch { return ''; }
+const defaultModel = () => String(readSettings(claudeDir()).model || '');
+// What the owner chose for a shift in this folder: the settings files, and their `env` over this server's environment, as
+// Claude Code itself does it.
+function ownSettings(cwd) {
+  const files = [readSettings(claudeDir()), readSettings(path.join(cwd, '.claude')), readSettings(path.join(cwd, '.claude'), 'settings.local.json')];
+  return { ...Object.assign({}, ...files), env: Object.assign({}, process.env, ...files.map((f) => f.env)) };
 }
 
 // `extra` is for the server's own callers (auto-resume): { title, resumedFromJob }.
@@ -639,7 +646,8 @@ function runReal(body, extra = {}) {
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
     args.push('--agents', ap);
   }
-  if (!process.env.BASH_MAX_OUTPUT_LENGTH) { // the owner's own limit wins
+  const own = ownSettings(cwd);
+  if (!own.env.BASH_MAX_OUTPUT_LENGTH && !own.bashOutputMaxChars) { // the owner's own limit wins
     const hp = path.join(runDir, 'hooks.json');
     fs.writeFileSync(hp, JSON.stringify(outputLib.hookSettings(`http://${OWN_HOST.includes(':') ? `[${OWN_HOST}]` : OWN_HOST}:${PORT}/api/jobs/${meta.id}/output`)));
     args.push('--settings', hp);
@@ -654,7 +662,7 @@ function runReal(body, extra = {}) {
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
-  for (const [k, v] of Object.entries({ ...standingLib.SHIFT_ENV, ...(meta.standing ? standingLib.ROUND_ENV : {}), ...(extra.lean ? standingLib.LEAN_ENV : {}) })) env[k] ||= v;
+  for (const [k, v] of Object.entries({ ...standingLib.shiftEnv(own.env), ...(meta.standing ? standingLib.ROUND_ENV : {}), ...(extra.lean ? standingLib.LEAN_ENV : {}) })) env[k] ||= v;
   // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
   // and a model the Foreman asks for on a hire.
   if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
@@ -1377,10 +1385,10 @@ const server = http.createServer(async (req, res) => {
         sendMessage(m[1], body.text);
         return send(res, 200, { ok: true });
       }
-      // From the shift itself, after each command (see output.js). From this computer only.
+      // From the shift itself, after each command (see output.js).
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/output$/)) && req.method === 'POST') {
-        if (!/^(::1$|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '') || !live.has(m[1])) return send(res, 403, { error: 'forbidden' });
-        return send(res, 200, await outputLib.shorten(await readBody(req), path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')));
+        if (!outputLib.fromHere(req.socket) || !live.has(m[1])) return send(res, 403, { error: 'forbidden' });
+        return send(res, 200, await outputLib.shorten(await readBody(req), path.join(claudeDir(), 'projects')));
       }
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/end$/)) && req.method === 'POST') return send(res, 200, { ended: endShift(m[1]) });
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/stop$/)) && req.method === 'POST') return send(res, 200, { stopped: stopRun(m[1]) });

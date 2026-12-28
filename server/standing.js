@@ -41,8 +41,13 @@ const ROUND_ENV = {
   CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', // the hour-long cache costs more to write and rounds rarely pause
 };
 // For every shift. The workers' cache lives 5 minutes: a command that holds one up for longer makes it pay for its whole
-// conversation again. After 4.5 minutes the command goes on in the background and the worker is told when it ends.
-const SHIFT_ENV = { BASH_MAX_TIMEOUT_MS: '270000' };
+// conversation again. After 4.5 minutes the command goes on in the background. A worker in the foreground hears of
+// its end only while it is still at work, and its report stops the command: the working rules (crew.js) tell it to wait. Where the owner has
+// switched background tasks off there is nothing to move to and the command would be killed, so there the limit stays theirs.
+function shiftEnv(own = {}) {
+  const noBackground = !/^(|0|false|no|off)$/i.test(String(own.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS ?? '').trim());
+  return noBackground ? {} : { BASH_MAX_TIMEOUT_MS: '270000' };
+}
 
 const IDLE_WORD = 'ROUND: NOTHING LEFT';
 function roundPrompt(o, round) {
@@ -98,4 +103,4 @@ function restartGivenUp({ waited, alone, titles = [] }) {
 const load = (list) => (Array.isArray(list) ? list : []).filter((o) => o && o.id && o.prompt && o.cwd && o.stateFile);
 const publicOrder = ({ prompt, ...o }) => o;
 
-module.exports = { stuck, STUCK_TEXT, restartGivenUp, clean, roundPrompt, next, load, publicOrder, IDLE_WORD, LEAN_ARGS, LEAN_ENV, ROUND_ENV, SHIFT_ENV };
+module.exports = { stuck, STUCK_TEXT, restartGivenUp, clean, roundPrompt, next, load, publicOrder, IDLE_WORD, LEAN_ARGS, LEAN_ENV, ROUND_ENV, shiftEnv };

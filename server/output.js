@@ -9,7 +9,11 @@ const path = require('path');
 
 const LIMIT = 12000, HEAD = 800, TAIL = 1400; // characters
 
-const hookSettings = (url) => ({ hooks: { PostToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'http', url, headers: { 'x-factory': '1' }, timeout: 10 }] }] } });
+const hookSettings = (url) => ({ hooks: { PostToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'http', url, headers: { 'x-factory': '1' }, timeout: 5 }] }] } });
+
+// Is the other end of this connection this computer? Also when the server listens on a network address (FACTORY_HOST): the
+// call then comes from that same address.
+const fromHere = ({ remoteAddress: a, localAddress: b } = {}) => !!a && (a === b || /^(::1$|(::ffff:)?127\.)/.test(a));
 
 // Where Claude Code keeps this session's own long outputs, so ours are found and cleaned up with them. Null for any path
 // that is not a session file under `projects`: the request is not trusted with where we write.
@@ -21,10 +25,11 @@ function folderFor(transcript, projects) {
 }
 
 function preview(text, file) {
-  // Whole lines where there are any.
+  // Whole lines where there are any, and never half an emoji.
   let a = text.slice(0, HEAD), z = text.slice(-TAIL);
   if (a.includes('\n')) a = a.slice(0, a.lastIndexOf('\n'));
   if (z.trimEnd().includes('\n')) z = z.slice(z.indexOf('\n') + 1);
+  a = a.replace(/[\uD800-\uDBFF]$/, ''); z = z.replace(/^[\uDC00-\uDFFF]/, '');
   return `<persisted-output>\nOutput too large (${text.length} characters). Full output saved to: ${file}\nSearch it or read the part you need.\n\nBeginning:\n${a}\n\n... [${text.length - a.length - z.length} characters left out here] ...\n\nEnd:\n${z}\n</persisted-output>`;
 }
 
@@ -41,4 +46,4 @@ async function shorten(body, projects) {
   return { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: { ...r, stdout: preview(r.stdout, file) } } };
 }
 
-module.exports = { LIMIT, hookSettings, folderFor, shorten };
+module.exports = { LIMIT, hookSettings, fromHere, folderFor, shorten };

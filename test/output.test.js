@@ -67,6 +67,55 @@ test('an ordinary shift moves long commands on before the cache runs out, and it
   await r.req('POST', `/api/jobs/${job.id}/stop`, {});
 });
 
+test("the owner's settings win: files as well as the environment", async (t) => {
+  const r = await rig(t, ['hang']);
+  const home = path.join(r.dir, 'claude-home'), local = path.join(r.dir, '.claude');
+  const start = async (dir, name, settings) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), JSON.stringify(settings));
+    const n = r.calls().length;
+    const { job } = await r.req('POST', '/api/jobs', { prompt: 'Tidy up', cwd: r.dir, mode: 'full' });
+    const c = await r.until(() => r.calls()[n]);
+    await r.req('POST', `/api/jobs/${job.id}/stop`, {});
+    fs.rmSync(path.join(dir, name));
+    return [c.wait || '', !!c.settings];
+  };
+  const off = { env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } };
+  assert.deepEqual(await start(home, 'settings.json', off), ['', true], 'no background to move to: the command would be killed');
+  assert.deepEqual(await start(local, 'settings.local.json', off), ['', true]);
+  assert.deepEqual(await start(home, 'settings.json', { bashOutputMaxChars: 50000 }), ['270000', false]);
+  assert.deepEqual(await start(local, 'settings.json', { env: { BASH_MAX_OUTPUT_LENGTH: '50000' } }), ['270000', false]);
+  assert.deepEqual(await start(home, 'settings.json', { env: null }), ['270000', true]);
+});
+
+test('no limit on commands where background tasks are off in the environment', async (t) => {
+  const { shiftEnv } = require('../server/standing');
+  for (const v of ['1', 'true']) assert.deepEqual(shiftEnv({ CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: v }), {});
+  for (const v of [undefined, '', '0', 'false']) assert.deepEqual(shiftEnv({ CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: v }), { BASH_MAX_TIMEOUT_MS: '270000' });
+  const r = await rig(t, [], { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' });
+  await r.req('POST', '/api/jobs', { prompt: 'Tidy up', cwd: r.dir, mode: 'full' });
+  assert.ok(!(await r.until(() => r.calls().find((x) => x.text))).wait);
+});
+
+test('the hook covers both shells, gives up soon, and only this computer may call', () => {
+  const [h] = O.hookSettings('http://x/').hooks.PostToolUse;
+  for (const tool of ['Bash', 'PowerShell']) assert.match(tool, new RegExp(`^(${h.matcher})$`));
+  assert.ok(h.hooks[0].timeout <= 5, 'a server that hangs holds every command up for this long');
+  for (const a of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) assert.ok(O.fromHere({ remoteAddress: a, localAddress: 'x' }));
+  assert.ok(O.fromHere({ remoteAddress: '192.168.1.5', localAddress: '192.168.1.5' }), 'FACTORY_HOST on a network address');
+  for (const a of ['192.168.1.6', '::ffff:10.0.0.1', '::12', '', undefined]) assert.equal(O.fromHere({ remoteAddress: a, localAddress: '192.168.1.5' }), false);
+  assert.match(fs.readFileSync(path.join(__dirname, '../server/index.js'), 'utf8'), /if \(!outputLib\.fromHere\(req\.socket\) \|\| !live\.has/);
+});
+
+test('an emoji is never cut in half', async (t) => {
+  const projects = home(t);
+  for (const pad of ['', 'a']) {
+    const stdout = pad + '😀'.repeat(8000);
+    const p = (await O.shorten(call(projects, { tool_response: { stdout: stdout + pad } }), projects)).hookSpecificOutput.updatedToolOutput.stdout;
+    assert.equal(Buffer.from(p, 'utf8').toString('utf8'), p);
+  }
+});
+
 test("the owner's own output limit wins", async (t) => {
   const r = await rig(t, [], { BASH_MAX_OUTPUT_LENGTH: '50000', BASH_MAX_TIMEOUT_MS: '900000' });
   await r.req('POST', '/api/jobs', { prompt: 'Tidy up', cwd: r.dir, mode: 'full' });
