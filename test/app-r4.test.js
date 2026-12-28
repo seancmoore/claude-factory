@@ -52,13 +52,7 @@ test('every on-the-floor number uses the same rule from the scene on screen', ()
   assert.match(watch, /onFloor\(b\)/);
   assert.match(watch, /paintFloorCount\(\);\s*renderBuildings\(\);/);
   assert.match(fnSource(APP, 'join3D'), /scenes\.unshift\(s3\)[\s\S]*watchFloorCounts\(\);/, 'started again after the 3D scene so it reads the sims after they step');
-  // never two watches: started twice, one goes on (a frame that rests first has no number to cancel, so the watch counts its starts)
-  let due = [];
-  const ask = (f) => due.push(f);
-  const start = new Function('onFloor', 'requestAnimationFrame', 'nextFrame', `let floorSeen = [], floorWatch = 0, view = '3d'; const BUILDINGS = 1, S = { order: [], workers: new Map(), meta: null }, perf = {};
-    const viewedBuilding = () => 0, watched = () => true, paintFloorCount = () => {}, renderBuildings = () => {}; ${watch}; return watchFloorCounts;`)(() => 0, ask, ask);
-  start(); start();
-  for (let i = 0; i < 3; i++) { const now = due; due = []; for (const f of now) f(i * 40); assert.equal(due.length, 1, 'never two watches'); }
+  assert.match(watch, /cancelAnimationFrame\(floorWatch\)/, 'never two watches');
   // the Blueprint site plan and the 3D block labels count the same way
   const plan = S2D.slice(S2D.indexOf('for (const c of L.cells) {'));
   assert.match(S2D, /const crowds = this\.sims\.map\(\(sim\) => census\(sim\.workers\.values\(\)\)\);/);

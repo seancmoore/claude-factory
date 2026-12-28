@@ -8,7 +8,6 @@ import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, seatIn, takeOver, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 import { factoryName, setFactories, openRename } from './names.js';
 import { createLayout } from './layout.js';
-import { watched, nextFrame, withFrame } from './pace.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -1348,7 +1347,7 @@ let layout = null; // layout.js: which panels are open and how much of the windo
 function markDirty() {
   if (dirty) return;
   dirty = true;
-  withFrame(() => { dirty = false; prof.time('panels', renderPanels); renderSigns(); if (layout) layout.sync(); });
+  requestAnimationFrame(() => { dirty = false; prof.time('panels', renderPanels); renderSigns(); if (layout) layout.sync(); });
 }
 
 // Text that is written on every pass: the same words again would still be a new text node, and a new layout with it.
@@ -1557,9 +1556,8 @@ function paintFloorCount() {
 // What was seen last is kept value by value: words glued together for every worker on every frame were garbage 60 times a second.
 let floorSeen = [], floorWatch = 0;
 function watchFloorCounts() {
-  const on = ++floorWatch; // a watch started later takes over
-  const step = (now) => {
-    if (on !== floorWatch) return;
+  cancelAnimationFrame(floorWatch);
+  const step = () => {
     const seen = floorSeen;
     let n = 0, moved = false;
     const see = (v) => { if (seen[n] !== v) { seen[n] = v; moved = true; } n++; };
@@ -1573,9 +1571,9 @@ function watchFloorCounts() {
       if (S.meta) { paintCrewCount(); renderRoster(null, st()); renderLiveCard(st()); }
       if (perf.on && perf.sample && perf.sample.workers !== onFloor(S.focus)) { perf.sample.workers = onFloor(S.focus); $('perf').textContent = perfLine(perf.sample); }
     }
-    nextFrame(step, !watched(now), now);
+    floorWatch = requestAnimationFrame(step);
   };
-  requestAnimationFrame(step);
+  floorWatch = requestAnimationFrame(step);
 }
 
 // The building switch: one chip per building (status light, shift, how many are on its floor) and the block

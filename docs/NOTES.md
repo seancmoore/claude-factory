@@ -1645,10 +1645,10 @@ then on a frame is that picture (one quad that also writes depth) plus what move
 - Shader lookups on every frame come from: a see-through two-sided material without `forceSinglePass`, one material on plain
   and instanced (or skinned) meshes, instanced sets with and without instance colours on one material (`whiten()`, city.js).
 - A window without the focus draws every second frame of a 60 Hz screen (24 ms gate in the loop).
-- The skipped frame is not asked for either (`nextFrame()`, pace.js): `requestAnimationFrame()` alone sends the browser through
-  styles, layout, paint and layers. All paced loops nap in one row, 20 ms from the latest drawn frame; a hand, the focus or the
-  page being shown wakes them at once. With nothing else moving on the page Chrome serves the request early, so the nap saves in
-  busy scenes and costs nothing in quiet ones. One CSS animation out of sight undoes it: `.p[inert]` pauses them (panels.css).
+- An endless CSS animation in a folded panel keeps the browser going through styles, layout, paint and layers on every refresh of
+  the screen: `.p[inert]` pauses them (panels.css), layout.js writes `inert` only when it changes, `tickText()` does not count there.
+- Tried and dropped (2026-12-28): not asking for the skipped frame (a 20 ms timer, then `requestAnimationFrame()`). Switched on and
+  off in one page it saved nothing that repeats, and on a busy computer the steps got less even.
 - Copies added to an instanced mesh (notes on the Test Lab's board) are drawn on top of the picture and wait for the next one
   until they have rested `STILL.grow` s: each used to cost a whole new picture. Copies taken away or moved are still urgent.
 

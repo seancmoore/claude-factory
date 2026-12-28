@@ -2,7 +2,7 @@
 // an architectural plan pinned to a drafting table (the drawing itself lives in blueprint-art.js).
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
-import { watched, skips, nextFrame } from './pace.js';
+import { watched, skips } from './pace.js';
 import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
 import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
@@ -104,7 +104,7 @@ export class Scene2D {
         this.update(dt);
         if (this.active) { if (this.blockView) this.drawBlock(); else this.draw(); this.watchPerf(now); }
       }
-      nextFrame(loop, this.paced, now);
+      requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
