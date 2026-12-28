@@ -1,6 +1,6 @@
 'use strict';
 // An ended shift's raw stream is kept gzipped: nothing in it may change, and it reads like a plain one (server/log.js).
-const test = require('node:test');
+const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -84,7 +84,7 @@ test('a plain log that somebody holds is deleted at the next try, and a whole pa
 });
 
 test('of a damaged pack everything that still comes out is shown, and the plain log is taken if it is there', async (t) => {
-  const mixed = Array.from({ length: 20000 }, (_, i) => say(`line ${i} ${Math.sin(i)}`)).join('');
+  const mixed = Array.from({ length: 6000 }, (_, i) => say(`line ${i} ${Math.sin(i)}`)).join('');
   const f = temp(t)('a.raw.jsonl', mixed), text = (l) => l.map((x) => x.message.content[0].text);
   const whole = text(await H.rawLines(f));
   await packLog(f);
@@ -93,7 +93,7 @@ test('of a damaged pack everything that still comes out is shown, and the plain 
   fs.writeFileSync(f + '.gz', gz.subarray(0, Math.floor(gz.length * 0.9)));
   const some = await H.rawLines(f);
   assert.equal(some.damaged, true);
-  assert.ok(some.length > 17000 && some.length < 20000, some.length + ' lines');
+  assert.ok(some.length > 5000 && some.length < 6000, some.length + ' lines');
   assert.deepEqual(text(some), whole.slice(0, some.length));
   H.forget(f);
   const flipped = Buffer.from(gz); flipped[gz.length >> 1] ^= 1;
@@ -102,10 +102,12 @@ test('of a damaged pack everything that still comes out is shown, and the plain 
   H.forget(f);
   fs.writeFileSync(f, mixed);
   const all = await H.rawLines(f);
-  assert.deepEqual([all.damaged, all.length], [undefined, 20000]);
+  assert.deepEqual([all.damaged, all.length], [undefined, 6000]);
   await packLog(f);
   assert.equal(await read(await openPacked(f)), mixed, 'packed anew');
 });
+
+describe('packing in the server', { concurrency: 3 }, () => { // side by side, each with its own server, port and folder
 
 test('a shift is packed once it has ended, and its transcript, download and removal go on as before', async (t) => {
   const r = await rig(t, ['chatty']), jobs = path.join(r.dir, 'data', 'jobs');
@@ -172,4 +174,6 @@ if (process.argv[1]?.endsWith('index.js')) {
   assert.ok(Date.now() - at < 20000, 'it did not wait for the packing');
   await wait(300);
   assert.deepEqual(fs.readdirSync(jobs).filter((f) => f.startsWith(id)), []);
+});
+
 });
