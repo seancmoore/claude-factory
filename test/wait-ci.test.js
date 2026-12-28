@@ -55,6 +55,21 @@ test('it waits in silence and ends with one line that names the repo', async () 
   for (const broken of ['repo view', 'flow.json', 'pr view']) await ends([[check()]], 1, /^Could not read GitHub for (crew\/app)?#34: gh: no \(HTTP 502\)$/, 0, { broken });
 });
 
+test('`test` is listed only after `unit`, so it is missed only from the end of `unit`', async () => {
+  const [on, done] = [check({ name: 'unit', status: 'IN_PROGRESS', conclusion: '' }), check({ name: 'unit' })];
+  await ends([...Array(6).fill([on]), [done], [done, check()]], 0, /^Green/, 105);
+  await ends([[done], [done], [done], [on], [done], [done], [done, check()]], 0, /^Green/, 90); // something ran again
+  await ends([...Array(6).fill([]), [done], [done, check()]], 0, /^Green/, 105); // GitHub was slow to list anything
+  await ends([...Array(6).fill([on]), [done]], 1, /CI has no job `test`$/, 150);
+});
+
+test('a red check that was seen stays red when the last reading never comes', async () => {
+  const slow = (call) => (call > 3 ? 1000 : 0);
+  await ends([[unit, running]], 1, /^Red: crew\/app#34 at aaaaaaa: "unit" \(text from the PR\)\. Still running: "test" \(text from the PR\)$/, 15, { slow });
+  await ends([[unit]], 1, /^Red: .*"unit" .*\. Still running: `test` \(not started\)$/, 15, { slow });
+  await ends([[unit, running]], 1, /1 check\(s\), the names out of a fork are not shown\. Still/, 15, { slow, fork: true });
+});
+
 test('it ends within its time, however slow gh is', async () => {
   for (const seconds of [1, 7, 19, 33, 59, 61, 1000]) for (const views of [[[running]], [[unit, running]], [[running], [unit, check({ conclusion: 'FAILURE' })]]]) await wait(views, { slow: () => seconds }); // wait() checks the time
   await ends([[running]], 2, /^Still running: .*"test"/, 15, { slow: (call) => (call > 3 ? 1000 : 0) }); // the second reading never came

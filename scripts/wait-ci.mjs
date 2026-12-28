@@ -20,7 +20,8 @@ export async function run(argv, { gh: anyGh = realGh, sleep = realSleep, now = D
   const left = () => LIMIT - (now() - start) / 1000;
   const inTime = (args) => anyGh(args, { timeout: Math.max(1, Math.floor(Math.min(60, left()) * 1000)) });
   let name = `#${number}`;
-  let last; // what the reading before said
+  let last; // what the reading before said, and its exit code
+  let missingSince; // CI is listed, nothing runs, and still no `test`
   try {
     const { repo, gh } = inRepo(inTime);
     name = repo + name;
@@ -31,25 +32,28 @@ export async function run(argv, { gh: anyGh = realGh, sleep = realSleep, now = D
       const checks = toChecks(pr.statusCheckRollup);
       const { running, red, missing } = sortChecks(checks, noteOnly);
       const conflict = missing && pr.mergeable === 'CONFLICTING';
-      const noSuchJob = missing && LIMIT - left() >= 60 && checks.some((c) => c.workflow === 'CI'); // CI ran and ended without it
+      // GitHub lists `test` only after the jobs it needs, so the minute starts when nothing runs any more.
+      missingSince = missing && !running.length && checks.some((c) => c.workflow === 'CI') ? missingSince ?? now() : undefined;
+      const noSuchJob = missingSince !== undefined && now() - missingSince >= 60_000;
       const ended = !running.length && (!missing || conflict || noSuchJob);
 
       const fork = pr.isCrossRepository !== false;
       const named = (list, more = () => '') => (fork && list.length ? [`${list.length} check(s), the names out of a fork are not shown`] : list.map((c, i) => fromPR(c.name + more(c, i))));
       const at = `${name} at ${short(pr.headRefOid)}`;
       const open = [...named(running), ...(missing ? ['`test` (not started)'] : [])].join(', ');
-      last = `Still running: ${at}: ${open}`;
+      const redLine = (names) => `Red: ${at}: ${names.join('; ')}${ended ? '' : `. Still running: ${open}`}`;
+      last = red.length ? { code: 1, line: redLine(named(red)) } : { code: 2, line: `Still running: ${at}: ${open}` };
       if (!ended && left() > PAUSE + ONE_READING) { await sleep(PAUSE); continue; }
 
       const failed = named(red, (c, i) => (i < 5 && left() >= ONE_LOG ? testNameOf(c, gh) : ''));
       if (ended && conflict) failed.push('no CI, because it conflicts with its base');
       else if (ended && missing) failed.push('CI has no job `test`');
-      if (failed.length) { say(`Red: ${at}: ${failed.join('; ')}${ended ? '' : `. Still running: ${open}`}`); return 1; }
-      say(ended ? `Green: ${at}` : last);
+      if (failed.length) { say(redLine(failed)); return 1; }
+      say(ended ? `Green: ${at}` : last.line);
       return ended ? 0 : 2;
     }
   } catch (error) {
-    if (error.timedOut && last) { say(last); return 2; }
+    if (error.timedOut && last) { say(last.line); return last.code; }
     say(`Could not read GitHub for ${name}: ${reason(error)}`);
     return 1;
   }
