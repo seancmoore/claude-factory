@@ -204,7 +204,7 @@ async function check(reload) {
   await load();
   st.asking = false;
   if (!bad && !st.error && !st.h?.setUp && !st.h?.problem) bad = st.h?.old ? 'This factory server does not know the harbor yet. Update the factory and restart it.' : 'There is no data/harbor.json yet.';
-  if (bad) st.said = { text: bad, bad: true };
+  if (bad) st.said = { text: bad, bad: true, setup: !!reload };
   paint();
   if (reload && isOpen()) { if (st.h?.setUp) focusCard(); else $('hbSetup')?.focus({ preventScroll: true }); }
 }
@@ -344,7 +344,7 @@ function paint() {
   $('hbSaid').classList.toggle('bad', !!(open.length && !st.marking) || !!said?.bad);
   setHTML($('hbSaid'), open.length && !st.marking
     ? `${icon('warning')}<span>The order is out, but the harbor could not note ${open.length === 1 ? 'the idea' : `${open.length} ideas`} as sent. Do not send it again, only mark it.</span><button type="button" class="ghost small" data-a="mark">Mark as sent</button>`
-    : said && !(locked && said.bad) ? `${icon(said.bad ? 'warning' : 'check')}<span>${esc(said.text)}</span>${said.job ? `<button type="button" class="ghost small" data-a="shift" data-job="${esc(said.job)}">Open the shift</button>` : ''}` : '');
+    : said && !(locked && said.setup) ? `${icon(said.bad ? 'warning' : 'check')}<span>${esc(said.text)}</span>${said.job ? `<button type="button" class="ghost small" data-a="shift" data-job="${esc(said.job)}">Open the shift</button>` : ''}` : '');
   if (locked) paintGuide(h);
   else { paintList(all, lost); paintForm(); }
   const at = document.activeElement;
@@ -395,7 +395,7 @@ function paintGuide(h) {
   setHTML($('hbLock'), guideHtml(icon));
   $('hbSetup').disabled = st.asking;
   setHTML($('hbSetup'), `${icon('check')}${st.asking ? 'Checking…' : 'Check my setup'}`);
-  text('hbSetupSaid', st.asking ? '' : st.said?.bad ? st.said.text : h.problem || '');
+  text('hbSetupSaid', st.asking ? '' : st.said?.setup ? st.said.text : h.problem || '');
 }
 
 // ---------- actions ----------
