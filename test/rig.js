@@ -37,6 +37,7 @@ process.stdin.on('data', (d) => {
   const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
   fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
   out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
+  if (has('chatty')) for (let i = 0; i < 800; i++) out({ type: 'assistant', message: { id: 'm' + i, role: 'assistant', content: [{ type: 'text', text: 'line ' + i + ' of a long answer' }] } });
   if (has('rate')) out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: JSON.parse(fs.readFileSync(path.join(__dirname, 'rate'), 'utf8')) } });
   const cost = has('cost') ? { total_cost_usd: ms('cost'), session_id: 'sess-' + process.pid } : {};
   const done = () => out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'x', usage: {}, ...cost });

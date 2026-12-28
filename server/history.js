@@ -3,23 +3,30 @@
 // is read in pieces, a line that is not asked for is never made into text or an object, and an answer goes out in pieces.
 const fs = require('fs');
 const { dropPictures } = require('./lines');
+const { openPacked } = require('./log');
 
 const CHUNK = 1 << 20;
 const NL = 10, COMMA = 44;
 
-// The file in buffers of whole lines, from byte `at` on. The last one may lack its line end (a shift that is still written).
-async function* wholeLines(fh, at = 0) {
-  let parts = [];
+async function* pieces(fh, at) {
   for (;;) {
     const buf = Buffer.allocUnsafe(CHUNK);
     const { bytesRead } = await fh.read(buf, 0, CHUNK, at);
-    if (!bytesRead) break;
+    if (!bytesRead) return;
     at += bytesRead;
-    const end = buf.lastIndexOf(NL, bytesRead - 1) + 1;
-    parts.push(buf.subarray(0, end || bytesRead));
+    yield buf.subarray(0, bytesRead);
+  }
+}
+// The file in buffers of whole lines, from byte `at` on. The last one may lack its line end (a shift that is still written).
+const wholeLines = (fh, at = 0) => inLines(pieces(fh, at));
+async function* inLines(source) {
+  let parts = [];
+  for await (const buf of source) {
+    const end = buf.lastIndexOf(NL) + 1;
+    parts.push(end ? buf.subarray(0, end) : buf);
     if (!end) continue; // one line longer than a piece
     yield parts.length > 1 ? Buffer.concat(parts) : parts[0];
-    parts = end < bytesRead ? [buf.subarray(end, bytesRead)] : [];
+    parts = end < buf.length ? [buf.subarray(end)] : [];
   }
   if (parts.length) yield Buffer.concat(parts);
 }
@@ -138,26 +145,34 @@ function parseRaw(s) {
 // The transcript sheet polls a live shift every few seconds, and Files changed asks once for every worker of a shift. So the
 // lines of the last few shifts are kept for a minute after the last question, and only what a file has grown by is read.
 const KEEP = 3, KEEP_MS = 60000;
-const kept = new Map(); // file -> { read, half, lines, mtimeMs, chain, timer }, least recently used first
+const kept = new Map(); // file -> { read, half, lines, mtimeMs, packed, chain, timer }, least recently used first
 function forget(file) {
   const e = kept.get(file);
   if (e) { clearTimeout(e.timer); kept.delete(file); }
 }
+function takeLines(e, buf) {
+  if (e.half) { buf = Buffer.concat([e.half, buf]); e.half = null; }
+  eachLine(buf, (a, b) => {
+    const v = parseRaw(buf.toString('utf8', a, b).trim());
+    if (v) e.lines.push(v); else if (b === buf.length) e.half = buf.subarray(a); // not finished yet
+  });
+}
 async function catchUp(e, file) {
-  const fh = await fs.promises.open(file, 'r');
+  const fh = await fs.promises.open(file, 'r').catch((err) => { if (err.code !== 'ENOENT') throw err; return null; });
+  if (!fh) { // packed since the shift ended (log.js): it does not change any more
+    if (e.packed) return e.lines;
+    const out = await openPacked(file);
+    e.half = null; e.lines = [];
+    for await (const buf of inLines(out)) takeLines(e, buf);
+    e.packed = true;
+    return e.lines;
+  }
   try {
     const st = await fh.stat();
-    if (st.size < e.read || (st.size === e.read && st.mtimeMs !== e.mtimeMs)) { e.read = 0; e.half = null; e.lines = []; } // another file by now
+    if (e.packed || st.size < e.read || (st.size === e.read && st.mtimeMs !== e.mtimeMs)) { e.read = 0; e.half = null; e.lines = []; e.packed = false; } // another file by now
     e.mtimeMs = st.mtimeMs;
     if (st.size === e.read) return e.lines;
-    for await (let buf of wholeLines(fh, e.read)) {
-      e.read += buf.length;
-      if (e.half) { buf = Buffer.concat([e.half, buf]); e.half = null; }
-      eachLine(buf, (a, b) => {
-        const v = parseRaw(buf.toString('utf8', a, b).trim());
-        if (v) e.lines.push(v); else if (b === buf.length) e.half = buf.subarray(a); // not finished yet
-      });
-    }
+    for await (const buf of wholeLines(fh, e.read)) { e.read += buf.length; takeLines(e, buf); }
     return e.lines;
   } finally { await fh.close(); }
 }
