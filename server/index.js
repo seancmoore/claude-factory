@@ -30,6 +30,7 @@ const frontDeskLib = require('./front-desk');
 const labelLib = require('./label');
 const outputLib = require('./output');
 const usageLib = require('./usage');
+const { createHarbor } = require('./harbor');
 
 if (process.env.FACTORY_CHECK) process.exit(0); // every file loads: all that tryRestart() wants to know
 const LAUNCHED = process.env.FACTORY_LAUNCHER === '1';
@@ -53,6 +54,7 @@ const CREW = path.join(DATA, 'crew.json');
 const SCHEDULE = path.join(DATA, 'schedule.json');
 const STANDING = path.join(DATA, 'standing.json');
 const USAGE = path.join(DATA, 'usage.json');
+const HARBOR_STATE = path.join(DATA, 'harbor-state.json');
 const DEFAULT_CWD = process.env.FACTORY_WORKSPACE || path.join(ROOT, 'workspace');
 const KEEP_JOBS = Number(process.env.FACTORY_KEEP_SHIFTS || 200);
 const IS_WIN = process.platform === 'win32';
@@ -1160,11 +1162,21 @@ function ownWhenAlone() {
   for (const e of schedule) armSchedule(e);
   keepStanding(RESTART_WAIT_MS);
   pushJobs();
+  harbor.begin();
   setTimeout(nameRecent, Number(process.env.FACTORY_NAME_RECENT_MS || 3000)).unref();
 }
 // Its number alone does not tell: Windows gives the number of an ended process to another program within seconds. So the
 // launcher says when the old server has ended, and without one the old server's line to this one closes.
 if (after) process.on(LAUNCHED ? 'message' : 'disconnect', (m) => { if (!LAUNCHED || m === 'alone') after = 0; });
+
+// ---------- the harbor ----------
+// Ideas from videos, by the owner's own program (harbor.js, docs/HARBOR.md). Without data/harbor.json it does nothing. A
+// check is no shift: a restart does not wait for it but ends it, and the next server makes a new one.
+const harbor = createHarbor({
+  file: path.join(DATA, 'harbor.json'), saved: readJSON(HARBOR_STATE, null), parse: parseFile, kill: killTree, running: tellSessions, hold: () => !!draining,
+  save: () => writeJSONAtomic(HARBOR_STATE, () => harbor.toSave()), changed: (view) => broadcast({ type: 'harbor', harbor: view }),
+  firstMs: Number(process.env.FACTORY_HARBOR_FIRST_MS || 5000),
+});
 
 // ---------- restart when idle ----------
 // For an update: what is running finishes, nothing starts by itself meanwhile, then a new server takes over and goes on with
@@ -1222,9 +1234,10 @@ async function handOver(d) {
   for (let i = 0; i < 100 && saving(); i++) await pause(50);
   if (saving() || !saveAll()) {
     owner = true;
-    for (const save of [saveIndex, saveSchedule, saveStanding, saveCrew, saveConfig, saveUsage]) save();
+    for (const save of [saveIndex, saveSchedule, saveStanding, saveCrew, saveConfig, saveUsage, harbor.save]) save();
     throw trouble('the lists could not be saved');
   }
+  harbor.stop();
   for (const res of clients) res.end();
   const closed = new Promise((r) => server.close(r));
   server.closeAllConnections?.();
@@ -1336,6 +1349,7 @@ const server = http.createServer(async (req, res) => {
       req.on('close', () => clients.delete(res));
       return;
     }
+    if (p === '/api/harbor' && req.method === 'GET') return send(res, 200, harbor.view());
     if (p === '/api/pid' && req.method === 'GET') return send(res, 200, { pid: process.pid });
     if (p === '/api/state' && req.method === 'GET') {
       return send(res, 200, {
@@ -1427,6 +1441,15 @@ const server = http.createServer(async (req, res) => {
         saveIndex();
         pushJobs();
         return send(res, 200, { ok: true });
+      }
+      // The harbor: check for new videos now, and what the owner did with an idea.
+      if (p === '/api/harbor/check' && req.method === 'POST') {
+        const status = harbor.check((await readBody(req)).reload === true);
+        return send(res, status, status === 202 ? { ok: true } : { error: status === 409 ? 'A check is already under way.' : harbor.view().problem || 'The harbor is not set up.' });
+      }
+      if ((m = p.match(/^\/api\/harbor\/ideas\/([\w.-]+)$/)) && req.method === 'POST') {
+        const body = await readBody(req), status = harbor.setState(m[1], body.state, body.jobId);
+        return send(res, status, status === 200 ? { ok: true } : { error: status === 404 ? 'not found' : 'state must be new, sent or dismissed, and jobId the id of a shift' });
       }
       // Standing orders: create, change, start, stop ({ now: true } also stops the round that is working), delete.
       if (p === '/api/standing' && req.method === 'POST') {
@@ -1589,11 +1612,13 @@ server.listen(PORT, HOST);
 
 function saveAll() {
   clearTimeout(saveTimer);
-  return [[INDEX, jobs], [SCHEDULE, schedule], [STANDING, standing], [CREW, crew], [CONFIG, config], [USAGE, usage]].map(([f, v]) => flushSync(f, v)).every(Boolean);
+  const ideas = harbor.toSave(); // null: nothing to save
+  return [...(ideas ? [[HARBOR_STATE, ideas]] : []), [INDEX, jobs], [SCHEDULE, schedule], [STANDING, standing], [CREW, crew], [CONFIG, config], [USAGE, usage]].map(([f, v]) => flushSync(f, v)).every(Boolean);
 }
 function shutdown() {
   shuttingDown = true;
   if (namer?.pid) killTree(namer.pid);
+  harbor.stop();
   for (const run of live.values()) closeUsage(run, false); // before the last save: they end too late for it
   for (const id of live.keys()) stopRun(id);
   if (owner) saveAll();
