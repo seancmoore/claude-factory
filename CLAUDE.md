@@ -14,7 +14,7 @@ Details go in `docs/NOTES.md` (long: never read it whole; `grep -n -i "<word>" d
 
 ## Where things are
 - `server/index.js` HTTP + SSE, shift runner, resume schedule. `standing.js` orders that repeat until stopped. `lines.js` cuts the stream into lines and drops pictures. `history.js` reads saved shifts in pieces, `log.js` writes them. `normalize.js` stream-json to
-  events. `crew.js` saved workers and prompts. `guard.js` limits. `overnight.js` lost connection and restarts. `front-desk.js`, `staff.js`. `buildings.js` who works where.
+  events. `crew.js` saved workers and prompts. `guard.js` limits. `output.js` long command output. `overnight.js` lost connection and restarts. `front-desk.js`, `staff.js`. `buildings.js` who works where.
 - `public/app.js` event reducer and panels. `sim.js` the floor simulation (positions, walks). `block.js` which shift is in which building.
 - `public/scene3d.js` 3D renderer, `still.js` the kept picture, `post.js`, `city.js`, `shell.js`, `skyline.js`, `decor.js`, `scene2d.js` Blueprint.
 - Sheets are separate modules that never import app.js (they read `window.factory`): transcript, attention, palette, insights, changes,

@@ -39,9 +39,10 @@ const LEAN_ENV = { ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
 const ROUND_ENV = {
   CLAUDE_CODE_AUTO_COMPACT_WINDOW: '200000', // it summarises itself here instead of growing on
   CLAUDE_CODE_PROMPT_CACHE_TTL: '5m', // the hour-long cache costs more to write and rounds rarely pause
-  BASH_MAX_TIMEOUT_MS: '270000', // a longer command moves on before the 5 minutes are over
-  BASH_MAX_OUTPUT_LENGTH: '12000', // characters; Claude Code keeps the rest in a file
 };
+// For every shift. The workers' cache lives 5 minutes: a command that holds one up for longer makes it pay for its whole
+// conversation again. After 4.5 minutes the command goes on in the background and the worker is told when it ends.
+const SHIFT_ENV = { BASH_MAX_TIMEOUT_MS: '270000' };
 
 const IDLE_WORD = 'ROUND: NOTHING LEFT';
 function roundPrompt(o, round) {
@@ -97,4 +98,4 @@ function restartGivenUp({ waited, alone, titles = [] }) {
 const load = (list) => (Array.isArray(list) ? list : []).filter((o) => o && o.id && o.prompt && o.cwd && o.stateFile);
 const publicOrder = ({ prompt, ...o }) => o;
 
-module.exports = { stuck, STUCK_TEXT, restartGivenUp, clean, roundPrompt, next, load, publicOrder, IDLE_WORD, LEAN_ARGS, LEAN_ENV, ROUND_ENV };
+module.exports = { stuck, STUCK_TEXT, restartGivenUp, clean, roundPrompt, next, load, publicOrder, IDLE_WORD, LEAN_ARGS, LEAN_ENV, ROUND_ENV, SHIFT_ENV };

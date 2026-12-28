@@ -1663,6 +1663,10 @@ A limit, a lost connection or a restart starts the round over in a new session (
 Stop or Clock out on a round, Stop in the Shift log, or cancelling its planned round all stop the order. API: `POST /api/standing`, `PUT|DELETE /api/standing/:id`, `POST /api/standing/:id/start|stop` (`{ now: true }` also ends the working round). Test: `test/standing.test.js`.
 Same day: static files answer 304 by ETag, `/events?kinds=a,b` filters by kind, `attachPanels()` paints a history's portraits once at the end (`S.bulk`).
 
+## What every shift gets (2026-12-27)
+`SHIFT_ENV` in standing.js: commands move to the background after 4.5 minutes, before the workers' 5 minute cache runs out. `output.js`: a PostToolUse http hook (`--settings data/runs/<id>/hooks.json`) posts each command's result to `POST /api/jobs/:id/output`; a success over 12,000 characters is saved in the session's own `tool-results` folder and answered with its beginning, end and path. Not `BASH_MAX_OUTPUT_LENGTH` or `bashOutputMaxChars`: both also cut a failed command's output to its first so many characters, with no file (tested on 2.1.354), so the error at the end was lost. No answer from the server means the whole output, as before.
+Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5 minutes for workers (Claude Code's defaults) are the cheaper ones; a 200k compaction window is within 2% of the best.
+
 ## The server over weeks (2026-12-26)
 - `server/history.js`: a shift's files are read in 1 MB pieces and events pass through as bytes. Never read a whole `.events.jsonl` or `.raw.jsonl` into a text: single files pass 100 MB. A line is an event when it ends in `"job":"<id>"}`; one cut short by a crash is skipped. `/transcript?from=<n>` sends only the entries after the first n.
 - `server/log.js`: a line stays in memory until it is known to be on disk; after a failed write (full disk) the file goes on from its last good byte, nothing lost or doubled.

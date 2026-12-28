@@ -27,6 +27,7 @@ const guardLib = require('./guard');
 const staffLib = require('./staff');
 const frontDeskLib = require('./front-desk');
 const labelLib = require('./label');
+const outputLib = require('./output');
 const usageLib = require('./usage');
 
 if (process.env.FACTORY_CHECK) process.exit(0); // every file loads: all that tryRestart() wants to know
@@ -39,6 +40,7 @@ let owner = false;
 
 const PORT = Number(process.env.FACTORY_PORT || 8795);
 const HOST = process.env.FACTORY_HOST || '127.0.0.1';
+const OWN_HOST = { '0.0.0.0': '127.0.0.1', '::': '::1' }[HOST] || HOST; // where this computer reaches us
 const ROOT = path.join(__dirname, '..');
 const PUB = path.join(ROOT, 'public');
 const DATA = process.env.FACTORY_DATA || path.join(ROOT, 'data');
@@ -637,13 +639,18 @@ function runReal(body, extra = {}) {
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
     args.push('--agents', ap);
   }
+  if (!process.env.BASH_MAX_OUTPUT_LENGTH) { // the owner's own limit wins
+    const hp = path.join(runDir, 'hooks.json');
+    fs.writeFileSync(hp, JSON.stringify(outputLib.hookSettings(`http://${OWN_HOST.includes(':') ? `[${OWN_HOST}]` : OWN_HOST}:${PORT}/api/jobs/${meta.id}/output`)));
+    args.push('--settings', hp);
+  }
   if (meta.resumeFrom) args.push('--resume', meta.resumeFrom);
 
   const run = startRun(meta, { hires: Object.keys(agents), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
-  if (meta.standing) for (const [k, v] of Object.entries({ ...standingLib.ROUND_ENV, ...(extra.lean ? standingLib.LEAN_ENV : {}) })) env[k] ||= v;
+  for (const [k, v] of Object.entries({ ...standingLib.SHIFT_ENV, ...(meta.standing ? standingLib.ROUND_ENV : {}), ...(extra.lean ? standingLib.LEAN_ENV : {}) })) env[k] ||= v;
   // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
   // and a model the Foreman asks for on a hire.
   if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
@@ -1221,9 +1228,8 @@ function startNext() {
 // Waits until the new server answers on our port, and still does 2 seconds later: one that falls over at once is caught while
 // it owns nothing yet.
 async function answering(next) {
-  const host = { '0.0.0.0': '127.0.0.1', '::': '::1' }[HOST] || HOST;
   const pidOnPort = () => new Promise((r) => {
-    http.get({ host, port: PORT, path: '/api/pid', headers: { host: `127.0.0.1:${PORT}` }, agent: false, timeout: 2000 }, (res) => {
+    http.get({ host: OWN_HOST, port: PORT, path: '/api/pid', headers: { host: `127.0.0.1:${PORT}` }, agent: false, timeout: 2000 }, (res) => {
       let s = '';
       res.on('data', (c) => { s += c; }).on('end', () => { try { r(JSON.parse(s).pid); } catch { r(0); } });
     }).on('timeout', function late() { this.destroy(); }).on('error', () => r(0));
@@ -1366,6 +1372,11 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req);
         sendMessage(m[1], body.text);
         return send(res, 200, { ok: true });
+      }
+      // From the shift itself, after each command (see output.js). From this computer only.
+      if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/output$/)) && req.method === 'POST') {
+        if (!/^(::1$|(::ffff:)?127\.)/.test(req.socket.remoteAddress || '') || !live.has(m[1])) return send(res, 403, { error: 'forbidden' });
+        return send(res, 200, await outputLib.shorten(await readBody(req), path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects')));
       }
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/end$/)) && req.method === 'POST') return send(res, 200, { ended: endShift(m[1]) });
       if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/stop$/)) && req.method === 'POST') return send(res, 200, { stopped: stopRun(m[1]) });
