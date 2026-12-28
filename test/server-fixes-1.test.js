@@ -177,7 +177,7 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
     await s.until(async () => { const j = await s.job(id); return j && j.status !== 'running'; });
     const args = JSON.parse(fs.readFileSync(path.join(s.data, 'args.jsonl'), 'utf8').split(String.fromCharCode(10))[0]);
     const agents = JSON.parse(fs.readFileSync(args[args.indexOf('--agents') + 1], 'utf8'));
-    assert.match(agents.secretary.prompt, /^You are Mina, the front desk of Claude Factory/);
+    assert.match(agents.secretary.prompt, /^You are Mina, the front desk of Lotlworks/);
     assert.match(agents.secretary.prompt, /OWNER'S HOUSE NOTES[^]*the storefront repo/);
     assert.match(agents.secretary.description, /^Mina \(/);
     const fm = fs.readFileSync(args[args.indexOf('--append-system-prompt-file') + 1], 'utf8');

@@ -1,4 +1,4 @@
-# Claude Factory art bible
+# Lotlworks art bible
 
 Written by the art director in visual round 1 (2026-12-14). Every later round follows it. If you need to break a
 rule, change this file in the same round and say why in one line under "Changes" at the bottom.
@@ -147,7 +147,7 @@ the tape and the sheet's shadow (`style.css` `.sheet2d`); the canvas is the shee
   whiteboard, boiler drum with gauges and pipe runs, server racks, patch panels with drooping cords, conveyors with
   rollers and drums, crates with crossed diagonals, the roller door and the truck outline, the Foreman's desk on an
   oval rug, plants as hand-drawn rosettes. Flat things (rugs, mats, safety lines) may go anywhere.
-- **Title block** bottom right, bordered like a real sheet: "Claude Factory" in Fraunces (the only serif), the
+- **Title block** bottom right, bordered like a real sheet: "Lotlworks" in Fraunces (the only serif), the
   building and sheet ("Building 1 of 3, Floor plan", A-01), a scale bar, a compass rose, the date (no clock time).
   No station key: the room plates carry that.
 - **Crew tokens:** a top-down axolotl (head about 37 units wide, three rounded gill stalks a side, pear body, four
@@ -324,8 +324,8 @@ words (the conversation, or the answer as a wide reading page). Right: people (a
 one worker). Bottom: the order. A side holds one open panel; opening a second closes the first. Everything folds with
 Esc, `.` hides it all. The camera moves over, so what is looked at sits in the free part of the window.
 
-**Type.** All-sans: Inter (`--sans`, vendored variable woff2) for every word of UI. Serif only for the "Claude
-Factory" wordmark (Fraunces, `--serif`, soft axis on, about 22 px weight 560). Numbers that change (stats, timers,
+**Type.** All-sans: Inter (`--sans`, vendored variable woff2) for every word of UI. Serif only for the
+"Lotlworks" wordmark (Fraunces, `--serif`, soft axis on, about 22 px weight 560). Numbers that change (stats, timers,
 counters) use tabular figures (`font-variant-numeric: tabular-nums`), in Inter, never monospace; mono is for code,
 file names and tool names only. Scale
 (`--fs-*`, rem): 0.75 (meta), 0.8125 (chips, labels), 0.9 (body), 1, 1.25 (panel titles), 1.65 (heroes); the reading page
@@ -387,7 +387,7 @@ animation and transition down to 1 ms and removes hover lifts.
 **Logo (visual round 10).** `public/logo.svg`: a rounded dusk-indigo squircle (`#3b3274` to `#262050`, a breath of
 mauve at the foot), a front-on axolotl head (pale pink, two dark bead eyes), three round gill stalks a side (`#ee8fae`,
 6.6 units of 64 thick, round caps) and the Foreman's small gold crown. Five shapes, no thin strokes, no smile line:
-it must read as an axolotl at 16 px in a browser tab. `claude-factory.ico` is rendered from it at 16 to 256 px (PNG
+it must read as an axolotl at 16 px in a browser tab. `lotlworks.ico` is rendered from it at 16 to 256 px (PNG
 entries). In the header it shows at 32 px with radius 10; the wordmark beside it stays the only serif.
 
 **Empty states (visual round 10).** Nothing in the chrome may look unfinished while nothing is happening:

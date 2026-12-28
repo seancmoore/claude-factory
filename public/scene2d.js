@@ -887,7 +887,7 @@ export class Scene2D {
       rr(ctx, tx + 116, ty + 16, 12, 48, 4); edge(0.6, 1.1);
       ctx.beginPath(); ctx.moveTo(tx + 120, ty + 10); ctx.lineTo(tx + 120, ty + 2); ctx.moveTo(tx + 120, ty + 70); ctx.lineTo(tx + 120, ty + 78); edge(0.8, 2);
       ctx.fillStyle = ink(T, 0.7); ctx.font = '600 12px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.save(); ctx.translate(tx + 48, ty + 40); ctx.fillText('Claude Co.', 0, -24); ctx.restore();
+      ctx.save(); ctx.translate(tx + 48, ty + 40); ctx.fillText('Lotlworks', 0, -24); ctx.restore();
       for (let i = 0; i < Math.min(3, this.truck.crates); i++) {
         const cx = tx + 10 + i * 27, cy = ty + 36;
         rr(ctx, cx, cy, 22, 22, 2); ctx.fillStyle = mix(T.sheet1, '#d8c9a6', 0.5); ctx.fill(); edge(0.8, 1);
