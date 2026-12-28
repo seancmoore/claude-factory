@@ -11,7 +11,8 @@ const isCI = (c) => c.name === CI.name && c.workflow === CI.workflow;
 /**
  * Every problem as { text, pending }, none when it may be merged. `pending` means that waiting may solve it.
  * flow: .github/flow.json of the base branch, or null. tier: what tierOfPull() said, for the same head. checks: from toChecks().
- * comments: [{ author, body, createdAt, edited, url, canWrite }]; without canWrite a comment has no say at all.
+ * comments: comments and GitHub reviews as [{ author, body, at, versions, state, url, canWrite }]. at: when it was posted or last edited.
+ * versions: only if it was edited, all its texts, null for one that cannot be read. state: only of a review. Without canWrite it has no say.
  */
 export function judge({ pr, flow, defaultBranch, tier, comments, checks }) {
   if (pr.state !== 'OPEN') return [{ text: `The pull request is not open (${pr.state}).`, pending: false }];
@@ -50,7 +51,7 @@ const HIDDEN = new RegExp([
   /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)+(?<inList>`{3,}(?=[^`\n]*$)|~{3,}(?!~))[\s\S]*?(?:^[ \t]+\k<inList>[`~]*[ \t]*$|(?=^\S)|(?![\s\S]))/,
   /(?<![`\\])(?<ticks>`+)(?!`)[^\n]*?(?<!`)\k<ticks>(?!`)/,
 ].map((part) => part.source).join('|'), 'gm');
-const visible = (text) => text.replace(HIDDEN, '');
+const visible = (text, inlineToo) => text.replace(HIDDEN, (all, ...rest) => (inlineToo && rest.at(-1).ticks ? all : ''));
 
 function namesAnIssue(body) {
   const shown = visible((body ?? '').replace(/\r\n?/g, '\n'));
@@ -110,13 +111,14 @@ export function toChecks(rollup) {
 function verdictProblems(comments, head, reviews, refuse) {
   const latest = {}; // reviewer -> { verdict, commit, comment, at }
   const broken = []; // { mustFollow: reviewers, comment, at }
+  const uncertain = (c) => Boolean(c.versions || c.state); // in the same second as a verdict it counts as the later one
   const inOrder = comments
     .filter((c) => c.canWrite === true && !/\[bot\]$/.test(c.author))
-    .map((c, i) => ({ c, i, time: Date.parse(c.createdAt) || 0 }))
-    .sort((a, b) => a.time - b.time || a.i - b.i);
+    .map((c, i) => ({ c, i, time: Date.parse(c.at) || 0 }))
+    .sort((a, b) => a.time - b.time || uncertain(a.c) - uncertain(b.c) || a.i - b.i);
 
   inOrder.forEach(({ c }, at) => {
-    const found = readVerdict(c.body);
+    const found = readComment(c);
     if (found?.verdict) latest[found.reviewer] = { ...found, comment: c, at };
     else if (found) broken.push({ ...found, comment: c, at });
   });
@@ -124,7 +126,7 @@ function verdictProblems(comments, head, reviews, refuse) {
   // A mistyped CHANGES must not let an older APPROVE win. Whoever signed it, or else both, must post a later clean one.
   for (const b of broken) {
     if (b.mustFollow.every((r) => latest[r]?.at > b.at)) continue;
-    refuse(`This comment says "verdict" or "reviewer" but is not one clean verdict, so it blocks: ${where(b.comment)}. Needed: a new clean one from ${b.mustFollow.join(' and from ')}.`);
+    refuse(`This ${whyBroken(b.comment)}, so it blocks: ${where(b.comment)}. Needed: a new comment with a clean verdict from ${b.mustFollow.join(' and from ')}.`);
   }
   REVIEWERS.forEach((reviewer, i) => {
     const needed = reviews > i || ![0, 1, 2].includes(reviews);
@@ -132,11 +134,20 @@ function verdictProblems(comments, head, reviews, refuse) {
     if (!v) { if (needed) refuse(`No verdict from ${reviewer}.`); return; }
     if (v.verdict !== 'APPROVE') refuse(`${reviewer} asks for changes (${where(v.comment)}).`);
     else if (needed && v.commit !== head) refuse(`The verdict of ${reviewer} is for commit ${v.commit}, not for the head. A new commit needs a new verdict.`);
-    if (v.comment.edited !== false) refuse(`The verdict of ${reviewer} was edited after posting (${where(v.comment)}). Post a new comment.`);
   });
 }
 
-const where = (c) => c.url ?? `comment by ${c.author} at ${c.createdAt}`;
+const where = (c) => c.url ?? `comment by ${c.author} at ${c.at}`;
+const whyBroken = (c) => (c.state ? 'is a GitHub review with an objection or a verdict in it' : c.versions ? 'comment was edited, and a version of it is about a verdict or cannot be read'
+  : 'comment says "verdict" or "reviewer" but is not one clean verdict');
+
+/** What a comment or a GitHub review says about verdicts, in the words of readVerdict(). Only a comment nobody edited can be a clean one. */
+export function readComment({ body, versions, state }) {
+  const found = [body, ...(versions ?? [])].map((text, i) => (i && text === null ? { mustFollow: REVIEWERS } : readVerdict(text))).filter(Boolean);
+  if (!found.length) return state === 'CHANGES_REQUESTED' ? { mustFollow: REVIEWERS } : null;
+  if (!versions && !state) return found[0];
+  return { mustFollow: REVIEWERS.filter((r) => found.some((f) => (f.mustFollow ?? [f.reviewer]).includes(r))) };
+}
 
 const CLEAN = /(?:^|\n)(Reviewer: (pr-reviewer|code-reviewer)\nCommit: ([0-9a-f]{40})\nVERDICT: (APPROVE|CHANGES))$/;
 
@@ -148,7 +159,11 @@ export function readVerdict(raw) {
   const said = (raw ?? '').replace(/\r\n?/g, '\n').trimEnd().replace(/^>.*$/gm, ''); // a quote was said by somebody else
   const [, ending, reviewer, commit, verdict] = said.match(CLEAN) ?? [];
   const shown = visible(said); // a clean verdict is also the end, and the only one, of what GitHub shows as text
-  if (ending && shown.endsWith(ending) && shown.match(/^VERDICT:/gm).length === 1) return { reviewer, commit, verdict };
+  if (ending && shown.endsWith(ending) && shown.match(/^VERDICT:/gm).length === 1) {
+    const above = visible(said, true).slice(0, -ending.length).replace(/<[^>\n]*>|[*_`~\\]/g, '');
+    const other = REVIEWERS.find((r) => r !== reviewer).replace('-', '.?');
+    return new RegExp(`^[^a-z\n]*reviewer.*${other}`, 'im').test(above) ? { mustFollow: REVIEWERS } : { reviewer, commit, verdict }; // two in one comment
+  }
   if (!/verdict|reviewer/i.test(said)) return null; // code counts here: taking it out could take an objection with it
   const lines = said.toLowerCase().match(/^[^a-z\n]*reviewer[^a-z\n]*:.*$/gm) ?? [];
   const names = lines.map((line) => REVIEWERS.filter((r) => line.includes(r)).join());
