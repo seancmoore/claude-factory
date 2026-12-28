@@ -35,6 +35,7 @@ process.stdin.on('data', (d) => {
   buf += d; const i = buf.indexOf('\\n'); if (i < 0) return;
   const text = JSON.parse(buf.slice(0, i)).message.content[0].text; buf = buf.slice(i + 1);
   fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify({ pid: process.pid, t: Date.now(), resume: args.includes('--resume'), effort: args[args.indexOf('--effort') + 1], tools: args.includes('--tools'), ttl: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL, text }) + '\\n');
+  const slow = has('slow') && ms('slow'), bg = has('bg') && ms('bg'); // read before it speaks: tests take the file away once they have heard from it
   out({ type: 'system', subtype: 'init', session_id: 'sess-' + process.pid, model: 'fake' });
   if (has('rate')) out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', unifiedWindows: JSON.parse(fs.readFileSync(path.join(__dirname, 'rate'), 'utf8')) } });
   const cost = has('cost') ? { total_cost_usd: ms('cost'), session_id: 'sess-' + process.pid } : {};
@@ -45,16 +46,16 @@ process.stdin.on('data', (d) => {
     done();
     return setTimeout(() => process.exit(0), 100);
   }
-  if (has('slow')) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
+  if (slow !== false) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
     busy = true;
     const beat = fs.openSync(path.join(__dirname, 'beat-' + process.pid), 'w'); // it lives: its number says little, Windows gives it to another program
     setInterval(() => fs.writeSync(beat, String(Date.now()), 0), 50).unref(); // written over in place: never empty, also when it is ended in the middle
-    return setTimeout(() => { busy = false; finished(); done(); if (eof && !has('deaf')) process.exit(0); }, ms('slow'));
+    return setTimeout(() => { busy = false; finished(); done(); if (eof && !has('deaf')) process.exit(0); }, slow);
   }
-  if (has('bg')) { // answers, and a background worker (agent) or command goes on for so many ms without a word
+  if (bg !== false) { // answers, and a background worker (agent) or command goes on for so many ms without a word
     busy = true;
     out({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'a', task_type: has('agent') ? 'local_agent' : 'local_bash' }] });
-    setTimeout(() => { busy = false; finished(); out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }); if (eof) process.exit(0); }, ms('bg'));
+    setTimeout(() => { busy = false; finished(); out({ type: 'system', subtype: 'background_tasks_changed', tasks: [] }); if (eof) process.exit(0); }, bg);
   }
   if (has('limit-soon')) { fs.rmSync(path.join(__dirname, 'limit-soon')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + Math.floor(Date.now() / 1000), session_id: 'x', usage: {} }); }
   if (fs.existsSync(path.join(__dirname, 'limit'))) { fs.rmSync(path.join(__dirname, 'limit')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|' + (Math.floor(Date.now() / 1000) - 100), session_id: 'x', usage: {} }); }
