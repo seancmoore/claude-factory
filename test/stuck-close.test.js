@@ -8,14 +8,15 @@ const { rig, wait, job, lastEvent } = require('./rig');
 
 describe('stuck-close', { concurrency: 3 }, () => { // side by side: they mostly wait, each with its own server, port and folder
 
-// FACTORY_DEAD_MS here is also how long the stand-in may take to start: seconds on a busy machine.
+// FACTORY_DEAD_MS here is also how long the stand-in may take to start. With 4 seconds a busy machine lost rounds that had
+// only just begun: the kill was on its way while the round still answered.
 test('a session that answered and was told to end, but is held open, is ended with all it started', async (t) => {
-  const r = await rig(t, ['deaf'], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '4000' });
+  const r = await rig(t, ['deaf'], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '10000' });
   const { job: own } = await r.req('POST', '/api/jobs', { prompt: 'x', cwd: r.dir });
   await r.until(async () => (await job(r, 0)).status === 'waiting');
   await r.req('POST', `/api/jobs/${own.id}/end`);
   await r.req('POST', '/api/standing', r.order);
-  await r.until(async () => (await job(r, 1))?.status === 'done');
+  await r.until(async () => (await job(r, 1))?.status === 'done', 60000);
   const { id } = await job(r, 1);
   assert.ok((await r.state()).live.includes(own.id), 'only rounds: an ordinary shift is left alone');
   r.unset('deaf');
@@ -23,16 +24,16 @@ test('a session that answered and was told to end, but is held open, is ended wi
   assert.ok((await r.req('GET', `/api/jobs/${id}/events`)).events.some((e) => /something it had started kept it open/.test(e.text || '')));
 });
 
-for (const [what, flags] of [['a background command', { bg: 9000 }], ['a background worker', { bg: 9000, agent: '' }], ['a turn it started by itself', { again: 9000 }]]) {
+for (const [what, flags] of [['a background command', { bg: 14000 }], ['a background worker', { bg: 14000, agent: '' }], ['a turn it started by itself', { again: 14000 }]]) {
   test(`a round told to end is not cut off while ${what} still runs`, async (t) => {
     // (it is clocked out by hand here, so it must not close by itself first: a slow machine never saw it wait)
-    const r = await rig(t, [], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '4000', FACTORY_ROUND_CLOSE_MS: '60000' });
+    const r = await rig(t, [], { FACTORY_TICK_MS: '300', FACTORY_DEAD_MS: '10000', FACTORY_ROUND_CLOSE_MS: '60000' });
     for (const [f, v] of Object.entries(flags)) r.set(f, v);
     await r.req('POST', '/api/standing', r.order);
     await r.until(async () => (await job(r, 0))?.status === 'waiting');
     const { id } = await job(r, 0);
     await r.req('POST', `/api/jobs/${id}/end`);
-    await r.until(async () => !(await r.state()).live.length);
+    await r.until(async () => !(await r.state()).live.length, 60000);
     assert.equal(r.finished().length, 1, 'it finished');
     const end = await lastEvent(r, id);
     assert.deepEqual([end.status, end.reason], ['done', 'user']);
@@ -40,9 +41,9 @@ for (const [what, flags] of [['a background command', { bg: 9000 }], ['a backgro
 }
 
 test('a round whose process has ended is not taken for stuck', async (t) => {
-  const r = await rig(t, ['leave'], { FACTORY_TICK_MS: '100', FACTORY_DEAD_MS: '4000', FACTORY_EXIT_WAIT_MS: '7000' });
+  const r = await rig(t, ['leave'], { FACTORY_TICK_MS: '100', FACTORY_DEAD_MS: '10000', FACTORY_EXIT_WAIT_MS: '13000' });
   await r.req('POST', '/api/standing', r.order);
-  await r.until(async () => (await job(r, 0))?.status === 'done');
+  await r.until(async () => (await job(r, 0))?.status === 'done', 60000);
   const { events } = await r.req('GET', `/api/jobs/${(await job(r, 0)).id}/events`);
   assert.ok(!events.some((e) => /kept it open/.test(e.text || '')));
 });

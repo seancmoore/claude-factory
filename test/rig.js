@@ -47,7 +47,8 @@ process.stdin.on('data', (d) => {
   }
   if (has('slow')) { // a long step: says nothing for so many ms, then answers, also when it was told to end meanwhile
     busy = true;
-    setInterval(() => fs.writeFileSync(path.join(__dirname, 'beat-' + process.pid), String(Date.now())), 50).unref(); // it lives: its number says little, Windows gives it to another program
+    const beat = fs.openSync(path.join(__dirname, 'beat-' + process.pid), 'w'); // it lives: its number says little, Windows gives it to another program
+    setInterval(() => fs.writeSync(beat, String(Date.now()), 0), 50).unref(); // written over in place: never empty, also when it is ended in the middle
     return setTimeout(() => { busy = false; finished(); done(); if (eof && !has('deaf')) process.exit(0); }, ms('slow'));
   }
   if (has('bg')) { // answers, and a background worker (agent) or command goes on for so many ms without a word
