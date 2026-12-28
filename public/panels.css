@@ -574,7 +574,8 @@ canvas.av[data-st="working"], canvas.av[data-st="running"] { --pip: var(--live);
 canvas.av[data-st="waiting"], canvas.av[data-st="open"] { --pip: var(--ok); }
 canvas.av[data-st="done"], canvas.av[data-st="completed"] { --pip: var(--ok); } /* the same green as the "done" text beside it */
 canvas.av[data-st="failed"], canvas.av[data-st="error"], canvas.av[data-st="interrupted"] { --pip: var(--bad); }
-body:not([data-right="crew"]) #crew .pw::after { animation-play-state: paused; } /* folded away: nothing to see */
+/* folded away: nothing to see. An endless animation nobody sees still makes the browser go through the page on every refresh of the screen */
+.p[inert] :is(.pw, .pill i)::after, .p[inert] :is(.wst > i, .tl-st i, .dots i, .nap-z i, .nap-z canvas) { animation-play-state: paused !important; }
 /* the selected crew card already wears the one accent ring (its border): the portrait stays as it is */
 
 /* ================= factory icons (visual round 8): sprite icons in the tiles, a small picker in the editor ================= */
