@@ -154,7 +154,7 @@ console.error = (...a) => { say(...a); if (/has not ended yet/.test(a[0])) setTi
   await r.req('POST', '/api/restart');
   const next = Number(await r.until(() => { try { return fs.readFileSync(mark, 'utf8'); } catch { return ''; } })), n = r.calls().length;
   await r.until(() => { const on = there(next); if (on) assert.equal(r.calls().length, n); return !on; }, 60000);
-  assert.match(r.log(), /has not ended yet\. No round starts until it has/);
+  await r.until(() => /has not ended yet\. No round starts until it has/.test(r.log())); // its line can reach us after the news that the other one is gone
   await goesOn(r, pid);
 });
 

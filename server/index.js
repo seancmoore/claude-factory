@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { pipeline } = require('stream');
 const { spawn, execFile } = require('child_process');
 const { Normalizer } = require('./normalize');
 const { lineSplitter, dropPictures } = require('./lines');
@@ -22,7 +23,7 @@ const namesLib = require('./names');
 const buildingsLib = require('./buildings');
 const { buildMarkdown, KINDS: EXPORT_KINDS } = require('./export');
 const history = require('./history');
-const { openLog } = require('./log');
+const { openLog, packLog, openPacked } = require('./log');
 const guardLib = require('./guard');
 const staffLib = require('./staff');
 const frontDeskLib = require('./front-desk');
@@ -178,11 +179,13 @@ usageLib.catchUp(usage, jobs);
 const eventsFile = (id) => path.join(JOBS, id + '.events.jsonl');
 const rawFile = (id) => path.join(JOBS, id + '.raw.jsonl');
 // Resolves when the shift's files are gone (errors such as a file still open on Windows are ignored).
-function removeShiftFiles(id) {
+async function removeShiftFiles(id) {
+  const p = packing.get(id);
+  if (p) { p.stop.abort(); await p.done; } // or it would put its file there afterwards
   history.forget(rawFile(id));
   const rm = (f, o) => fs.promises.rm(f, { force: true, ...o }).catch(() => {});
   return Promise.all([
-    ...['.events.jsonl', '.raw.jsonl'].map((ext) => rm(path.join(JOBS, id + ext))),
+    ...['.events.jsonl', '.raw.jsonl', '.raw.jsonl.gz', '.raw.jsonl.gz.tmp'].map((ext) => rm(path.join(JOBS, id + ext))),
     rm(path.join(RUNS, id), { recursive: true }),
   ]);
 }
@@ -246,6 +249,23 @@ function tellUsage() {
   }, 1500).unref();
 }
 setInterval(tellUsage, 30000).unref();
+const packing = new Map(); // jobId -> { stop, done } while an ended shift's raw stream is being packed
+function pack(id, ready = Promise.resolve()) {
+  const stop = new AbortController();
+  const done = ready.then(() => packLog(rawFile(id), stop.signal)).then(() => { packing.delete(id); });
+  packing.set(id, { stop, done });
+  return done;
+}
+// What a restart, a shutdown or a crash left unpacked, one at a time. Only shifts that began since logs are packed
+// (`packs`): the older ones keep their plain files.
+async function packRest() {
+  const files = new Set(await fs.promises.readdir(JOBS)), end = '.raw.jsonl.gz.tmp';
+  for (const f of files) if (f.endsWith(end) && !packing.has(f.slice(0, -end.length))) await fs.promises.rm(path.join(JOBS, f), { force: true }).catch(() => {});
+  for (const { id, packs } of [...jobs]) {
+    if (!owner || shuttingDown) return;
+    if (packs && files.has(id + '.raw.jsonl') && !live.has(id) && !packing.has(id)) await pack(id);
+  }
+}
 const flushing = new Map(); // jobId -> promise for an ended shift whose events file is still being flushed
 // Resolves once every event emitted so far is on disk.
 function eventsOnDisk(id) {
@@ -369,6 +389,7 @@ function newMeta(body, demo) {
     // Shift limits: a real shift gets the request's or the saved ones; a demo none unless the request sets them.
     guard: demo && body.guard == null ? null : guardLib.normalizeGuard(body.guard ?? config.guard),
     workers: 0, tools: 0, turns: 0,
+    packs: true, // its raw log is packed once it has ended (packRest)
   };
 }
 
@@ -584,6 +605,7 @@ function endRun(run, status, extra = {}) {
   const flushed = Promise.all([run.eventsStream, run.rawStream].map((log) => new Promise((r) => log.end(r))));
   flushing.set(id, flushed);
   flushed.then(() => { if (flushing.get(id) === flushed) flushing.delete(id); });
+  if (!shuttingDown) pack(id, flushed);
   live.delete(run.meta.id);
   buildingsLib.moveIn(liveMetas(), jobs);
   saveIndex();
@@ -1134,6 +1156,7 @@ function ownWhenAlone() {
   owner = true;
   if (!fs.existsSync(CREW)) flushSync(CREW, crew);
   if (interrupted.length) saveSchedule();
+  setTimeout(() => packRest().catch((e) => console.error('Shift logs left unpacked:', e.message)), 5000).unref();
   for (const e of schedule) armSchedule(e);
   keepStanding(RESTART_WAIT_MS);
   pushJobs();
@@ -1334,9 +1357,10 @@ const server = http.createServer(async (req, res) => {
     }
     if ((m = p.match(/^\/api\/jobs\/([\w-]+)\/raw$/)) && req.method === 'GET') {
       const f = path.join(JOBS, m[1] + '.raw.jsonl');
-      if (!fs.existsSync(f)) return send(res, 404, { error: 'not found' });
+      const file = await openPacked(f).catch(() => fs.promises.open(f, 'r').then((fh) => fh.createReadStream())).catch(() => openPacked(f)).catch(() => null); // the plain one can go between two looks
+      if (!file) return send(res, 404, { error: 'not found' });
       res.writeHead(200, { 'content-type': 'application/x-ndjson', 'content-disposition': `attachment; filename="${m[1]}.raw.jsonl"` });
-      return fs.createReadStream(f).pipe(res);
+      return pipeline(file, res, () => {}); // a reader that goes away closes the file too
     }
     // One worker's full conversation (or the foreman's), read from the raw stream. A live shift's last line may be
     // half written: buildTranscript skips anything that does not parse.
@@ -1345,6 +1369,7 @@ const server = http.createServer(async (req, res) => {
       if (!/^[\w-]+$/.test(worker)) return send(res, 400, { error: 'worker must be a tool use id or foreman' });
       const lines = await history.rawLines(rawFile(m[1]));
       const t = buildTranscript(lines, { worker });
+      if (lines.damaged) t.items.push({ kind: 'text', text: '[Claude Factory] The stored log of this shift is damaged. This is what could still be read: the rest is missing, and the last lines may be wrong.' });
       // ?from=<n>: the page has the first n items already (it asks a live shift every few seconds)
       const n = Number(url.searchParams.get('from')) || 0, from = n > 0 && n <= t.items.length ? n : 0;
       return await history.sendList(res, { worker: t.worker, from, workers: listWorkers(lines) }, 'items', from ? t.items.slice(from) : t.items);
