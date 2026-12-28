@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { judge, readComment, ruleOnly, sortChecks, STATUS, toChecks } from './gate-rules.mjs';
 import { tierOfPull } from './review-tier.mjs';
 
-const FACTORY = 'seancmoore/claude-factory'; // its default branch has the one true copy of these files
+const FACTORY = 'seancmoore/lotlworks'; // its default branch has the one true copy of these files
 const OWN_FILES = ['gate-rules.mjs', 'merge-pr.mjs', 'review-tier.mjs'];
 const PR_FIELDS = 'state,isDraft,isCrossRepository,baseRefName,headRefOid,mergeable,body,additions,deletions,statusCheckRollup';
 
@@ -58,6 +58,7 @@ const REMARKS = (list, more) => `query($owner: String!, $name: String!, $number:
   list: ${list}(first: 50, after: $endCursor) { pageInfo { hasNextPage endCursor }
     nodes { author { login __typename } body url createdAt lastEditedAt ${more} userContentEdits(first: 50) { totalCount nodes { diff } } } } } } }`;
 
+// Known limit: a deleted comment is not read, and any worker could delete one, because all of them share one GitHub account.
 /** Every comment and GitHub review, as judge() wants them. Who may write is only asked for those that say something about verdicts. */
 function remarksOf(number, repo, gh) {
   const [owner, name] = repo.split('/');
