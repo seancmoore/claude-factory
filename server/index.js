@@ -637,6 +637,10 @@ function runReal(body, extra = {}) {
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
     args.push('--agents', ap);
   }
+  // Every worker gets the working rules, built-in ones too. Older than --agents with a file, so it asks for no newer Claude Code.
+  const wp = path.join(runDir, 'workers.md');
+  fs.writeFileSync(wp, crewLib.workerRules());
+  args.push('--append-subagent-system-prompt-file', wp);
   if (meta.resumeFrom) args.push('--resume', meta.resumeFrom);
 
   const run = startRun(meta, { hires: Object.keys(agents), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
