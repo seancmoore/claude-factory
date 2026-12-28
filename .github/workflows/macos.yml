@@ -1,0 +1,26 @@
+name: macOS
+# Advisory, and apart from CI on purpose. GitHub sometimes never gives these jobs a machine ("The job was not
+# acquired by Runner", no step has run), and one such job turned the whole CI run red although every test had passed.
+# timeout-minutes does not help there, it only stops a job that has started: run the job again.
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  macos:
+    timeout-minutes: 10
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm test -- --test-timeout=120000
+      - name: Server boots
+        uses: ./.github/actions/boot
