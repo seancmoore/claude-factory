@@ -34,7 +34,7 @@ function github(rulesets = [], { hideBypass = false, broken = '', set = settings
     if (method === 'DELETE') return live.delete(+id), '';
     if (method !== 'GET') {
       const r = JSON.parse(input), key = id ? +id : next++;
-      for (const x of r.rules) if (x.type === 'pull_request') Object.assign(x.parameters, { required_reviewers: [], dismissal_restriction: { enabled: false, allowed_actors: [] } });
+      for (const x of r.rules) if (x.type === 'pull_request') Object.assign(x.parameters, { require_extra_approval_for_unattributed_changes: true, required_reviewers: [], dismissal_restriction: { enabled: false, allowed_actors: [] } });
       live.set(key, { ...stored(r), id: key, source: 'someone/some-repo' });
       return JSON.stringify(live.get(key));
     }

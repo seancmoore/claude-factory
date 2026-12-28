@@ -23,7 +23,7 @@ const callGh = (args, input) => execFileSync('gh', args, { input, encoding: 'utf
 export const readFiles = () => readdirSync(DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')));
 
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-// GitHub fills in settings nobody asked for, all off: off, empty and absent are the same thing.
+// GitHub fills in settings nobody asked for. Those that are off: off, empty and absent are the same thing. One it turns on belongs in the file.
 const isOff = (v) => !v || (typeof v === 'object' && Object.values(v).every(isOff));
 // One spelling for the same value: neither the order of a list nor that of the keys means anything here.
 const spell = (v) => Array.isArray(v) ? `[${v.map(spell).sort().join(', ')}]`
