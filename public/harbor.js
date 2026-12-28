@@ -123,7 +123,9 @@ function mount() {
   $('hbClose').addEventListener('click', close);
   sheet.addEventListener('click', (e) => { if (e.target === sheet) close(); else act(e); });
   $('hbList').addEventListener('change', (e) => { const id = e.target.dataset.id; if (!id) return; if (e.target.checked) st.picked.add(id); else st.picked.delete(id); paint(); });
-  $('hbForm').addEventListener('submit', (e) => { e.preventDefault(); send(); });
+  // Only a click on Send sends. Enter in a field must not: it would start a shift before the access was chosen.
+  $('hbForm').addEventListener('submit', (e) => e.preventDefault());
+  $('hbForm').addEventListener('click', (e) => { if (e.target.closest('#hbSend')) send(); });
   $('hbForm').addEventListener('input', () => { if (st.form) st.drafts.set(st.form.ids.join(), $('hbText').value); paintForm(); });
   window.addEventListener('keydown', (e) => {
     if (!isOpen()) return;
@@ -245,7 +247,7 @@ function openForm(ids) {
     <fieldset><legend>Access</legend>${radios('hbMode', MODES, 'readonly')}</fieldset><p class="hb-hint" id="hbCare"></p>
     <p class="hb-hint">Crew and model are the ones set in the order box.</p>
     <p class="hb-err" id="hbErr" role="alert"></p>
-    <div class="hb-send"><button type="button" class="ghost small" data-a="cancel">Cancel</button><button type="submit" class="soft" id="hbSend"></button></div>`;
+    <div class="hb-send"><button type="button" class="ghost small" data-a="cancel">Cancel</button><button type="button" class="soft" id="hbSend"></button></div>`;
   $('hbText').value = st.drafts.get(st.form.ids.join()) ?? orderText(list);
   $('hbCwd').value = standIn() || tilde(realFolder($('optCwd')?.value, folders()) || app()?.S?.defaultCwd);
   paint();
@@ -268,7 +270,7 @@ function paintForm() {
   $('hbMain').classList.toggle('writing', !!f);
   if (!f) return;
   for (const el of $('hbForm').querySelectorAll('[data-b]')) el.textContent = busyIn(+el.dataset.b) ? 'Busy now' : 'Free';
-  $('hbBusy').textContent = busyIn(+chosen('hbFactory')) ? 'That factory is busy. The order goes to a free one, or waits in line.' : '';
+  $('hbBusy').textContent = busyIn(+chosen('hbFactory')) ? 'That factory is busy. The order goes to a free one. If none is free, the crew starts anyway and gets a floor as soon as there is one.' : '';
   const full = chosen('hbMode') === 'full';
   $('hbCare').textContent = full ? 'Full access lets the crew run any command. The idea is a stranger’s: read the order first.' : '';
   $('hbCare').classList.toggle('care', full);
@@ -302,7 +304,7 @@ async function send() {
   st.sent += f.ids.length;
   const b = Number.isInteger(job?.building) ? job.building : order.building;
   if (b >= 0 && b < BUILDINGS) st.building = b;
-  st.said = { text: Number.isInteger(job?.building) ? `Sent to ${factoryName(b)}.` : 'Sent. It starts as soon as a factory is free.', job: job?.id };
+  st.said = { text: Number.isInteger(job?.building) ? `Sent to ${factoryName(b)}.` : 'Sent. The crew has started and gets a floor as soon as a factory is free.', job: job?.id };
   closeForm(true);
   mark();
 }
@@ -351,7 +353,7 @@ function rowHtml(i) {
   const acts = i.state === 'new' ? b('send', 'Send to a factory', 'paper-plane') + b('dismissed', 'Dismiss', 'close')
     : (i.jobId ? `<button type="button" class="ghost small" data-a="shift" data-id="${id}" data-job="${esc(i.jobId)}">${icon('eye')}Open the shift</button>` : '') + b('new', 'Bring back', 'rotate-left');
   return `<article class="hb-row${st.picked.has(i.id) || st.form?.ids.includes(i.id) ? ' on' : ''}">${i.state === 'new' ? `<label class="toggle" title="Pick for one order"><input type="checkbox" data-a="tick" data-id="${id}" aria-label="Pick: ${esc(clean(i.text, 80))}"${st.picked.has(i.id) ? ' checked' : ''}></label>` : ''}<div><b>${esc(clean(i.text))}</b>${i.change ? `<p><i>Would change:</i> ${esc(clean(i.change))}</p>` : ''}
-    <div class="hb-meta">${meta.filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('')}</div>${i.warnings?.length ? `<div class="hb-warn">${icon('warning')}<span>Read this one with care: ${esc(i.warnings.slice(0, 3).map((w) => clean(w, 200)).join('; '))}</span></div>` : ''}<div class="hb-acts">${acts}</div></div></article>`;
+    <div class="hb-meta">${meta.filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('')}</div>${i.warnings?.length ? `<div class="hb-warn">${icon('warning')}<span>Read this one with care: ${esc(i.warnings.slice(0, 3).map((w) => clean(w, 200)).join('; '))}${i.warnings.length > 3 ? ` (and ${i.warnings.length - 3} more)` : ''}</span></div>` : ''}<div class="hb-acts">${acts}</div></div></article>`;
 }
 function paintList(all, lost) {
   for (const b of $('hbTabs').children) {

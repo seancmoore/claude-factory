@@ -119,3 +119,11 @@ test('the sheet is on the page, keeps to the sprite and never imports app.js', (
   for (const [, n] of `${html.match(/.*btnHarbor.*/)[0]} ${js}`.matchAll(/(?:#i-|icon\(')([a-z-]+)/g)) assert.ok(sprite.includes(`id="i-${n}"`), n);
   assert.doesNotMatch(js + fs.readFileSync(path.join(PUBLIC, 'harbor-data.js'), 'utf8'), /\u2014|\p{Extended_Pictographic}/u, 'no em dashes, no emoji');
 });
+
+test('only a click on Send sends an order: Enter in a field does not', () => {
+  const page = fs.readFileSync(path.join(PUBLIC, 'harbor.js'), 'utf8');
+  assert.doesNotMatch(page, /type="submit"/);
+  assert.match(page, /addEventListener\('submit', \(e\) => e\.preventDefault\(\)\)/);
+  assert.match(page, /addEventListener\('click', \(e\) => \{ if \(e\.target\.closest\('#hbSend'\)\) send\(\); \}\)/);
+  assert.strictEqual((page.match(/\bsend\(\)/g) || []).length, 2, 'send() is written once and called once');
+});
