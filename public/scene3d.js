@@ -24,7 +24,7 @@ import { paintPortrait } from './portrait.js';
 import { drain, inSlices } from './slices.js';
 import { shareShaders } from './programs.js';
 import { flat } from './flat.js';
-import { watched, skips } from './pace.js';
+import { watched, skips, nextFrame } from './pace.js';
 import { MARK_COLOR,
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
@@ -668,7 +668,7 @@ export class Scene3D {
         if (this.active) { this.render(rawDt); this.drawn = (this.drawn || 0) + 1; this.watchPerf(realDt); }
         else this.post?.still?.rest(); // the blueprint is up: the kept picture's memory goes back
       }
-      requestAnimationFrame(loop);
+      nextFrame(loop, this.paced, now);
     };
     requestAnimationFrame(loop);
     // a hidden tab is not a slow machine: restart the frame-time windows when it comes back

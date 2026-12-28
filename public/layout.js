@@ -98,7 +98,7 @@ export function createLayout(A) {
     const next = orderShape(f, ui.want, left), rail = f.crew > 0 && f.meta && !f.block;
     const opens = right === 'crew' && B.dataset.right !== 'crew';
     set('left', left); set('right', right); set('where', f.block ? 'town' : 'floor'); set('rail', rail ? '1' : ''); set('shift', !f.meta ? 'none' : f.replay ? 'replay' : f.running ? 'running' : f.waiting ? 'waiting' : 'ended');
-    $('words').inert = !left; $('crew').inert = right !== 'crew'; $('rail').inert = !rail;
+    off('words', !left); off('crew', right !== 'crew'); off('rail', !rail);
     if (opens) A.crewOpens?.();
     if (next !== shape) morph(next);
     const n = f.meta ? f.entries : 0;
@@ -106,7 +106,7 @@ export function createLayout(A) {
     const c = $('talkCount'), unseen = Math.max(0, n - ui.seen);
     if (c.textContent !== String(unseen)) c.textContent = String(unseen);
     c.classList.toggle('hidden', !unseen);
-    $('btnTalk').inert = !f.meta || f.block || !!left;
+    off('btnTalk', !f.meta || f.block || !!left);
     if (f.said && f.said !== ui.said) { ui.said = f.said; if (!left && !f.block && !f.quiet && shape === 'status' && !f.waiting) caption(f.said); }
     else if (left || right || shape !== 'status') caption('');
     for (const id of ['stLimitBar', 'stWeekBar']) {
@@ -134,6 +134,7 @@ export function createLayout(A) {
     push();
   }
   function set(k, v) { if (B.dataset[k] !== v) B.dataset[k] = v; }
+  function off(id, v) { const e = $(id); if (e.inert !== v) e.inert = v; } // (written again it is a change to the page)
 
   // The order box changes shape as one object: its size springs from the old one to the new one, the contents fade in.
   function morph(next) {

@@ -84,7 +84,10 @@ test('endless animations move opacity and transform only', () => {
     do { depth += all[i] === '{' ? 1 : all[i] === '}' ? -1 : 0; i++; } while (depth);
     for (const [, prop] of all.slice(from + 1, i).matchAll(/([\w-]+)\s*:/g)) assert.ok(['opacity', 'transform', 'translate', 'scale', 'rotate', 'animation-timing-function'].includes(prop), `${name} animates ${prop}`);
   }
-  assert.match(all, /body:not\(\[data-right="crew"\]\) #crew \.pw::after \{ animation-play-state: paused; \}/);
+  // in a folded panel all of them stand still: one that runs unseen keeps the whole page busy on every refresh
+  const rule = all.match(/\n\.p\[inert\] ([^{}]*)\{ animation-play-state: paused !important; \}/);
+  assert.ok(rule);
+  for (const part of ['.pw', '.pill i', '.wst > i', '.tl-st i', '.dots i', '.nap-z i', '.nap-z canvas']) assert.ok(rule[1].includes(part), part);
 });
 
 test('a page nobody touches rests at 30 frames a second, a hand on it wakes it at once', async () => {
@@ -107,5 +110,112 @@ test('a page nobody touches rests at 30 frames a second, a hand on it wakes it a
     assert.equal(drawn, 30);
     assert.equal(skips(false, 1, 0), false);
   } finally { Object.assign(globalThis, was); }
-  for (const f of ['scene2d.js', 'scene3d.js']) assert.match(read(f), /import \{ watched, skips \} from '\.\/pace\.js';/, f);
+  for (const f of ['scene2d.js', 'scene3d.js']) assert.match(read(f), /import \{ watched, skips, nextFrame \} from '\.\/pace\.js';/, f);
+});
+
+// A clock, a screen and the browser's timers, all by hand. render: ms a drawn frame takes.
+async function screen(hz, run) {
+  const names = ['window', 'document', 'performance', 'requestAnimationFrame', 'setTimeout', 'clearTimeout'], was = names.map((n) => Object.getOwnPropertyDescriptor(globalThis, n));
+  const on = {}, S = { t: 0, asked: [], timers: new Map(), frames: 0, slow: 0, focus: true }, step = 1000 / hz;
+  let id = 0;
+  const put = (n, value) => Object.defineProperty(globalThis, n, { value, configurable: true, writable: true });
+  put('window', { addEventListener: (t, f) => { (on[t] || (on[t] = [])).push(f); } });
+  put('document', { hasFocus: () => S.focus, addEventListener: (t, f) => { (on[t] || (on[t] = [])).push(f); } });
+  put('performance', { now: () => S.t });
+  put('requestAnimationFrame', (f) => S.asked.push(f));
+  put('setTimeout', (f, ms) => { S.timers.set(++id, { f, at: S.t + ms + S.slow }); return id; });
+  put('clearTimeout', (k) => S.timers.delete(k));
+  S.fire = (t) => { for (const f of on[t]) f(); };
+  S.play = (ms) => { // goes from refresh to refresh; the timers due in between run at their time
+    const end = S.t + ms;
+    for (let v = (Math.floor(S.t / step + 1e-6) + 1) * step; v <= end; v = Math.max(v + step, (Math.floor(S.t / step) + 1) * step)) {
+      for (;;) {
+        const [k, x] = [...S.timers].sort((a, b) => a[1].at - b[1].at)[0] || [];
+        if (!x || x.at > v) break;
+        S.timers.delete(k); S.t = Math.max(S.t, x.at); x.f();
+      }
+      S.t = Math.max(S.t, v);
+      if (S.asked.length) { S.frames++; for (const f of S.asked.splice(0)) f(v); }
+    }
+    S.t = Math.max(S.t, end);
+  };
+  try {
+    const url = pathToFileURL(path.join(PUB, 'pace.js')).href; // a module of its own for each screen
+    await run(S, await import(`${url}?${hz}-${Math.random()}`));
+  } finally { names.forEach((n, i) => { if (was[i]) Object.defineProperty(globalThis, n, was[i]); else delete globalThis[n]; }); }
+}
+// a loop as the scenes have it
+function loops(S, P, draw) {
+  const v = { last: 0, at: [] };
+  const loop = (now) => {
+    const paced = !P.watched(now);
+    if (P.skips(paced, now, v.last)) { requestAnimationFrame(loop); return; }
+    v.last = now; v.at.push(now); S.t += draw;
+    P.nextFrame(loop, paced, now);
+  };
+  requestAnimationFrame(loop);
+  return v;
+}
+const steps = (at, from) => at.filter((t) => t > from).map((t, i, a) => (i ? t - a[i - 1] : 0)).slice(1);
+
+test('a paced page does not ask the browser for the frames it skips, and its steps stay as even as before', async () => {
+  for (const [hz, every, most] of [[60, 2, 1], [75, 2, 1], [120, 3, 2], [144, 4, 2]]) {
+    await screen(hz, async (S, P) => {
+      const a = loops(S, P, 4), b = loops(S, P, 1); // two scenes, one of them slower
+      S.play(P.RESTS_AFTER + 1000);
+      const from = S.t, n = S.frames;
+      S.play(4000);
+      for (const v of [a, b]) for (const d of steps(v.at, from)) assert.ok(Math.abs(d - every * 1000 / hz) < 0.01, `${hz} Hz: a step of ${d}`);
+      const drawn = a.at.filter((t) => t > from).length;
+      assert.ok(S.frames - n <= drawn * most + 2, `${hz} Hz: ${S.frames - n} frames asked for ${drawn} drawn ones`);
+    });
+  }
+});
+
+test('loops that fell out of step do not wake each other between two drawn frames', async () => {
+  await screen(60, async (S, P) => {
+    const a = loops(S, P, 3);
+    S.play(P.RESTS_AFTER + 1000 + 17);
+    const other = (now) => P.nextFrame(other, true, now); // it starts on a frame the scene skips
+    requestAnimationFrame(other);
+    S.play(500);
+    const from = S.t, n = S.frames;
+    S.play(3000);
+    assert.ok(S.frames - n <= a.at.filter((t) => t > from).length + 2, `${S.frames - n} frames for ${a.at.filter((t) => t > from).length} drawn`);
+  });
+});
+
+test('a hand on the page, the focus and a page shown again end the nap at once', async () => {
+  for (const what of ['pointermove', 'keydown', 'wheel', 'focus', 'visibilitychange']) await screen(60, async (S, P) => {
+    loops(S, P, 2); let words = 0;
+    S.play(P.RESTS_AFTER + 1000);
+    while (S.asked.length) S.play(1000 / 60);
+    P.withFrame(() => words++);
+    assert.equal(S.asked.length, 0, 'napping: what waits for a frame comes with it');
+    S.fire(what);
+    assert.equal(S.asked.length, 2, what); assert.equal(S.timers.size, 0);
+    S.play(17); assert.equal(words, 1);
+    P.withFrame(() => words++); S.play(40); assert.equal(words, 2);
+  });
+});
+
+test('where the timers come late the page asks for every frame, as without a nap', async () => {
+  await screen(60, async (S, P) => {
+    const a = loops(S, P, 3);
+    S.play(P.RESTS_AFTER + 1000);
+    S.slow = 15; // Windows on battery: timers in steps of 15.6 ms
+    S.play(1000);
+    const from = S.t; S.play(9000);
+    for (const d of steps(a.at, from)) assert.ok(Math.abs(d - 2000 / 60) < 0.01, `a step of ${d}`);
+    S.slow = 0; S.play(12000); // and it naps again when they are back
+    const n = S.frames, t = S.t; S.play(2000);
+    assert.ok(S.frames - n <= a.at.filter((x) => x > t).length + 2);
+  });
+});
+
+test('nothing is written into a folded panel for show', () => {
+  assert.match(fn(read('app.js'), 'tickText'), /el\.closest\('\[inert\]'\)/);
+  assert.doesNotMatch(read('layout.js'), /\$\('\w+'\)\.inert =/); // off() writes it only when it changes
+  assert.match(read('layout.js'), /if \(e\.inert !== v\) e\.inert = v;/);
+  assert.match(fn(read('app.js'), 'markDirty'), /withFrame\(/);
 });
