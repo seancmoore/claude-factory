@@ -3,7 +3,7 @@
 // is read in pieces, a line that is not asked for is never made into text or an object, and an answer goes out in pieces.
 const fs = require('fs');
 const { dropPictures } = require('./lines');
-const { openPacked } = require('./log');
+const { openPacked, salvage, damaged } = require('./log');
 
 const CHUNK = 1 << 20;
 const NL = 10, COMMA = 44;
@@ -158,24 +158,39 @@ function takeLines(e, buf) {
   });
 }
 async function catchUp(e, file) {
-  const fh = await fs.promises.open(file, 'r').catch((err) => { if (err.code !== 'ENOENT') throw err; return null; });
-  if (!fh) { // packed since the shift ended (log.js): it does not change any more
-    if (e.packed) return e.lines;
-    const out = await openPacked(file);
-    e.half = null; e.lines = [];
-    for await (const buf of inLines(out)) takeLines(e, buf);
-    e.packed = true;
-    return e.lines;
+  if (e.packed) return e.lines; // it does not change any more
+  // The pack first (log.js): it was checked when it was made. The plain file can go between two looks.
+  const pack = () => openPacked(file).catch(() => null), plain = () => fs.promises.open(file, 'r');
+  let fh = null, packed = await pack();
+  if (!packed) fh = await plain().catch(async (err) => { if (!(packed = await pack())) throw err; return null; });
+  if (packed) {
+    const again = () => { e.read = 0; e.half = null; e.lines = []; };
+    again();
+    try {
+      for await (const buf of inLines(packed)) takeLines(e, buf);
+      e.packed = true;
+      return e.lines;
+    } catch (err) {
+      if (!damaged(err)) throw err;
+      again();
+      fh = await plain().catch(() => null);
+      if (!fh) { // the only copy: what still comes out of it
+        for await (const buf of inLines(await salvage(file))) takeLines(e, buf);
+        e.half = null; e.packed = e.lines.damaged = true;
+        return e.lines;
+      }
+    }
   }
   try {
     const st = await fh.stat();
-    if (e.packed || st.size < e.read || (st.size === e.read && st.mtimeMs !== e.mtimeMs)) { e.read = 0; e.half = null; e.lines = []; e.packed = false; } // another file by now
+    if (st.size < e.read || (st.size === e.read && st.mtimeMs !== e.mtimeMs)) { e.read = 0; e.half = null; e.lines = []; } // another file by now
     e.mtimeMs = st.mtimeMs;
     if (st.size === e.read) return e.lines;
     for await (const buf of wholeLines(fh, e.read)) { e.read += buf.length; takeLines(e, buf); }
     return e.lines;
   } finally { await fh.close(); }
 }
+// The lines have `damaged` set when the pack is, and its end is missing.
 function rawLines(file) {
   const e = kept.get(file) || { read: 0, half: null, lines: [], mtimeMs: 0, chain: Promise.resolve(), timer: null };
   kept.delete(file);
