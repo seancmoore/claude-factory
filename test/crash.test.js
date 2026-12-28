@@ -23,7 +23,7 @@ describe('crash', { concurrency: 3 }, () => { // side by side: they mostly wait,
 
 for (const how of ['throw', 'abort']) {
   test(`a server that fails (${how}) is started again and its order goes on, one session at a time`, async (t) => {
-    const b = bomb(t), r = await rig(t, [], b.env, 'bin/claude-factory.js');
+    const b = bomb(t), r = await rig(t, [], b.env, 'bin/lotlworks.js');
     const { pid } = await r.state();
     r.set('slow', 180000); // it would work on beside the next one, for longer than the wait below
     await r.req('POST', '/api/standing', r.order);
@@ -47,7 +47,7 @@ for (const how of ['throw', 'abort']) {
 }
 
 test('a server that does not come up after a failure is tried again; at the first start it is not', async (t) => {
-  const b = bomb(t), r = await rig(t, [], b.env, 'bin/claude-factory.js');
+  const b = bomb(t), r = await rig(t, [], b.env, 'bin/lotlworks.js');
   const { pid } = await r.state();
   b.set('', 'load'); b.set();
   await r.until(async () => { const s = await up(r); return s && s.pid !== pid; });
@@ -58,7 +58,7 @@ test('a server that does not come up after a failure is tried again; at the firs
 });
 
 test('a server that fails again and again stays closed after the fourth time', async (t) => {
-  const b = bomb(t), r = await rig(t, [], b.env, 'bin/claude-factory.js');
+  const b = bomb(t), r = await rig(t, [], b.env, 'bin/lotlworks.js');
   b.set('', 'boom-stays'); b.set();
   await r.until(() => r.started().exitCode != null, 60000);
   assert.equal(r.started().exitCode, 70);
@@ -67,7 +67,7 @@ test('a server that fails again and again stays closed after the fourth time', a
 });
 
 test('a server that is ended from outside is not started again', async (t) => {
-  const r = await rig(t, [], {}, 'bin/claude-factory.js');
+  const r = await rig(t, [], {}, 'bin/lotlworks.js');
   process.kill((await r.state()).pid, 'SIGKILL');
   await r.until(() => r.started().exitCode != null || r.started().signalCode);
   await wait(2500);

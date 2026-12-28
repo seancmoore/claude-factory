@@ -1,4 +1,4 @@
-# Windows helper: start the server hidden (if needed) and open Claude Factory in a Chrome app window.
+# Windows helper: start the server hidden (if needed) and open Lotlworks in a Chrome app window.
 # Chrome opens only once the factory answers (a --app window has no address bar to reload a "can't be reached" page).
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $port = if ($env:FACTORY_PORT) { $env:FACTORY_PORT } else { 8795 }
@@ -17,16 +17,16 @@ if (-not (Test-Factory)) {
   try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', [int]$port); $listening = $c.Connected; $c.Close() } catch { }
   if ($listening) {
     Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show("Port $port is in use by another program, so Claude Factory could not start. Close that program or set FACTORY_PORT to another port.", 'Claude Factory') | Out-Null
+    [System.Windows.MessageBox]::Show("Port $port is in use by another program, so Lotlworks could not start. Close that program or set FACTORY_PORT to another port.", 'Lotlworks') | Out-Null
     exit 1
   }
   # (the launcher stays: it starts the server again when that fails)
-  Start-Process node -ArgumentList 'bin/claude-factory.js', '--no-open' -WorkingDirectory $root -WindowStyle Hidden
+  Start-Process node -ArgumentList 'bin/lotlworks.js', '--no-open' -WorkingDirectory $root -WindowStyle Hidden
   $deadline = (Get-Date).AddSeconds(15)
   while (-not (Test-Factory)) {
     if ((Get-Date) -gt $deadline) {
       Add-Type -AssemblyName PresentationFramework
-      [System.Windows.MessageBox]::Show("Claude Factory did not start within 15 seconds. Try 'npm start' in $root to see why.", 'Claude Factory') | Out-Null
+      [System.Windows.MessageBox]::Show("Lotlworks did not start within 15 seconds. Try 'npm start' in $root to see why.", 'Lotlworks') | Out-Null
       exit 1
     }
     Start-Sleep -Milliseconds 250

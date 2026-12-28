@@ -1379,7 +1379,7 @@ function renderPanels() {
   renderRail();
   if (S.selected) renderDetail();
   const open = [...S.live].map((id) => waitOf(tracks.get(id))), n = open.filter((x) => !x || x.kind === 'busy').length;
-  const tab = (n ? `● ${n} live · ` : open.some((x) => x.kind === 'finished') ? '✓ Finished · ' : '') + 'Claude Factory';
+  const tab = (n ? `● ${n} live · ` : open.some((x) => x.kind === 'finished') ? '✓ Finished · ' : '') + 'Lotlworks';
   if (document.title !== tab) document.title = tab;
   $('welcome').classList.toggle('hidden', !!S.meta || !!$('log').firstElementChild);
   paintContinue();
@@ -1630,7 +1630,7 @@ function renameBuilding(b, at, back) {
   openRename(b, {
     at: at || (() => $('bldgBar').querySelector(`[data-b="${b}"]`)?.getBoundingClientRect()), back,
     save: (name) => api(`/api/factories/${b}`, { method: 'PUT', body: JSON.stringify({ name }) }).then((r) => applyNames(r.factories))
-      .catch((e) => ticker(`Could not save the name: ${/not found/i.test(e.message) ? 'restart Claude Factory first, it was updated' : e.message}`, '#ff8a80')),
+      .catch((e) => ticker(`Could not save the name: ${/not found/i.test(e.message) ? 'restart Lotlworks first, it was updated' : e.message}`, '#ff8a80')),
   });
 }
 function applyNames(factories) {
@@ -3457,7 +3457,7 @@ function bindStaffCard(card) {
       if (patch === null || !hallFieldFocused()) renderHall();
     } catch (e) {
       const m = $('staffMsg');
-      if (m) { m.classList.remove('ok'); m.textContent = /name must be text|not found/i.test(e.message) ? 'Restart Claude Factory first, it was updated' : e.message; }
+      if (m) { m.classList.remove('ok'); m.textContent = /name must be text|not found/i.test(e.message) ? 'Restart Lotlworks first, it was updated' : e.message; }
     }
   };
   input.oninput = () => { draft.name = input.value; show(); };

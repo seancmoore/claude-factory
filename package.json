@@ -1,14 +1,14 @@
 {
-  "name": "claude-factory",
+  "name": "lotlworks",
   "version": "3.0.0",
   "description": "Watch Claude Code subagents work on a 3D factory floor. Send orders to a foreman, watch a crew of axolotls run around doing the work, and keep saved workers you can rehire.",
   "license": "MIT",
   "bin": {
-    "claude-factory": "bin/claude-factory.js"
+    "lotlworks": "bin/lotlworks.js"
   },
   "main": "server/index.js",
   "scripts": {
-    "start": "node bin/claude-factory.js",
+    "start": "node bin/lotlworks.js",
     "dev": "node server/index.js",
     "test": "node --test"
   },

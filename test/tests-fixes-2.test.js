@@ -155,13 +155,13 @@ test('http: transcript, export, raw and stream endpoints answer for a live and a
   const md = await request(port, { path: `/api/jobs/${id}/export?format=md` });
   assert.equal(md.status, 200);
   assert.match(md.headers['content-type'], /^text\/markdown/);
-  assert.equal(md.headers['content-disposition'], `attachment; filename="claude-factory-${id}.md"`);
+  assert.equal(md.headers['content-disposition'], `attachment; filename="lotlworks-${id}.md"`);
   assert.ok(md.text.length > 100 && md.text.length > liveMd.text.length, 'the finished dossier has more than the live one');
   assert.equal((await request(port, { path: `/api/jobs/${id}/export` })).text, md.text, 'md is the default');
   const js = await request(port, { path: `/api/jobs/${id}/export?format=json` });
   assert.equal(js.status, 200);
   assert.match(js.headers['content-type'], /^application\/json/);
-  assert.equal(js.headers['content-disposition'], `attachment; filename="claude-factory-${id}.json"`);
+  assert.equal(js.headers['content-disposition'], `attachment; filename="lotlworks-${id}.json"`);
   assert.equal(js.json.meta.id, id);
   const ev = await request(port, { path: `/api/jobs/${id}/events` });
   assert.deepEqual(js.json.events.map((e) => e.seq), ev.json.events.map((e) => e.seq), 'json export has every event');
