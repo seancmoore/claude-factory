@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const flow = require('../.github/flow.json');
+const flow = { ...require('../.github/flow.json'), noteOnly: ['macos'] };
 
 let run, firstFailure;
 test.before(async () => { ({ run, firstFailure } = await import('../scripts/wait-ci.mjs')); });
