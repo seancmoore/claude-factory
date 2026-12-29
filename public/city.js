@@ -15,7 +15,7 @@ import { drain } from './slices.js';
 import { flat } from './flat.js';
 import { U, BACKDROP, HAZE_LAT, FOOT_GLSL, HAZE_PARS, HAZE_VERT, hazeFrag, LAYER, townTheme, townTextures, restoreTownTextures } from './town-mat.js';
 import { Pen, KINDS } from './town-kit.js';
-import { HarborArt, BERTH, FERRY_Z, SHIP } from './harbor3d.js';
+import { HarborArt, BERTH, FERRY_Z, SHIP, PIER, GANGWAY } from './harbor3d.js';
 import { Homes, GROUND, groundMaterial, pad, padPoly, outline, patchOn, ribbon, disc, geoPart, plant } from './town-build.js';
 
 const TAU = Math.PI * 2;
@@ -1536,15 +1536,18 @@ export class City {
     // the promenade on the near bank and a quay walk on the far bank
     pad(this.pen, -wide / 2, near + 0.1, wide / 2, near + 0.96, 0.012, 'walk', { r: 0 });
     pad(this.penFar, -wide / 2, far - 1.0, wide / 2, far - 0.12, 0.012, 'walk', { r: 0 });
-    // dark railings on the copings (posts and two rails), gapped for the bridge
-    for (const [rz, xa, xb] of [[near + 0.0, -58, 66], [far - 0.0, -58, 66]]) {
-      for (const [a, b] of [[xa, bx - 0.8], [bx + 0.8, xb]]) {
+    // dark railings on the copings (posts and two rails), gapped for the bridge, the harbor's pier and its gangway
+    for (const [rz, xa, xb, gaps] of [[near + 0.0, -58, 66, [PIER.way, GANGWAY.way]], [far - 0.0, -58, 66, []]]) {
+      const ends = [xa, bx - 0.8, bx + 0.8, ...gaps.flat(), xb];
+      for (let i = 0; i < ends.length; i += 2) {
+        const a = ends[i], b = ends[i + 1];
         parts.push([CYL6, TM((a + b) / 2, 0.47, rz, 0.016, b - a, 0.016, 0, 0, Math.PI / 2), 'iron'], [CYL6, TM((a + b) / 2, 0.36, rz, 0.01, b - a, 0.01, 0, 0, Math.PI / 2), 'iron']);
         for (let x = a + 0.1; x <= b; x += 0.7) parts.push([CYL6, TM(x, 0.36, rz, 0.014, 0.24, 0.014), 'iron']);
       }
     }
     // promenade lamps and benches facing the water; fewer lamps along the far quay
     for (let x = -32 - 5.4 * 4; x < 62; x += 5.4) { if (Math.abs(x - bx) < 1.4) continue; this.lampAt.push([x, near + 0.3, 0.02]); if (Math.abs(x + 2.3 - BERTH.x) > 1 && Math.abs(x + 2.3 - bx) > 1.4 && Math.abs(x + 2.3 - (this.b.x1 - 3.4)) > 1.2) parts.push(...benchParts(x + 2.3, 0.02, near + 0.5, Math.PI)); }
+    this.lampAt.push([PIER.x1 - 0.12, PIER.z1 - 0.12, PIER.y, 0.02]); // one more on the harbor's pier
     for (let x = -36 - 4.2 * 5; x < 64; x += 4.2) if (Math.abs(x - bx) > 1.4) this.lampAt.push([x, far - 0.3, 0.02]);
     // round 10: festoons of little bulbs strung lamp to lamp along both quays, sagging between the posts (warm white
     // with a peach and a pale blue one now and then; self-lit at night, cream beads by day)
