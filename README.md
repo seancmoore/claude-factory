@@ -22,7 +22,7 @@ It runs on your machine on top of the real `claude` CLI, so you see what your ag
 
 ![The first seconds of a demo shift: the Foreman says how he splits the work and the first workers clock in at the Lobby](docs/demo.jpg)
 
-**Contents:** [Quick start](#quick-start) · [Update](#update-to-a-new-version) · [Tutorial](#tutorial) · [Keyboard shortcuts](#keyboard-shortcuts) · [Features](#features) · [Access levels](#access-levels) · [Saved workers](#saved-workers-explained) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
+**Contents:** [Quick start](#quick-start) · [Update](#update-to-a-new-version) · [Tutorial](#tutorial) · [Keyboard shortcuts](#keyboard-shortcuts) · [Features](#features) · [Harbor](#the-harbor-ideas-from-videos-you-send) · [Access levels](#access-levels) · [Saved workers](#saved-workers-explained) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting)
 
 ## Quick start
 
@@ -257,8 +257,32 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Files changed.** Press **C** (or the **Files** tab of the conversation) for every file the shift edited or wrote, with a line diff per change, which worker made it, and whether it applied or failed. A file that two workers both changed is flagged as a possible conflict.
 - **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. A small warning appears under the crew's faces only when something went wrong; click it or press **X**.
 - **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
+- **The harbor.** Send a video to an inbox of your own, and the ideas in it arrive by cargo ship for you to hand to a factory. Locked until you set it up. See [The harbor](#the-harbor-ideas-from-videos-you-send).
 - **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
+
+## The harbor: ideas from videos you send
+
+You see a short video with a good tip, and then never do anything with it. The harbor is for that. Send the video to an inbox of your own, and a cargo ship brings the ideas in it to your factory.
+
+![The harbor at night: a cargo ship lies beside the crane under a sign that says 4 new ideas, and four crates stand on the quay, one for each idea](docs/harbor-ship.jpg)
+
+1. **You send a video.** For example, by message to a separate Instagram account that is only your inbox.
+2. **The ship checks for new ones** when the factory starts, every 15 minutes after that (you can change this), and when you press **Check for new videos**.
+3. **The ideas are listed.** Each one says what it would change, how sure the reader is, and where in the video it was. Your inbox program can add a warning to an idea that asks for something risky, such as installing a program.
+4. **You choose.** Read an idea first, then send it to a factory, where it becomes an order like any other, or dismiss it. Nothing reaches a factory until you send it.
+
+![The Harbor panel with four made-up ideas, each with its confidence, its place in the video and the buttons Send to a factory and Dismiss; the last one has a warning](docs/harbor-panel.jpg)
+
+Open it with a click on the ship in the **Town** view, or with **Harbor** in the menu.
+
+**The harbor is locked until you set up your own.** It comes with no account and no inbox, and nobody shares one: your videos, your sign-ins and your ideas stay yours. Open the locked harbor for a step-by-step guide, with prompts that let Claude do much of the work with you. You need:
+
+- an inbox, such as a new Instagram account with a private Meta app of your own, or just a folder you drop videos into
+- an **inbox program** on your computer that fetches the videos and reads them. Lotlworks does not include one; the guide has a prompt, written for Instagram, with which Claude Code builds it for you
+- a way to turn a video into text, such as ffmpeg with a speech-to-text model
+
+Setting up Instagram takes a while and part of it is by hand. All steps, and what the program has to do, are in [docs/HARBOR.md](docs/HARBOR.md).
 
 ## Running overnight
 
