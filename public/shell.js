@@ -1030,7 +1030,7 @@ function shellGeometry(d, variant) {
     winPos: new THREE.BufferAttribute(pos, 3), winAttr: new THREE.BufferAttribute(win, 3), winLid: new THREE.BufferAttribute(wlid, 1), winGYA: new THREE.BufferAttribute(gy, 1), winVerts: nv, wallVerts, boardZ, winGY: gy, winStart: start, winLen: count, winCount: wins.length, sky: wins.map((w) => w.kind),
     order: wins.map(() => rnd()), shade: wins.map(() => 0.8 + rnd() * 0.3),
     sign: signGeo, pool: poolGeo, drop: shadeGeo, truck: truckGeometry(), mast: mastAt, height: top + 0.6,
-    emit, top, rt, parapet: top + ph + 0.07, hw, hd,
+    emit, top, rt, board: signQ.find((s) => s.kind === 'board'), parapet: top + ph + 0.07, hw, hd,
   };
   shellGeos[variant] = geo;
   return geo;

@@ -33,6 +33,13 @@ export function harborWords({ state, waiting }) {
   if (state === 'trouble') return 'Needs a look';
   return waiting ? `${waiting} new idea${waiting === 1 ? '' : 's'}` : 'No new ideas';
 }
+// The harborer's place on the ship, in its own shapes' metres: the bow deck. He is larger than life (about 1.5 m, and his
+// hat bigger still): at a true 0.7 m he would be a speck in the town view, and at 1 m only his head could be made out. scene3d.js puts him there as a child of `ship`.
+export const HARBORER = { x: 1.81, y: 0.475, z: 0, size: 1.75, hat: 1.7 };
+// He turns with the ship, and on the way home, when its other side faces the town, he turns on his heel to the quay.
+export const harborerYaw = (leg) => (leg === 'west' ? Math.PI : 0);
+// His tag: the name, and the role unless the name already says it.
+export const harborerTag = (name) => [name, /^(the )?harborer$/i.test(name.trim()) ? '' : 'Harborer'];
 export const openHarbor = () => globalThis.dispatchEvent(new CustomEvent('harbor:open'));
 
 const ease = (u) => { const t = Math.max(0, Math.min(1, u)); return t * t * (3 - 2 * t); };
@@ -285,15 +292,15 @@ export class HarborArt {
     const hull = [], lit = [], win = (x, y, z, w, h, d) => lit.push([BOX, TM(x, y, z, w, h, d), 'boatWin', 1.3]);
     // a coaster: a red boot top under a dark hull, a cream strake, a raised bow, an open hold and the house aft
     hull.push([slab(4.0, 0.86, 0.12, 0.42, 0.03, 6, 1), TM(0, -0.05, 0), 'tugHull'], [slab(4.2, 0.94, 0.24, 0.46, 0.03, 6, 1), TM(0, 0.06, 0), 'houseboat'], [slab(4.16, 0.9, 0.05, 0.45, 0.015, 6, 1), TM(0, 0.29, 0), 'craneB']);
-    hull.push([slab(0.62, 0.8, 0.17, 0.4, 0.03, 6, 1), TM(1.74, 0.3, 0), 'houseboat'], [slab(0.6, 0.76, 0.03, 0.38, 0.01, 6, 1), TM(1.74, 0.46, 0), 'craneB'], [CYL8, TM(1.99, 0.62, 0, 0.018, 0.32, 0.018), 'iron'], [rbox(0.14, 0.08, 0.3, 0.02), TM(1.5, 0.52, 0), 'iron']);
+    hull.push([slab(0.62, 0.8, 0.17, 0.4, 0.03, 6, 1), TM(1.74, 0.3, 0), 'houseboat'], [slab(0.6, 0.76, 0.03, 0.38, 0.01, 6, 1), TM(1.74, 0.46, 0), 'craneB'], [rbox(0.1, 0.03, 0.06, 0.01), TM(2.06, 0.4, 0), 'iron'], [rbox(0.1, 0.08, 0.3, 0.02), TM(1.43, 0.52, 0), 'iron']);
     for (const s of [-1, 1]) { hull.push([BOX, TM(0.29, 0.38, s * 0.26, 2.0, 0.12, 0.04), 'iron'], [BOX, TM(0.29 + s * 1.0, 0.38, 0, 0.04, 0.12, 0.56), 'iron']); for (const x of [-1.2, -0.2, 0.8]) hull.push([CYL8, TM(x, 0.17, s * 0.47, 0.06, 0.03, 0.06, 0, Math.PI / 2), 'tire']); }
     hull.push([BOX, TM(0.29, 0.345, 0, 1.96, 0.02, 0.5), 'boatWood']);
     hull.push([rbox(0.86, 0.36, 0.72, 0.05), TM(-1.38, 0.5, 0), 'tugCab'], [rbox(0.94, 0.04, 0.8, 0.02), TM(-1.38, 0.69, 0), 'boatRoof'], [rbox(0.56, 0.32, 0.6, 0.05), TM(-1.27, 0.86, 0), 'tugCab'], [rbox(0.66, 0.045, 0.7, 0.02), TM(-1.27, 1.04, 0), 'boatRoof']);
     hull.push([CYL10, TM(-1.72, 0.92, 0, 0.13, 0.46, 0.13), 'craneA'], [CYL10, TM(-1.72, 1.04, 0, 0.135, 0.08, 0.135), 'craneB'], [CYL10, TM(-1.72, 1.17, 0, 0.14, 0.05, 0.14), 'iron'], [CYL8, TM(-1.35, 1.14, 0, 0.05, 0.16, 0.05), 'iron']);
     win(-0.975, 0.9, 0, 0.01, 0.12, 0.46); for (const s of [-1, 1]) { win(-1.27, 0.9, s * 0.305, 0.4, 0.12, 0.01); for (const x of [-1.66, -1.38, -1.1]) win(x, 0.53, s * 0.365, 0.15, 0.11, 0.01); }
-    lit.push([BALL6, TM(1.99, 0.81, 0, 0.045, 0.045, 0.045), 'festA', 1.8]);
+    lit.push([BALL6, TM(2.09, 0.45, 0, 0.045, 0.045, 0.045), 'festA', 1.8]);
     // rails along the hold with a lifebuoy on each, an anchor on either bow, bitts for the ropes, an ensign at the stern.
-    // The bow deck between the winch (1.57) and the mast (1.97) stays open: somebody stands there
+    // The bow deck between the winch (1.48) and the lamp on the stem (2.04) stays open: the harborer stands there (HARBORER)
     for (const s of [-1, 1]) {
       hull.push([BOX, TM(0.33, 0.52, s * 0.42, 1.98, 0.028, 0.028), 'craneB'], [BOX, TM(0.33, 0.43, s * 0.42, 1.98, 0.018, 0.018), 'craneB']);
       for (let k = 0; k <= 5; k++) hull.push([BOX, TM(-0.66 + k * 0.396, 0.43, s * 0.42, 0.028, 0.19, 0.028), 'craneB']);

@@ -3,9 +3,9 @@
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
-import { readHarbor, harborWords, openHarbor } from './harbor3d.js';
-import { FloorSim, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, parcelAt, parcelsSeen, shipping, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
-import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, drawHarbor, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
+import { readHarbor, harborWords, harborerTag, openHarbor } from './harbor3d.js';
+import { FloorSim, STAFF, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, parcelAt, parcelsSeen, shipping, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
+import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, drawHarbor, drawHarborer, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
 const THEMES = {
@@ -421,7 +421,7 @@ export class Scene2D {
     // that line and the sheet under it are the same, the picture on the canvas is already the right one.
     const crowds = this.sims.map((sim) => census(sim.workers.values()));
     const harbor = readHarbor();
-    let shows = `${this.focus}|${this.hoverB}|${this.hoverPen}|${harbor.state}|${harbor.waiting}|${this.hoverShip}`;
+    let shows = `${this.focus}|${this.hoverB}|${this.hoverPen}|${harbor.state}|${harbor.waiting}|${this.hoverShip}|${Object.values(STAFF.harborer)}`;
     for (const c of L.cells) {
       const sim = this.sims[c.i], info = this.info[c.i], { onFloor, moving, rooms } = crowds[c.i];
       shows += `|${factoryName(c.i)}|${info.status}|${info.title}|${onFloor},${moving}|${sim.foreman.state !== 'idle' ? Math.round((sim.stationLight.office || 1) * 100) : ''}`;
@@ -453,6 +453,7 @@ export class Scene2D {
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.save(); ctx.translate(L.ox, L.oy); ctx.scale(L.z, L.z);
     const ship = drawHarbor(ctx, T, 1 / (dpr * L.z), harbor);
+    drawHarborer(ctx, T, ship, STAFF.harborer);
     ctx.restore();
     for (const c of L.cells) {
       const sim = this.sims[c.i], info = this.info[c.i];
@@ -517,6 +518,23 @@ export class Scene2D {
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }
     this.drawShipPlate(L, harbor, ...ship);
+    this.drawHarborerTag(L);
+  }
+  // The harborer's tag: beside the bow, or under or over it where a plate is in the way; none where there is no room.
+  drawHarborerTag(L) {
+    const { ctx, T } = this, S = this.shipPlate, [name, role] = harborerTag(STAFF.harborer.name), h = 20, x0 = S.sx + 2.9 * L.z;
+    const width = (text, bold) => { ctx.font = `${bold ? 600 : 500} 11px ${FONT}`; return ctx.measureText(text).width; };
+    const nw = width(name, true), w = 14 + nw + (role ? 4 + width(role) : 0), taken = [S, ...(this.plates || [])].filter(Boolean);
+    const free = ([x, y]) => x > 4 && x + w < this.cw - 4 && y > L.paper.y + 4 && !taken.some((p) => x < p.x + p.w + 3 && x + w > p.x - 3 && y < p.y + p.h + 3 && y + h > p.y - 3);
+    const at = [[x0, S.sy - h / 2], [x0, S.sy - h - 4], [x0 - w, S.sy + 2.6 * L.z], [S.sx - 2.9 * L.z - w, S.sy - h / 2]].find(free);
+    this.harborerPlate = at ? { x: at[0], y: at[1], w, h } : null;
+    if (!at) return;
+    ctx.fillStyle = T.plate; rr(ctx, at[0], at[1], w, h, h / 2); ctx.fill();
+    ctx.strokeStyle = ink(T, this.hoverShip ? 0.8 : 0.35); ctx.lineWidth = 1; ctx.stroke();
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = `600 11px ${FONT}`; ctx.fillStyle = ink(T, 0.95); ctx.fillText(name, at[0] + 7, at[1] + h / 2 + 0.5);
+    if (role) { ctx.font = `500 11px ${FONT}`; ctx.fillStyle = ink(T, 0.65); ctx.fillText(role, at[0] + 11 + nw, at[1] + h / 2 + 0.5); }
+    ctx.textBaseline = 'alphabetic';
   }
   // The harbor's plate over the ship: its state in words, and the way into it. It keeps clear of the buildings' plates.
   // The ship's plate stands above the ship. Where the buildings' plates are in the way it goes over them, and in a
@@ -545,7 +563,8 @@ export class Scene2D {
   }
   pickShip(sx, sy) {
     const p = this.blockView && this.shipPlate, z = p && this.siteLayout().z;
-    return !!p && ((sx > p.x && sx < p.x + p.w && sy > p.y && sy < p.y + p.h) || (Math.abs(sx - p.sx) < 2.3 * z && Math.abs(sy - p.sy) < 0.8 * z && this.pickBuilding(sx, sy) < 0));
+    const on = (r) => !!r && sx > r.x && sx < r.x + r.w && sy > r.y && sy < r.y + r.h;
+    return !!p && (on(p) || on(this.harborerPlate) || (Math.abs(sx - p.sx) < 2.6 * z && Math.abs(sy - p.sy) < 0.8 * z && this.pickBuilding(sx, sy) < 0));
   }
 
   draw() {
