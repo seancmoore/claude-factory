@@ -10,7 +10,8 @@ Everybody sets up their own: Lotlworks comes with no account, no token and no in
 the steps below with prompts to copy into Claude Code. The same prompts are in `public/harbor-guide.js`.
 
 ## With an Instagram inbox
-Instagram is one way to send videos to yourself. A program that reads a folder needs none of this: go to step 3.
+Instagram is one way to send videos to yourself. A program that reads a folder needs none of this: go to step 3, and
+before you paste the prompt, say that your videos are in a folder and take out the Instagram parts.
 
 1. **Make a separate Instagram account** that is only your inbox. Switch it to a professional account. If its settings have a
    switch for connected tools reading messages, turn it on. Send it a message from your own account and accept the request there.
@@ -19,7 +20,8 @@ Instagram is one way to send videos to yourself. A program that reads a folder n
    Claude stops before "Generate token".
 3. **Let Claude build the inbox program**, with the second prompt. Reading a video needs ffmpeg and a speech-to-text model on your
    computer, or another way.
-   With Instagram, type the token into the program's hidden prompt in your own terminal, never into a chat: it opens your inbox.
+   With Instagram, press "Generate token" yourself when the program asks for the token. Paste it into the program's hidden prompt
+   in your own terminal, never into a chat: it opens your inbox.
    Then allow your own account as a sender there. Messages from anybody else are not read.
 4. **Write `data/harbor.json`** as below and press "Check my setup".
 

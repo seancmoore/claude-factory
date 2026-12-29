@@ -268,9 +268,9 @@ You see a short video with a good tip, and then never do anything with it. The h
 ![The harbor at night: a cargo ship lies beside the crane under a sign that says 4 new ideas, and four crates stand on the quay, one for each idea](docs/harbor-ship.jpg)
 
 1. **You send a video.** For example, by message to a separate Instagram account that is only your inbox.
-2. **The ship checks for new ones** when the factory starts, every 15 minutes after that, and when you press **Check for new videos**.
-3. **The ideas are listed.** Each one says what it would change, how sure the reader is, and where in the video it was. An idea that asks for something risky, such as installing a program, gets a warning.
-4. **You choose.** Send an idea to a factory, where it becomes an order like any other, or dismiss it. Nothing reaches a factory until you send it.
+2. **The ship checks for new ones** when the factory starts, every 15 minutes after that (you can change this), and when you press **Check for new videos**.
+3. **The ideas are listed.** Each one says what it would change, how sure the reader is, and where in the video it was. Your inbox program can add a warning to an idea that asks for something risky, such as installing a program.
+4. **You choose.** Read an idea first, then send it to a factory, where it becomes an order like any other, or dismiss it. Nothing reaches a factory until you send it.
 
 ![The Harbor panel with four made-up ideas, each with its confidence, its place in the video and the buttons Send to a factory and Dismiss; the last one has a warning](docs/harbor-panel.jpg)
 
@@ -279,7 +279,7 @@ Open it with a click on the ship in the **Town** view, or with **Harbor** in the
 **The harbor is locked until you set up your own.** It comes with no account and no inbox, and nobody shares one: your videos, your sign-ins and your ideas stay yours. Open the locked harbor for a step-by-step guide, with prompts that let Claude do much of the work with you. You need:
 
 - an inbox, such as a new Instagram account with a private Meta app of your own, or just a folder you drop videos into
-- an **inbox program** on your computer that fetches the videos and reads them. Lotlworks does not include one; the guide has a prompt with which Claude Code builds it for you
+- an **inbox program** on your computer that fetches the videos and reads them. Lotlworks does not include one; the guide has a prompt, written for Instagram, with which Claude Code builds it for you
 - a way to turn a video into text, such as ffmpeg with a speech-to-text model
 
 Setting up Instagram takes a while and part of it is by hand. All steps, and what the program has to do, are in [docs/HARBOR.md](docs/HARBOR.md).
