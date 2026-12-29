@@ -4,7 +4,7 @@
 import { FILTERS, clean, sureOf, timeOf, when } from './harbor-data.js';
 import { esc } from './md.js';
 
-const STEP = { sent: ['Sent to a factory', 'paper-plane'], dismissed: ['Dismissed', 'close'], new: ['Brought back', 'rotate-left'] };
+export const STEP = { sent: ['Sent to a factory', 'paper-plane'], dismissed: ['Dismissed', 'close'], new: ['Brought back', 'rotate-left'] };
 const TAB = Object.fromEntries(FILTERS);
 const STATUS = { done: ['done', 'Done'], stopped: ['stopped', 'Stopped'], interrupted: ['failed', 'Interrupted'], failed: ['failed', 'Failed'], error: ['failed', 'Failed'] };
 
