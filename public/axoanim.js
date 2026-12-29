@@ -734,6 +734,26 @@ export function animateFrontDesk(P, A, d, t, dt, phone = 0, card = null, yaw = 0
   apply(P, A);
 }
 
+// The harborer on his ship: breathing, a look round, and now and then a wave of the hook (his left hand). At t = 0 he
+// stands with the hook held out: the one pose of reduced motion.
+const HOOK_EVERY = 13;
+export function animateHarborer(P, A, t, dt) {
+  dt = clamp(dt, 0, 0.05);
+  A._dt = dt;
+  resetQ();
+  const u = t * A.rate, c = (u + HOOK_EVERY - 4) % HOOK_EVERY, up = smooth(0, 0.5, c) * (1 - smooth(2.6, 3.2, c));
+  const s = Math.sin(u * TAU * 1.3); // he turns that side to the front for it: straight out, the hook goes behind his cheek
+  limbs(A, lerp(0.8, 1.15 + s * 0.3, up), lerp(-0.55, -0.25 + s * 0.25, up), 0.5, -0.3);
+  idle(A, t, true);
+  Q.headY = lerp(Q.headY, -0.3, up); Q.yaw += up * 0.5; Q.roll -= up * 0.05;
+  Q.sy *= 1 + Math.sin(u * TAU * 0.3) * 0.012;
+  Q.tail = spring(A, 'tail', Math.sin(u * 1.5) * 0.22, 60, 6, dt);
+  Q.tip = spring(A, 'tip', Q.tail * 0.8, 50, 5, dt);
+  setFace(P, A, up > 0.1 || t === 0 ? 'happy' : 'neutral');
+  if (P.setEyes) P.setEyes(t === 0 || fract(u / 3.9) > 0.04);
+  apply(P, A);
+}
+
 // ---------- the task card ----------
 // card: { at } from sim.frontDesk.cards (sim seconds). How far the Secretary's arm is out at sim time now: up over the
 // CARD_LEAD seconds before the hand-off, back down in half a second after it.

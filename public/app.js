@@ -178,7 +178,7 @@ function join3D(s3, was) {
   const all = scenes, theme = document.documentElement.dataset.theme || store.get('theme', 'night');
   if (s3.themeName !== theme) s3.setTheme(theme);
   if (savedQuality() !== was.quality) s3.setQuality(savedQuality());
-  if (S.staff !== was.staff) s3.setStaff({ foreman: true, secretary: true });
+  if (S.staff !== was.staff) s3.setStaff({ foreman: true, secretary: true, harborer: true });
   s3.setNames();
   for (let b = 0; b < BUILDINGS; b++) { const info = buildingInfo(b); s3.setBuildingInfo(b, { status: info.status, title: info.title }); }
   try {
@@ -2408,7 +2408,7 @@ function applyStaff(staff) {
   }
   if (ch.harborer) for (const c of document.querySelectorAll('canvas.av[data-pirate="1"]:not(.staff-prev)')) { c.dataset.morph = STAFF.harborer.morph; c.dataset.hat = STAFF.harborer.hat; }
   if (ch.secretary || ch.harborer) paintAvatars(document);
-  if (ch.secretary) views.call('setStaff', { secretary: true });
+  if (ch.secretary || ch.harborer) views.call('setStaff', { secretary: ch.secretary, harborer: ch.harborer });
   if (ch.foreman) foremanChanged();
   markDirty();
 }

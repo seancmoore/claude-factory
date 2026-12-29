@@ -77,6 +77,9 @@
 }
 .floor .overlay3d > .f3-tag i { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--c); }
 .floor .overlay3d > .f3-tag svg.ic { width: 10px; height: 10px; color: var(--ov-soft); }
+.floor .overlay3d > .f3-tag em { font-style: normal; font-weight: 500; color: var(--ov-soft); }
+.floor .overlay3d > .f3-tag em:empty { display: none; }
+.floor .overlay3d > .f3-tag.aboard { pointer-events: auto; cursor: pointer; } /* the harborer: a way into the harbor, like his ship */
 .floor .overlay3d > .f3-tag.hire::before { content: none; }
 .floor .overlay3d > .f3-tag.gold svg.ic { width: 11px; height: 11px; color: #ece3d2; } /* pale champagne under 45 % saturation: the gold diet (polish round 3) leaves gold to the logo, Start shift and the answer tick */
 .floor .overlay3d > .f3-tag.gold { padding-left: 6px; }

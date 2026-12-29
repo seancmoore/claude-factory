@@ -5,9 +5,9 @@
 
 import * as THREE from './vendor/three.module.js';
 import { City, Shell, STATUS_COLORS } from './city.js';
-import { readHarbor, harborWords, openHarbor, SHIP, BERTH } from './harbor3d.js';
+import { readHarbor, harborWords, openHarbor, harborerTag, harborerYaw, HARBORER, SHIP, BERTH } from './harbor3d.js';
 import { buildAxo, buildCard, setCarry, studioEnvironment, linkStudio, AXO_LOOK } from './axo3d.js';
-import { createAnim, animateWorker, animateForeman, animateFrontDesk, callEnv, cardCarry, cardFlight, CARD_FLY, deskCard, dressCrew, OPEN_HEADING } from './axoanim.js';
+import { createAnim, animateWorker, animateForeman, animateFrontDesk, animateHarborer, callEnv, cardCarry, cardFlight, CARD_FLY, deskCard, dressCrew, OPEN_HEADING } from './axoanim.js';
 import { factoryName } from './names.js';
 import { surfaceRepeat, assetMaps } from './textures.js';
 import * as TX from './textures.js';
@@ -29,7 +29,7 @@ import { watched, skips } from './pace.js';
 import { MARK_COLOR,
   FloorSim, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, PROPS, FOREMAN_POS, INBOX, LOBBY_DISPENSER, LOBBY_GATE,
   PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, MORPHS, morphOf, doorOf, deskSpot, FOOT, ease, clipText, lerp, mix, FRONT_DESK, FRONT_DESK_LOOK,
-  CARD_LEAD, foremanOf, parcelAt, parcelsSeen, shipping,
+  CARD_LEAD, STAFF, foremanOf, parcelAt, parcelsSeen, shipping,
 } from './sim.js';
 
 // Sibling modules of visual round 3 are read through guards (ST.buildEngine ? ... : fallback), so a missing export never
@@ -625,6 +625,7 @@ export class Scene3D {
     this.seatForeman();
     yield;
     this.buildFrontDeskClerk();
+    this.buildHarborer();
     yield;
     this.warmCrew();
     yield;
@@ -1388,6 +1389,36 @@ export class Scene3D {
     // the task cards in the air (two clock-in places, so two at most); drawn only during a hop
     this.cardFlyers = [buildCard(), buildCard()];
     for (const m of this.cardFlyers) { roomLit(m.material); this.floor.add(m); }
+  }
+
+  // The harborer: always aboard the harbor's ship, so he sails, turns and bobs with it. No worker, and nobody counts him.
+  // Built with the scene, so his shaders are linked before the first frame, and again when the Staff tab changes his look.
+  buildHarborer() {
+    const { morph, hat } = STAFF.harborer, look = `${morph}|${hat}`, ship = this.city.harbor && this.city.harbor.ship, old = this.harborer;
+    if (!ship || (old && old.look === look && old.root.parent === ship)) return;
+    if (old) { // its body is his alone (coat and hook); face, shadow and hat trims are shared with the crew
+      old.root.removeFromParent();
+      old.skin.geometry.dispose(); old.matte.geometry.dispose(); old.skeleton.dispose(); old.ring.material.dispose();
+    }
+    const P = this.harborer = buildAxo(morph, hat, { pirate: true, detail: 'floor' });
+    dressCrew(P, THREE);
+    P.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) crewLit(o.material); o.castShadow = false; }); // the sun's shadows are kept, so his would stay behind
+    P.root.position.set(HARBORER.x, HARBORER.y, HARBORER.z);
+    P.root.scale.multiplyScalar(HARBORER.size);
+    if (P.hat.position.y) P.hat.scale.multiplyScalar(HARBORER.hat); // not the ones that wrap the head (tiara, flower, bucket, visor)
+    P.root.rotation.y = old ? old.root.rotation.y : 0;
+    P.ring.visible = false;
+    P.look = look; P.anim = createAnim('harborer', P); P.time = 0;
+    figure(P.root); // drawn live over the kept picture, which never holds him
+    ship.add(P.root);
+    animateHarborer(P, P.anim, 0, 0);
+  }
+  moveHarborer(dt) {
+    const P = this.harborer, h = this.city.harbor;
+    if (!P || !h || !h.group.visible) return;
+    const way = harborerYaw(h.plan.leg) - P.root.rotation.y, turn = REDUCED_MOTION ? 9 : dt * 2.2;
+    P.root.rotation.y += Math.max(-turn, Math.min(turn, way));
+    if (!REDUCED_MOTION) animateHarborer(P, P.anim, P.time += dt, dt);
   }
 
   // Crew Desks: six matching desks, each with a monitor (its code screen sits in the model's bezel), keyboard, mug,
@@ -2180,6 +2211,11 @@ export class Scene3D {
       ov.appendChild(el);
       return { el, dot: el.querySelector('i'), head: el.querySelector('b'), sub: el.querySelector('span'), badge: el.querySelector('em'), more: el.querySelector('.sg'), key: '', on: false, open: false };
     });
+    const [hn, role] = harborerTag(STAFF.harborer.name);
+    this.harborerTag = this.mkTag(hn, (MORPHS[STAFF.harborer.morph] || MORPHS.sky).ui, false);
+    this.harborerTag.classList.add('aboard'); this.harborerTag.style.display = 'none';
+    this.harborerTag.appendChild(document.createElement('em')).textContent = role;
+    this.harborerTag.title = 'Open the harbor'; this.harborerTag.onclick = openHarbor;
     // and one over the ship on the river: the harbor's state in words, and the way into it
     const hb = document.createElement('div');
     hb.className = 'f3-label shell'; hb.style.display = 'none'; hb.innerHTML = '<i></i><b></b>';
@@ -2219,9 +2255,9 @@ export class Scene3D {
       this.ttObs.observe(tt, { childList: true });
     }
   }
-  // The Staff tab renamed or restyled the Foreman or the Secretary (app.js applyStaff; changed = { foreman, secretary }):
+  // The Staff tab renamed or restyled one of the staff (app.js applyStaff; changed = { foreman, secretary, harborer }):
   // swap their models in place and rename their tags.
-  setStaff(changed = { foreman: true, secretary: true }) {
+  setStaff(changed = { foreman: true, secretary: true, harborer: true }) {
     if (changed.foreman && this.foremanParts) this.seatForeman();
     if (changed.secretary && this.deskParts) {
       this.floor.remove(this.deskParts.root);
@@ -2229,6 +2265,13 @@ export class Scene3D {
       this.deskTag.querySelector('span').textContent = FRONT_DESK_LOOK.name;
       this.deskTag.style.setProperty('--c', (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui);
       this.deskTag.mk = (this.deskTag.mk | 0) + 1;
+    }
+    if (changed.harborer && this.harborer) {
+      this.buildHarborer();
+      const [name, role] = harborerTag(STAFF.harborer.name), el = this.harborerTag;
+      el.querySelector('span').textContent = name; el.querySelector('em').textContent = role;
+      el.style.setProperty('--c', (MORPHS[STAFF.harborer.morph] || MORPHS.sky).ui);
+      el.mk = (el.mk | 0) + 1;
     }
   }
   mkTag(name, color, gold) {
@@ -3383,6 +3426,7 @@ export class Scene3D {
     this.city.truckOut = this.sims[0].truck.x > 0;
     this.city.update(rawDt);
     const hb = this.city.harbor;
+    this.moveHarborer(rawDt);
     if (hb && hb.shadow) { hb.shadow = false; this.shadowDirty = Math.max(this.shadowDirty, 1); }
     if (this.floor.visible) this.renderFloor(rawDt);
     // the haze starts further off as the camera pulls back, so the block view stays clear
@@ -4302,6 +4346,23 @@ export class Scene3D {
     const [w, H2] = this.elSize(E.el);
     this.ovItem(E.el, Math.round(p[0] - (w * scale) / 2), Math.round(p[1] - (H2 + 9) * scale), w, H2, scale, 1e6, OFF_HARBOR, { lead: [p[0], p[1]] });
   }
+  // Does a closed building's sign stand in this part of the screen?
+  signIn(x0, y0, x1, y1) {
+    return LOTS.some((l, i) => {
+      const b = this.shells[i].g.board, p = this.lift[i] <= 0.5 && b && this.projWorld(l.x + b.x - b.w / 2, b.y + b.h / 2, l.z + b.z);
+      const q = p && this.projWorld(l.x + b.x + b.w / 2, b.y - b.h / 2, l.z + b.z);
+      return !!q && x0 < q[0] && x1 > p[0] && y0 < q[1] && y1 > p[1];
+    });
+  }
+  // The harborer's tag, under the ship; not while a building or its sign stands in front of him.
+  renderHarborerTag(scale) {
+    const el = this.harborerTag, P = this.harborer, S = P && this.blockView && !this.cam.flight && this.city.harbor.plan;
+    const c = S && this.headCentre(P), on = !!c && c[0] > 0 && c[0] < this.cw && c[1] > TOP_STRIP_NARROW && this.buildingAt(c[0], c[1]) < 0;
+    const e = on && P.root.matrixWorld.elements, p = e && this.projWorld(e[12], 0, S.moored ? -15.75 : e[14] + 1), [w, h] = p ? this.elSize(el) : [0, 0];
+    const x = p && Math.round(p[0] - (w * scale) / 2), y = p && Math.round(p[1]), show = !!p && !this.signIn(x, c[1] - 8, x + w * scale, y + h * scale);
+    if (show === !!el.style.display) el.style.display = show ? '' : 'none';
+    if (show) this.ovItem(el, x, y, w, h, scale, 9e5, OFF_ABOARD);
+  }
   // The bottom row of a sign (faces and one word on the shift): app.js writes it, this file only measures and places it.
   setSign(i, html) {
     const E = this.shellEls && this.shellEls[i];
@@ -4404,7 +4465,7 @@ export class Scene3D {
     const dist = this.cam.r;
     const up = Math.max(1, Math.min(1.5, this.ch / 760));
     const chip = Math.max(0.85, Math.min(1.15, 30 / dist)) * up;
-    this.renderShellLabels(chip); this.renderHarborLabel(chip);
+    this.renderShellLabels(chip); this.renderHarborLabel(chip); this.renderHarborerTag(chip);
     // the floor's own labels wait until its lid is most of the way off (and go first when it closes)
     // polish round 3: and all of them (crew chips too) go the moment the camera heads out to the block
     if (!this.floor.visible || this.lift[this.shown] < 0.6 || this.blockView) {
@@ -5131,6 +5192,7 @@ const OFF_LABEL = [[0, 0]]; // a room label's other places come from labelSpots(
 // a merged bubble sits over a crowd, often right on the room's label: it may climb a little higher
 const OFF_MERGED = [...OFF_UP, [0, -24], [-30, -24], [30, -24], [0, -32], [0, -40], [-40, -40], [40, -40], [0, -48]];
 const OFF_SHELL = [[0, 0], [0, -8], [0, -16], [-30, 0], [30, 0]];
+const OFF_ABOARD = [[0, 0], [0, 8], [30, 0], [-30, 0], [60, 0], [0, 20]];
 const OFF_HARBOR = [...OFF_SHELL, [-60, 0], [-60, -16], [0, 44], [-60, 44]]; // it gives way to the buildings' signs
 const OFF_FLOAT = [[0, 0], [0, -10], [-16, -6], [16, -6]];
 const FLOAT_LIFE = 0.9; // s a floater chip shows (polish round 2; the sim keeps them 1.6 s)

@@ -3,8 +3,8 @@
 // Nothing here keeps state or reads the DOM except paperGrain() (one cached canvas per theme). Every function draws
 // in floor px (1 px = 1 cm, 100 px = 1 m) unless it says otherwise; `px` is one device pixel in the current units,
 // so hairlines stay one device pixel wide at every zoom.
-import { MAX_CRATES, BERTH, LANE, SHIP, PIER, OFFICE, GANGWAY, BOLLARD } from './harbor3d.js';
-import { W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, DESK_AISLE_Y, PROPS, FOREMAN_SEAT, FRONT_DESK, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, deskSpot } from './sim.js';
+import { MAX_CRATES, HARBORER, BERTH, LANE, SHIP, PIER, OFFICE, GANGWAY, BOLLARD } from './harbor3d.js';
+import { MORPHS, W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, DESK_AISLE_Y, PROPS, FOREMAN_SEAT, FRONT_DESK, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, deskSpot } from './sim.js';
 
 // A Crew Desks desk as the Blueprint draws it: its 2D PROPS row (y0..y1) and the side its worker stands on
 // (near = the edge by the worker, far = the monitor's edge, dir = +1 when the worker faces south). scene2d.js
@@ -973,6 +973,13 @@ export const SITE = (() => {
 })();
 // Where a floor point (floor px) of building i lands on the site plan, in metres.
 export function siteXY(i, x, y) { const l = SITE.lots[i]; return [l.x + (x - W / 2) * 0.01, l.z + (y - H / 2) * 0.01]; }
+
+// The harborer from above on the bow deck, facing the quay, in his red coat and hat; [x, z] is what drawHarbor() gave.
+export function drawHarborer(g, T, [x, z], { morph, hat }) {
+  g.save(); g.translate(x + (HARBORER.x - 0.4) * SHIP.scale, z); g.rotate(Math.PI / 2); g.scale(0.027, 0.027);
+  drawAxoToken(g, { morph: MORPHS[morph] || MORPHS.sky, hat, vest: '#b23a48', outline: T.outline });
+  g.restore();
+}
 
 // The whole site plan in metres (the caller sets the transform). px is one device pixel in metres.
 export function drawSitePlan(g, T, px) {

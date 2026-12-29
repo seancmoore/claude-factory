@@ -617,6 +617,11 @@ imports from app.js (they read `window.factory` and click existing controls):
   keep new boats out of both. `drawHarbor()` in blueprint-art.js draws it on the site plan. A click sends `harbor:open`.
   Quay props (pier, office, harbor light, net, bollards: `quayProps()`) join `city.street` and cost no draw. Ropes and gangway
   (`mooring()`) are one mesh, shown only while `moored`. `PIER`, `OFFICE`, `GANGWAY` and `BOLLARD` hold the places for all views.
+  The harborer stands on the bow for good: `buildHarborer()` in scene3d.js hangs him on the ship group, so he sails, turns and
+  bobs with it. He is about 1.5 m tall on purpose (smaller, nobody knows him from the town view), his place and size are `HARBORER`;
+  test/harborer-ship.test.js keeps him clear of the crane's crates, hook and rope in every pose. He is a live `figure()`, so the kept
+  picture never holds him, casts no shadow for the same reason, and is in no sim, so nobody counts him. His tag hides while a
+  building or its sign is in front of him (`signIn()`). A new look frees only his own body: the crew shares the rest.
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
   `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Staff / Settings), replay.
   - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;
