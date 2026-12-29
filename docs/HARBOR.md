@@ -115,12 +115,23 @@ if (process.argv[2] === 'list') say({ ideas: [{ id: 'test-1', text: 'A first ide
   waits for shifts, no check starts by itself.
 - If something fails, the page says so in one sentence and keeps the ideas of the last good `list`.
 - Ideas and what was done with them are in `data/harbor-state.json`. Ideas that left the list are remembered, up to 2,000 in all.
+- The same file keeps the last 60 checks with the counts of their `done` line. A check that brought no new video or idea, with
+  the same counts and problem as the one before it, only raises that entry's `times`. One ended by a stop or restart is not kept.
+- Each idea keeps its last 20 moves: sent, dismissed, brought back. Asking for what it already is (the same `state` and
+  `jobId`) is no move and changes nothing. A state file from before this has neither: both lists start empty.
 
 | Request | Answer |
 |---|---|
-| `GET /api/harbor` | `{ setUp, checking, line, lastCheck, nextCheck, problem, everyMinutes, videos: { total, waiting, failed, needsFile }, ideas }`. Each idea also has `state` (`new`, `sent`, `dismissed`), `jobId` and `stateAt`. Not set up: `{ setUp: false, problem }`. |
+| `GET /api/harbor` | `{ setUp, checking, line, lastCheck, nextCheck, problem, everyMinutes, videos: { total, waiting, failed, needsFile }, checks, ideas }`. Each idea also has `state` (`new`, `sent`, `dismissed`), `jobId`, `stateAt` and `moves`. Not set up: `{ setUp: false, problem }`. |
 | `POST /api/harbor/check` | 202 started, 409 one is under way, 404 not set up. |
 | `POST /api/harbor/ideas/<id>` | `{ state, jobId? }`: 200, 400 for a wrong value, 404 for an unknown idea. |
+
+Times are in milliseconds since 1970.
+
+| List | Entries |
+|---|---|
+| `checks`, newest first, at most 60 | `{ first, at, times, ms, newVideos, newIdeas, later, failed, problem }`. `at`: when it ended. `times`: how many equal checks in a row this stands for, `first`: when the first of them ended. `ms`: how long the newest took. A count is a whole number from 0 up, or `null` if the program gave none. |
+| `moves` of an idea, oldest first, at most 20 | `{ state, at, jobId }`. `new` means brought back. `jobId` is `null` if there is none. |
 
 `/api/stream` sends `{ type: 'harbor', harbor }` with the same content after every change.
 
