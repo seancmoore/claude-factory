@@ -55,8 +55,8 @@ function cleanIdeas(list) {
   return new Map([...ideas].sort((a, b) => at(b[1]) - at(a[1])).slice(0, IDEAS_MAX));
 }
 function countVideos(list) { // numbers only: a video's `reason` may hold an error text with a path, and goes nowhere
-  const n = (state) => list.filter((v) => v?.state === state).length;
-  return { total: list.length, waiting: n('waiting'), failed: n('failed'), needsFile: n('needs-file') };
+  const n = (...states) => list.filter((v) => states.includes(v?.state)).length;
+  return { total: list.length, read: n('ideas', 'no-idea'), waiting: n('waiting'), failed: n('failed'), needsFile: n('needs-file') };
 }
 
 const whole = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
@@ -74,18 +74,21 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
   const old = saved && typeof saved === 'object' ? saved : {};
   let { setup, why } = readSetup(file, parse);
   let ideas = cleanIdeas(old.ideas);
-  let videos = Object.fromEntries(Object.keys(countVideos([])).map((k) => [k, Number(old.videos?.[k]) || 0]));
   let lastCheck = Number(old.lastCheck) || null;
   const states = new Map(Object.entries(old.states || {}).filter(([, s]) => STATES.includes(s?.state)).map(([id, s]) => [id, { state: s.state, jobId: clean(s.jobId, 80) || null, stateAt: Number(s.stateAt) || (s.state === 'new' ? null : 0), moves: cleanMoves(s.moves) }]));
   let checks = (Array.isArray(old.checks) ? old.checks : []).filter((c) => whole(c?.at)).slice(0, CHECKS_MAX).map(cleanCheck); // newest first
-  let line = '', problem = '', nextCheck = null, timer = null, soon = null, pass = null, dirty = false;
+  // null until a good list has told of its videos. A file without `listed` is an older one: it says 0 then too, so there only
+  // a count above 0 proves such a list, or a check that went well (but not next to ideas: those came from some video).
+  const listed = old.listed ?? (whole(old.videos?.total) > 0 || (!ideas.size && checks.some((c) => !c.problem)));
+  let videos = listed && whole(old.videos?.total) != null ? Object.fromEntries(Object.keys(countVideos([])).map((k) => [k, whole(old.videos[k])])) : null;
+  let line = '', problem = checks[0]?.problem || '', nextCheck = null, timer = null, soon = null, pass = null, dirty = false;
 
   const view = () => (!setup ? { setUp: false, problem: why } : {
     setUp: true, checking: !!pass && !pass.stopped, line, lastCheck, nextCheck, problem, everyMinutes: setup.everyMinutes, videos, checks,
     ideas: [...ideas.values()].map((i) => ({ ...i, ...(states.get(i.id) || { state: 'new', jobId: null, stateAt: null, moves: [] }) })),
   });
   const tell = () => { clearTimeout(soon); soon = null; changed(view()); };
-  const toSave = () => (dirty ? { states: Object.fromEntries(states), ideas: [...ideas.values()], videos, lastCheck, checks } : null);
+  const toSave = () => (dirty ? { states: Object.fromEntries(states), ideas: [...ideas.values()], videos, listed: !!videos, lastCheck, checks } : null);
   function keep() {
     // What was done with an idea is remembered while the idea is not in the list, but not for ever: the oldest go first.
     const gone = [...states].filter(([id]) => !ideas.has(id)).sort((a, b) => a[1].stateAt - b[1].stateAt);
@@ -171,7 +174,7 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     if (p.stopped) return '';
     if (!Array.isArray(v?.ideas)) return FAILED[bad || 'unread']; // the ideas of the last good list stay
     ideas = cleanIdeas(v.ideas);
-    videos = countVideos(Array.isArray(v.videos) ? v.videos : []);
+    videos = Array.isArray(v.videos) ? countVideos(v.videos) : null;
     return '';
   }
   async function start() {

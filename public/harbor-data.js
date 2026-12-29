@@ -1,6 +1,8 @@
 // Harbor: ideas that came out of videos, on their way to a factory. Pure and DOM-free (test/harbor-panel.test.js); the
 // sheet itself is harbor.js. Every word of an idea comes from a stranger's video: it is shown and quoted, never obeyed.
 import { fmtClock12 } from './attention-rules.js';
+import { harborerTag } from './harbor3d.js';
+import { esc } from './md.js';
 
 export const FILTERS = [['new', 'New'], ['sent', 'Sent'], ['dismissed', 'Dismissed']];
 export const MODES = [['readonly', 'Read only'], ['edits', 'Edit files'], ['full', 'Full access']];
@@ -83,6 +85,61 @@ export function timesOf(h, now = Date.now()) {
 
 // A shared reel or link brings no video along. Only the person can help there.
 export const fileHint = (v) => (v?.needsFile > 0 ? `${v.needsFile === 1 ? '1 share' : `${v.needsFile} shares`} came without the video. Download the reel and send the file itself.` : '');
+
+// How many videos there are and what became of them. null: not known, as all of them are until the server had a good list.
+export function videosOf(h) {
+  const n = (k) => (Number.isInteger(h?.videos?.[k]) && h.videos[k] >= 0 ? h.videos[k] : null);
+  return { total: n('total'), read: n('read'), waiting: n('waiting'), failed: n('failed'), needsFile: n('needsFile') };
+}
+const everyOf = (m) => (m === 0 ? 'at start, or when you ask' : !(m > 0) ? '' : m === 1440 ? 'every day' : m === 60 ? 'every hour' : m % 60 ? `every ${m} min` : `every ${m / 60} hours`);
+
+// The watch over the videos at one look: { state, say, face, care, facts: [{ key, label, value, tone }] }.
+// care: it runs, and some videos want the owner's eye. h: what the server said
+// last, null when it does not answer (then no fact is given, an old one would pass for a new one). The value of a fact
+// is a text for a time and a number for a count of videos; what is not known is not in the list.
+export function watchOf(h, ideas, now = Date.now()) {
+  if (!h) return { state: 'lost', face: 'sad', facts: [], say: 'No word from the factory server, so I cannot tell how the watch is going.' };
+  const { state, waiting: n } = signOf(h, ideas), v = videosOf(h), care = state === 'idle' && !!(v.needsFile || v.failed), many = n === 1 ? '1 new idea is' : `${n} new ideas are`;
+  if (state === 'locked') return { state, face: 'neutral', facts: [], say: h.problem ? 'The harbor is closed: something in its setup needs a fix.' : 'The harbor is still closed. The steps below open it.' };
+  const say = {
+    checking: 'I am out looking for new videos right now.',
+    trouble: n ? `The last check hit rough water, but ${many} waiting for you.` : 'The last check hit rough water, so something may be missing.',
+    cargo: `${many} waiting for you on the quay.`,
+    idle: !h.lastCheck ? 'The watch is set up. The first check is still to come.'
+      : v.needsFile ? `No new ideas, but ${v.needsFile === 1 ? '1 share' : `${v.needsFile} shares`} came without the video.`
+        : v.failed ? `No new ideas, and ${v.failed === 1 ? '1 video' : `${v.failed} videos`} could not be read.`
+          : v.total == null ? 'No check has brought me a list of videos yet, so I cannot tell how it looks out there.' : 'All quiet on the water. No new ideas right now.',
+  }[state];
+  const t = timesOf(h, now), after = (s) => s.slice(s.indexOf(': ') + 2);
+  const facts = [
+    ['last', 'Last check', h.lastCheck ? after(t.last) : h.lastCheck === null ? 'not yet' : ''], ['next', 'Next check', h.nextCheck ? after(t.next) : ''], ['every', 'Checks', everyOf(h.everyMinutes)],
+    ['read', 'Videos read', v.read], ['waiting', 'Still to read', v.waiting], ['failed', 'Failed', v.failed, 'bad'], ['needsFile', 'Need a file', v.needsFile, 'warn'],
+  ].filter(([, , value]) => value != null && value !== '').map(([key, label, value, tone]) => ({ key, label, value, tone: (value && tone) || '' }));
+  return { state, say, care, face: { checking: 'focus', trouble: 'sad' }[state] || 'happy', facts };
+}
+// The same for the page as it is: error is set while the server does not answer, asking while a check is being asked for.
+export function watchNow({ h, error, asking }, ideas) {
+  if (!h && !error) return { state: 'opening', say: 'Opening the harbor…', face: 'neutral', facts: [] };
+  return watchOf(error ? null : { ...h, checking: !!(h.checking || asking) }, ideas);
+}
+// The harborer's name and role. The name is the owner's own, from the Staff tab.
+export function hostHtml(name) {
+  const [who, role] = harborerTag(clean(name, 80));
+  return `<b>${esc(who)}</b>${role ? `<span>${esc(role)}</span>` : ''}`;
+}
+// What the list says while there is not one idea in it: the title and the text.
+export function emptyOf(h) {
+  if (h.checking) return ['Checking for videos', 'New ideas show up here as soon as a video has been read.'];
+  const v = videosOf(h), send = 'Send a video to your inbox account, then check for new videos.';
+  if (v.total == null && fileHint(v)) return ['No ideas yet', fileHint(v)];
+  if (v.total == null && h.problem) return ['No ideas yet', 'The last check did not get far enough to tell which videos came in. Look at the message above, then check again.'];
+  if (v.total == null && h.lastCheck) return ['No list of videos yet', 'No check has brought one so far. Check for new videos to get it.'];
+  if (v.total == null) return ['Nothing read yet', `${send} What is worth trying shows up here.`];
+  if (!v.total) return ['No videos yet', h.problem ? 'There were none in the last list that could be read. Look at the message above, then check again.' : `The last check found none. ${send}`];
+  const it = (n) => (n === 1 ? '1 is' : `${n} are`);
+  return ['No ideas yet', [`${v.total === 1 ? '1 video' : `${v.total} videos`} came in so far.`, v.read && `${v.read} ${v.read === 1 ? 'was' : 'were'} read, without an idea worth trying.`,
+    v.waiting && `${it(v.waiting)} still waiting to be read.`, v.failed && `${v.failed} could not be read.`, fileHint(v)].filter(Boolean).join(' ')];
+}
 
 // Folders are shown with ~ for the home folder, like in the order box, so no screen shows a user's path.
 const HOME = /^(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/]+|\/Users\/[^/]+|\/home\/[^/]+)(?=[\\/]|$)/i;

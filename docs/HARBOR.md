@@ -122,7 +122,7 @@ if (process.argv[2] === 'list') say({ ideas: [{ id: 'test-1', text: 'A first ide
 
 | Request | Answer |
 |---|---|
-| `GET /api/harbor` | `{ setUp, checking, line, lastCheck, nextCheck, problem, everyMinutes, videos: { total, waiting, failed, needsFile }, checks, ideas }`. Each idea also has `state` (`new`, `sent`, `dismissed`), `jobId`, `stateAt` and `moves`. Not set up: `{ setUp: false, problem }`. |
+| `GET /api/harbor` | `{ setUp, checking, line, lastCheck, nextCheck, problem, everyMinutes, videos: { total, read, waiting, failed, needsFile }, checks, ideas }`. Each idea also has `state` (`new`, `sent`, `dismissed`), `jobId`, `stateAt` and `moves`. `videos` is `null` until a good `list` has given its `videos`, also after a restart: not known is never 0. `read` counts `ideas` and `no-idea`; a state that is not in the table above only counts in `total`. Not set up: `{ setUp: false, problem }`. |
 | `POST /api/harbor/check` | 202 started, 409 one is under way, 404 not set up. |
 | `POST /api/harbor/ideas/<id>` | `{ state, jobId? }`: 200, 400 for a wrong value, 404 for an unknown idea. |
 

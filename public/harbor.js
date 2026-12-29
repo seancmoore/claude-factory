@@ -1,11 +1,12 @@
 // Harbor sheet: ideas from videos you sent to your own inbox account, and the way to hand one to a factory (menu row
 // "Harbor", and the ship outside through the window event 'harbor:open'). Rules live in harbor-data.js. Like the other
 // add-ons it never imports app.js: it reads window.factory and hears the stream as the window event 'factory:stream'.
-import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, timesOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
+import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, watchNow, hostHtml, emptyOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
 import { STEPS, guideHtml } from './harbor-guide.js';
 import { factoryName } from './names.js';
 import { esc } from './md.js';
 import { markOver } from './over.js';
+import { paintPortrait, portraitTint } from './portrait.js';
 
 const MARKS = 'factory.harbor.unmarked', BUILDINGS = 3;
 const $ = (id) => document.getElementById(id);
@@ -26,11 +27,34 @@ const ideas = () => ideasOf(st.h, st.marks);
 
 const STYLE = `
 #harbor > .harbor-card { width: min(100vw - 5rem, 66rem); outline: none; }
-.hb-top { display: flex; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; padding: 0 1.6rem .875rem 2.2rem; font-size: .8125rem; color: var(--faint); }
-.hb-top > div { flex: 1; min-width: 12rem; display: flex; flex-wrap: wrap; gap: .1875rem 1rem; }
-.hb-line { flex-basis: 100%; display: flex; align-items: center; gap: .5rem; color: var(--soft); }
-.hb-file { flex-basis: 100%; color: var(--soft); }
-.hb-top span:empty { display: none; }
+.hb-host { flex: none; min-height: 7rem; margin-bottom: .875rem; align-items: center; gap: .875rem; } /* the rest of the banner is .staff-dh */
+.hb-host canvas.av { align-self: flex-end; width: 6.75rem; height: 6.75rem; margin: 0 0 -1px .75rem; border-radius: 0; background: none; box-shadow: none; }
+.hb-host > div { flex: 1; min-width: 0; padding: .625rem 0; }
+.hb-host h2 { margin: 0; }
+.hb-host h2, .hb-who span { color: var(--text); }
+.hb-who { display: flex; align-items: baseline; gap: .625rem; }
+.hb-who b { min-width: 0; font-size: 1.5rem; line-height: 1.25; font-weight: 720; letter-spacing: -.02em; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-who span { flex: none; font-size: .8125rem; }
+.hb-say { display: flex; align-items: baseline; gap: .5rem; margin: .1875rem 0 0; font-size: .9375rem; line-height: 1.4; color: var(--text); }
+.hb-say::before { content: ''; flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--ok); }
+.hb-host.care .hb-say::before { background: var(--warn); }
+.hb-host[data-state="checking"] .hb-say::before { background: var(--live); }
+.hb-host[data-state="trouble"] .hb-say::before, .hb-host[data-state="lost"] .hb-say::before { background: var(--bad); }
+.hb-host[data-state="locked"] .hb-say::before, .hb-host[data-state="opening"] .hb-say::before { background: var(--faint); }
+.hb-host > button.icon { align-self: flex-start; margin: .75rem .75rem 0 0; }
+.hb-top { display: flex; align-items: center; gap: .625rem 1rem; flex-wrap: wrap; padding: 0 1.6rem .875rem 2.2rem; font-size: .8125rem; color: var(--faint); }
+.hb-facts { flex: 1; display: flex; flex-wrap: wrap; gap: .625rem 2.5rem; }
+.hb-facts dl { display: flex; flex-wrap: wrap; gap: .625rem 1.5rem; margin: 0; }
+.hb-facts dt { font-size: .75rem; }
+.hb-facts dd { display: flex; align-items: center; gap: .25rem; margin: .0625rem 0 0; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
+.hb-facts dd > span::first-letter { text-transform: uppercase; }
+.hb-facts dd > span { display: block; }
+.hb-facts dd .ic { width: .9375rem; height: .9375rem; }
+.hb-facts .bad dd { color: var(--bad); }
+.hb-facts .warn dd { color: var(--warn); }
+.hb-line, .hb-file { flex-basis: 100%; color: var(--soft); }
+.hb-line { display: flex; align-items: center; gap: .5rem; }
+.hb-line:empty, .hb-file:empty { display: none; }
 .hb-top .soft, .hb-form .soft, .hb-bar .soft, .hb-lock .soft { padding: .5rem 1rem; font-size: .8438rem; }
 .hb-note { display: flex; align-items: center; gap: .625rem; flex-wrap: wrap; margin: 0 1.6rem .75rem 2.2rem; padding: .625rem .875rem; border-radius: 1rem; font-size: .8125rem; line-height: 1.45; color: var(--soft); background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); }
 .hb-note:empty { display: none; }
@@ -42,7 +66,8 @@ const STYLE = `
 .hb-main.writing { grid-template-columns: minmax(0, 1fr) 26rem; }
 .hb-main.writing .hb-row .toggle { display: none; } /* the order is picked already */
 .hb-side { min-height: 0; display: flex; flex-direction: column; }
-.hb-tabs { display: flex; padding: .875rem 1.6rem .5rem 2.2rem; }
+.hb-tabs { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .875rem 1.6rem .5rem 2.2rem; }
+.hb-tabs > span { font-size: .8125rem; color: var(--faint); }
 .hb-tabs small { color: var(--faint); font-variant-numeric: tabular-nums; }
 .hb-list { flex: 1; min-height: 0; overflow-y: auto; padding: .25rem 1.6rem 1.25rem 2.2rem; overscroll-behavior: contain; }
 .hb-row { display: flex; gap: .75rem; padding: .875rem 1rem; margin-bottom: .5rem; border-radius: 1.125rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); }
@@ -104,6 +129,7 @@ const STYLE = `
 @media (max-width: 760px) {
   #harbor > .harbor-card { width: 100vw; }
   .hb-top, .hb-tabs, .hb-list, .hb-bar, .hb-lock, .hb-form { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .hb-top > button { flex: 1; justify-content: center; } .hb-facts { flex-basis: 100%; }
   .hb-note { margin-left: 1.1rem; margin-right: 1.1rem; }
   .hb-main.writing { grid-template-columns: minmax(0, 1fr); } .hb-main.writing .hb-side { display: none; }
   .hb-form { border-left: 0; }
@@ -119,12 +145,13 @@ function mount() {
   sheet.className = 'sheet hidden';
   sheet.id = 'harbor';
   sheet.innerHTML = `<div class="sheet-card harbor-card" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="hbTitle">
-    <div class="panel-head"><div><h2 id="hbTitle">Harbor</h2><span class="muted">Ideas from videos you sent in. Nothing reaches a factory until you send it.</span></div>
+    <div class="staff-dh hb-host" id="hbHost"><canvas class="av" id="hbFace" data-pirate="1" data-bare="1" aria-hidden="true"></canvas>
+      <div><h2 class="hero-kicker" id="hbTitle">Harbor</h2><div class="hb-who" id="hbWho"></div><p class="hb-say" id="hbSay" role="status"></p></div>
       <button class="icon" id="hbClose" title="Close (Esc)" aria-label="Close">${icon('close')}</button></div>
-    <div class="hb-top" id="hbTop"><div><span id="hbLast"></span><span id="hbNext"></span><span id="hbVideos"></span><span class="hb-file" id="hbFile"></span><span class="hb-line" id="hbLine" role="status"></span></div><button type="button" class="soft" id="hbCheck"></button></div>
+    <div class="hb-top" id="hbTop"><div class="hb-facts" id="hbFacts"></div><button type="button" class="soft" id="hbCheck"></button><span class="hb-line" id="hbLine" role="status"></span><span class="hb-file" id="hbFile"></span></div>
     <div class="hb-note bad" id="hbProblem" role="status"></div><div class="hb-note" id="hbSaid" role="status"></div>
     <div class="hb-main" id="hbMain">
-      <div class="hb-side"><div class="hb-tabs"><div class="seg" id="hbTabs" role="group" aria-label="Which ideas">${FILTERS.map(([k, w]) => `<button type="button" data-f="${k}">${w} <small></small></button>`).join('')}</div></div>
+      <div class="hb-side"><div class="hb-tabs"><div class="seg" id="hbTabs" role="group" aria-label="Which ideas">${FILTERS.map(([k, w]) => `<button type="button" data-f="${k}">${w} <small></small></button>`).join('')}</div><span>Nothing reaches a factory until you send it.</span></div>
         <div class="hb-list" id="hbList"></div>
         <div class="hb-bar hidden" id="hbBar"><span id="hbPicked"></span><button type="button" class="ghost small" data-a="clear">Clear</button><button type="button" class="soft" data-a="sendpicked">${icon('paper-plane')}Send as one order</button></div></div>
       <form class="hb-form hidden" id="hbForm" aria-labelledby="hbFormTitle"></form>
@@ -334,14 +361,15 @@ function paint() {
   $('harCount').classList.toggle('hidden', !n);
   $('btnHarbor').setAttribute('aria-label', n ? `Harbor, ${plural(n, 'new idea')}` : 'Harbor');
   if (!isOpen()) return;
-  const lost = !st.h && st.error, locked = !!st.h && !h.setUp;
+  const locked = !!st.h && !h.setUp, lost = !!st.error && !locked && !st.form && !listOf(all, st.filter).length; // lost: the empty list says it, with the button
   if (locked && st.form && !st.form.sending) { if ($('hbForm').contains(document.activeElement)) focusCard(); st.form = null; $('hbForm').innerHTML = ''; } // harbor.json was taken away; what was typed stays in st.drafts
-  $('hbTop').classList.toggle('hidden', !h.setUp);
+  $('hbTop').classList.toggle('hidden', !h.setUp || !!st.error);
   $('hbMain').classList.toggle('hidden', locked);
   $('hbLock').classList.toggle('hidden', !locked);
-  if (h.setUp) paintTop(h);
-  const why = st.error || h.problem;
-  setHTML($('hbProblem'), why && !lost ? `${icon('warning')}<span>${esc(why)}</span>${st.error ? '<button type="button" class="ghost small" data-a="retry">Try again</button>' : ''}` : '');
+  paintHost(all);
+  const why = clean(st.error || h.problem, 600), again = $('hbProblem').contains(document.activeElement);
+  // (no icon while the server is away: a new one is fetched from it and stays blank)
+  if (setHTML($('hbProblem'), why && !lost ? `${st.error ? '' : icon('warning')}<span>${esc(why)}</span>${st.error ? '<button type="button" class="ghost small" data-a="retry">Try again</button>' : ''}` : '') && again) ($('hbProblem').querySelector('button') || document.querySelector('.harbor-card')).focus({ preventScroll: true }); // "Try again" had it
   const open = all.filter((i) => i.unmarked), said = st.said;
   $('hbSaid').classList.toggle('bad', !!(open.length && !st.marking) || !!said?.bad);
   setHTML($('hbSaid'), open.length && !st.marking
@@ -352,12 +380,28 @@ function paint() {
   const at = document.activeElement;
   if (at?.disabled || ($('harbor').contains(at) && !at.getClientRects().length)) focusCard(); // a button that is off swallows every key, Escape too; one that is hidden loses the focus
 }
-function paintTop(h) {
-  const t = timesOf(h), v = h.videos || {}, busy = h.checking || st.asking;
-  text('hbLast', t.last); text('hbNext', t.next);
-  text('hbVideos', v.total ? [plural(v.total, 'video'), v.waiting && `${v.waiting} waiting`, v.failed && `${v.failed} failed`].filter(Boolean).join(', ') : '');
-  text('hbFile', fileHint(v));
-  setHTML($('hbLine'), busy ? `<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(h.line || 'Checking for new videos')}</span>` : '');
+// The banner: who keeps the watch, and how it goes. The look is the one of the Staff tab.
+function paintHost(all) {
+  const h = st.h, busy = !!(h?.checking || st.asking), L = app()?.staff?.harborer, host = $('hbHost'), face = $('hbFace');
+  const w = watchNow(st, all);
+  host.dataset.state = w.state;
+  host.classList.toggle('care', !!w.care);
+  text('hbSay', w.say);
+  if (L) {
+    const T = portraitTint(L.morph);
+    for (const k of ['hi', 'mid', 'lo']) host.style.setProperty(`--h-${k}`, T[k]);
+    setHTML($('hbWho'), hostHtml(L.name));
+    Object.assign(face.dataset, { morph: L.morph, hat: L.hat, face: w.face }); // app.js repaints it from these
+    paintPortrait(face, { morph: L.morph, hat: L.hat, face: w.face, pirate: true, bare: true });
+  }
+  if (h?.setUp && !st.error) paintTop(h, w.facts, busy, all);
+}
+function paintTop(h, facts, busy, all) {
+  const fact = (f) => `<div class="${f.tone}"><dt>${f.label}</dt><dd>${f.tone ? icon('warning') : ''}<span>${esc(f.value)}</span></dd></div>`;
+  const group = (type) => facts.filter((f) => typeof f.value === type).map(fact).join('');
+  setHTML($('hbFacts'), ['string', 'number'].map(group).filter(Boolean).map((g) => `<dl>${g}</dl>`).join(''));
+  text('hbFile', all.length || st.filter !== 'new' || busy ? fileHint(h.videos) : ''); // else the empty list says it
+  setHTML($('hbLine'), busy ? `<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>${esc(clean(h.line, 200) || 'Checking for new videos')}</span>` : '');
   $('hbCheck').disabled = busy;
   setHTML($('hbCheck'), `${icon('rotate-right')}${busy ? 'Checking…' : 'Check for new videos'}`);
 }
@@ -382,8 +426,7 @@ function paintList(all, lost) {
       : st.filter === 'sent' ? ['Nothing sent yet', 'Ideas you send to a factory land here, each with a link to its shift.']
         : st.filter === 'dismissed' ? ['Nothing dismissed', 'Ideas you dismiss wait here in case you want one back.']
           : all.length ? ['No new ideas', 'You have been through all of them. Send another video to your inbox account to get more.']
-            : h.checking ? ['Checking for videos', 'New ideas show up here as soon as a video has been read.']
-              : ['No ideas yet', 'Send a video to your inbox account, then check for new videos. What is worth trying shows up here.'];
+            : emptyOf({ ...h, checking: h.checking || st.asking });
   const at = el.contains(document.activeElement) ? document.activeElement : null, a = at?.dataset.a, id = at?.dataset.id, row = at ? [...el.children].indexOf(at.closest('.hb-row')) : -1;
   if (setHTML(el, rows.map(rowHtml).join('') || `<div class="hb-none">${none[0] ? `<b>${none[0]}</b>` : ''}<span>${none[1]}</span></div>`) && at) { // the focus stays where it was, or goes to the idea that moved up
     const same = [...el.querySelectorAll('[data-a]')].find((x) => x.dataset.a === a && x.dataset.id === id);
@@ -428,8 +471,11 @@ mount();
 window.addEventListener('factory:stream', ({ detail: m }) => {
   if (m?.type === 'hello') load(); // the server is new or was away
   else if (m?.type === 'harbor' && m.harbor) take(m.harbor);
+  else if (m?.type === 'staff') setTimeout(paint); // app.js hears this message after us: a moment later the name is the new one
   else if (st.form) paintForm();
 });
+window.addEventListener('factory:lost', () => load()); // the stream broke off: does the server still answer?
+new MutationObserver(paint).observe(document.documentElement, { attributeFilter: ['data-theme'] }); // the banner's tint is another one by day
 load();
-setInterval(() => { if (isOpen() && !document.hidden && st.h?.setUp) paintTop(st.h); }, 30000); // "any moment now"
+setInterval(() => { if (isOpen() && !document.hidden) paint(); }, 30000); // "any moment now"
 window.factoryHarborSheet = { open, close };

@@ -98,7 +98,7 @@ describe('the inbox program', { concurrency: 3 }, () => {
     assert.deepEqual(v.ideas[0], { ...IDEA, state: 'new', jobId: null, stateAt: null, moves: [] });
     assert.deepEqual(v.ideas.map((i) => i.id), ['v2-1', 'v2-2', 'long']);
     assert.deepEqual([v.ideas[2].text.length, v.ideas[2].confidence, v.ideas[2].sent, v.ideas[2].warnings], [1000, 'low', '', []]);
-    assert.deepEqual(v.videos, { total: 4, waiting: 1, failed: 1, needsFile: 1 });
+    assert.deepEqual(v.videos, { total: 4, read: 1, waiting: 1, failed: 1, needsFile: 1 });
     assert.deepEqual([v.setUp, v.line, v.problem, v.everyMinutes, v.nextCheck], [true, '', '', 0, null]);
     assert.ok(Date.now() - v.lastCheck < 60000);
   });
@@ -134,6 +134,40 @@ describe('the inbox program', { concurrency: 3 }, () => {
     assert.match(v.problem, /no list of ideas/);
     assert.deepEqual([v.ideas, v.videos], [good.ideas, good.videos]);
     assert.doesNotMatch(JSON.stringify([told, h.toSave()]), /hidden|reason/);
+  });
+
+  test('how many videos there are is null, not 0, until a good list; known numbers stay, also over a restart', async (t) => {
+    const p = program(t), again = (h) => harborFor(t, p, { saved: JSON.parse(JSON.stringify(h.toSave())) });
+    let h = harborFor(t, p);
+    assert.equal(h.view().videos, null);
+    p.set('mode', 'damaged');
+    const { problem } = await h.checked();
+    assert.match(problem, /no list of ideas/);
+    assert.equal(h.view().videos, null);
+    assert.equal(h.check(), 202);
+    assert.deepEqual([h.view().checking, h.view().videos], [true, null], 'the next check is under way');
+    await until(() => !h.view().checking);
+    h = again(h);
+    assert.deepEqual([h.view().videos, h.view().problem], [null, problem], 'after a restart it still says what went wrong');
+    // A list with nothing in it is a good one. Its zeros are known, and stay when the next check fails.
+    const none = { total: 0, read: 0, waiting: 0, failed: 0, needsFile: 0 };
+    p.set('mode', 'problem'); p.set('list', { ideas: [], videos: [] });
+    assert.deepEqual((await h.checked()).videos, none);
+    p.set('mode', 'damaged');
+    assert.deepEqual([(await h.checked()).videos, again(h).view().videos], [none, none]);
+    p.set('mode', 'ok'); p.set('list', { ...LIST, videos: [{ state: 'ideas' }, { state: 'no-idea' }, { state: 'skipped' }, {}, null] });
+    assert.deepEqual((await h.checked()).videos, { ...none, total: 5, read: 2 }, 'a state that is not in the contract is not read');
+    p.set('list', { ideas: LIST.ideas });
+    assert.equal((await h.checked()).videos, null, 'ideas, but not a word on the videos');
+    assert.equal(again(h).view().videos, null);
+  });
+
+  test('a state file that says 0 without `listed` counts only with a proof of a good list', (t) => {
+    const p = program(t), zero = { total: 0, waiting: 0, failed: 0, needsFile: 0 }, good = { at: 5, problem: '' }, bad = { at: 6, problem: 'x' };
+    const of = (saved) => harborFor(t, p, { saved: { ideas: [], videos: zero, lastCheck: 6, ...saved } }).view().videos;
+    for (const saved of [{}, { checks: [bad] }, { ideas: LIST.ideas, checks: [good] }, { videos: undefined, checks: [good] }, { videos: 'x', listed: true }]) assert.equal(of(saved), null, JSON.stringify(saved));
+    assert.deepEqual(of({ checks: [bad, good] }), { ...zero, read: null });
+    assert.deepEqual(of({ videos: { ...zero, total: 3, waiting: 1 } }), { ...zero, total: 3, waiting: 1, read: null }, 'how many were read is told by the next list');
   });
 
   test('newest first, and past the limit the oldest go', async (t) => {
