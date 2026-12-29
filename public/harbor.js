@@ -1,7 +1,7 @@
 // Harbor sheet: ideas from videos you sent to your own inbox account, and the way to hand one to a factory (menu row
 // "Harbor", and the ship outside through the window event 'harbor:open'). Rules live in harbor-data.js. Like the other
 // add-ons it never imports app.js: it reads window.factory and hears the stream as the window event 'factory:stream'.
-import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, watchOf, hostHtml, emptyOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
+import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, watchNow, hostHtml, emptyOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
 import { STEPS, guideHtml } from './harbor-guide.js';
 import { factoryName } from './names.js';
 import { esc } from './md.js';
@@ -367,9 +367,9 @@ function paint() {
   $('hbMain').classList.toggle('hidden', locked);
   $('hbLock').classList.toggle('hidden', !locked);
   paintHost(all);
-  const why = clean(st.error || h.problem, 600);
+  const why = clean(st.error || h.problem, 600), again = $('hbProblem').contains(document.activeElement);
   // (no icon while the server is away: a new one is fetched from it and stays blank)
-  setHTML($('hbProblem'), why && !lost ? `${st.error ? '' : icon('warning')}<span>${esc(why)}</span>${st.error ? '<button type="button" class="ghost small" data-a="retry">Try again</button>' : ''}` : '');
+  if (setHTML($('hbProblem'), why && !lost ? `${st.error ? '' : icon('warning')}<span>${esc(why)}</span>${st.error ? '<button type="button" class="ghost small" data-a="retry">Try again</button>' : ''}` : '') && again) ($('hbProblem').querySelector('button') || document.querySelector('.harbor-card')).focus({ preventScroll: true }); // "Try again" had it
   const open = all.filter((i) => i.unmarked), said = st.said;
   $('hbSaid').classList.toggle('bad', !!(open.length && !st.marking) || !!said?.bad);
   setHTML($('hbSaid'), open.length && !st.marking
@@ -383,7 +383,7 @@ function paint() {
 // The banner: who keeps the watch, and how it goes. The look is the one of the Staff tab.
 function paintHost(all) {
   const h = st.h, busy = !!(h?.checking || st.asking), L = app()?.staff?.harborer, host = $('hbHost'), face = $('hbFace');
-  const w = h || st.error ? watchOf(st.error ? null : { ...h, checking: busy }, all) : { state: 'opening', say: 'Opening the harbor…', face: 'neutral', facts: [] };
+  const w = watchNow(st, all);
   host.dataset.state = w.state;
   host.classList.toggle('care', !!w.care);
   text('hbSay', w.say);

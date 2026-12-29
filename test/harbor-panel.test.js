@@ -95,10 +95,10 @@ test('the sign for the ship: locked, checking, trouble, cargo, idle', async () =
 test('the watch: one sentence for each state, and only facts that are known', async () => {
   const { watchOf, ideasOf } = await load();
   const now = new Date(2026, 4, 10, 15, 0).getTime(), min = 60000;
-  const h = { setUp: true, checking: false, problem: '', lastCheck: now - 5 * min, nextCheck: now + 10 * min, everyMinutes: 15, videos: { total: 9, waiting: 2, failed: 1, needsFile: 1 }, ideas: [idea('v1-1'), idea('v1-2', { state: 'sent' })] };
+  const h = { setUp: true, checking: false, problem: '', lastCheck: now - 5 * min, nextCheck: now + 10 * min, everyMinutes: 15, videos: { total: 9, read: 5, waiting: 2, failed: 1, needsFile: 1 }, ideas: [idea('v1-1'), idea('v1-2', { state: 'sent' })] };
   const watch = (more) => { const x = more === null ? null : { ...h, ...more }; return watchOf(x, ideasOf(x), now); };
   const facts = (more) => Object.fromEntries(watch(more).facts.map((f) => [f.key, f.value]));
-  const none = { ideas: [] }, fine = { total: 9, waiting: 0, failed: 0, needsFile: 0 };
+  const none = { ideas: [] }, fine = { total: 9, read: 9, waiting: 0, failed: 0, needsFile: 0 };
   for (const [more, state, say] of [
     [null, 'lost', /^No word from the factory server/],
     [{ setUp: false }, 'locked', /still closed/], [{ setUp: false, problem: 'x' }, 'locked', /setup needs a fix/],
@@ -107,6 +107,7 @@ test('the watch: one sentence for each state, and only facts that are known', as
     [{}, 'cargo', /^1 new idea is waiting/], [{ ideas: [idea('a-1'), idea('a-2')] }, 'cargo', /^2 new ideas are waiting/],
     [{ ...none, videos: fine }, 'idle', /^All quiet/], [none, 'idle', /1 share came without the video/],
     [{ ...none, videos: { ...fine, failed: 2 } }, 'idle', /2 videos could not be read/], [{ ...none, lastCheck: null }, 'idle', /first check is still to come/],
+    [{ ...none, videos: null }, 'idle', /^No check has brought me a list/],
   ]) { const w = watch(more); assert.equal(w.state, state); assert.match(w.say, say); }
   assert.deepEqual([none, { ...none, videos: fine }, {}].map((more) => watch(more).care), [true, false, false]);
   assert.deepEqual(facts({}), { last: 'today, 2:55 PM', next: 'today, 3:10 PM', every: 'every 15 min', read: 5, waiting: 2, failed: 1, needsFile: 1 });
@@ -119,15 +120,15 @@ test('the watch: one sentence for each state, and only facts that are known', as
 });
 
 test('the watch: a number nobody knows is left out, never shown as 0', async () => {
-  const { watchOf } = await load();
-  const keys = (h) => watchOf({ setUp: true, ...h }, []).facts.map((f) => f.key), zeros = { total: 0, waiting: 0, failed: 0, needsFile: 0 };
+  const { watchOf, watchNow } = await load();
+  const keys = (h) => watchOf({ setUp: true, ...h }, []).facts.map((f) => f.key), zeros = { total: 0, read: 0, waiting: 0, failed: 0, needsFile: 0 };
   assert.deepEqual(keys({}), []);
-  assert.deepEqual(keys({ lastCheck: 1, videos: { total: 4, waiting: 1, failed: 0 } }), ['last', 'waiting', 'failed'], 'read needs all four');
-  assert.deepEqual(keys({ lastCheck: 1, videos: { total: 1, waiting: 2, failed: 0, needsFile: 0 } }), ['last', 'waiting', 'failed', 'needsFile'], 'read cannot be below 0');
-  assert.deepEqual(keys({ lastCheck: 1, videos: { total: '4', waiting: NaN, failed: -1, needsFile: null } }), ['last']);
-  assert.deepEqual(keys({ lastCheck: null, videos: zeros }), ['last'], 'the server says 0 before its first list');
-  assert.deepEqual(keys({ lastCheck: 1, problem: 'x', videos: zeros }), ['last']);
-  assert.deepEqual(keys({ lastCheck: 1, videos: zeros }), ['last', 'read', 'waiting', 'failed', 'needsFile'], 'a good check that found nothing');
+  assert.deepEqual(keys({ lastCheck: 1, videos: { total: 4, waiting: 1, failed: 0 } }), ['last', 'waiting', 'failed'], 'read is not worked out from the others');
+  assert.deepEqual(keys({ lastCheck: 1, videos: { total: '4', read: 1.5, waiting: NaN, failed: -1, needsFile: null } }), ['last']);
+  for (const more of [{ lastCheck: null }, { lastCheck: 1 }, { lastCheck: 1, problem: 'x' }, { lastCheck: 1, checking: true }]) assert.deepEqual(keys({ ...more, videos: null }), ['last'], 'no good list yet');
+  for (const more of [{}, { problem: 'x' }, { checking: true }]) assert.deepEqual(keys({ lastCheck: 1, ...more, videos: zeros }), ['last', 'read', 'waiting', 'failed', 'needsFile'], 'a good list with nothing in it');
+  const now = (st) => { const w = watchNow({ h: { setUp: true, lastCheck: 1, videos: zeros }, error: '', asking: false, ...st }, []); return [w.state, w.facts.length]; };
+  assert.deepEqual([{}, { asking: true }, { error: 'x' }, { error: 'x', h: null }, { h: null }].map(now), [['idle', 5], ['checking', 5], ['lost', 0], ['lost', 0], ['opening', 0]], 'a server that does not answer: what it said before goes');
 });
 
 test('the banner escapes the name and says the role once', async () => {
@@ -139,11 +140,13 @@ test('the banner escapes the name and says the role once', async () => {
 
 test('without an idea the list says what is known', async () => {
   const { emptyOf } = await load();
-  const v = { total: 4, waiting: 1, failed: 1, needsFile: 1 }, say = (h) => emptyOf({ setUp: true, lastCheck: 1, ...h })[1];
+  const v = { total: 4, read: 1, waiting: 1, failed: 1, needsFile: 1 }, say = (h) => emptyOf({ setUp: true, lastCheck: 1, ...h })[1];
   assert.equal(say({ videos: v }), '4 videos came in so far. 1 was read, without an idea worth trying. 1 is still waiting to be read. 1 could not be read. 1 share came without the video. Download the reel and send the file itself.');
   assert.match(say({ videos: { total: 0, waiting: 0, failed: 0, needsFile: 0 } }), /^The last check found none\. Send a video/);
   assert.match(say({ problem: 'x' }), /did not get far enough/);
-  assert.match(say({ lastCheck: null }), /^Send a video/);
+  assert.match(say({ problem: 'x', videos: { total: 0 } }), /^There were none in the last list that could be read/);
+  assert.match(say({ lastCheck: null, videos: null }), /^Send a video/);
+  assert.match(say({ videos: null }), /^No check has brought one so far/);
   assert.match(say({ videos: { needsFile: 2 } }), /^2 shares came/);
   assert.equal(emptyOf({ checking: true, videos: v })[0], 'Checking for videos');
 });

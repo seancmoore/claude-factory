@@ -86,15 +86,10 @@ export function timesOf(h, now = Date.now()) {
 // A shared reel or link brings no video along. Only the person can help there.
 export const fileHint = (v) => (v?.needsFile > 0 ? `${v.needsFile === 1 ? '1 share' : `${v.needsFile} shares`} came without the video. Download the reel and send the file itself.` : '');
 
-// How many videos there are and what became of them. null: not known. The server says 0 as well when it has no list yet,
-// so nothing but zeros counts only after a check that went well.
+// How many videos there are and what became of them. null: not known, as all of them are until the server had a good list.
 export function videosOf(h) {
   const n = (k) => (Number.isInteger(h?.videos?.[k]) && h.videos[k] >= 0 ? h.videos[k] : null);
-  const v = { total: n('total'), waiting: n('waiting'), failed: n('failed'), needsFile: n('needsFile'), read: null };
-  if (!Object.values(v).some(Boolean) && (!h?.lastCheck || h.problem)) return { total: null, waiting: null, failed: null, needsFile: null, read: null };
-  if (Object.entries(v).every(([k, x]) => k === 'read' || x != null)) v.read = v.total - v.waiting - v.failed - v.needsFile;
-  if (v.read < 0) v.read = null; // the numbers do not fit together
-  return v;
+  return { total: n('total'), read: n('read'), waiting: n('waiting'), failed: n('failed'), needsFile: n('needsFile') };
 }
 const everyOf = (m) => (m === 0 ? 'at start, or when you ask' : !(m > 0) ? '' : m === 1440 ? 'every day' : m === 60 ? 'every hour' : m % 60 ? `every ${m} min` : `every ${m / 60} hours`);
 
@@ -112,7 +107,8 @@ export function watchOf(h, ideas, now = Date.now()) {
     cargo: `${many} waiting for you on the quay.`,
     idle: !h.lastCheck ? 'The watch is set up. The first check is still to come.'
       : v.needsFile ? `No new ideas, but ${v.needsFile === 1 ? '1 share' : `${v.needsFile} shares`} came without the video.`
-        : v.failed ? `No new ideas, and ${v.failed === 1 ? '1 video' : `${v.failed} videos`} could not be read.` : 'All quiet on the water. No new ideas right now.',
+        : v.failed ? `No new ideas, and ${v.failed === 1 ? '1 video' : `${v.failed} videos`} could not be read.`
+          : v.total == null ? 'No check has brought me a list of videos yet, so I cannot tell how it looks out there.' : 'All quiet on the water. No new ideas right now.',
   }[state];
   const t = timesOf(h, now), after = (s) => s.slice(s.indexOf(': ') + 2);
   const facts = [
@@ -120,6 +116,11 @@ export function watchOf(h, ideas, now = Date.now()) {
     ['read', 'Videos read', v.read], ['waiting', 'Still to read', v.waiting], ['failed', 'Failed', v.failed, 'bad'], ['needsFile', 'Need a file', v.needsFile, 'warn'],
   ].filter(([, , value]) => value != null && value !== '').map(([key, label, value, tone]) => ({ key, label, value, tone: (value && tone) || '' }));
   return { state, say, care, face: { checking: 'focus', trouble: 'sad' }[state] || 'happy', facts };
+}
+// The same for the page as it is: error is set while the server does not answer, asking while a check is being asked for.
+export function watchNow({ h, error, asking }, ideas) {
+  if (!h && !error) return { state: 'opening', say: 'Opening the harbor…', face: 'neutral', facts: [] };
+  return watchOf(error ? null : { ...h, checking: !!(h.checking || asking) }, ideas);
 }
 // The harborer's name and role. The name is the owner's own, from the Staff tab.
 export function hostHtml(name) {
@@ -130,8 +131,11 @@ export function hostHtml(name) {
 export function emptyOf(h) {
   if (h.checking) return ['Checking for videos', 'New ideas show up here as soon as a video has been read.'];
   const v = videosOf(h), send = 'Send a video to your inbox account, then check for new videos.';
-  if (v.total == null) return ['No ideas yet', fileHint(v) || (h.problem ? 'The last check did not get far enough to tell which videos came in. Look at the message above, then check again.' : `${send} What is worth trying shows up here.`)];
-  if (!v.total) return ['No videos yet', `The last check found none. ${send}`];
+  if (v.total == null && fileHint(v)) return ['No ideas yet', fileHint(v)];
+  if (v.total == null && h.problem) return ['No ideas yet', 'The last check did not get far enough to tell which videos came in. Look at the message above, then check again.'];
+  if (v.total == null && h.lastCheck) return ['No list of videos yet', 'No check has brought one so far. Check for new videos to get it.'];
+  if (v.total == null) return ['Nothing read yet', `${send} What is worth trying shows up here.`];
+  if (!v.total) return ['No videos yet', h.problem ? 'There were none in the last list that could be read. Look at the message above, then check again.' : `The last check found none. ${send}`];
   const it = (n) => (n === 1 ? '1 is' : `${n} are`);
   return ['No ideas yet', [`${v.total === 1 ? '1 video' : `${v.total} videos`} came in so far.`, v.read && `${v.read} ${v.read === 1 ? 'was' : 'were'} read, without an idea worth trying.`,
     v.waiting && `${it(v.waiting)} still waiting to be read.`, v.failed && `${v.failed} could not be read.`, fileHint(v)].filter(Boolean).join(' ')];
