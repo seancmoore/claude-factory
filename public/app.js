@@ -2435,7 +2435,7 @@ function connect() {
     if (msg.type === 'staff') { applyStaff(msg.staff); refreshHall(); }
     if (msg.type === 'event') onLiveEvent(msg.event);
   };
-  es.onerror = () => { /* EventSource retries on its own */ };
+  es.onerror = () => window.dispatchEvent(new Event('factory:lost')); // EventSource retries on its own; the harbor asks whether the server is there
 }
 
 function onLiveEvent(ev) {

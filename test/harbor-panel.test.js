@@ -92,6 +92,62 @@ test('the sign for the ship: locked, checking, trouble, cargo, idle', async () =
   assert.equal(sign({ setUp: false, problem: 'x' }).state, 'locked');
 });
 
+test('the watch: one sentence for each state, and only facts that are known', async () => {
+  const { watchOf, ideasOf } = await load();
+  const now = new Date(2026, 4, 10, 15, 0).getTime(), min = 60000;
+  const h = { setUp: true, checking: false, problem: '', lastCheck: now - 5 * min, nextCheck: now + 10 * min, everyMinutes: 15, videos: { total: 9, waiting: 2, failed: 1, needsFile: 1 }, ideas: [idea('v1-1'), idea('v1-2', { state: 'sent' })] };
+  const watch = (more) => { const x = more === null ? null : { ...h, ...more }; return watchOf(x, ideasOf(x), now); };
+  const facts = (more) => Object.fromEntries(watch(more).facts.map((f) => [f.key, f.value]));
+  const none = { ideas: [] }, fine = { total: 9, waiting: 0, failed: 0, needsFile: 0 };
+  for (const [more, state, say] of [
+    [null, 'lost', /^No word from the factory server/],
+    [{ setUp: false }, 'locked', /still closed/], [{ setUp: false, problem: 'x' }, 'locked', /setup needs a fix/],
+    [{ checking: true }, 'checking', /looking for new videos/],
+    [{ problem: 'x' }, 'trouble', /rough water, but 1 new idea is waiting/], [{ problem: 'x', ...none }, 'trouble', /something may be missing/],
+    [{}, 'cargo', /^1 new idea is waiting/], [{ ideas: [idea('a-1'), idea('a-2')] }, 'cargo', /^2 new ideas are waiting/],
+    [{ ...none, videos: fine }, 'idle', /^All quiet/], [none, 'idle', /1 share came without the video/],
+    [{ ...none, videos: { ...fine, failed: 2 } }, 'idle', /2 videos could not be read/], [{ ...none, lastCheck: null }, 'idle', /first check is still to come/],
+  ]) { const w = watch(more); assert.equal(w.state, state); assert.match(w.say, say); }
+  assert.deepEqual([none, { ...none, videos: fine }, {}].map((more) => watch(more).care), [true, false, false]);
+  assert.deepEqual(facts({}), { last: 'today, 2:55 PM', next: 'today, 3:10 PM', every: 'every 15 min', read: 5, waiting: 2, failed: 1, needsFile: 1 });
+  assert.deepEqual(watch({}).facts.map((f) => f.tone), ['', '', '', '', '', 'bad', 'warn']);
+  assert.ok(watch({ videos: fine }).facts.every((f) => !f.tone), 'a zero is no warning');
+  assert.deepEqual([watch(null).facts, watch({ setUp: false }).facts], [[], []], 'old facts do not pass for new ones');
+  assert.equal(facts({ checking: true, nextCheck: null }).next, undefined);
+  assert.equal(facts({ nextCheck: now - 1 }).next, 'any moment now');
+  assert.deepEqual([0, 60, 90, 120, 1440].map((everyMinutes) => facts({ everyMinutes }).every), ['at start, or when you ask', 'every hour', 'every 90 min', 'every 2 hours', 'every day']);
+});
+
+test('the watch: a number nobody knows is left out, never shown as 0', async () => {
+  const { watchOf } = await load();
+  const keys = (h) => watchOf({ setUp: true, ...h }, []).facts.map((f) => f.key), zeros = { total: 0, waiting: 0, failed: 0, needsFile: 0 };
+  assert.deepEqual(keys({}), []);
+  assert.deepEqual(keys({ lastCheck: 1, videos: { total: 4, waiting: 1, failed: 0 } }), ['last', 'waiting', 'failed'], 'read needs all four');
+  assert.deepEqual(keys({ lastCheck: 1, videos: { total: 1, waiting: 2, failed: 0, needsFile: 0 } }), ['last', 'waiting', 'failed', 'needsFile'], 'read cannot be below 0');
+  assert.deepEqual(keys({ lastCheck: 1, videos: { total: '4', waiting: NaN, failed: -1, needsFile: null } }), ['last']);
+  assert.deepEqual(keys({ lastCheck: null, videos: zeros }), ['last'], 'the server says 0 before its first list');
+  assert.deepEqual(keys({ lastCheck: 1, problem: 'x', videos: zeros }), ['last']);
+  assert.deepEqual(keys({ lastCheck: 1, videos: zeros }), ['last', 'read', 'waiting', 'failed', 'needsFile'], 'a good check that found nothing');
+});
+
+test('the banner escapes the name and says the role once', async () => {
+  const { hostHtml } = await load();
+  assert.equal(hostHtml('Barnacle'), '<b>Barnacle</b><span>Harborer</span>');
+  assert.equal(hostHtml('Harborer'), '<b>Harborer</b>');
+  assert.equal(hostHtml('<img src=x onerror="a()">'), '<b>&lt;img src=x onerror=&quot;a()&quot;&gt;</b><span>Harborer</span>');
+});
+
+test('without an idea the list says what is known', async () => {
+  const { emptyOf } = await load();
+  const v = { total: 4, waiting: 1, failed: 1, needsFile: 1 }, say = (h) => emptyOf({ setUp: true, lastCheck: 1, ...h })[1];
+  assert.equal(say({ videos: v }), '4 videos came in so far. 1 was read, without an idea worth trying. 1 is still waiting to be read. 1 could not be read. 1 share came without the video. Download the reel and send the file itself.');
+  assert.match(say({ videos: { total: 0, waiting: 0, failed: 0, needsFile: 0 } }), /^The last check found none\. Send a video/);
+  assert.match(say({ problem: 'x' }), /did not get far enough/);
+  assert.match(say({ lastCheck: null }), /^Send a video/);
+  assert.match(say({ videos: { needsFile: 2 } }), /^2 shares came/);
+  assert.equal(emptyOf({ checking: true, videos: v })[0], 'Checking for videos');
+});
+
 test('times are 12-hour, and folders show no user name', async () => {
   const { timesOf, fileHint, when, tilde, realFolder } = await load();
   assert.deepEqual([undefined, {}, { needsFile: 0 }].map(fileHint), ['', '', '']);
@@ -115,6 +171,7 @@ test('the sheet is on the page, keeps to the sprite and never imports app.js', (
   assert.match(html, /id="btnHarbor"[^>]*data-palette="Open the harbor"/);
   assert.match(html, /<script type="module" src="harbor\.js">/);
   assert.doesNotMatch(js, /from '\.\/app\.js'/);
+  for (const f of ['harbor.js', 'app.js']) assert.match(fs.readFileSync(path.join(PUBLIC, f), 'utf8'), /factory:lost/, 'a stream that breaks off is told, so old facts go');
   assert.equal(js.match(/\n {2}markOver\(\);/g).length, 2, 'opening and closing both mark the picture');
   for (const [, n] of `${html.match(/.*btnHarbor.*/)[0]} ${js}`.matchAll(/(?:#i-|icon\(')([a-z-]+)/g)) assert.ok(sprite.includes(`id="i-${n}"`), n);
   const guide = fs.readFileSync(path.join(PUBLIC, 'harbor-guide.js'), 'utf8');
