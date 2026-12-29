@@ -22,6 +22,7 @@ if (word === 'list') return process.stdout.write(fs.readFileSync(at('list')));
 const done = { type: 'done', newVideos: 1, newIdeas: 1, later: 0, failed: 0, problem: '' };
 if (mode === 'second') { say({ ...done, newVideos: 0, problem: 'Another check is running. Try again later.' }); process.exitCode = 1; return; }
 say({ type: 'progress', text: 'Reading video 1 of 1' });
+if (mode[0] === '{') return say({ type: 'done', ...JSON.parse(mode) });
 if (mode === 'beat') return setInterval(() => fs.writeFileSync(at('beat'), String(Date.now())), 50);
 if (mode === 'hang') { require('child_process').spawn(process.execPath, [__filename, 'x'], { cwd: require('os').tmpdir(), stdio: 'ignore', env: { ...process.env, BEAT: '1' } }); return setInterval(() => {}, 1000); }
 if (mode === 'early') process.exit(3);
@@ -94,7 +95,7 @@ describe('the inbox program', { concurrency: 3 }, () => {
     p.set('list', '\uFEFF' + JSON.stringify({ ...LIST, ideas: [...LIST.ideas, IDEA, null, 5, { id: '../x', text: 'a' }, { id: 'no-text' }, { id: 'long', text: 'z'.repeat(9000), confidence: 'sure', sent: 'soon', warnings: 'w' }] }));
     const v = await h.checked();
     assert.deepEqual(p.calls(), ['check', 'list']);
-    assert.deepEqual(v.ideas[0], { ...IDEA, state: 'new', jobId: null, stateAt: null });
+    assert.deepEqual(v.ideas[0], { ...IDEA, state: 'new', jobId: null, stateAt: null, moves: [] });
     assert.deepEqual(v.ideas.map((i) => i.id), ['v2-1', 'v2-2', 'long']);
     assert.deepEqual([v.ideas[2].text.length, v.ideas[2].confidence, v.ideas[2].sent, v.ideas[2].warnings], [1000, 'low', '', []]);
     assert.deepEqual(v.videos, { total: 4, waiting: 1, failed: 1, needsFile: 1 });
@@ -190,6 +191,90 @@ describe('the inbox program', { concurrency: 3 }, () => {
     assert.equal(h.setState('v2-1', 'new'), 200);
     assert.equal(h.view().ideas[0].stateAt, null);
   });
+
+  const COUNTS = ['newVideos', 'newIdeas', 'later', 'failed'], counts = (c) => COUNTS.map((k) => c[k]);
+  test('every check is logged with its counts; one that is no whole number from 0 up is null', async (t) => {
+    const p = program(t), h = harborFor(t, p), before = Date.now();
+    const { checks: [c], lastCheck } = await h.checked();
+    assert.deepEqual(c, { first: lastCheck, at: lastCheck, times: 1, ms: c.ms, newVideos: 1, newIdeas: 1, later: 0, failed: 0, problem: '' });
+    assert.ok(c.ms > 0 && c.ms <= Date.now() - before);
+    for (const [done, are] of [[{ newVideos: 2, newIdeas: 0, later: 3, failed: 4 }, [2, 0, 3, 4]], [{ newVideos: '2', newIdeas: -1, later: 1.5 }, [null, null, null, null]], [{ newVideos: 1e300, newIdeas: true, later: [1], failed: null, at: 5, times: 9, problem: ' two\nlines ' }, [null, null, null, null]]]) {
+      p.set('mode', done);
+      const v = await h.checked();
+      assert.deepEqual(counts(v.checks[0]), are);
+      assert.deepEqual([v.checks[0].at, v.checks[0].times, v.checks[0].problem], [v.lastCheck, 1, v.problem]);
+    }
+    p.set('mode', 'early');
+    const v = await h.checked();
+    assert.deepEqual([v.checks.length, counts(v.checks[0]), v.checks[0].problem], [5, [null, null, null, null], v.problem]);
+    assert.match(v.problem, /without saying/);
+  });
+
+  test('quiet checks that end alike become one entry, also over a restart; one that was ended is not logged', async (t) => {
+    const p = program(t), quiet = { newVideos: 0, newIdeas: 0, later: 1, failed: 0, problem: '' }, h = harborFor(t, p);
+    p.set('mode', quiet);
+    const [one] = (await h.checked()).checks;
+    await h.checked();
+    const [three, ...more] = (await h.checked()).checks;
+    assert.deepEqual([three.times, three.first, three.at, more.length], [3, one.at, h.view().lastCheck, 0]);
+    assert.ok(three.at > one.at);
+    const h2 = harborFor(t, p, { saved: JSON.parse(JSON.stringify(h.toSave())) });
+    assert.deepEqual(h2.view().checks, [three]);
+    assert.deepEqual((await h2.checked()).checks.map((c) => [c.times, c.first]), [[4, one.at]]);
+    for (const mode of [{ ...quiet, later: 2 }, { ...quiet, later: 2, problem: 'x' }, { ...quiet, newVideos: 1 }, { ...quiet, newVideos: 1 }, { ...quiet, newIdeas: 1 }, { ...quiet, newIdeas: 1 }]) { p.set('mode', mode); await h2.checked(); }
+    assert.deepEqual(h2.view().checks.map((c) => c.times), [1, 1, 1, 1, 1, 1, 4]);
+    p.set('mode', 'beat');
+    h2.check();
+    await until(() => h2.view().line);
+    h2.stop();
+    await until(async () => !(await p.beats()));
+    await wait(200);
+    assert.equal(h2.view().checks.length, 7);
+  });
+
+  test('the log ends at 60 checks, and a damaged one is read as far as it goes', async (t) => {
+    const p = program(t), log = Array.from({ length: 70 }, (_, i) => ({ first: 900 - i, at: 1000 - i, times: 1, ms: 5, newVideos: i, newIdeas: 0, later: 0, failed: 0, problem: '' }));
+    const h = harborFor(t, p, { saved: { ...LIST, checks: [null, 7, {}, { at: 'x' }, { at: -1 }, { at: 2000, times: 0, ms: 'x', failed: '1', problem: 'a\nb', secret: 'x' }, ...log] } });
+    const { checks } = h.view();
+    assert.deepEqual(checks[0], { first: 2000, at: 2000, times: 1, ms: 0, newVideos: null, newIdeas: null, later: null, failed: null, problem: 'a b' });
+    assert.deepEqual(checks.slice(1), log.slice(0, 59));
+    const after = (await h.checked()).checks;
+    assert.deepEqual(after.slice(1), checks.slice(0, 59));
+    assert.equal(h.toSave().checks.length, 60);
+    for (const wrong of [{}, 'x', 5]) assert.deepEqual(harborFor(t, p, { saved: { ...LIST, checks: wrong } }).view().checks, []);
+  });
+
+  test('every move of an idea is kept, the same one once, at most 20, also over a restart', (t) => {
+    const p = program(t), h = harborFor(t, p, { saved: LIST }), again = (h) => harborFor(t, p, { saved: JSON.parse(JSON.stringify(h.toSave())) });
+    const moves = (h) => h.view().ideas[0].moves.map((m) => [m.state, m.jobId]);
+    assert.equal(h.setState('v2-1', 'new'), 200);
+    assert.deepEqual(moves(h), [], 'it was new already');
+    for (const [state, jobId] of [['sent', 'job-1'], ['sent', 'job-1'], ['new'], ['new'], ['dismissed'], ['dismissed'], ['new', 'job-1']]) assert.equal(h.setState('v2-1', state, jobId), 200);
+    const all = [['sent', 'job-1'], ['new', null], ['dismissed', null], ['new', null]], h2 = again(h);
+    assert.deepEqual([moves(h), moves(h2)], [all, all]);
+    assert.deepEqual(h2.view().ideas, h.view().ideas);
+    const { state, jobId, stateAt } = h2.view().ideas[0];
+    assert.deepEqual([state, jobId, stateAt], ['new', null, null]);
+    for (let i = 0; i < 25; i++) h2.setState('v2-1', 'sent', 'job-' + i);
+    const last = Array.from({ length: 20 }, (_, i) => ['sent', 'job-' + (i + 5)]), h3 = again(h2);
+    assert.deepEqual([moves(h2), moves(h3)], [last, last]);
+    const idea = h3.view().ideas[0];
+    assert.equal(idea.moves.at(-1).at, idea.stateAt);
+  });
+
+  test('a state file from before the history loads; damaged moves are left out; locked says nothing of it', (t) => {
+    const p = program(t), saved = { ...LIST, videos: { total: 4 }, lastCheck: 9, states: { 'v2-1': { state: 'sent', jobId: 'job-1', stateAt: 8 } } }, h = harborFor(t, p, { saved });
+    const v = h.view();
+    assert.deepEqual([v.checks, v.lastCheck, v.ideas.map((i) => [i.state, i.jobId, i.stateAt, i.moves])], [[], 9, [['sent', 'job-1', 8, []], ['new', null, null, []]]]);
+    h.setState('v2-1', 'new');
+    assert.deepEqual(h.view().ideas[0].moves.map((m) => m.state), ['new']);
+    const good = { state: 'sent', at: 5, jobId: 'job-1' };
+    const odd = (moves) => harborFor(t, p, { saved: { ...saved, states: { 'v2-1': { state: 'sent', stateAt: 8, moves } } } }).view().ideas[0].moves;
+    assert.deepEqual(odd([null, 3, { state: 'x', at: 5 }, { state: 'new', at: '5' }, { ...good, more: 1 }, { ...good, jobId: {} }]), [good, { ...good, jobId: null }]);
+    assert.deepEqual(odd('x'), []);
+    fs.rmSync(p.file);
+    assert.deepEqual(harborFor(t, p, { saved: h.toSave() }).view(), { setUp: false, problem: '' });
+  });
 });
 
 describe('the harbor in the server', { concurrency: 2 }, () => { // the rig before the program: it is cleaned up first
@@ -224,7 +309,9 @@ describe('the harbor in the server', { concurrency: 2 }, () => { // the rig befo
     await r.until(() => r.saved('harbor-state.json').states?.['v2-1']?.jobId === 'job-7');
     await r.kill();
     await r.boot();
-    assert.deepEqual((await harbor(r)).ideas.map((i) => [i.state, i.jobId]), [['sent', 'job-7'], ['new', null]]);
+    const back = await harbor(r);
+    assert.deepEqual(back.ideas.map((i) => [i.state, i.jobId]), [['sent', 'job-7'], ['new', null]]);
+    assert.deepEqual([back.checks.at(-1).newIdeas, back.ideas.map((i) => i.moves.map((m) => [m.state, m.jobId]))], [1, [[['sent', 'job-7']], []]]);
     await r.until(() => p.calls().filter((c) => c === 'check').length === 2); // by itself
   });
 
