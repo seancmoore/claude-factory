@@ -1290,6 +1290,9 @@ Lobby and a subagent the Foreman briefs first, in every install, with nothing in
   prompt, never hired or counted. The page reads `STAFF.harborer`; a portrait needs `data-pirate="1"`.
   He hosts the Harbor sheet: `watchOf()` in harbor-data.js gives his sentence and the facts (what is not known is left out),
   `paintHost()` in harbor.js draws them. app.js sends `factory:lost` when the stream breaks off, so old facts go away.
+  Its History tab (`public/harbor-history.js`): `historyOf()` merges `checks` and the `moves` of the ideas by time and day, the
+  page saves nothing. A row of equal checks has the counts of one check, so it says "each time" and never adds them up.
+  "Nothing new" only without a problem. An answer without `checks` is an older server.
   `normalizeStaff` (lenient, on load), `applyStaffPatch` (strict): name 1..24 chars plain text (no control chars,
   angle/curly/square brackets, backticks, double quotes, backslashes), morph in MORPHS, hat in `STAFF_HATS` (the saved-crew hats + tiara + crown); any other field
   (prompt, instructions, style...) is a 400 "their instructions are built in". API: `GET /api/staff` ->

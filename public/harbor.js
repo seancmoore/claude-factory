@@ -3,6 +3,7 @@
 // add-ons it never imports app.js: it reads window.factory and hears the stream as the window event 'factory:stream'.
 import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, watchOf, hostHtml, emptyOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
 import { ideaHtml } from './harbor-idea.js';
+import { historyOf, historyHtml, noHistory } from './harbor-history.js';
 import { STEPS, guideHtml } from './harbor-guide.js';
 import { factoryName } from './names.js';
 import { esc } from './md.js';
@@ -116,6 +117,27 @@ const STYLE = `
 .hb-others button:hover { background: var(--card-hi); }
 .hb-others span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hb-others .ic { flex: none; width: .75rem; height: .75rem; color: var(--faint); }
+.hb-day h3 { margin: .75rem 0 .5rem; font-size: .8438rem; font-weight: 650; color: var(--text); }
+.hb-day:first-child h3 { margin-top: .25rem; }
+.hb-day h3::first-letter { text-transform: uppercase; }
+.hb-day ol { margin: 0; padding: .875rem 1rem; list-style: none; border-radius: 1.125rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); }
+.hb-day li { position: relative; display: flex; align-items: flex-start; gap: .75rem; padding-bottom: .875rem; font-size: .8125rem; line-height: 1.5rem; }
+.hb-day li:last-child { padding-bottom: 0; }
+.hb-day li:not(:last-child)::before { content: ''; position: absolute; left: 6rem; top: 1.625rem; bottom: .125rem; width: 1px; background: var(--ring-hi); }
+.hb-day time { order: -1; flex: none; width: 4.5rem; text-align: right; font-size: .75rem; font-variant-numeric: tabular-nums; color: var(--faint); }
+.hb-day li > div { flex: 1; min-width: 0; }
+.hb-day b { display: block; font-weight: 620; color: var(--text); }
+.hb-day .quiet b { font-weight: 450; color: var(--soft); }
+.hb-day p { margin: 0; line-height: 1.45; color: var(--soft); overflow-wrap: anywhere; }
+.hb-day .hb-dot { background: var(--well); }
+.hb-day .catch > .hb-dot { color: var(--ok); }
+.hb-day .trouble > .hb-dot { color: var(--bad); }
+.hb-to { display: flex; align-items: baseline; gap: .375rem; max-width: 100%; padding: 0; border: 0; border-radius: .375rem; background: none; color: var(--soft); font: 450 .8125rem/1.45 var(--sans); text-align: left; cursor: pointer; }
+.hb-to:hover { color: var(--text); text-decoration: underline; }
+.hb-to span { min-width: 0; overflow-wrap: anywhere; }
+.hb-to .ic { flex: none; width: .625rem; height: .625rem; color: var(--faint); }
+.hb-day .hb-gone, .hb-end { font-size: .75rem; color: var(--faint); }
+.hb-end { margin: .875rem 0 0; text-align: center; }
 .hb-acts { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .625rem; }
 .hb-bar { display: flex; align-items: center; gap: .625rem; flex-wrap: wrap; padding: .75rem 1.6rem .875rem 2.2rem; border-top: 1px solid var(--ring); font-size: .8438rem; color: var(--soft); }
 .hb-bar.hidden, .hb-form.hidden, .hb-top.hidden, .hb-main.hidden, .hb-lock.hidden { display: none; }
@@ -187,7 +209,7 @@ function mount() {
     <div class="hb-top" id="hbTop"><div class="hb-facts" id="hbFacts"></div><button type="button" class="soft" id="hbCheck"></button><span class="hb-line" id="hbLine" role="status"></span><span class="hb-file" id="hbFile"></span></div>
     <div class="hb-note bad" id="hbProblem" role="status"></div><div class="hb-note" id="hbSaid" role="status"></div>
     <div class="hb-main" id="hbMain">
-      <div class="hb-side"><div class="hb-tabs"><div class="seg" id="hbTabs" role="group" aria-label="Which ideas">${FILTERS.map(([k, w]) => `<button type="button" data-f="${k}">${w} <small></small></button>`).join('')}</div><span>Nothing reaches a factory until you send it.</span></div>
+      <div class="hb-side"><div class="hb-tabs"><div class="seg" id="hbTabs" role="group" aria-label="What to show">${FILTERS.map(([k, w]) => `<button type="button" data-f="${k}">${w} <small></small></button>`).join('')}<button type="button" data-f="history">History</button></div><span>Nothing reaches a factory until you send it.</span></div>
         <div class="hb-list" id="hbList"></div>
         <div class="hb-bar hidden" id="hbBar"><span id="hbPicked"></span><button type="button" class="ghost small" data-a="clear">Clear</button><button type="button" class="soft" data-a="sendpicked">${icon('paper-plane')}Send as one order</button></div></div>
       <form class="hb-form hidden" id="hbForm" aria-labelledby="hbFormTitle"></form>
@@ -397,7 +419,7 @@ function paint() {
   $('harCount').classList.toggle('hidden', !n);
   $('btnHarbor').setAttribute('aria-label', n ? `Harbor, ${plural(n, 'new idea')}` : 'Harbor');
   if (!isOpen()) return;
-  const locked = !!st.h && !h.setUp, lost = !!st.error && !locked && !st.form && !listOf(all, st.filter).length; // lost: the empty list says it, with the button
+  const locked = !!st.h && !h.setUp, lost = !!st.error && !locked && !st.form && !(st.filter === 'history' ? historyOf(st.h, all).days : listOf(all, st.filter)).length; // lost: the empty list says it, with the button
   if (locked && st.form && !st.form.sending) { if ($('hbForm').contains(document.activeElement)) focusCard(); st.form = null; $('hbForm').innerHTML = ''; } // harbor.json was taken away; what was typed stays in st.drafts
   $('hbTop').classList.toggle('hidden', !h.setUp || !!st.error);
   $('hbMain').classList.toggle('hidden', locked);
@@ -458,20 +480,20 @@ function rowHtml(i) {
 }
 function paintList(all, lost) {
   for (const b of $('hbTabs').children) {
-    const on = b.dataset.f === st.filter, n = String(countOf(all, b.dataset.f));
+    const on = b.dataset.f === st.filter, n = String(countOf(all, b.dataset.f)), small = b.querySelector('small'); // History has no count
     b.classList.toggle('on', on);
     b.setAttribute('aria-pressed', on);
-    if (b.lastElementChild.textContent !== n) b.lastElementChild.textContent = n;
+    if (small && small.textContent !== n) small.textContent = n;
   }
-  const rows = listOf(all, st.filter), el = $('hbList'), h = st.h;
-  const none = lost ? ['No answer from the factory server', 'The ideas show up here as soon as it answers.<br><button type="button" class="ghost small" data-a="retry" style="margin-top:.75rem">Try again</button>']
+  const rows = listOf(all, st.filter), el = $('hbList'), h = st.h, past = st.filter === 'history' && historyOf(h, all);
+  const none = lost ? ['No answer from the factory server', `The ${past ? 'history shows' : 'ideas show'} up here as soon as it answers.<br><button type="button" class="ghost small" data-a="retry" style="margin-top:.75rem">Try again</button>`]
     : !h ? ['', 'Opening the harbor…']
-      : st.filter === 'sent' ? ['Nothing sent yet', 'Ideas you send to a factory land here, each with a link to its shift.']
+      : past ? noHistory(past) : st.filter === 'sent' ? ['Nothing sent yet', 'Ideas you send to a factory land here, each with a link to its shift.']
         : st.filter === 'dismissed' ? ['Nothing dismissed', 'Ideas you dismiss wait here in case you want one back.']
           : all.length ? ['No new ideas', 'You have been through all of them. Send another video to your inbox account to get more.']
             : emptyOf({ ...h, checking: h.checking || st.asking });
   const at = el.contains(document.activeElement) ? document.activeElement : null, a = at?.dataset.a, id = at?.dataset.id, n = at?.dataset.n, row = at ? [...el.children].indexOf(at.closest('.hb-row')) : -1;
-  if (setHTML(el, rows.map(rowHtml).join('') || `<div class="hb-none">${none[0] ? `<b>${none[0]}</b>` : ''}<span>${none[1]}</span></div>`) && at) { // the focus stays where it was, or goes to the idea that moved up
+  if (setHTML(el, (past ? historyHtml(past, shiftOf, icon) : rows.map(rowHtml).join('')) || `<div class="hb-none">${none[0] ? `<b>${none[0]}</b>` : ''}<span>${none[1]}</span></div>`) && at) { // the focus stays where it was, or goes to the idea that moved up
     const same = [...el.querySelectorAll('[data-a]')].find((x) => x.dataset.a === a && x.dataset.id === id && x.dataset.n === n);
     const next = same || el.children[Math.min(Math.max(row, 0), rows.length - 1)]?.querySelector('.hb-acts button');
     if (next) next.focus({ preventScroll: !!same }); else focusCard();

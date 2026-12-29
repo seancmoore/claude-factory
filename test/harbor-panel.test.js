@@ -173,7 +173,7 @@ test('the sheet is on the page, keeps to the sprite and never imports app.js', (
   assert.doesNotMatch(js, /from '\.\/app\.js'/);
   for (const f of ['harbor.js', 'app.js']) assert.match(fs.readFileSync(path.join(PUBLIC, f), 'utf8'), /factory:lost/, 'a stream that breaks off is told, so old facts go');
   assert.equal(js.match(/\n {2}markOver\(\);/g).length, 2, 'opening and closing both mark the picture');
-  const guide = fs.readFileSync(path.join(PUBLIC, 'harbor-guide.js'), 'utf8'), idea = fs.readFileSync(path.join(PUBLIC, 'harbor-idea.js'), 'utf8');
+  const guide = fs.readFileSync(path.join(PUBLIC, 'harbor-guide.js'), 'utf8'), idea = fs.readFileSync(path.join(PUBLIC, 'harbor-idea.js'), 'utf8') + fs.readFileSync(path.join(PUBLIC, 'harbor-history.js'), 'utf8');
   for (const [, n] of `${html.match(/.*btnHarbor.*/)[0]} ${js} ${idea}`.matchAll(/(?:#i-|icon\(')([a-z-]+)/g)) assert.ok(sprite.includes(`id="i-${n}"`), n);
   assert.doesNotMatch(js + guide + fs.readFileSync(path.join(PUBLIC, 'harbor-data.js'), 'utf8') + idea, /\u2014|\p{Extended_Pictographic}/u, 'no em dashes, no emoji');
 });
