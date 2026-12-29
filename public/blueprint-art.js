@@ -3,7 +3,7 @@
 // Nothing here keeps state or reads the DOM except paperGrain() (one cached canvas per theme). Every function draws
 // in floor px (1 px = 1 cm, 100 px = 1 m) unless it says otherwise; `px` is one device pixel in the current units,
 // so hairlines stay one device pixel wide at every zoom.
-import { MAX_CRATES, BERTH, LANE, SHIP } from './harbor3d.js';
+import { MAX_CRATES, BERTH, LANE, SHIP, PIER, OFFICE, GANGWAY, BOLLARD } from './harbor3d.js';
 import { W, H, UA, LA, CORRIDORS, STATIONS, ROOMS, DESKS, DESK_AISLE_Y, PROPS, FOREMAN_SEAT, FRONT_DESK, PIPE_TICKETS, PIPE_SHIP, PIPE_INTAKE, doorOf, deskSpot } from './sim.js';
 
 // A Crew Desks desk as the Blueprint draws it: its 2D PROPS row (y0..y1) and the side its worker stands on
@@ -1084,6 +1084,16 @@ export function drawHarbor(g, T, px, { state, waiting }) {
     L(0.5); for (let i = 0; i < 3; i++) g.strokeRect(x + (i - 1) * 0.6 * k, z - 0.26 * k, 0.5 * k, 0.52 * k);
     if (state === 'trouble') { g.beginPath(); g.arc(x - half + 0.78 * k, z, 0.2 * k, 0, TAU); g.fillStyle = '#ff6a5e'; g.fill(); L(0.9, 0.05); g.stroke(); }
   }
+  // the pier with the harbor office (its ridge) and light, the bollards; moored: a rope to each and the gangway
+  const P = PIER, O = OFFICE, bz = BOLLARD.z + dz;
+  g.fillStyle = T.sheet1; g.fillRect(P.x0, P.z0 + dz, P.x1 - P.x0, P.z1 - P.z0); L(0.7, 0.06); g.strokeRect(P.x0, P.z0 + dz, P.x1 - P.x0, P.z1 - P.z0);
+  g.fillStyle = ink(T, 0.16); g.fillRect(O.x - O.w / 2, O.z + dz - O.d / 2, O.w, O.d); L(0.85, 0.06); g.strokeRect(O.x - O.w / 2, O.z + dz - O.d / 2, O.w, O.d); line(g, [[O.x - O.w / 2, O.z + dz], [O.x + O.w / 2, O.z + dz]]); g.stroke();
+  g.beginPath(); g.arc(P.x0 + 0.2, P.z0 + dz + 0.2, 0.1, 0, TAU); g.stroke();
+  BOLLARD.xs.forEach((b, i) => {
+    g.beginPath(); g.arc(b, bz, 0.08, 0, TAU); g.fillStyle = ink(T, 0.8); g.fill();
+    if (!out) { L(0.7, 0.04); line(g, [[x + (i < 2 ? -1.86 : 1.42) * k, z + 0.33 * k], [b, bz]]); g.stroke(); }
+  });
+  if (!out) { g.fillStyle = T.sheet1; L(0.85, 0.05); g.fillRect(GANGWAY.x - 0.13, z + 0.4 * k, 0.26, 0.8); g.strokeRect(GANGWAY.x - 0.13, z + 0.4 * k, 0.26, 0.8); }
   // the crane on its two rails, its jib over the berth
   const cx = 1.7, cz = -16.3 + dz;
   g.fillStyle = T.sheet1; g.fillRect(cx - 0.4, cz - 0.4, 0.8, 0.8); L(0.85, 0.07); g.strokeRect(cx - 0.4, cz - 0.4, 0.8, 0.8);

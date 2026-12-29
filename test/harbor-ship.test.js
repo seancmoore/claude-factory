@@ -178,3 +178,47 @@ test('the ship is about 1.2x its drawn shapes everywhere; the crates keep their 
   const [x0] = drawHarbor(new Proxy(does, { get: (t, f) => t[f] || (() => {}) }), { ink: '0,0,0', sheet1: '#000' }, 0.02, H('cargo', 3));
   assert.ok(Math.abs(Math.max(...out) - x0 - SHIP.half) < 1e-9, 'as long on the plan');
 });
+
+test('the harbor\'s props: a pier with an office, bollards, rails, a clear bow; nothing in the way of ship, ferry, van, walkers or crane', async () => {
+  const { Harbor, SHIP, VAN, BERTH, FERRY_Z, PIER, OFFICE, GANGWAY, quaySlot } = await mod('harbor3d.js'), THREE = await mod('vendor/three.module.js'), c = await city(), h = c.harbor;
+  const boxes = h.props.map(([g, m]) => { g.computeBoundingBox(); return g.boundingBox.clone().applyMatrix4(m); });
+  // drawn with the street, so only the ropes and the gangway are a mesh more; the office has a lit window
+  assert.ok(h.props.every((q) => c.street.includes(q)));
+  assert.equal(h.group.children.length, 5, 'ship, van, ropes and gangway, jib, crates');
+  assert.ok(h.props.some(([, m, role, glow], i) => role === 'boatWin' && glow > 1 && Math.abs(m.elements[12] - OFFICE.x) < OFFICE.w / 2 && boxes[i].max.z > OFFICE.z + OFFICE.d / 2), 'a lit window to the street');
+  const tris = [h.hull, h.lit, h.van, h.jib, h.moor].reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0) + h.props.reduce((n, [g]) => n + (g.index ? g.index.count : g.attributes.position.count) / 3, 0);
+  assert.ok(tris < 8000, `${tris} triangles with all props`);
+  // against the ship on its whole round, the ferry's lane, the van's road and the walkers
+  const core = SHIP.half - SHIP.wide, gap = ({ x, z, a }, px, pz) => { const u = Math.max(-core, Math.min(core, (px - x) * Math.cos(a) - (pz - z) * Math.sin(a))); return Math.hypot(px - x - u * Math.cos(a), pz - z + u * Math.sin(a)) - SHIP.wide; };
+  const corners = boxes.flatMap((b) => [[b.min.x, b.min.z], [b.min.x, b.max.z], [b.max.x, b.min.z], [b.max.x, b.max.z]]);
+  const V = h.moor.geometry.attributes.position, tied = Array.from({ length: V.count }, (_, i) => [V.getX(i), V.getY(i), V.getZ(i)]);
+  for (const z of [...corners.map((q) => q[1]), ...tied.map((q) => q[2])]) assert.ok(z < Math.min(c.walkers.z1, c.walkers.z2) - 0.1 && z < VAN.z - 1 && z > FERRY_Z + 1.5, `z ${z.toFixed(2)}`);
+  for (const b of boxes) for (let i = 0; i < 8; i++) { const [x, , z] = quaySlot(i); assert.ok(b.max.x < x - 0.21 || b.min.x > x + 0.21 || b.max.z < z - 0.15 || b.min.z > z + 0.15, `in crate slot ${i}`); }
+  assert.ok(GANGWAY.x + GANGWAY.half < quaySlot(0)[0] - 0.21, 'the gangway is clear of the first crate');
+  // ropes and gangway show while the ship is moored and at no other time; the hook and its crate never meet a prop
+  const p = h.plan = new Harbor(H('idle')), seen = new Set();
+  const look = (q) => {
+    h.draw(); seen.add(h.moor.visible); assert.equal(h.moor.visible, q.moored, q.leg);
+    for (const [x, z] of corners) assert.ok(gap(q.ship, x, z) > 0.08, `a prop at ${x.toFixed(2)}, ship ${q.ship.x.toFixed(2)}, ${q.leg}`);
+    const [ang, r, y] = q.hook, hx = 1.7 - Math.cos(ang) * r, hz = -16.3 + Math.sin(ang) * r, low = y - (q.held ? 0.28 : 0), hit = (x0, x1, z0, z1, top) => x1 > hx - 0.2 && x0 < hx + 0.2 && z1 > hz - 0.15 && z0 < hz + 0.15 && top > low;
+    for (const b of boxes) assert.ok(!hit(b.min.x, b.max.x, b.min.z, b.max.z, b.max.y), `the hook in a prop at ${b.min.x.toFixed(2)}`);
+    for (const [x, y2, z] of tied) assert.ok(!hit(x, x, z, z, y2), `the hook in a rope at ${x.toFixed(2)}`);
+  };
+  p.read(H('checking')); run(p, 60, null, look);
+  p.read(H('cargo', 4)); run(p, 200, (q) => q.resting, look);
+  p.read(H('cargo', 3, 1, 1)); run(p, 120, (q) => q.resting && q.quay.length === 3, look);
+  assert.deepEqual([...seen].sort(), [false, true]);
+  // they do hold it: from the ship's side to the quay, and the pier begins behind the stern
+  assert.ok(tied.some(([, , z]) => z < BERTH.z + SHIP.wide) && tied.some(([, , z]) => z > c.river.near)); assert.ok(PIER.x1 < BERTH.x - SHIP.half - 0.3);
+  // the bow: room for somebody between the winch and the mast
+  h.hull.updateWorldMatrix(true, false);
+  const P = h.hull.geometry.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(h.hull.matrixWorld); const x = v.x - BERTH.x, z = v.z - BERTH.z; assert.ok(!(x > 1.9 && x < 2.34 && Math.abs(z) < 0.3 && v.y > 0.61), `on the bow at ${x.toFixed(2)}, ${z.toFixed(2)}`); }
+  // the Blueprint has the pier always, the gangway only at the quay
+  const { drawHarbor } = await mod('blueprint-art.js');
+  const rects = (state) => { const out = []; drawHarbor(new Proxy({ strokeRect: (...r) => out.push(r) }, { get: (t, f) => t[f] || (() => {}) }), { ink: '0,0,0', sheet1: '#000' }, 0.02, H(state)); return out; };
+  for (const [state, there] of [['idle', true], ['locked', true], ['checking', false]]) {
+    assert.ok(rects(state).some((r) => r[0] === PIER.x0));
+    assert.equal(rects(state).some((r) => r[0] === GANGWAY.x - 0.13), there, state);
+  }
+});

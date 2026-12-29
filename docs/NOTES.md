@@ -615,6 +615,8 @@ imports from app.js (they read `window.factory` and click existing controls):
   with city.js's shapes and materials. `K` is the ship's one scale; it turns round in the river, so a longer one needs a
   wider river too (city.js and `SITE` in blueprint-art.js). The ship's lane (z -18.95) lies between the near boats and the ferry (z -20.2);
   keep new boats out of both. `drawHarbor()` in blueprint-art.js draws it on the site plan. A click sends `harbor:open`.
+  Quay props (pier, office, harbor light, net, bollards: `quayProps()`) join `city.street` and cost no draw. Ropes and gangway
+  (`mooring()`) are one mesh, shown only while `moored`. `PIER`, `OFFICE`, `GANGWAY` and `BOLLARD` hold the places for all views.
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
   `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Staff / Settings), replay.
   - Tracks: one per shift on the block or waiting for a building (`tracks`, job id -> `{ b, events, replay, ... }`;
