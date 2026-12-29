@@ -3017,7 +3017,7 @@ $('rpClose').onclick = () => exitReplay();
 // ---------- Hiring hall ----------
 const TOOLSET_LABEL = { read: 'Read files only', research: 'Research (read + web)', edit: 'Research + edit files', all: 'Everything the shift allows' };
 const MODEL_LABEL = { '': 'Same as shift', haiku: 'Haiku (fast, cheap)', sonnet: 'Sonnet', opus: 'Opus (smartest)' };
-const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', tiara: 'Tiara', party: 'Party hat', none: 'No hat' };
+const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', tiara: 'Tiara', party: 'Party hat', pirate: 'Pirate hat', none: 'No hat' };
 const TEMPLATES = [
   { name: 'Penny', title: 'Stingy shopper', color: 'gold', hat: 'visor', tools: 'research', when: 'Finding the lowest real price for something.', style: 'You are extremely frugal. Hunt for coupon codes, cashback, refurbished options and cheaper equivalents. Always report the out-the-door price with shipping and tax, and link the exact listing.' },
   { name: 'Clio', title: 'Fact checker', color: 'sky', hat: 'explorer', tools: 'research', when: 'Verifying claims, numbers and quotes against primary sources.', style: 'You verify everything against primary sources. Mark each claim as confirmed, disputed or unverifiable, with a link for each.' },

@@ -12,7 +12,7 @@ const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 // saved hire; an old crew.json that still has that hire loads without it (kept in the crew.json.bad-<time> copy).
 const RESERVED_IDS = [frontDeskLib.FRONT_DESK_ID, 'danielle'];
 const MORPHS = ['pink', 'blue', 'gold', 'wild', 'lavender', 'melanoid', 'mint', 'peach', 'copper', 'snow', 'coral', 'sky', 'black'];
-const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'bucket', 'flower', 'party', 'none'];
+const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'bucket', 'flower', 'party', 'pirate', 'none'];
 const TOOLSETS = {
   read: ['Read', 'Glob', 'Grep'],
   research: ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'TodoWrite'],

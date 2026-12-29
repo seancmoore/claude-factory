@@ -929,6 +929,20 @@ function hatShape(g, hat, t, OL) {
     case 'party':
       c(9, 0, 8.5, '#ff8fb8'); g.strokeStyle = '#fff1b0'; g.lineWidth = 1.6; g.beginPath(); g.arc(9, 0, 5.5, 0.4, 2.6); g.stroke(); g.beginPath(); g.arc(9, 0, 5.5, 3.6, 5.6); g.stroke();
       c(9, 0, 3.4, '#ffd27a'); break;
+    case 'pirate': { // a cocked hat: three corners (left, right, back), a cream edge, the skull on its front fold
+      g.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const a = Math.PI / 3 + (i * TAU) / 3, b = a + TAU / 6, d = a + TAU / 3;
+        if (!i) g.moveTo(8 + Math.cos(a) * 16, Math.sin(a) * 16);
+        g.quadraticCurveTo(8 + Math.cos(b) * 15.5, Math.sin(b) * 15.5, 8 + Math.cos(d) * 16, Math.sin(d) * 16);
+      }
+      g.closePath(); g.lineJoin = 'round'; g.fillStyle = '#33344a'; g.fill();
+      g.strokeStyle = OL; g.lineWidth = 3.6; g.stroke(); g.strokeStyle = '#f3e6cc'; g.lineWidth = 2; g.stroke();
+      c(5, 0, 6.2, '#4a4c68', null);
+      g.strokeStyle = '#fbf3e2'; g.lineWidth = 1.7; g.beginPath(); for (const s of [-1, 1]) { g.moveTo(17.2, s * 5.6); g.lineTo(12.4, s * -5.6); } g.stroke();
+      c(15, 0, 3.7, '#fbf3e2', null); c(15.4, -1.5, 1, '#262738', null); c(15.4, 1.5, 1, '#262738', null);
+      break;
+    }
     case 'crown': {
       g.beginPath();
       for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU, rad = i % 2 ? 9 : 14; g.lineTo(9 + Math.cos(a) * rad, Math.sin(a) * rad); }

@@ -154,6 +154,7 @@ function build(spec, tier = 'L') {
   const opts = spec.foreman ? { headset: true, vest: '#2b3150', accent: '#e2bd6a', tie: '#b8323f' } : { accent: M.ui };
   // The Secretary (spec.dress): her front-desk dress, as on the floor
   if (spec.dress && !spec.foreman) Object.assign(opts, { vest: FRONT_DESK_LOOK.vest, dress: FRONT_DESK_LOOK.dress });
+  if (spec.pirate) opts.pirate = true; // the pirate's coat and hook, as on the floor
   const parts = AXO.buildAxo(spec.morph, spec.hat || 'hardhat', { ...opts, detail: 'high' });
   if (parts.blob) parts.blob.visible = false;
   if (parts.ring) parts.ring.visible = false;
@@ -417,7 +418,7 @@ const copyOut = (st, g, w, h) => g.drawImage(st.renderer.domElement, 0, 0, w, h,
 // The 3D render of one look (morph, hat, face, suit) at one tier: transparent, shared by every size and theme.
 const ART = { S: 128, M: 176, L: 256 };
 const FITS = new Map(); // shape key -> framing
-const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier, spec.wave ? 'w' : '', spec.dress ? 'd' : ''].join('|');
+const fitKey = (spec, tier) => [spec.hat || 'hardhat', spec.foreman ? 1 : 0, tier, spec.wave ? 'w' : '', spec.dress ? 'd' : '', spec.pirate ? 'p' : ''].join('|');
 const stats = { looks: 0, ms: 0, max: 0, first: 0, firstMs: 0, split: [], recent: [] };
 export function portraitFits() { return Object.fromEntries([...FITS].map(([k, f]) => [k, { head: f.head, eye: f.eye, why: f.why }])); }
 export function portraitStats() { return { ...stats, recent: [...stats.recent], pending: waiting.size, warm, idleQ: idleQ.length }; }
@@ -481,7 +482,7 @@ const ARTS_MAX = 240, CACHE_MAX = 480;
 export function recent(map, key) { const v = map.get(key); if (v !== undefined) { map.delete(key); map.set(key, v); } return v; }
 export function keep(map, key, v, max) { map.set(key, v); if (map.size > max) map.delete(map.keys().next().value); }
 const tierOf = (spec, size) => (spec.bare ? 'L' : size < 40 ? 'S' : 'M');
-const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, spec.wave ? 'w' : '', spec.dress ? 'd' : '', gen].join('|');
+const lookOf = (spec) => [spec.morph, spec.hat || '', spec.face || 'neutral', spec.foreman ? 1 : 0, spec.wave ? 'w' : '', spec.dress ? 'd' : '', spec.pirate ? 'p' : '', gen].join('|');
 const artKey = (spec, tier) => lookOf(spec) + '|' + tier;
 
 function blit(canvas, img, por) {
@@ -858,9 +859,9 @@ function loop(now) {
 // roster paint finds every program ready and costs only a few ms a look.
 let warmed = null, warm = false, held = true;
 const ready = new Set(); // hats already compiled and drawn once: their looks can be rendered while the rest warm up
-const warmKey = (s) => (s.foreman ? 'foreman' : s.hat || 'hardhat') + (s.dress ? '|d' : '');
+const warmKey = (s) => (s.foreman ? 'foreman' : s.hat || 'hardhat') + (s.dress ? '|d' : '') + (s.pirate ? '|p' : '');
 // the crew's usual hats first
-const WARM_HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party', 'tiara'];
+const WARM_HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party', 'tiara', 'pirate'];
 export function warmPortraits() {
   if (warmed) return warmed;
   const st = stage();
