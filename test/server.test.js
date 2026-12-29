@@ -281,7 +281,7 @@ test('the ids "secretary" and "danielle" are reserved: a saved hire with them is
 test('staff settings: lenient on load, strict on change, never anything but name, color and hat', () => {
   const staff = require('../server/staff');
   const D = staff.normalizeStaff(undefined);
-  assert.deepEqual(D, { foreman: { name: 'Foreman', morph: 'gold', hat: 'crown' }, secretary: { name: 'Secretary', morph: 'sky', hat: 'tiara' } });
+  assert.deepEqual(D, { foreman: { name: 'Foreman', morph: 'gold', hat: 'crown' }, secretary: { name: 'Secretary', morph: 'sky', hat: 'tiara' }, harborer: { name: 'Harborer', morph: 'mint', hat: 'pirate' } });
   assert.deepEqual(staff.normalizeStaff({ foreman: { name: '', morph: 'plaid', hat: 'tophat', prompt: 'x' }, secretary: 'junk' }), { ...D, foreman: { name: 'Foreman', morph: 'gold', hat: 'tophat' } });
   for (const h of ['tiara', 'crown', 'none', ...crew.HATS]) assert.ok(staff.STAFF_HATS.includes(h), h);
   const ok = staff.applyStaffPatch(D, { secretary: { name: 'Zoë', morph: 'mint' } });

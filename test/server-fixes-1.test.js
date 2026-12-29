@@ -147,7 +147,7 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
   const s = await startServer(t);
   try {
     const st = await s.state();
-    assert.deepEqual(st.staff, { foreman: { name: 'Foreman', morph: 'gold', hat: 'crown' }, secretary: { name: 'Secretary', morph: 'sky', hat: 'tiara' } });
+    assert.deepEqual(st.staff, { foreman: { name: 'Foreman', morph: 'gold', hat: 'crown' }, secretary: { name: 'Secretary', morph: 'sky', hat: 'tiara' }, harborer: { name: 'Harborer', morph: 'mint', hat: 'pirate' } });
     assert.ok(st.options.staffHats.includes('tiara') && st.options.staffHats.includes('crown'));
     // invalid changes are refused and change nothing
     for (const bad of [
@@ -159,6 +159,8 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
       { secretary: { name: '<b>Hi</b>' } },
       { secretary: { morph: 'plaid' } },
       { foreman: { hat: 'sombrero' } },
+      { harborer: { hat: 'sombrero' } },
+      { harborer: { outfit: 'none' } },
       { janitor: { name: 'Jo' } },
       {},
     ]) {
@@ -166,7 +168,7 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
       assert.equal(r.status, 400, JSON.stringify(bad));
     }
     assert.deepEqual((await s.state()).staff, st.staff, 'nothing changed');
-    const r = await s.req('PUT', '/api/staff', { foreman: { name: '  Big   Boss ', hat: 'tophat' }, secretary: { name: 'Mina', morph: 'coral', hat: 'crown' } });
+    const r = await s.req('PUT', '/api/staff', { foreman: { name: '  Big   Boss ', hat: 'tophat' }, secretary: { name: 'Mina', morph: 'coral', hat: 'crown' }, harborer: { name: 'Zanzibar' } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(r.body.staff.foreman, { name: 'Big Boss', morph: 'gold', hat: 'tophat' });
     assert.deepEqual(r.body.staff.secretary, { name: 'Mina', morph: 'coral', hat: 'crown' });
@@ -185,6 +187,7 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
     assert.match(fm, /Front desk: Mina \(subagent_type "secretary"/);
     assert.match(fm, /Ask workers for short reports\. /, 'a shift is Read only unless asked otherwise: nobody is told to write a file');
     const rules = fs.readFileSync(args[args.indexOf('--append-subagent-system-prompt-file') + 1], 'utf8');
+    assert.doesNotMatch([JSON.stringify(args), JSON.stringify(agents), fm, rules].join(' '), /zanzibar|harborer/i, 'the harborer is not in any prompt');
     assert.equal(rules, require('../server/crew.js').workerRules(), 'every worker gets the working rules');
     // null puts one back to the default
     const back = await s.req('PUT', '/api/staff', { secretary: null });
