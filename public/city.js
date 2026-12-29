@@ -15,7 +15,7 @@ import { drain } from './slices.js';
 import { flat } from './flat.js';
 import { U, BACKDROP, HAZE_LAT, FOOT_GLSL, HAZE_PARS, HAZE_VERT, hazeFrag, LAYER, townTheme, townTextures, restoreTownTextures } from './town-mat.js';
 import { Pen, KINDS } from './town-kit.js';
-import { HarborArt, BERTH, FERRY_Z } from './harbor3d.js';
+import { HarborArt, BERTH, FERRY_Z, SHIP } from './harbor3d.js';
 import { Homes, GROUND, groundMaterial, pad, padPoly, outline, patchOn, ribbon, disc, geoPart, plant } from './town-build.js';
 
 const TAU = Math.PI * 2;
@@ -501,7 +501,7 @@ export class City {
     this.vcMatI.color = this.vcMat.color; // one colour object: liftStreets() sets it for both
     this.bridgeX = this.ring.x0; // the west side of the ring road carries on over the river
     const R = this.ring, out = this.RW + this.WALK;
-    this.river = { near: R.z0 - this.RW - 0.95, far: R.z0 - this.RW - 0.95 - 5.1 };
+    this.river = { near: R.z0 - this.RW - 0.95, far: R.z0 - this.RW - 0.95 - 5.6 }; // wide enough for the harbor's ship to turn round in
     this.street = []; // static street parts, merged into one mesh in buildStreets()
     this.lampAt = [];
     this.treeAt = [];
@@ -1612,7 +1612,7 @@ export class City {
     boats.push([CYL6, TM(cx2 + 0.15, 0.75, cz2, 0.014, 1.0, 0.014), 'iron']);
     bulbs([[cx2 - 0.72, 0.18, cz2], [cx2 + 0.15, 1.24, cz2], [cx2 + 0.74, 0.18, cz2]], 14);
     this.boats = this.vc(boats);
-    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6], [BERTH.x, BERTH.z, 4.2]]; // ripple rings round the moored boats (decals)
+    this.boatAt = [[tx, tz, 1.5], [hx, hz, 2.3], [rx, rz, 1.0], [nx, nz, 2.8], [cx2, cz2, 1.6], [BERTH.x, BERTH.z, SHIP.half * 2]]; // ripple rings round the moored boats (decals)
     // a little ferry crossing the river: a cream hull, a cabin with a lit window band, a wheelhouse and string lights
     // from bow to stern over a short mast (round 10; was a glowing box)
     const fp = [[slab(1.7, 0.56, 0.22, 0.26, 0.05, 4, 2), TM(0, -0.05, 0), 'ferry'], [rbox(1.1, 0.24, 0.44, 0.07, 2), TM(-0.12, 0.28, 0), 'tugCab'], [rbox(1.2, 0.04, 0.5, 0.02, 1), TM(-0.12, 0.42, 0), 'ferryDeck']];

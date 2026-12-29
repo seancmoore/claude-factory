@@ -612,7 +612,8 @@ imports from app.js (they read `window.factory` and click existing controls):
   it inside its `PROPS` row in sim.js (or change the row; npm test then checks the spots).
 - `public/harbor3d.js`: the harbor's cargo ship in the block view. It only reads `globalThis.factoryHarbor` (`state`,
   `waiting`, `sent`, `building`; missing means locked). `Harbor` is plain numbers (Node tests it), `HarborArt` draws it
-  with city.js's shapes and materials. The ship's lane (z -18.95) lies between the near boats and the ferry (z -20.2);
+  with city.js's shapes and materials. `K` is the ship's one scale; it turns round in the river, so a longer one needs a
+  wider river too (city.js and `SITE` in blueprint-art.js). The ship's lane (z -18.95) lies between the near boats and the ferry (z -20.2);
   keep new boats out of both. `drawHarbor()` in blueprint-art.js draws it on the site plan. A click sends `harbor:open`.
 - `public/app.js`: event reducer, scenes proxy (both scenes get every event), cost estimates calibrated from
   `modelUsage`, live tabs, Hiring hall (Factories / Saved crew / Staff / Settings), replay.

@@ -2915,7 +2915,7 @@ export class Scene3D {
     const h = this.blockView && this.city.harbor;
     if (!h || this.buildingAt(sx, sy) >= 0) return false; // it also set the ray
     const S = h.plan.ship, c = Math.abs(Math.cos(S.a)) * SHIP.half + 0.6, d = Math.abs(Math.sin(S.a)) * SHIP.half + 0.6;
-    this.tmpBox.min.set(S.x - c, 0, S.z - d); this.tmpBox.max.set(S.x + c, 1.6, S.z + d);
+    this.tmpBox.min.set(S.x - c, 0, S.z - d); this.tmpBox.max.set(S.x + c, 1.6 * SHIP.scale, S.z + d);
     return !!this.ray.ray.intersectBox(this.tmpBox, this.tmpV);
   }
   // Lids, lights and trucks of the three shells, and the hand-over of the open floor when the focus has changed.
@@ -4286,9 +4286,9 @@ export class Scene3D {
   }
   // The ship's label. It rides over the wheelhouse; while the ship is out of the picture it waits over its berth.
   renderHarborLabel(scale) {
-    const E = this.harborEl, h = this.blockView && !this.cam.flight && this.city.harbor;
+    const E = this.harborEl, h = this.blockView && !this.cam.flight && this.city.harbor, k = SHIP.scale;
     let p = null;
-    if (h) for (const [x, z] of [[h.plan.ship.x - 1.2 * Math.cos(h.plan.ship.a), h.plan.ship.z], [BERTH.x - 1.2, BERTH.z]]) if (!(p && p[0] > 50 && p[0] < this.cw - 50)) p = this.projWorld(x, h.locks.visible ? 2 : 1.5, z);
+    if (h) for (const [x, z] of [[h.plan.ship.x - 1.2 * k * Math.cos(h.plan.ship.a), h.plan.ship.z], [BERTH.x - 1.2 * k, BERTH.z]]) if (!(p && p[0] > 50 && p[0] < this.cw - 50)) p = this.projWorld(x, (h.locks.visible ? 2 : 1.5) * k, z);
     if (!p || p[1] < TOP_STRIP_NARROW) { if (E.on) { E.on = false; E.el.style.display = 'none'; } return; }
     if (!E.on) { E.on = true; E.el.style.display = ''; }
     const now = readHarbor(), key = harborWords(now);

@@ -7,11 +7,13 @@
 
 const STATES = ['locked', 'idle', 'checking', 'cargo', 'trouble'];
 export const MAX_CRATES = 8; // drawn; the label always says the true number
-export const BERTH = { x: -2.8, z: -17.75 }, LANE = { x: -2.2, z: -18.95, end: 34 }, FERRY_Z = -20.2; // the ship's way out lies between the near boats and the ferry
-export const SHIP = { half: 2.1, wide: 0.47 }, VAN = { x: -3.0, z: -14.6, half: 0.48, wide: 0.18 };
+export const BERTH = { x: -2.8, z: -17.75 }, LANE = { x: -2.2, z: -18.95, end: 34, swing: 0.65 }, FERRY_Z = -20.2; // the ship's way out lies between the near boats and the ferry; swing: how far off the lane it turns, in the middle of the river
+// How much bigger the ship is than the shapes in parts(): its size, its hold, its wake, its label and its click area all follow.
+const K = 1.2;
+export const SHIP = { scale: K, half: 2.1 * K, wide: 0.47 * K }, VAN = { x: -3.0, z: -14.6, half: 0.48, wide: 0.18 };
 const CRANE = { x: 1.7, z: -16.3 }, CARRY = 1.85, HOME = { x: -2.2, z: -17.5, y: 2.35 };
 const CW = 0.42, CH = 0.28, CD = 0.3, DECK_Y = 0.38, BED_Y = 0.15;
-const TURN_GAP = [-6.2, 1.3]; // the ferry's x while the ship swings round in front of the quay: not in here
+const TURN_GAP = [LANE.x - SHIP.half - 1.9, LANE.x + SHIP.half + 1.4]; // the ferry's x while the ship swings round in front of the quay: not in here
 const COLOURS = ['crateA', 'crateB', 'craneB', 'crateC'];
 
 export function readHarbor(h = globalThis.factoryHarbor) {
@@ -28,7 +30,7 @@ export const openHarbor = () => globalThis.dispatchEvent(new CustomEvent('harbor
 
 const ease = (u) => { const t = Math.max(0, Math.min(1, u)); return t * t * (3 - 2 * t); };
 const mix = (a, b, u) => a + (b - a) * u;
-export const deckSlot = (i) => [-0.4 + (i % 4) * 0.46, DECK_Y + CH * (i >> 2), 0]; // on the ship
+export const deckSlot = (i) => [(-0.4 + (i % 4) * 0.46) * K, DECK_Y * K + CH * (i >> 2), 0]; // on the ship: its hold grows with it, the crates do not
 export const quaySlot = (i) => [-3.4 + (i % 4) * 0.55, 0.02 + CH * (i >> 2), CRANE.z - 0.17];
 // the crane's hook goes round its foot: angle from due west (toward the street is +), reach, height of the load's top
 const polar = ([x, y, z]) => [Math.atan2(z - CRANE.z, CRANE.x - x), Math.hypot(x - CRANE.x, z - CRANE.z), y];
@@ -146,7 +148,7 @@ export class Harbor {
   place() {
     const S = this.ship, e = ease(this.u), turn = this.leg === 'turnE' || this.leg === 'turnW';
     if (this.leg === 'slide') { S.x = mix(BERTH.x, LANE.x, e); S.z = mix(BERTH.z, LANE.z, e); S.a = 0; }
-    else { S.x = turn ? (this.leg === 'turnE' ? LANE.end : LANE.x) : this.s; S.z = LANE.z - (turn ? 0.4 * Math.sin(Math.PI * e) : 0); S.a = turn ? Math.PI * (e + (this.leg === 'turnW' ? 1 : 0)) : this.leg === 'east' ? 0 : Math.PI; }
+    else { S.x = turn ? (this.leg === 'turnE' ? LANE.end : LANE.x) : this.s; S.z = LANE.z - (turn ? LANE.swing * Math.sin(Math.PI * e) : 0); S.a = turn ? Math.PI * (e + (this.leg === 'turnW' ? 1 : 0)) : this.leg === 'east' ? 0 : Math.PI; }
   }
   ferryNear(x) { return x > TURN_GAP[0] && x < TURN_GAP[1]; }
   // How fast the ferry goes: it waits while the ship swings round, and hurries out of the way of a ship that is waiting.
@@ -190,7 +192,7 @@ export class HarborArt {
   constructor(city, kit, jib) {
     const { THREE } = kit, live = (m) => { m.userData.live = true; m.receiveShadow = true; return m; };
     this.city = city; this.plan = new Harbor(); this.key = ''; this.t = 0; this.shadow = false;
-    this.group = new THREE.Group(); this.ship = new THREE.Group();
+    this.group = new THREE.Group(); this.ship = new THREE.Group(); this.ship.scale.setScalar(K);
     city.group.add(this.group); this.group.add(this.ship);
     const P = this.parts(kit), mesh = (parts, to) => { const m = live(city.vc(parts)); to.add(m); return m; };
     this.hull = mesh(P.hull, this.ship); this.lit = mesh(P.lit, this.ship); this.locks = mesh(P.locks, this.ship); this.red = mesh(P.red, this.ship); this.lens = mesh(P.lens, this.ship);
@@ -253,10 +255,10 @@ export class HarborArt {
   decals(dec, i) {
     const p = this.plan, S = p.ship, o = this.o, way = p.leg === 'east' || p.leg === 'west' ? Math.min(1, p.v / 1.7) : 0;
     const put = (x, z, a, w, d, on) => { o.position.set(x, 0.01, z); o.rotation.set(0, a, 0); o.scale.set(on ? w : 1e-4, 1, on ? d : 1e-4); o.updateMatrix(); dec.setMatrixAt(i++, o.matrix); };
-    const L = 4.6 * way, b = this.lens.rotation.y + S.a, lx = S.x - 1.35 * Math.cos(S.a), lz = S.z + 1.35 * Math.sin(S.a);
-    put(S.x, S.z - 0.6, 0, 6.4, 3.1, p.moored && p.lamp !== 'off');
-    put(S.x - Math.cos(S.a) * (1.9 + L / 2), S.z + Math.sin(S.a) * (1.9 + L / 2), S.a, L, 2.4 * way, way > 0.05);
-    put(lx + Math.cos(b) * 2.4, lz - Math.sin(b) * 2.4, b, 4.6, 2.2, p.lamp === 'turning');
+    const L = 4.6 * K * way, aft = 1.9 * K + L / 2, b = this.lens.rotation.y + S.a, lamp = 1.35 * K, lx = S.x - lamp * Math.cos(S.a), lz = S.z + lamp * Math.sin(S.a);
+    put(S.x, S.z - 0.6 * K, 0, 6.4 * K, 3.1 * K, p.moored && p.lamp !== 'off');
+    put(S.x - Math.cos(S.a) * aft, S.z + Math.sin(S.a) * aft, S.a, L, 2.4 * K * way, way > 0.05);
+    put(lx + Math.cos(b) * 2.4 * K, lz - Math.sin(b) * 2.4 * K, b, 4.6 * K, 2.2 * K, p.lamp === 'turning');
   }
   draw() {
     const p = this.plan, S = p.ship, lamp = p.lamp, V = p.van, o = this.o;
