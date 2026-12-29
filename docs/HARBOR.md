@@ -6,7 +6,30 @@ program**, which prints ideas. Where the videos come from and how they are read 
 
 Without `data/harbor.json` the harbor is locked: nothing runs and nothing is written.
 
-## Setting it up
+Everybody sets up their own: Lotlworks comes with no account, no token and no inbox program. The locked harbor in the page shows
+the steps below with prompts to copy into Claude Code. The same prompts are in `public/harbor-guide.js`.
+
+## With an Instagram inbox
+Instagram is one way to send videos to yourself. A program that reads a folder needs none of this: go to step 3.
+
+1. **Make a separate Instagram account** that is only your inbox. Switch it to a professional account. If its settings have a
+   switch for connected tools reading messages, turn it on. Send it a message from your own account and accept the request there.
+2. **Make a Meta app of your own that stays unpublished**, with the first prompt. It needs no business verification and no app
+   review. You type every password and code, accept the terms, and accept the tester invite as the inbox account.
+   Claude stops before "Generate token".
+3. **Let Claude build the inbox program**, with the second prompt. Reading a video needs ffmpeg and a speech-to-text model on your
+   computer, or another way.
+   With Instagram, type the token into the program's hidden prompt in your own terminal, never into a chat: it opens your inbox.
+   Then allow your own account as a sender there. Messages from anybody else are not read.
+4. **Write `data/harbor.json`** as below and press "Check my setup".
+
+Good to know:
+- **Send the video file.** Download a reel to your phone (Share > Download) and send that file. A reel sent with Share arrives
+  empty, and a pasted link is only text.
+- Only the 20 newest messages of a chat can be read, so many videos at once can be missed.
+- These steps worked in December 2026. Meta changes its pages often.
+
+## The settings file
 Write `data/harbor.json` by hand (`data/` is the factory's private folder, or the folder in `FACTORY_DATA`):
 
 ```json
