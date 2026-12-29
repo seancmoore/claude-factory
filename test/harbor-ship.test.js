@@ -146,3 +146,35 @@ test('the ship never touches a wall, a moored boat or the ferry; the van keeps t
   assert.ok(h.group.visible && h.locks.visible && !h.lit.visible); assert.equal(h.cargo.count, 2);
   delete globalThis.factoryHarbor;
 });
+
+test('the ship is about 1.2x its drawn shapes everywhere; the crates keep their size, lie in the hold and meet the hook', async () => {
+  const { SHIP, BERTH, MAX_CRATES, deckSlot } = await mod('harbor3d.js'), THREE = await mod('vendor/three.module.js'), c = await city(), h = c.harbor;
+  assert.ok(SHIP.half >= 2.42 && SHIP.half <= 2.6, `half ${SHIP.half}`);
+  const box = (m) => { m.updateWorldMatrix(true, false); return new THREE.Box3().setFromObject(m, true); };
+  globalThis.factoryHarbor = H('idle'); c.setTheme('night'); c.setView('block'); c.update(DT);
+  const hull = box(h.hull);
+  assert.ok(Math.abs(hull.max.x - BERTH.x - SHIP.half) < 0.05 && Math.abs(BERTH.x - SHIP.half - hull.min.x) < 0.05, `drawn from ${hull.min.x} to ${hull.max.x}`);
+  // every crate between the hold's rims (parts(): 0.98 to either side of 0.29, 0.24 wide) and just over its floor (0.355)
+  const k = SHIP.scale, crate = new THREE.Box3().setFromBufferAttribute(h.cargo.geometry.attributes.position), size = crate.getSize(new THREE.Vector3());
+  assert.ok(Math.abs(size.x - 0.42) < 0.01 && Math.abs(size.y - 0.29) < 0.01 && Math.abs(size.z - 0.31) < 0.01, 'a crate is as big as ever');
+  for (let i = 0; i < MAX_CRATES; i++) {
+    const [x, y, z] = deckSlot(i);
+    assert.ok(x - 0.21 > (0.29 - 0.98) * k && x + 0.21 < (0.29 + 0.98) * k && Math.abs(z) + 0.155 < 0.24 * k, `crate ${i} in the hold`);
+    if (i < 4) assert.ok(y > 0.355 * k && y < 0.355 * k + 0.05, `crate ${i} on the floor`);
+    if (i % 4) assert.ok(x - deckSlot(i - 1)[0] > 0.43, `crate ${i} beside the last`);
+  }
+  // the crane lands one: where the crate lay on the ship, there it hangs a moment later
+  const p = h.plan, m = new THREE.Matrix4(), at = (i) => { h.cargo.getMatrixAt(i, m); return new THREE.Vector3().setFromMatrixPosition(m); };
+  p.deck = [p.crate()]; p.now = { ...p.now, waiting: 1 }; p.landed = 1;
+  h.draw(); const lay = at(0);
+  for (let t = 0; t < 30 && !p.held; t += DT) p.step(DT);
+  assert.ok(p.held, 'taken');
+  h.draw(); assert.ok(at(2).distanceTo(lay) < 0.02, `hangs at ${at(2).toArray()}, lay at ${lay.toArray()}`); // after the rope and the hook
+  delete globalThis.factoryHarbor;
+  // the Blueprint draws the same ship: its outline is the first shape it fills
+  const { drawHarbor } = await mod('blueprint-art.js');
+  let xs = [], out = null;
+  const does = { beginPath() { xs = []; }, moveTo(x) { xs.push(x); }, lineTo(x) { xs.push(x); }, quadraticCurveTo(a, b, x) { xs.push(x); }, fill() { out ??= xs; } };
+  const [x0] = drawHarbor(new Proxy(does, { get: (t, f) => t[f] || (() => {}) }), { ink: '0,0,0', sheet1: '#000' }, 0.02, H('cargo', 3));
+  assert.ok(Math.abs(Math.max(...out) - x0 - SHIP.half) < 1e-9, 'as long on the plan');
+});
