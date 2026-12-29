@@ -2,6 +2,7 @@
 // "Harbor", and the ship outside through the window event 'harbor:open'). Rules live in harbor-data.js. Like the other
 // add-ons it never imports app.js: it reads window.factory and hears the stream as the window event 'factory:stream'.
 import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, watchOf, hostHtml, emptyOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
+import { ideaHtml } from './harbor-idea.js';
 import { STEPS, guideHtml } from './harbor-guide.js';
 import { factoryName } from './names.js';
 import { esc } from './md.js';
@@ -16,6 +17,7 @@ const app = () => window.factory;
 
 const st = {
   h: null, seq: 0, error: '', asking: false, moving: false, filter: 'new', picked: new Set(), from: null,
+  open: null, // the id of the idea whose details are open
   form: null, // { ids, sending }: the order being written
   drafts: new Map(), // the ideas of an order -> its text as the owner changed it
   marks: {}, marking: false, // orders that went out while the server could not note it down: idea id -> job id
@@ -80,6 +82,40 @@ const STYLE = `
 .hb-meta { display: flex; flex-wrap: wrap; gap: .1875rem .875rem; margin-top: .4375rem; font-size: .75rem; color: var(--faint); }
 .hb-warn { display: flex; align-items: flex-start; gap: .375rem; margin-top: .4375rem; font-size: .7813rem; line-height: 1.4; color: var(--warn); }
 .hb-warn .ic { flex: none; width: .9375rem; height: .9375rem; margin-top: .0625rem; }
+.hb-head { display: flex; align-items: flex-start; gap: .75rem; }
+.hb-head b { flex: 1; min-width: 0; }
+.hb-head button { flex: none; margin: -.1875rem 0; } /* no taller than the line of the title */
+.hb-head button .ic { transition: transform .16s; }
+.hb-head [aria-expanded="true"] .ic { transform: rotate(180deg); }
+.hb-idea { display: grid; gap: 1rem; margin-top: .75rem; padding: .875rem 1rem 1rem; border-radius: .875rem; background: var(--well); font-size: .8125rem; line-height: 1.5; color: var(--soft); }
+.hb-idea h3 { display: flex; align-items: center; gap: .375rem; margin: 0 0 .5rem; font-size: .8125rem; font-weight: 620; line-height: 1.4; color: var(--text); }
+.hb-idea h3 .ic { flex: none; width: .9375rem; height: .9375rem; }
+.hb-idea p { margin: 0; font-size: .8125rem; }
+.hb-idea small { font-size: .75rem; font-weight: 450; color: var(--faint); }
+.hb-idea .hb-gone { font-size: .75rem; color: var(--faint); }
+.hb-care h3 { color: var(--warn); }
+.hb-care ul { display: grid; gap: .375rem; margin: 0; padding: 0; list-style: none; }
+.hb-care li { padding-left: .75rem; border-left: 2px solid color-mix(in srgb, var(--warn) 55%, transparent); color: var(--text); overflow-wrap: anywhere; white-space: pre-line; }
+.hb-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem 1.75rem; padding-top: .875rem; border-top: 1px solid var(--ring); }
+.hb-two section { min-width: 0; }
+.hb-steps-done { margin: 0; padding: 0; list-style: none; }
+.hb-steps-done li { position: relative; display: flex; gap: .625rem; padding-bottom: .875rem; }
+.hb-steps-done li:last-child { padding-bottom: 0; }
+.hb-steps-done li:not(:last-child)::before { content: ''; position: absolute; left: .75rem; top: 1.625rem; bottom: .125rem; width: 1px; background: var(--ring-hi); }
+.hb-steps-done li > div { flex: 1; min-width: 0; }
+.hb-steps-done b { font-size: .8125rem; line-height: 1.5rem; }
+.hb-steps-done li > div > b { display: inline; margin-right: .5rem; }
+.hb-dot { flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); color: var(--faint); }
+.hb-dot .ic { width: .8125rem; height: .8125rem; }
+.sent > .hb-dot { background: var(--accent-bg); color: var(--text); }
+.hb-shift { display: grid; justify-items: start; gap: .5rem; margin-top: .375rem; padding: .625rem .75rem; border-radius: .75rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); }
+.hb-shift .hb-meta { gap: .1875rem .625rem; margin-top: .125rem; }
+.hb-shift .wst { margin: 0; }
+.hb-others { display: grid; gap: .375rem; }
+.hb-others button { display: flex; align-items: center; gap: .625rem; width: 100%; padding: .5rem .75rem; border: 0; border-radius: .75rem; background: var(--card); box-shadow: inset 0 0 0 1px var(--ring-hi); color: var(--text); font: 500 .8125rem/1.45 var(--sans); text-align: left; cursor: pointer; }
+.hb-others button:hover { background: var(--card-hi); }
+.hb-others span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hb-others .ic { flex: none; width: .75rem; height: .75rem; color: var(--faint); }
 .hb-acts { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .625rem; }
 .hb-bar { display: flex; align-items: center; gap: .625rem; flex-wrap: wrap; padding: .75rem 1.6rem .875rem 2.2rem; border-top: 1px solid var(--ring); font-size: .8438rem; color: var(--soft); }
 .hb-bar.hidden, .hb-form.hidden, .hb-top.hidden, .hb-main.hidden, .hb-lock.hidden { display: none; }
@@ -405,13 +441,20 @@ function paintTop(h, facts, busy, all) {
   $('hbCheck').disabled = busy;
   setHTML($('hbCheck'), `${icon('rotate-right')}${busy ? 'Checking…' : 'Check for new videos'}`);
 }
+// A shift as the shift log has it: null when it is not in there, undefined while the page has not heard of any.
+function shiftOf(id) {
+  const { S, tracks, hello } = app() || {}, j = S?.jobs.find((x) => x.id === id), seen = tracks?.get(id)?.idents.size || 0;
+  return j ? { ...j, live: S.live.has(id), workers: seen > (j.workers || 0) ? seen : j.workers } : hello ? null : undefined;
+}
 function rowHtml(i) {
   const id = esc(i.id), sent = Date.parse(i.sent), b = (a, w, ic) => `<button type="button" class="ghost small" data-a="${a}" data-id="${id}">${icon(ic)}${w}</button>`;
   const meta = [sureOf(i), timeOf(i) && `At ${timeOf(i)} in the video`, sent && `Came in ${when(sent)}`, i.state === 'sent' && i.stateAt && `Sent ${when(i.stateAt)}`, i.state === 'dismissed' && i.stateAt && `Dismissed ${when(i.stateAt)}`];
+  const open = st.open === i.id, about = `<div class="hb-meta">${meta.filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('')}</div>${i.warnings?.length ? `<div class="hb-warn">${icon('warning')}<span>Read this one with care: ${esc(i.warnings.slice(0, 3).map((w) => clean(w, 200)).join('; '))}${i.warnings.length > 3 ? ` (and ${i.warnings.length - 3} more)` : ''}</span></div>` : ''}`;
+  const more = `<button type="button" class="ghost small" data-a="detail" data-id="${id}" aria-expanded="${open}"${open ? ' aria-controls="hbIdea"' : ''} aria-label="Details: ${esc(clean(i.text, 80))}">${icon('chevron-down')}Details</button>`;
   const acts = i.state === 'new' ? b('send', 'Send to a factory', 'paper-plane') + b('dismissed', 'Dismiss', 'close')
-    : (i.jobId ? `<button type="button" class="ghost small" data-a="shift" data-id="${id}" data-job="${esc(i.jobId)}">${icon('eye')}Open the shift</button>` : '') + b('new', 'Bring back', 'rotate-left');
-  return `<article class="hb-row${st.picked.has(i.id) || st.form?.ids.includes(i.id) ? ' on' : ''}">${i.state === 'new' ? `<label class="toggle" title="Pick for one order"><input type="checkbox" data-a="tick" data-id="${id}" aria-label="Pick: ${esc(clean(i.text, 80))}"${st.picked.has(i.id) ? ' checked' : ''}></label>` : ''}<div><b>${esc(clean(i.text))}</b>${i.change ? `<p><i>Would change:</i> ${esc(clean(i.change))}</p>` : ''}
-    <div class="hb-meta">${meta.filter(Boolean).map((m) => `<span>${esc(m)}</span>`).join('')}</div>${i.warnings?.length ? `<div class="hb-warn">${icon('warning')}<span>Read this one with care: ${esc(i.warnings.slice(0, 3).map((w) => clean(w, 200)).join('; '))}${i.warnings.length > 3 ? ` (and ${i.warnings.length - 3} more)` : ''}</span></div>` : ''}<div class="hb-acts">${acts}</div></div></article>`;
+    : (i.jobId && !open ? `<button type="button" class="ghost small" data-a="shift" data-id="${id}" data-job="${esc(i.jobId)}">${icon('eye')}Open the shift</button>` : '') + b('new', 'Bring back', 'rotate-left');
+  return `<article class="hb-row${st.picked.has(i.id) || st.form?.ids.includes(i.id) ? ' on' : ''}">${i.state === 'new' ? `<label class="toggle" title="Pick for one order"><input type="checkbox" data-a="tick" data-id="${id}" aria-label="Pick: ${esc(clean(i.text, 80))}"${st.picked.has(i.id) ? ' checked' : ''}></label>` : ''}<div><div class="hb-head"><b>${esc(clean(i.text))}</b>${more}</div>${i.change ? `<p><i>Would change:</i> ${esc(clean(i.change))}</p>` : ''}
+    ${open ? ideaHtml(i, ideas(), shiftOf, icon) : about}<div class="hb-acts">${acts}</div></div></article>`;
 }
 function paintList(all, lost) {
   for (const b of $('hbTabs').children) {
@@ -427,14 +470,27 @@ function paintList(all, lost) {
         : st.filter === 'dismissed' ? ['Nothing dismissed', 'Ideas you dismiss wait here in case you want one back.']
           : all.length ? ['No new ideas', 'You have been through all of them. Send another video to your inbox account to get more.']
             : emptyOf({ ...h, checking: h.checking || st.asking });
-  const at = el.contains(document.activeElement) ? document.activeElement : null, a = at?.dataset.a, id = at?.dataset.id, row = at ? [...el.children].indexOf(at.closest('.hb-row')) : -1;
+  const at = el.contains(document.activeElement) ? document.activeElement : null, a = at?.dataset.a, id = at?.dataset.id, n = at?.dataset.n, row = at ? [...el.children].indexOf(at.closest('.hb-row')) : -1;
   if (setHTML(el, rows.map(rowHtml).join('') || `<div class="hb-none">${none[0] ? `<b>${none[0]}</b>` : ''}<span>${none[1]}</span></div>`) && at) { // the focus stays where it was, or goes to the idea that moved up
-    const same = [...el.querySelectorAll('[data-a]')].find((x) => x.dataset.a === a && x.dataset.id === id);
+    const same = [...el.querySelectorAll('[data-a]')].find((x) => x.dataset.a === a && x.dataset.id === id && x.dataset.n === n);
     const next = same || el.children[Math.min(Math.max(row, 0), rows.length - 1)]?.querySelector('.hb-acts button');
     if (next) next.focus({ preventScroll: !!same }); else focusCard();
   }
   $('hbBar').classList.toggle('hidden', !st.picked.size || st.filter !== 'new' || !!st.form);
   text('hbPicked', `${plural(st.picked.size, 'idea')} picked`);
+}
+// Opens or closes the details of an idea. from: the button that was clicked, which stays where it is if all of it fits.
+function showIdea(id, from) {
+  const list = $('hbList'), y = from?.getBoundingClientRect().top;
+  st.open = from && st.open === id ? null : id;
+  if (!from) st.filter = ideas().find((i) => i.id === id)?.state || st.filter;
+  paint();
+  const b = [...list.querySelectorAll('[data-a="detail"]')].find((x) => x.dataset.id === id);
+  if (!b) return;
+  if (from) list.scrollTop += b.getBoundingClientRect().top - y; else b.focus({ preventScroll: true });
+  if (!st.open) return;
+  const l = list.getBoundingClientRect(), r = b.closest('.hb-row').getBoundingClientRect(), up = r.top - l.top - 4, down = r.bottom - l.bottom + 8;
+  if (up < 0 || down > 0) list.scrollTop += up < 0 ? up : Math.min(up, down);
 }
 function paintGuide(h) {
   setHTML($('hbLock'), guideHtml(icon));
@@ -458,6 +514,8 @@ async function act(e) {
   else if (a === 'retry') load();
   else if (a === 'mark') mark();
   else if (a === 'copy') copy(b);
+  else if (a === 'detail') showIdea(id, b);
+  else if (a === 'goto') showIdea(id);
   else if (a === 'send') openForm([id]);
   else if (a === 'sendpicked') openForm(listOf(ideas(), 'new').map((i) => i.id).filter((x) => st.picked.has(x)));
   else if (a === 'clear') { st.picked.clear(); paint(); focusCard(); } else if (a === 'cancel') closeForm();
@@ -471,7 +529,7 @@ mount();
 window.addEventListener('factory:stream', ({ detail: m }) => {
   if (m?.type === 'hello') load(); // the server is new or was away
   else if (m?.type === 'harbor' && m.harbor) take(m.harbor);
-  else if (m?.type === 'staff') setTimeout(paint); // app.js hears this message after us: a moment later the name is the new one
+  else if (m?.type === 'staff' || m?.type === 'jobs') setTimeout(paint); // app.js hears this message after us: a moment later the name and the shifts are the new ones
   else if (st.form) paintForm();
 });
 window.addEventListener('factory:lost', () => load()); // the stream broke off: does the server still answer?
