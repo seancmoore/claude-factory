@@ -1,6 +1,6 @@
 'use strict';
 // The harbor: ideas from videos, fetched by a program of the owner's own (docs/HARBOR.md is its contract). This runs that
-// program at the start, every so many minutes and on request, and keeps what the owner did with each idea. The program comes
+// program at the start, every so many minutes and on request, and keeps its checks and what the owner did with each idea. The program comes
 // from data/harbor.json only: no request sets or sees it. What it prints comes from strangers' videos, so it is only text
 // here: checked, cut to length, never run and never obeyed.
 const fs = require('fs');
@@ -10,8 +10,9 @@ const { lineSplitter } = require('./lines');
 
 const IS_WIN = process.platform === 'win32';
 const CHECK_MAX = 1e6, LINE_MAX = 64000, LIST_MAX = 4e6; // characters
-const IDEAS_MAX = 300, STATES_MAX = 2000;
+const IDEAS_MAX = 300, STATES_MAX = 2000, CHECKS_MAX = 60, MOVES_MAX = 20;
 const STATES = ['new', 'sent', 'dismissed'];
+const COUNTS = ['newVideos', 'newIdeas', 'later', 'failed'];
 const FAILED = {
   missing: 'The inbox program could not be started. Check "command" in data/harbor.json.',
   big: 'The inbox program was stopped: it printed far too much.',
@@ -58,6 +59,15 @@ function countVideos(list) { // numbers only: a video's `reason` may hold an err
   return { total: list.length, waiting: n('waiting'), failed: n('failed'), needsFile: n('needs-file') };
 }
 
+const whole = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
+// An entry of the log of checks, new or from the saved file. A count the program did not give, or gave wrong, is null.
+const cleanCheck = (c) => ({
+  first: whole(c.first) || c.at, at: c.at, times: whole(c.times) || 1, ms: whole(c.ms) || 0,
+  ...Object.fromEntries(COUNTS.map((k) => [k, whole(c[k])])), problem: clean(c.problem, 600),
+});
+const cleanMoves = (list) => (Array.isArray(list) ? list : []).filter((m) => STATES.includes(m?.state) && whole(m.at))
+  .slice(-MOVES_MAX).map((m) => ({ state: m.state, at: m.at, jobId: clean(m.jobId, 80) || null }));
+
 // saved: what toSave() gave last time. parse: reads JSON, also behind a byte order mark. kill(pid): ends a process tree.
 // running(pid, over): a program of ours has started or ended. hold(): no check by itself just now.
 function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, changed = () => {}, kill, running = () => {}, hold = () => false, firstMs = 5000, maxMs = 30 * 60000, listMs = 60000, leaveMs = 10000, minute = 60000 }) {
@@ -66,21 +76,28 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
   let ideas = cleanIdeas(old.ideas);
   let videos = Object.fromEntries(Object.keys(countVideos([])).map((k) => [k, Number(old.videos?.[k]) || 0]));
   let lastCheck = Number(old.lastCheck) || null;
-  const states = new Map(Object.entries(old.states || {}).filter(([, s]) => STATES.includes(s?.state)).map(([id, s]) => [id, { state: s.state, jobId: clean(s.jobId, 80) || null, stateAt: Number(s.stateAt) || 0 }]));
+  const states = new Map(Object.entries(old.states || {}).filter(([, s]) => STATES.includes(s?.state)).map(([id, s]) => [id, { state: s.state, jobId: clean(s.jobId, 80) || null, stateAt: Number(s.stateAt) || (s.state === 'new' ? null : 0), moves: cleanMoves(s.moves) }]));
+  let checks = (Array.isArray(old.checks) ? old.checks : []).filter((c) => whole(c?.at)).slice(0, CHECKS_MAX).map(cleanCheck); // newest first
   let line = '', problem = '', nextCheck = null, timer = null, soon = null, pass = null, dirty = false;
 
   const view = () => (!setup ? { setUp: false, problem: why } : {
-    setUp: true, checking: !!pass && !pass.stopped, line, lastCheck, nextCheck, problem, everyMinutes: setup.everyMinutes, videos,
-    ideas: [...ideas.values()].map((i) => ({ ...i, ...(states.get(i.id) || { state: 'new', jobId: null, stateAt: null }) })),
+    setUp: true, checking: !!pass && !pass.stopped, line, lastCheck, nextCheck, problem, everyMinutes: setup.everyMinutes, videos, checks,
+    ideas: [...ideas.values()].map((i) => ({ ...i, ...(states.get(i.id) || { state: 'new', jobId: null, stateAt: null, moves: [] }) })),
   });
   const tell = () => { clearTimeout(soon); soon = null; changed(view()); };
-  const toSave = () => (dirty ? { states: Object.fromEntries(states), ideas: [...ideas.values()], videos, lastCheck } : null);
+  const toSave = () => (dirty ? { states: Object.fromEntries(states), ideas: [...ideas.values()], videos, lastCheck, checks } : null);
   function keep() {
     // What was done with an idea is remembered while the idea is not in the list, but not for ever: the oldest go first.
     const gone = [...states].filter(([id]) => !ideas.has(id)).sort((a, b) => a[1].stateAt - b[1].stateAt);
     for (const [id] of gone.slice(0, Math.max(0, states.size - STATES_MAX))) states.delete(id);
     dirty = true;
     save();
+  }
+  // A check that brought nothing and ended like the one before it only counts that one up: every 15 minutes is a lot of lines.
+  function logCheck(c) {
+    const [last] = checks;
+    const same = last && !c.newVideos && !c.newIdeas && [...COUNTS, 'problem'].every((k) => c[k] === last[k]);
+    checks = same ? [{ ...c, first: last.first, times: last.times + 1 }, ...checks.slice(1)] : [c, ...checks].slice(0, CHECKS_MAX);
   }
   function arm(ms) {
     clearTimeout(timer);
@@ -143,7 +160,7 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     });
     const { code, bad } = await run(p, 'check', maxMs, CHECK_MAX, (d, l) => { leave = l; split(d); });
     split('\n'); // the last line may have no end
-    if (done) return { problem: clean(done.problem, 600) || (code ? 'The inbox program ended with an error.' : '') };
+    if (done) return { done, problem: clean(done.problem, 600) || (code ? 'The inbox program ended with an error.' : '') };
     return { problem: FAILED[bad || 'silent'], missing: bad === 'missing' };
   }
   async function runList(p) {
@@ -158,7 +175,7 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     return '';
   }
   async function start() {
-    const p = pass = { stopped: false, stop: null };
+    const p = pass = { stopped: false, stop: null }, began = Date.now();
     line = problem = '';
     arm(null);
     tell();
@@ -173,6 +190,7 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     if (p.stopped) return;
     problem = r.problem;
     lastCheck = Date.now();
+    logCheck(cleanCheck({ ...r.done, first: lastCheck, at: lastCheck, times: 1, ms: lastCheck - began, problem }));
     arm(setup.everyMinutes ? setup.everyMinutes * minute : null);
     keep();
     tell();
@@ -204,7 +222,9 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     setState(id, state, jobId) {
       if (!setup || !ideas.has(id)) return 404;
       if (!STATES.includes(state) || (jobId != null && !/^[\w-]{1,80}$/.test(typeof jobId === 'string' ? jobId : ''))) return 400;
-      if (state === 'new') states.delete(id); else states.set(id, { state, jobId: jobId ?? null, stateAt: Date.now() });
+      const was = states.get(id), at = Date.now(), job = state === 'new' ? null : jobId ?? null;
+      if (state === (was?.state || 'new') && job === (was?.jobId ?? null)) return 200; // said twice: nothing moved
+      states.set(id, { state, jobId: job, stateAt: state === 'new' ? null : at, moves: [...(was?.moves || []), { state, at, jobId: job }].slice(-MOVES_MAX) });
       keep();
       tell();
       return 200;
