@@ -28,8 +28,8 @@ test('portraits: every hat and finish of a studio figure is drawn with one shade
   stubDom();
   const { buildAxo, studioTwin } = await mod('axo3d.js'), { whiten } = await mod('programs.js');
   const seen = new Set(), before = new Set();
-  for (const hat of ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party', 'tiara', 'crown']) {
-    const P = buildAxo('pink', hat, { detail: 'high', headset: hat === 'crown', vest: hat === 'crown' ? '#2b3150' : undefined });
+  for (const hat of ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'none', 'bucket', 'flower', 'party', 'tiara', 'pirate', 'crown']) {
+    const P = buildAxo('pink', hat, { detail: 'high', pirate: hat === 'pirate', headset: hat === 'crown', vest: hat === 'crown' ? '#2b3150' : undefined });
     for (const m of [P.blob, P.ring, P.beam]) if (m) m.removeFromParent();
     P.root.traverse((o) => { if (!o.isMesh) return; before.add(shader(o.material, o.geometry)); whiten(o.geometry); seen.add(shader(studioTwin(o.material), o.geometry)); });
   }

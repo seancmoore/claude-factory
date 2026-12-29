@@ -1443,6 +1443,11 @@ function drawHat(ctx, hat, t) {
       ctx.strokeStyle = '#fff1b0'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(-5.2, y0 - 4); ctx.lineTo(4.4, y0 - 7); ctx.moveTo(-2.6, y0 - 10.5); ctx.lineTo(2.2, y0 - 12); ctx.stroke();
       ctx.fillStyle = '#7ad3e8'; ctx.fillRect(-8.5, y0 - 0.5, 17, 2.6);
       ctx.fillStyle = '#ffd27a'; ctx.beginPath(); ctx.arc(0, y0 - 18, 3.2, 0, 7); ctx.fill(); break;
+    case 'pirate': // a cocked hat with a cream edge and a small friendly skull
+      ctx.beginPath(); ctx.moveTo(-17, y0 - 1); ctx.quadraticCurveTo(-8, y0 - 4, -6, y0 - 11); ctx.quadraticCurveTo(0, y0 - 15, 6, y0 - 11); ctx.quadraticCurveTo(8, y0 - 4, 17, y0 - 1); ctx.quadraticCurveTo(0, y0 + 5, -17, y0 - 1); ctx.closePath();
+      ctx.fillStyle = '#33344a'; ctx.fill(); ctx.strokeStyle = '#f3e6cc'; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = '#fbf3e2'; ctx.beginPath(); ctx.arc(0, y0 - 5, 3.4, 0, 7); ctx.fill();
+      ctx.fillStyle = '#262738'; for (const s of [-1.3, 1.3]) { ctx.beginPath(); ctx.arc(s, y0 - 5, 0.9, 0, 7); ctx.fill(); } break;
     case 'crown':
       ctx.fillStyle = '#ffe08a';
       ctx.beginPath(); ctx.moveTo(-10, y0 + 1); ctx.lineTo(-10, y0 - 8); ctx.lineTo(-5, y0 - 4); ctx.lineTo(0, y0 - 10); ctx.lineTo(5, y0 - 4); ctx.lineTo(10, y0 - 8); ctx.lineTo(10, y0 + 1); ctx.closePath(); ctx.fill();

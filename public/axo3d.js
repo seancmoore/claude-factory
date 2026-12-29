@@ -31,10 +31,12 @@
 //   parts.skeleton       the skin's THREE.Skeleton (dispose() it when a throwaway model is dropped).
 //   Exports: buildAxo(morph, hat, opts), setCarry(parts, kind), measureAxo(parts), studioEnvironment(renderer, warm,
 //   cool), renderPortrait(canvas, morph, hat, opts), axoReady (a resolved promise: the model is code-built, ready at
-//   import), CARRY_BUILDERS. opts: { vest, accent, tie, headset, boss, clipboard, cast, dress }. The Foreman is built
+//   import), CARRY_BUILDERS. opts: { vest, accent, tie, headset, boss, clipboard, cast, dress, pirate }. The Foreman is built
 //   with { headset: true } (or boss: true): a 1.3x volume body, waistcoat, shirt and flat tie, clipboard, velvet crown.
 //   The Secretary (front desk) is a crew build with { dress: { trim, sash } } (a dress in the vest colour instead of the
 //   overalls) and the 'tiara' hat (silver, pearls, rose and sky stones; gold stays the Foreman's).
+//   The pirate look is a crew build with { pirate: true } or { pirate: { trim, sash } }: an open coat (vest is its colour,
+//   PIRATE.coat without one), striped shirt, sash, and a steel hook for the left hand. The 'pirate' hat is a normal hat.
 //   Rest sizes at scale 1: about 0.56 m to the head top (0.62 with gills, more with a hat); floor footprint within
 //   FOOT in sim.js (half 30, front 30, back 26 px at 100 px a metre); see measureAxo / lab.html.
 // -----------------------------------------------------------------------------------------------------------------
@@ -262,6 +264,34 @@ function merge(list) {
   out.setIndex(idx);
   return out;
 }
+// A surface round the y axis: rows from top to bottom of the outside, columns from yaw a0 to a1 (0 faces +z), each point
+// at(row, column, yaw) => [out from the axis, y, linear colour, y for the cloth's weave]. Two rows at one place make a crisp colour edge.
+function revolve(rows, cols, at, a0 = 0, a1 = TAU) {
+  const pos = [], uv = [], col = [], idx = [], n = cols + 1;
+  for (let i = 0; i < rows; i++) for (let j = 0; j <= cols; j++) {
+    const a = a0 + (j / cols) * (a1 - a0), [rad, y, c, v = y] = at(i, j, a);
+    pos.push(Math.sin(a) * rad, y, Math.cos(a) * rad);
+    uv.push(j / cols, v / 0.3);
+    col.push(...c);
+  }
+  for (let i = 0; i < rows - 1; i++) for (let j = 0; j < cols; j++) {
+    const a = i * n + j, b = a + n;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // weld the seam's normals (the first and the last column of a full turn are the same place)
+  const N = g.attributes.normal;
+  if (a1 - a0 === TAU) for (let i = 0; i < rows; i++) {
+    const a = i * n, b = a + cols, x = N.getX(a) + N.getX(b), y = N.getY(a) + N.getY(b), z = N.getZ(a) + N.getZ(b), l = Math.hypot(x, y, z) || 1;
+    N.setXYZ(a, x / l, y / l, z / l); N.setXYZ(b, x / l, y / l, z / l);
+  }
+  return g;
+}
 // Split every triangle of a non-indexed geometry into n * n (positions only), so a flat piece can be bent onto a
 // curved surface without its long edges cutting through it.
 function subdivide(g, n) {
@@ -358,6 +388,8 @@ function geo() {
     { geo: lathe([[0, 0.022], [0.022, 0.018], [0.03, 0.004], [0.029, -0.024], [0.026, -0.044], [0.03, -0.062], [0.033, -0.078], [0.029, -0.094], [0.018, -0.104], [0, -0.107]], 10) },
     ...[-1, 0, 1].map((k) => ({ geo: GEO.nub, m: M4(k * 0.014, -0.098, 0.018, 0, 0, 0, 0.0095, 0.0085, 0.0105) })),
   ]);
+  // the pirate's left arm ends at the wrist, inside the hook's socket
+  GEO.stump = merge([{ geo: lathe([[0, 0.022], [0.022, 0.018], [0.03, 0.004], [0.029, -0.024], [0.026, -0.044], [0, -0.05]], 10) }]);
   // leg: a short thigh into a rounded mitten foot with four nub toes; the hip pivot is at the origin
   GEO.leg = merge([
     { geo: lathe([[0, 0.02], [0.027, 0.015], [0.035, -0.004], [0.033, -0.034], [0.028, -0.052], [0, -0.058]], 7) },
@@ -774,6 +806,29 @@ const HATS = {
       [VC.velvet, [{ geo: G.sphere, m: S3(0, 0.05, 0, 0.116, 0.07, 0.116), c: '#b8283f' }, { geo: G.tip, m: S3(0, 0.12, 0, 0.016), c: '#fff4dc' }]],
     ];
   },
+  // a pirate captain's cocked hat: the brim is folded up on three sides, the front one a flat face with a small round
+  // skull and crossbones (friendly: big eyes, no teeth), a cream edge all round, corners left, right and at the back
+  pirate: (G) => {
+    const fl = LOD === 'floor', felt = lin('#33344a'), dark = lin('#262738'), edge = lin(fl ? '#d9c8a4' : '#f3e6cc'), cream = '#fbf3e2', k = fl ? 1.3 : 1;
+    // the brim's section at yaw a, t from the crown (0) to the edge (1): [out, up]; inner lifts the side facing the crown
+    const at = (a, t, inner = 0) => {
+      const f = Math.pow(0.5 + 0.5 * Math.cos(3 * a), 0.75), q = (p0, p1, p2) => (1 - t) * (1 - t) * p0 + 2 * t * (1 - t) * p1 + t * t * p2;
+      return [q(0.11, lerp(0.17, 0.2, f), lerp(0.235, 0.158, f)) - inner * f, q(0, 0, lerp(0.034, 0.128, f)) + inner * (1 - f)];
+    };
+    const rows = [[0, 0.007, dark], [0.5, 0.007, dark], [0.86, 0.007, dark], [0.861, 0.0075, edge], [1, 0.004, edge], [1, 0, edge], [0.87, -0.0005, edge], [0.869, 0, felt], ...(fl ? [] : [[0.6, 0, felt], [0.3, 0, felt]]), [0, 0, felt]];
+    const brim = revolve(rows.length + 1, fl ? 27 : 72, (i, j, a) => (rows[i] ? [...at(a, rows[i][0], rows[i][1]), rows[i][2]] : [0, 0, felt]));
+    // the mark, laid on the front fold
+    const [r0, y0] = at(0, 0.62), [r1, y1] = at(0, 0.66), n = V(0, r0 - r1, y1 - y0).normalize(), mark = onSurface(V(0, y0, r0), n, k);
+    const on = (geo, c, ...m) => ({ geo, c, m: mark.clone().multiply(S3(...m)) });
+    const items = [{ geo: brim }, { geo: G.dome, m: S3(0, 0, 0, 0.122, 0.1 * domeK(), 0.122), c: '#33344a' }];
+    for (const s of [-1, 1]) {
+      items.push(on(G.cyl, cream, 0, -0.006, 0.003, 0.0048, 0.074, 0.0048, 0, 0, s * 1.05));
+      for (const e of [-1, 1]) items.push(on(G.tip, cream, e * 0.033, -0.006 + s * e * 0.019, 0.003, 0.0085));
+      items.push(on(G.tip, '#262738', s * 0.0105, 0.004, 0.0125, 0.0072, 0.0082, 0.004));
+    }
+    items.push(on(G.ball, cream, 0, 0.004, 0.004, 0.0245, 0.0215, 0.011), on(G.ball, cream, 0, -0.0145, 0.004, 0.0145, 0.011, 0.0095));
+    return [[VC.matte, items]];
+  },
   none: () => [],
 };
 const HATC = new Map();
@@ -806,9 +861,10 @@ function buildHat(group, hat, collect) {
 }
 
 // ---------- the skinned body (body, arms, legs, tail and fins in one draw) ----------
+const armRest = (side) => M4(0, 0, 0, -0.72, 0, side * 0.26); // how an arm hangs from its shoulder pivot
 // Bone order: 0 body, 1 left arm, 2 right arm, 3-6 legs FL FR BL BR, 7 tail, 8 tail tip.
 function skinGeo(L, fin) {
-  return geoOnce(`skin:${L.boss ? 1 : 0}:${fin}`, () => {
+  return geoOnce(`skin:${L.boss ? 1 : 0}:${fin}${L.hook ? ':hook' : ''}`, () => {
     const G = geo(), B = L.body, F = bodyF(B);
     const ao = (base) => (i, P, N) => {
       const ny = N.getY(i), y = P.getY(i);
@@ -823,8 +879,8 @@ function skinGeo(L, fin) {
     items.push({ geo: finRibbon(back, (t) => 0.004 + Math.sin(t * Math.PI) * 0.018, () => 0.002, 10), b: 0, c: lin(fin), uv: SKIN_UV.fin });
     // arms (pivot at the shoulder, swung out a little and forward)
     for (const side of [-1, 1]) {
-      const g = side < 0 ? mirrorX(G.arm) : G.arm;
-      items.push({ geo: g, m: M4(side * L.arm[0], L.arm[1], L.arm[2], 0, 0, 0).multiply(M4(0, 0, 0, -0.72, 0, side * 0.26)), b: side < 0 ? 1 : 2, uv: SKIN_UV.arm, c: [0.93, 0.93, 0.93, 1] });
+      const g = side < 0 ? (L.hook ? G.stump : mirrorX(G.arm)) : G.arm;
+      items.push({ geo: g, m: M4(side * L.arm[0], L.arm[1], L.arm[2], 0, 0, 0).multiply(armRest(side)), b: side < 0 ? 1 : 2, uv: SKIN_UV.arm, c: [0.93, 0.93, 0.93, 1] });
     }
     // legs (feet turned out a little)
     L.legs.forEach(([lx, lz], i) => {
@@ -956,36 +1012,12 @@ function dressGeo(L, cloth, D) {
     // the body's girth at the waist, per column (column 0 faces +z)
     const segs = LOD === 'high' ? 60 : 48, R = [];
     for (let j = 0; j <= segs; j++) { const a = (j / segs) * TAU; R.push(solve(F, 0, yw, 0, Math.sin(a), 0, Math.cos(a))); }
-    // a surface of revolution over that girth: rows of { y, d (out from the body), c }, pleat(row) in metres
+    // rows of { y, d (out from the body), c } over that girth, pleat(row) in metres
     // (step > 1 uses every step-th column: the sash needs fewer than the pleats)
-    const girth = (rows, pleat, step = 1) => {
-      const pos = [], uv = [], col = [], idx = [], cols = segs / step, n = cols + 1;
-      rows.forEach((r, i) => {
-        for (let jj = 0; jj <= cols; jj++) {
-          const j = jj * step, a = (j / segs) * TAU, w = Math.cos(a * 12), rad = R[j] + r.d + (pleat ? pleat(i) * w : 0);
-          pos.push(Math.sin(a) * rad, r.y + (r.wave || 0) * w, Math.cos(a) * rad);
-          uv.push(j / segs, r.y / 0.3);
-          col.push(...r.c);
-        }
-      });
-      for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < cols; j++) {
-        const a = i * n + j, b = a + n;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
-      g.setIndex(idx);
-      g.computeVertexNormals();
-      // weld the seam's normals (column 0 and column segs are the same place)
-      const N = g.attributes.normal;
-      for (let i = 0; i < rows.length; i++) {
-        const a = i * n, b = a + cols, x = N.getX(a) + N.getX(b), y = N.getY(a) + N.getY(b), z = N.getZ(a) + N.getZ(b), l = Math.hypot(x, y, z) || 1;
-        N.setXYZ(a, x / l, y / l, z / l); N.setXYZ(b, x / l, y / l, z / l);
-      }
-      return g;
-    };
+    const girth = (rows, pleat, step = 1) => revolve(rows.length, segs / step, (i, j, a) => {
+      const r = rows[i], w = Math.cos(a * 12);
+      return [R[j * step] + r.d + (pleat ? pleat(i) * w : 0), r.y + (r.wave || 0) * w, r.c, r.y];
+    });
     // the skirt: tucked under the sash, flaring, pleats deepening toward the hem, a trim band, and a lip turned under
     const sk = lin(mix(cloth, '#ffffff', 0.06)), skD = lin(mix(cloth, '#1b1530', 0.3));
     const skirt = [
@@ -1006,6 +1038,65 @@ function dressGeo(L, cloth, D) {
     }
     items.push({ geo: G.ball, m: bow(S3(0, 0, 0.008, 0.009, 0.01, 0.007)), c: mix(sashC, '#1b1530', 0.18) });
     return merge(items);
+  });
+}
+
+// The pirate's outfit (crew build only; opts.pirate): dark breeches, a striped shirt, a coat open at the front with cream
+// facings and a flared skirt, and a sash knotted at the side. Like the dress it is laid out from the body's own girth,
+// clears the legs' swing, and is one mesh. The sleeves and the hook ride on the arms' bones (see buildAxoAt).
+const PIRATE = { coat: '#b23a48', trim: '#f3e6cc', sash: '#2f9a96' };
+const STEEL = { hi: '#c9d1de', floor: [0.68, 0.75, 0.9, 1] }; // satin steel, never gold (ART_BIBLE rule 5)
+function pirateGeo(L, coat, D) {
+  return geoOnce(`pirate:${coat}:${D.trim}:${D.sash}`, () => {
+    const G = geo(), B = L.body, F = bodyF(B), C = V(0, B.cy, 0), hi = LOD === 'high';
+    const yw = B.cy - 0.03, top = B.cy + 0.1, open = 0.5; // half the front opening, in radians
+    const cl = lin(coat), lining = lin(mix(coat, '#1b1530', 0.45)), trim = lin(D.trim), white = lin('#fbf6ea'), navy = lin('#3a4a7c');
+    const out = (a, y) => solve(F, 0, y, 0, Math.sin(a), 0, Math.cos(a));
+    // rows of { y, d (out from the body), c, g (the height its girth is measured at), back (room for the back fin) }
+    const wrap = (rows, cols, a0, a1, d = 0) => ({ geo: revolve(rows.length, hi ? cols : Math.ceil(cols / 2), (i, j, a) => [out(a, rows[i].g ?? rows[i].y) + rows[i].d + d + (rows[i].back || 0) * Math.exp(-(((a - Math.PI) / 0.16) ** 2)), rows[i].y, rows[i].c], a0, a1) });
+    const items = [{ geo: sculpt(F, C, 36, 20, { offset: 0.005, keep: (ix, iy, y) => y < yw + 0.012 }), c: '#4a4870' }];
+    const shirt = [], stripes = hi ? 7 : 5;
+    for (let i = 0; i < stripes; i++) for (const e of [0, 1]) shirt.push({ y: lerp(top, yw, (i + e) / stripes), d: 0.007, c: i % 2 ? navy : white });
+    items.push(wrap(shirt, 16, -open - 0.08, open + 0.08));
+    // the coat in one sweep: chest, waist, flared skirt with a cream hem, and its lining back up to the waist
+    const body = [[top, 0.01], [0.225, 0.011], [0.18, 0.012], [yw, 0.012]].map(([y, d]) => ({ y, d, c: cl, back: 0.016 }));
+    const skirt = (c) => [{ y: 0.12, d: 0.021, c }, { y: 0.09, d: 0.034, c }].map((r) => ({ ...r, g: yw }));
+    const hem = [[0.069, 0.042, cl], [0.0685, 0.0422, trim], [0.054, 0.047, trim], [0.052, 0.044, trim]].map(([y, d, c]) => ({ y, d, c, g: yw }));
+    items.push(wrap([...body, ...skirt(cl), ...hem, { y: 0.09, d: 0.03, c: lining, g: yw }, { y: yw, d: 0.004, c: lining }], 48, open, TAU - open));
+    // facings down both front edges
+    const facing = [...body, ...skirt(cl), ...hem.slice(2)].map((r) => ({ ...r, c: trim }));
+    for (const s of [-1, 1]) items.push(wrap(facing, 4, s * open - 0.09, s * open + 0.09, 0.003));
+    // the sash, its knot at the side away from the hook, and two tails
+    const sash = lin(D.sash), sashD = mix(D.sash, '#1b1530', 0.2);
+    const n = hi ? 6 : 4;
+    items.push(wrap(Array.from({ length: n + 1 }, (_, k) => ({ y: yw - Math.sin((k / n) * TAU) * 0.015, d: 0.015 + Math.cos((k / n) * TAU) * 0.007, c: sash, g: yw, back: 0.016 })), 40, 0, TAU));
+    const ka = 0.42, kr = out(ka, yw) + 0.024, knot = onSurface(V(Math.sin(ka) * kr, yw, Math.cos(ka) * kr), V(Math.sin(ka), 0, Math.cos(ka)), 1);
+    items.push({ geo: G.ball, m: knot.clone().multiply(S3(0, 0, 0, 0.018, 0.017, 0.012)), c: sashD });
+    for (const [x, l] of [[-0.011, 0.034], [0.012, 0.027]]) items.push({ geo: G.ball, m: knot.clone().multiply(S3(x, -0.012 - l * 0.8, 0.009, 0.0105, l, 0.006, -0.3, 0, x * 14)), c: D.sash });
+    return merge(items);
+  });
+}
+// A coat sleeve with a wide turned-back cuff, in the shoulder pivot's space.
+function sleeveGeo(coat, trim, side) {
+  return geoOnce(`sleeve:${coat}:${trim}:${side}`, () => merge([
+    { geo: lathe([[0, 0.028], [0.026, 0.023], [0.036, 0.004], [0.035, -0.036]], 14), m: armRest(side), c: coat },
+    { geo: lathe([[0.034, -0.026], [0.041, -0.029], [0.044, -0.054], [0.041, -0.058], [0.02, -0.056]], 14), m: armRest(side), c: trim },
+  ]));
+}
+// The steel hook in place of the left hand: a socket at the wrist and one big round hook, thicker on the floor.
+function hookGeo() {
+  return geoOnce('hook', () => {
+    const G = geo(), fl = LOD === 'floor', c = fl ? STEEL.floor : STEEL.hi, r = fl ? 0.012 : 0.0085, R = fl ? 0.029 : 0.027, pts = [V(0, 0, 0), V(0, -0.018, 0)];
+    for (let i = 0; i <= 6; i++) { const a = Math.PI * (1 + i * 0.165); pts.push(V(-R - Math.cos(a) * R, -0.034 + Math.sin(a) * R, 0)); }
+    // bent at the wrist to point out to the side and curl up, flat to the viewer in front: clear of the coat at any size
+    const tip = pts[pts.length - 1], m = armRest(-1), w = m.clone().multiply(M4(0, -0.068, 0, 0.72, 0, -0.9));
+    const ring = taperTube(pts, r, r * 0.6, { segs: 18, radial: 8 });
+    ring.index.array.reverse(); // taperTube's faces look inward: turned, or the near side is not drawn and the steel is dark
+    return merge([
+      { geo: lathe([[0, -0.05], [0.032, -0.052], [0.033, -0.062], [0.024, -0.074], [0.012, -0.08], [0, -0.08]], 14), m, c },
+      { geo: ring, m: w, c },
+      { geo: G.ball, m: w.clone().multiply(S3(tip.x, tip.y, tip.z, r * 0.62)), c },
+    ]);
   });
 }
 
@@ -1173,7 +1264,8 @@ function buildAxoAt(morphKey, hat, opts) {
   const lod = LOD; // expressions swap geometry later, outside this build: they use the same detail
   const G = geo();
   const boss = opts.boss ?? !!opts.headset;
-  const L = LAY[boss ? 1 : 0];
+  const pirate = !boss && opts.pirate ? { ...PIRATE, ...(opts.pirate === true ? {} : opts.pirate) } : null;
+  const L = pirate ? { ...LAY[0], hook: true } : LAY[boss ? 1 : 0];
   const mm = morphMats(morphKey);
   const { M, skin, gillMat } = mm;
   const root = new THREE.Group();
@@ -1187,13 +1279,13 @@ function buildAxoAt(morphKey, hat, opts) {
   bone(body);
 
   // overalls (crew) or waistcoat, shirt and tie (Foreman)
-  const vest = opts.vest === false ? '' : opts.vest || M.ui;
+  const vest = opts.vest === false ? '' : opts.vest || (pirate ? pirate.coat : M.ui);
   const cloth = boss ? vest : mix(vest, '#3a3550', 0.1);
   // floor detail merges the matte pieces of each joint group into one skinned draw (filled below, after the rest
   // pose is known); 'high' keeps one mesh per piece, exactly as before
   const floor = lod === 'floor', matteBits = floor ? [] : null, hatBits = floor ? [] : null;
   if (vest) {
-    const og = opts.dress && !boss
+    const og = pirate ? pirateGeo(L, vest, pirate) : opts.dress && !boss
       ? dressGeo(L, vest, opts.dress === true ? {} : opts.dress) // the Secretary
       : outfitGeo(L, cloth, opts.tie || (boss ? '#b8323f' : ''));
     if (floor) matteBits.push({ geo: og, grp: body, b: 0 });
@@ -1209,6 +1301,9 @@ function buildAxoAt(morphKey, hat, opts) {
     const hand = new THREE.Group();
     hand.position.set(side * 0.02, -0.062, 0.058);
     piv.add(hand);
+    if (pirate) for (const [g, mat] of [vest && [sleeveGeo(vest, pirate.trim, side), VC.torso], side < 0 && [hookGeo(), VC.silver]].filter(Boolean)) {
+      if (floor) matteBits.push({ geo: g, grp: piv, b: side < 0 ? 1 : 2 }); else add(piv, g, mat, 0, 0, 0);
+    }
     return { piv, hand, side };
   });
   // legs: four hip pivots under the root (the bounce never lifts the feet off the floor)
@@ -1310,7 +1405,7 @@ function buildAxoAt(morphKey, hat, opts) {
     for (const g of hatBits) matteBits.push({ geo: g, grp: hatG, b: hatB });
     const items = matteBits.map((it) => ({ geo: it.geo, m: it.m || rest(it.grp), b: it.b === 'head' ? headB : it.b }));
     if (items.length) {
-      const key = `matte:${boss ? 1 : 0}:${morphKey}:${cloth}:${opts.tie || ''}:${hatName}:${opts.headset ? 1 : 0}:${hatG.position.toArray().join(',')}:${hatG.rotation.x},${hatG.rotation.z}`;
+      const key = `matte:${boss ? 1 : 0}:${morphKey}:${cloth}:${opts.tie || ''}:${hatName}:${opts.headset ? 1 : 0}:${hatG.position.toArray().join(',')}:${hatG.rotation.x},${hatG.rotation.z}${pirate ? `:pirate:${vest}:${pirate.trim}:${pirate.sash}` : ''}`;
       const mg = geoOnce(key, () => { const g = merge(items); g.boundingSphere = new THREE.Sphere(V(0, 0.36, 0), 0.62); return g; });
       const matte = new THREE.SkinnedMesh(mg, VC.floorMatte);
       root.add(matte);
@@ -1410,7 +1505,7 @@ function tailTipTint(src, mm) {
   return g;
 }
 function floorSkinGeo(L, mm, morphKey, headset, gg, headRest, headB) {
-  return geoOnce(`skinF:${L.boss ? 1 : 0}:${headset ? 1 : 0}:${morphKey}`, () => {
+  return geoOnce(`skinF:${L.boss ? 1 : 0}:${headset ? 1 : 0}:${morphKey}${L.hook ? ':hook' : ''}`, () => {
     const tex = new THREE.Color(mm.body);
     const tint = (g) => {
       const c = g.clone(), C = c.attributes.color;

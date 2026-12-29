@@ -301,6 +301,9 @@ The block view is composed like the first frame of an animated film, in three pl
   brimmed hats are drawn at 0.62 of that size, tilted back a further 0.24 rad, and their cloth is toned down (saturation
   and value x 0.9) so the face, not the hat, is the biggest shape; hats listed as keep (the Foreman's crown, the
   Lobby host's tiara) keep their size rules and colours. Hats are a table (one row per hat): a new hat is a new row.
+- **Pirate (`opts.pirate`):** a crew build with a fixed outfit: a red coat open at the front with cream facings, a striped
+  shirt, a teal sash, and a hook in place of the left hand. The hook is satin steel, never gold (rule 5), thicker and
+  brighter on the floor so it reads from above. The skull on the hat is round with big eyes: charming, not scary.
 - **Walking:** the body follows the path, but the chest and head turn toward the open side (chest up to 0.3 rad, head
   up to 0.9 rad, chin up a little); walking straight away, the head glances back now and then. Nothing reads the camera.
 - **Foreman:** clearly the boss: about 1.3x the body volume, waistcoat with satin lapels over a white shirt, flat
