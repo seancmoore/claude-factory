@@ -1657,7 +1657,7 @@ function setHTML(el, html) {
 // Polish round 6: a rebuilt panel keeps its painted portraits. New canvases are blank until the paint queue gets to
 // them, and a busy shift rebuilds the Foreman panel faster than that, so its faces kept vanishing. A canvas with the
 // same look is moved over as it is; one whose status alone changed shows the old picture until it is repainted.
-const lookOf = (c, st) => { const d = c.dataset; return [c.className, d.morph, d.hat, d.fm, d.dress, d.bare, d.wave, st ? d.st + '|' + d.face : ''].join('|'); };
+const lookOf = (c, st) => { const d = c.dataset; return [c.className, d.morph, d.hat, d.fm, d.dress, d.pirate, d.bare, d.wave, st ? d.st + '|' + d.face : ''].join('|'); };
 function keepPortraits(old, el) {
   const pool = new Map();
   for (const c of old) { const k = lookOf(c, true); if (pool.has(k)) pool.get(k).push(c); else pool.set(k, [c]); }
@@ -1871,7 +1871,7 @@ function pumpAvatars(now = 0) {
 function paintAvatarsNow(cs) {
   const specs = cs.map((c) => {
     const d = c.dataset;
-    const spec = { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', dress: d.dress === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) };
+    const spec = { morph: d.morph, hat: d.hat || 'hardhat', status: d.st || '', face: d.face || '', foreman: d.fm === '1', dress: d.dress === '1', pirate: d.pirate === '1', bare: d.bare === '1', wave: d.wave === '1', size: avSize(c) };
     if (!spec.bare) spec.hooks = portraitHooks(c, spec);
     return spec;
   });
@@ -1886,7 +1886,7 @@ function tintVars(morph) { const T = portraitTint(morph); return `--h-hi:${T.hi}
 // portraits match her model in the Lobby
 const isDesk = (w) => isFrontDeskType(w.type);
 const hatOf = (w) => (isDesk(w) ? FRONT_DESK_LOOK.hat : w.hat || HAT_OF_TYPE[w.type] || 'hardhat');
-const avAttrs = (w, status = w.status) => `data-morph="${esc(isDesk(w) ? FRONT_DESK_LOOK.morph : w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"${isDesk(w) ? ' data-dress="1"' : ''}`;
+const avAttrs = (w, status = w.status) => `data-morph="${esc(isDesk(w) ? FRONT_DESK_LOOK.morph : w.morph)}" data-hat="${esc(hatOf(w))}" data-st="${esc(status || '')}"${isDesk(w) ? ' data-dress="1"' : ''}${w.pirate ? ' data-pirate="1"' : ''}`;
 // The breathing dot of somebody at work is a layer of its own over their portrait (panels.css .pw): in the canvas's
 // background it restyled and repainted every face on every frame.
 const breathes = (w) => (w.status === 'working' || w.status === 'running' ? ' run' : '');
@@ -2393,20 +2393,22 @@ function foremanChanged() {
   views.call('setStaff', { foreman: true });
   markDirty();
 }
-// The Foreman's and the Secretary's names and looks (Hiring hall, Staff tab), from /api/state and 'staff' broadcasts.
+// The built-in staff's names and looks (Hiring hall, Staff tab), from /api/state and 'staff' broadcasts.
 // Everything already on the page follows: the front desk's worker cards, Foreman portraits and name labels, both
 // scenes (their models and name tags) and the panels.
 function applyStaff(staff) {
   if (staff) S.staff = staff;
   const ch = setStaff(staff);
-  if (!ch.foreman && !ch.secretary) return;
+  if (!ch.foreman && !ch.secretary && !ch.harborer) return;
   if (ch.secretary) {
     const d = deskIdent();
     for (const tr of tracks.values()) for (const id of tr.idents.values()) if (id.desk) Object.assign(id, d);
     for (const w of S.workers.values()) if (isDesk(w)) Object.assign(w, { name: d.name, morph: d.morph, color: d.color, hat: d.hat });
     for (const c of document.querySelectorAll('canvas.av[data-dress="1"]:not(.staff-prev)')) { c.dataset.morph = d.morph; c.dataset.hat = d.hat; }
   }
-  if (ch.secretary) { paintAvatars(document); views.call('setStaff', { secretary: true }); }
+  if (ch.harborer) for (const c of document.querySelectorAll('canvas.av[data-pirate="1"]:not(.staff-prev)')) { c.dataset.morph = STAFF.harborer.morph; c.dataset.hat = STAFF.harborer.hat; }
+  if (ch.secretary || ch.harborer) paintAvatars(document);
+  if (ch.secretary) views.call('setStaff', { secretary: true });
   if (ch.foreman) foremanChanged();
   markDirty();
 }
@@ -3401,18 +3403,20 @@ function bindHireEditor(h) {
   };
 }
 
-// ---------- Staff tab: the built-in Foremen and Secretary ----------
-// A card for the Foreman of every factory and one for the Secretary: a banner portrait on a tint of their colour, then
-// name, colour and hat. Every change saves right away (PUT /api/factories/<i> for a Foreman, PUT /api/staff for her; the
+// ---------- Staff tab: the built-in Foremen, Secretary and harborer ----------
+// A card for the Foreman of every factory and one each for the Secretary and the harborer: a banner portrait on a tint of their colour, then
+// name, colour and hat. Every change saves right away (PUT /api/factories/<i> for a Foreman, PUT /api/staff for the others; the
 // 'factories' and 'staff' broadcasts update other open pages). Their instructions are built in and not shown.
 const STAFF_INFO = {
   foreman: { role: 'Main agent', blurb: 'Plans the orders here, hires the crew and writes the final answer.' },
   secretary: { role: 'Front desk', blurb: 'Turns each order into a clear brief for all three.' },
+  harborer: { role: 'Harbor', blurb: 'Brings in the ideas from your videos for all three.', lock: 'Only the name and look change here. The coat and the hook always stay on.' },
 };
 const STAFF_HAT_LABEL = { crown: 'Crown' };
 const STAFF_HATS = () => (S.options && S.options.staffHats) || [...Object.keys(HAT_LABEL).filter((h) => h !== 'none'), 'crown', 'none'];
-const staffLook = (role, L) => `data-morph="${esc(L.morph)}" data-hat="${esc(L.hat)}" ${role === 'foreman' ? 'data-fm="1"' : 'data-dress="1"'} data-face="happy" data-bare="1"`;
-const staffOf = (role, b) => (role === 'foreman' ? foremanOf(b) : STAFF.secretary);
+const STAFF_OUTFIT = { foreman: 'data-fm="1"', secretary: 'data-dress="1"', harborer: 'data-pirate="1"' }; // fixed: no choice on the card
+const staffLook = (role, L) => `data-morph="${esc(L.morph)}" data-hat="${esc(L.hat)}" ${STAFF_OUTFIT[role]} data-face="happy" data-bare="1"`;
+const staffOf = (role, b) => (role === 'foreman' ? foremanOf(b) : STAFF[role]);
 function staffCard(role, b) {
   const L = staffOf(role, b), I = STAFF_INFO[role], D = STAFF_DEFAULTS[role];
   const same = L.name === D.name && L.morph === D.morph && L.hat === D.hat;
@@ -3425,15 +3429,15 @@ function staffCard(role, b) {
       <label class="field"><span>Name</span><input class="st-name" value="${esc(L.name)}" maxlength="24" spellcheck="false" placeholder="${esc(D.name)}"></label>
       <div class="field"><span>Color</span><div class="swatches">${Object.keys(MORPHS).map((m) => `<button type="button" class="sw ${L.morph === m ? 'on' : ''}" data-m="${m}" title="${m}" aria-label="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
       <div class="field"><span>Hat</span><div class="chips">${STAFF_HATS().map((k) => `<button type="button" class="chipb ${L.hat === k ? 'on' : ''}" data-hat="${k}">${HAT_LABEL[k] || STAFF_HAT_LABEL[k] || k}</button>`).join('')}</div></div>
-      <div class="staff-foot"><span class="staff-lock">${icon('info')}Their instructions are built in. Only the name and look change here.</span><button type="button" class="ghost small st-reset" ${same ? 'disabled' : ''}>Reset to default</button></div>
+      <div class="staff-foot"><span class="staff-lock">${icon('info')}${I.lock || 'Their instructions are built in. Only the name and look change here.'}</span><button type="button" class="ghost small st-reset" ${same ? 'disabled' : ''}>Reset to default</button></div>
     </div>
   </section>`;
 }
 function renderStaffTab(body) {
   const top = body.querySelector('.staff')?.scrollTop || 0; // a saved change redraws the cards under the owner's hand
   body.innerHTML = `<div class="staff">
-    <p class="staff-intro">Every factory has its own Foreman, and one Secretary works for all three. Give them the names and looks you like.</p>
-    <div class="staff-grid">${[...Array(BUILDINGS).keys()].map((b) => staffCard('foreman', b)).join('')}${staffCard('secretary')}</div>
+    <p class="staff-intro">Every factory has its own Foreman, and one Secretary and one harborer work for all three. Give them the names and looks you like.</p>
+    <div class="staff-grid">${[...Array(BUILDINGS).keys()].map((b) => staffCard('foreman', b)).join('')}${staffCard('secretary')}${staffCard('harborer')}</div>
     <div class="hall-actions"><span class="spacer"></span><span class="hall-msg" id="staffMsg"></span></div>
   </div>`;
   for (const card of body.querySelectorAll('.staff-card')) bindStaffCard(card);
@@ -3452,12 +3456,12 @@ function bindStaffCard(card) {
   const save = async (patch) => {
     try {
       if (b != null) applyNames((await api(`/api/factories/${b}`, { method: 'PUT', body: JSON.stringify({ foreman: patch }) })).factories);
-      else applyStaff((await api('/api/staff', { method: 'PUT', body: JSON.stringify({ secretary: patch }) })).staff);
+      else applyStaff((await api('/api/staff', { method: 'PUT', body: JSON.stringify({ [role]: patch }) })).staff);
       flashMsg(patch === null ? `${now().name} is back to the default` : 'Saved');
       if (patch === null || !hallFieldFocused()) renderHall();
     } catch (e) {
       const m = $('staffMsg');
-      if (m) { m.classList.remove('ok'); m.textContent = /name must be text|not found/i.test(e.message) ? 'Restart Lotlworks first, it was updated' : e.message; }
+      if (m) { m.classList.remove('ok'); m.textContent = /name must be text|not found|unknown staff member/i.test(e.message) ? 'Restart Lotlworks first, it was updated' : e.message; }
     }
   };
   input.oninput = () => { draft.name = input.value; show(); };

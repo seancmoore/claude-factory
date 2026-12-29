@@ -1,17 +1,19 @@
 'use strict';
-// The built-in staff: the Foremen, one per factory, and the Secretary (the front desk). Every install has them. The owner can rename
+// The built-in staff: the Foremen, one per factory, the Secretary (the front desk) and the harborer. Every install has them. The owner can rename
 // and restyle them in the Hiring hall (Staff tab), and nothing else: their instructions are built in (crew.js
-// foremanPrompt, front-desk.js PROMPT) and no field here ever reaches a prompt except the name.
-// Stored in data/config.json under "staff": { foreman: { name, morph, hat }, secretary: { name, morph, hat } }; each
+// foremanPrompt, front-desk.js PROMPT) and no field here ever reaches a prompt except the name. The harborer is only a figure on the page: not even that name is in a prompt.
+// Stored in data/config.json under "staff": { foreman: { name, morph, hat }, secretary: { name, morph, hat }, harborer: { name, morph, hat } }; each
 // factory's own Foreman is kept with that factory (names.js). "staff.foreman" is the one a factory without its own gets.
 
 const { MORPHS, HATS } = require('./crew');
 
-const ROLES = ['foreman', 'secretary'];
+const ROLES = ['foreman', 'secretary', 'harborer'];
 // The Foreman: gold, his velvet crown. The Secretary: pastel sky with her silver tiara (her rose dress is fixed).
+// The harborer: mint with a pirate hat (the pirate's coat and hook are fixed).
 const STAFF_DEFAULTS = Object.freeze({
   foreman: Object.freeze({ name: 'Foreman', morph: 'gold', hat: 'crown' }),
   secretary: Object.freeze({ name: 'Secretary', morph: 'sky', hat: 'tiara' }),
+  harborer: Object.freeze({ name: 'Harborer', morph: 'mint', hat: 'pirate' }),
 });
 // Any saved-crew hat, plus the two the staff wear by default.
 const STAFF_HATS = [...HATS.filter((h) => h !== 'none'), 'tiara', 'crown', 'none'];
@@ -21,7 +23,7 @@ const NAME_MAX = 24;
 // and said once in each prompt).
 const NAME_BAD = /[\u0000-\u001f\u007f<>{}[\]`"\\]/;
 
-const defaults = () => ({ foreman: { ...STAFF_DEFAULTS.foreman }, secretary: { ...STAFF_DEFAULTS.secretary } });
+const defaults = () => Object.fromEntries(ROLES.map((role) => [role, { ...STAFF_DEFAULTS[role] }]));
 
 function checkName(v) {
   if (typeof v !== 'string') return 'Name must be text';
@@ -47,17 +49,17 @@ function normalizeStaff(raw) {
   return out;
 }
 
-// Strict, for PUT /api/staff: patch = { foreman?, secretary? }, each a partial { name?, morph?, hat? } or null
+// Strict, for PUT /api/staff: patch = { foreman?, secretary?, harborer? }, each a partial { name?, morph?, hat? } or null
 // (back to the default). Anything else, a prompt or instructions field included, is refused with a clear error.
 // Returns the next full staff object; throws an Error with status 400 otherwise.
 function applyStaffPatch(current, patch) {
   const fail = (msg) => { throw Object.assign(new Error(msg), { status: 400 }); };
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('Expected { foreman, secretary }');
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('Expected { foreman, secretary, harborer }');
   const next = normalizeStaff(current);
   const keys = Object.keys(patch);
   if (!keys.length) fail('Nothing to change');
   for (const role of keys) {
-    if (!ROLES.includes(role)) fail(`Unknown staff member "${role}" (only foreman and secretary)`);
+    if (!ROLES.includes(role)) fail(`Unknown staff member "${role}" (only foreman, secretary and harborer)`);
     const p = patch[role];
     if (p === null) { next[role] = { ...STAFF_DEFAULTS[role] }; continue; }
     if (!p || typeof p !== 'object' || Array.isArray(p)) fail(`${role} must be an object`);

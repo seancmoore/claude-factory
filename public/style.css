@@ -584,6 +584,7 @@ canvas.av.tpl { width: 4.5rem; height: 4.5rem; }
 .staff-lock svg.ic { width: .9375rem; height: .9375rem; flex: none; opacity: .8; }
 .staff-foot .ghost.small { white-space: nowrap; }
 .staff-foot .ghost.small:disabled { opacity: .45; cursor: default; }
+.staff-card:last-child:nth-child(odd) { grid-column: 1 / -1; } /* no empty place beside the last one */
 @media (max-width: 900px) { .staff-grid { grid-template-columns: 1fr; } }
 
 /* finished workers collapse to one line; click to see their ticket */

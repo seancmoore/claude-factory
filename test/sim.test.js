@@ -923,8 +923,8 @@ simTest('Staff tab names and looks reach the floor: setStaff renames her and the
     const sim = new FloorSim(FROZEN);
     assert.equal(sim.frontDesk.name, 'Secretary');
     const ch = setStaff({ foreman: { name: 'Big Boss', morph: 'mint', hat: 'tophat' }, secretary: { name: 'Mina', morph: 'coral', hat: 'crown' } });
-    assert.deepEqual(ch, { foreman: true, secretary: true });
-    assert.deepEqual(setStaff({ foreman: { name: 'Big Boss', morph: 'mint', hat: 'tophat' }, secretary: { name: 'Mina', morph: 'coral', hat: 'crown' } }), { foreman: false, secretary: false }, 'no change, nothing to rebuild');
+    assert.deepEqual(ch, { foreman: true, secretary: true, harborer: false });
+    assert.deepEqual(setStaff({ foreman: { name: 'Big Boss', morph: 'mint', hat: 'tophat' }, secretary: { name: 'Mina', morph: 'coral', hat: 'crown' } }), { foreman: false, secretary: false, harborer: false }, 'no change, nothing to rebuild');
     assert.equal(sim.frontDesk.name, 'Mina', 'a live floor follows the rename');
     assert.deepEqual([FRONT_DESK_LOOK.name, FRONT_DESK_LOOK.morph, FRONT_DESK_LOOK.hat], ['Mina', 'coral', 'crown']);
     assert.equal(FRONT_DESK_LOOK.vest, '#d98fa6', 'her dress stays');

@@ -119,13 +119,14 @@ export const isFrontDeskType = (t) => t === FRONT_DESK_TYPE || t === 'danielle';
 export const STAFF_DEFAULTS = Object.freeze({
   foreman: Object.freeze({ name: 'Foreman', morph: 'gold', hat: 'crown' }),
   secretary: Object.freeze({ name: 'Secretary', morph: 'sky', hat: 'tiara' }),
+  harborer: Object.freeze({ name: 'Harborer', morph: 'mint', hat: 'pirate' }),
 });
 // Every factory has its own Foreman (setForemen); one without follows the shared one from the staff settings.
 // STAFF.foreman is the Foreman of the factory on screen (showForeman): what the panels and the order box speak of.
 const sharedForeman = { ...STAFF_DEFAULTS.foreman };
 let foremen = [], shownForeman = 0;
 export const foremanOf = (b) => foremen[b] || sharedForeman;
-export const STAFF = { get foreman() { return foremanOf(shownForeman); }, secretary: { ...STAFF_DEFAULTS.secretary } };
+export const STAFF = { get foreman() { return foremanOf(shownForeman); }, secretary: { ...STAFF_DEFAULTS.secretary }, harborer: { ...STAFF_DEFAULTS.harborer } };
 const sameLook = (a, b) => a.name === b.name && a.morph === b.morph && a.hat === b.hat;
 const cleanLook = (src, d) => ({
   name: typeof src.name === 'string' && src.name.trim() ? src.name.trim() : d.name,
@@ -150,13 +151,13 @@ export function setForemen(factories) {
 // sky sash, axo3d.js dressGeo) instead of the crew overalls. Live: setStaff() updates morph, hat and name.
 export const FRONT_DESK_DEFAULT_LOOK = Object.freeze({ ...STAFF_DEFAULTS.secretary, vest: '#d98fa6', dress: Object.freeze({ trim: '#fff4ec', sash: '#9cc8ea' }) });
 export const FRONT_DESK_LOOK = { ...FRONT_DESK_DEFAULT_LOOK };
-// Apply staff settings from the server ({ foreman, secretary }, each { name, morph, hat }); missing or unknown
-// values keep the defaults. Returns which of the two changed ({ foreman, secretary } booleans).
+// Apply staff settings from the server ({ foreman, secretary, harborer }, each { name, morph, hat }); missing or unknown
+// values keep the defaults. Returns which of them changed ({ foreman, secretary, harborer } booleans).
 export function setStaff(s) {
-  const changed = { foreman: false, secretary: false };
-  for (const role of ['foreman', 'secretary']) {
+  const changed = { foreman: false, secretary: false, harborer: false };
+  for (const role of Object.keys(changed)) {
     const src = (s && s[role]) || {}, d = STAFF_DEFAULTS[role];
-    const next = cleanLook(src, d), cur = role === 'foreman' ? sharedForeman : STAFF.secretary;
+    const next = cleanLook(src, d), cur = role === 'foreman' ? sharedForeman : STAFF[role];
     if (!sameLook(cur, next)) { Object.assign(cur, next); changed[role] = true; }
   }
   Object.assign(FRONT_DESK_LOOK, STAFF.secretary);

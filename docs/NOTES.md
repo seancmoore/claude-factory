@@ -1279,13 +1279,15 @@ Lobby and a subagent the Foreman briefs first, in every install, with nothing in
   the file kept as `crew.json.bad-<ts>`).
 - Staff settings (`server/staff.js`): data/config.json `staff` = { foreman: { name, morph, hat }, secretary: { name,
   morph, hat } }. Defaults: Foreman gold + crown, Secretary sky + tiara (her rose dress is fixed, no outfit choice).
+  Third role `harborer` (one for all factories): mint + pirate hat, the pirate's coat and hook are fixed. Display only: no
+  prompt, never hired or counted. The page reads `STAFF.harborer`; a portrait needs `data-pirate="1"`.
   `normalizeStaff` (lenient, on load), `applyStaffPatch` (strict): name 1..24 chars plain text (no control chars,
   angle/curly/square brackets, backticks, double quotes, backslashes), morph in MORPHS, hat in `STAFF_HATS` (the saved-crew hats + tiara + crown); any other field
   (prompt, instructions, style...) is a 400 "their instructions are built in". API: `GET /api/staff` ->
   { staff, defaults }; `PUT /api/staff` { foreman?: {name?, morph?, hat?} | null, secretary?: ... } (null = back to
   the default) -> { staff }, broadcast `{ type: 'staff', staff }`. `/api/state` carries `staff`, `staffDefaults`
   and `options.staffHats`.
-- Client: `sim.js` `STAFF_DEFAULTS`, live `STAFF`, `setStaff(s)` (returns which of the two changed) and
+- Client: `sim.js` `STAFF_DEFAULTS`, live `STAFF`, `setStaff(s)` (returns which of them changed) and
   `FRONT_DESK_LOOK` (live: morph, hat, name follow `STAFF.secretary`; `FRONT_DESK_DEFAULT_LOOK` is the frozen
   default). `FRONT_DESK_TYPE = 'secretary'`; `isFrontDeskType()` also accepts `danielle` so old shifts replay at the
   desk. `sim.frontDesk.name` is a getter on `STAFF.secretary.name`. app.js `applyStaff()` (boot and the `staff`
@@ -1296,7 +1298,7 @@ Lobby and a subagent the Foreman briefs first, in every install, with nothing in
   problems via `window.factory.staff`) use the staff name; role labels ("Foreman's Office", "Main agent", "Front desk")
   stay.
 - Hiring hall, Staff tab (`renderStaffTab`, `staffCard`, `bindStaffCard`; tabs Factories / Saved crew / Staff /
-  Settings): two cards with a banner portrait (bare, panel-header recipe `.staff-dh`), name field (saves on change /
+  Settings): a card per Foreman, one for the Secretary and one for the harborer, each with a banner portrait (bare, panel-header recipe `.staff-dh`), name field (saves on change /
   Enter, Esc reverts), colour swatches and hat chips (save on click), "Reset to default" and a note that their
   instructions are built in. Every change saves right away, like Settings.
 - Sim (`public/sim.js`): `FRONT_DESK` { x 205, y 536, face [55, 536] }: mid-Lobby, facing west toward the street door

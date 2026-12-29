@@ -148,7 +148,7 @@ const flushSync = (f, v) => { try { writeJSONSync(f, v); return true; } catch (e
 let jobs = readJSON(INDEX, []);
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
-config.staff = staffLib.normalizeStaff(config.staff); // the Foreman's and the Secretary's names and looks (Staff tab)
+config.staff = staffLib.normalizeStaff(config.staff); // the built-in staff's names and looks (Staff tab)
 config.factories = staffLib.withForemen(namesLib.normalizeFactories(config.factories), config.staff.foreman); // the three buildings: names (names.js), Foremen
 // One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
 const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !/^-/.test(String(m)) ? String(m) : '');
@@ -1499,7 +1499,7 @@ const server = http.createServer(async (req, res) => {
         if (body.idleMinutes != null) for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing && !r.ended) armIdle(r);
         return send(res, 200, { settings: publicSettings() });
       }
-      // Rename or restyle the built-in staff: { foreman?: { name?, morph?, hat? } | null, secretary?: ... }
+      // Rename or restyle the built-in staff: { foreman?: { name?, morph?, hat? } | null, secretary?: ..., harborer?: ... }
       // (null = back to the default). Their instructions cannot be changed; any other field is refused (400).
       if (p === '/api/staff' && req.method === 'PUT') {
         const body = await readBody(req);
