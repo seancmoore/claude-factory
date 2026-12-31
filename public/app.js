@@ -2429,7 +2429,7 @@ function connect() {
     if (msg.usage) { S.usage = msg.usage; markDirty(); }
     // The first hello seats the shifts that are already running (their history is fetched only now, with the
     // stream open, so nothing falls between the two). A later hello means the stream dropped and came back.
-    if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)); helloSeen = true; }
+    if (msg.type === 'hello') { resync({ first: !helloSeen }).catch((e) => console.warn('resync failed:', e)).then(() => layout.settle()); helloSeen = true; }
     if (msg.type === 'crew') { S.crew = msg.crew; renderProfiles(); refreshHall(); }
     if (msg.type === 'factories' || (msg.type === 'hello' && msg.factories)) { applyNames(msg.factories); refreshHall(); }
     if (msg.type === 'staff') { applyStaff(msg.staff); refreshHall(); }
@@ -3797,6 +3797,7 @@ function veilAfterFirstFrame() {
     logEntry('err', 'Could not reach the factory server: ' + esc(e.message));
   }
   connect(); // its hello seats the running shifts (see resync)
+  setTimeout(layout.settle, 5000); // no answer from the server, or a very long history: show the order box anyway
   markDirty();
   if (store.get('perf', false)) togglePerf();
 })();

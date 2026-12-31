@@ -136,6 +136,10 @@ export function createLayout(A) {
   function set(k, v) { if (B.dataset[k] !== v) B.dataset[k] = v; }
   function off(id, v) { const e = $(id); if (e.inert !== v) e.inert = v; } // (written again it is a change to the page)
 
+  // The page has opened: the first shape is known, so the bottom row may show.
+  const booting = () => B.classList.contains('booting');
+  function settle() { if (!booting()) return; sync(); B.classList.remove('booting'); }
+
   // The order box changes shape as one object: its size springs from the old one to the new one, the contents fade in.
   function morph(next) {
     const from = shape && shape !== 'none' ? { width: order.offsetWidth + 'px', height: order.offsetHeight + 'px' } : null;
@@ -143,7 +147,7 @@ export function createLayout(A) {
     set('order', next);
     order.inert = next === 'none';
     if (box) box.cancel();
-    if (from && next !== 'none' && !calm() && order.animate) {
+    if (from && next !== 'none' && !calm() && !booting() && order.animate) {
       const to = { width: order.offsetWidth + 'px', height: order.offsetHeight + 'px' };
       try { box = order.animate([from, to], { duration: 620, easing: SPRING }); } catch { box = null; }
       for (const el of order.children) if (el.offsetParent) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 90, fill: 'backwards', easing: 'ease-out' });
@@ -279,5 +283,5 @@ export function createLayout(A) {
   // how many faces the rail can show in this window
   const railMax = () => Math.max(3, Math.floor((innerHeight - 15 * rem()) / (2.9 * rem())));
   sync();
-  return { ui, sync, refit() { freeKey = asked = ''; sync(); }, esc, key, caption, setLeft, setCrew, setZen, setMenu, railMax, compose, write, reply };
+  return { ui, sync, settle, refit() { freeKey = asked = ''; sync(); }, esc, key, caption, setLeft, setCrew, setZen, setMenu, railMax, compose, write, reply };
 }
