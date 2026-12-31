@@ -49,6 +49,13 @@ test('no panel is see-through glass', async () => {
   }
 });
 
+test('on a phone the Hiring hall wraps instead of scrolling sideways', () => {
+  const phone = read('world.css').split('\n').find((l) => l.startsWith('@media (max-width: 760px)') && l.includes('.he-grid'));
+  assert.ok(phone.includes('.hall-edit .field > span { white-space: normal; }'), 'the long labels');
+  assert.ok(phone.includes('.hall-edit.he > .hall-actions { flex-wrap: wrap; }'), 'the row of buttons');
+  assert.ok(phone.includes('#hallTabs button { padding: 0 .5rem; }'), 'the four tabs');
+});
+
 test('every id app.js and the add-ons take from the page is in the page', async () => {
   await loaded;
   const made = ['app.js', 'layout.js', 'attention.js', 'insights.js', 'guard.js', 'problems.js', 'changes.js', 'reports.js', 'palette.js', 'replay-marks.js', 'transcript.js', 'names.js'].map(read).join('\n');
