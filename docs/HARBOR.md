@@ -60,6 +60,7 @@ stderr is thrown away: to see errors, run the program yourself in a terminal.
 - `done`: exactly one, at the end, then exit within 10 seconds. `newVideos` counts videos read to the end, `later` those
   left for the next check, `failed` those that could not be read. `problem` is for the owner: `""` or a few plain sentences, at
   most 600 characters. The page shows it as it is: no paths, no keys.
+- Everything must be printed before the program itself (the one in `command`) exits. What a helper prints after that can be lost.
 - Exit code 0 when the pass ran, also with a problem. 1 when it did not.
 - It is ended, with everything it started, after 30 minutes and when the factory stops or restarts. Save after each video, so
   that the next check goes on from there. If another `check` is still running, print only a `done` with a `problem` and

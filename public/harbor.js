@@ -17,7 +17,7 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const app = () => window.factory;
 
 const st = {
-  h: null, seq: 0, error: '', asking: false, moving: false, filter: 'new', picked: new Set(), from: null,
+  h: null, seq: 0, error: '', loads: 0, failedAt: 0, again: 0, asking: false, moving: false, filter: 'new', picked: new Set(), from: null,
   open: null, // the id of the idea whose details are open
   form: null, // { ids, sending }: the order being written
   drafts: new Map(), // the ideas of an order -> its text as the owner changed it
@@ -265,13 +265,20 @@ async function api(path, body) {
 async function load() {
   const n = ++st.seq;
   let h;
+  st.loads++;
   try { h = await api('/api/harbor'); } catch (e) {
     if (n !== st.seq) return;
-    if (e.status !== 404) { st.error = e.message; paint(); return; }
+    if (e.status !== 404) { st.error = e.message; st.failedAt = performance.now(); paint(); return; }
     h = { setUp: false, problem: '', old: true }; // a server from before the harbor
-  }
+  } finally { st.loads--; }
   if (n === st.seq) take(h);
   if (Object.keys(st.marks).length) mark();
+}
+// The last load failed, yet the server is heard on the stream: load again. Never beside another load (the newer one cancels
+// the older), and at most every 3 seconds, however fast the lines come.
+function loadAgain() {
+  if (!st.error || st.loads || st.again) return;
+  st.again = setTimeout(() => { st.again = 0; if (st.error && !st.loads) load(); }, Math.max(0, st.failedAt + 3000 - performance.now()));
 }
 function take(h) {
   st.seq++;
@@ -553,7 +560,7 @@ mount();
 window.addEventListener('factory:stream', ({ detail: m }) => {
   if (m?.type === 'hello') load(); // the server is new or was away
   else if (m?.type === 'harbor' && m.harbor) take(m.harbor);
-  else if (m?.type === 'harbor') { st.h = withLine(st.h, m.line); paint(); } // no st.seq: a load under way brings more than this
+  else if (m?.type === 'harbor') { st.h = withLine(st.h, m.line); paint(); loadAgain(); } // no st.seq: a load under way brings more than this
   else if (m?.type === 'staff' || m?.type === 'jobs') setTimeout(paint); // app.js hears this message after us: a moment later the name and the shifts are the new ones
   else if (st.form) paintForm();
 });
