@@ -87,16 +87,17 @@ export function run(argv, { gh = callGh, files = readFiles(), log = console.log,
         found.push(...wrong.map((k) => `${name}, ${k}: wanted ${spell(want[k])}, GitHub ${live[k] == null ? 'hides it from this login' : spell(live[k])}`));
       }
     };
-    // Always read back from GitHub: what was sent proves nothing. After a write a difference counts only if it stays.
+    // Always read back from GitHub: what was sent proves nothing. After a write a difference or a failed read counts only if it stays.
     const check = (wanted, { settings = SETTINGS, only = () => true, again = 0 } = {}) => {
-      let found;
+      let found, failed;
       for (let left = again; ; left--) {
-        found = [];
-        try { look(wanted, settings, only, found); } catch (e) { found.forEach((line) => log(line)); throw e; } // without access the settings end in an error
-        if (!found.length || !left) break;
+        found = [], failed = null;
+        try { look(wanted, settings, only, found); } catch (e) { failed = e; } // without access the settings end in an error
+        if (!left || !(failed || found.length)) break;
         sleep(PAUSE);
       }
       found.forEach((line) => log(line));
+      if (failed) throw failed;
       log(found.length ? `${repo}: ${found.length} difference(s)${again ? `, still there after ${again * PAUSE} seconds` : ''}` : `${repo}: GitHub has everything as in the files (${wanted.map((f) => f.name).join(', ')})`);
       return found.length ? 1 : 0;
     };
