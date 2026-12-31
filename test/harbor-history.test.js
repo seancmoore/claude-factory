@@ -135,6 +135,7 @@ function standIn(h) {
     getBoundingClientRect() { return { top: 0, bottom: 0 }; }
     appendChild(x) { return x; }
     focus() { document.activeElement = this; }
+    setSelectionRange() {}
   }
   const el = (id) => { if (!ids.has(id)) ids.set(id, new El()); return ids.get(id); }, card = new El();
   const fake = {
@@ -145,11 +146,16 @@ function standIn(h) {
   return { fake, el, card, heard, calls };
 }
 
+function asPage(t, fake) {
+  const was = Object.fromEntries(Object.keys(fake).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  for (const [k, value] of Object.entries(fake)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; delete globalThis.factoryHarbor; });
+}
+
 test('the sheet: History is drawn on its tab, its ideas and shifts open from there', async (t) => {
   const h = { setUp: true, checking: false, problem: '', videos: null, lastCheck: now, everyMinutes: 0, checks: [check(now)], ideas: [idea('v1-1', [move('sent', now - 9e5, 'j1')]), idea('v2-1', [move('dismissed', now - 6e5)]), idea('v3-1')] };
-  const p = standIn(h), was = Object.fromEntries(Object.keys(p.fake).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
-  for (const [k, value] of Object.entries(p.fake)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
-  t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; delete globalThis.factoryHarbor; });
+  const p = standIn(h);
+  asPage(t, p.fake);
   await import(pathToFileURL(path.join(PUBLIC, 'harbor.js')).href);
   const sheet = p.el('harbor'), list = p.el('hbList'), tabs = p.el('hbTabs'), turn = () => new Promise((r) => setTimeout(r, 5));
   tabs.innerHTML = /id="hbTabs"[^>]*>(.*?)<\/div>/.exec(sheet.innerHTML)[1]; // the real tabs
@@ -181,4 +187,63 @@ test('the sheet: History is drawn on its tab, its ideas and shifts open from the
   await click(button('shift', 'v1-1'));
   assert.deepEqual(p.calls, ['j1', 'j1']);
   assert.ok(sheet.classList.contains('hidden'));
+});
+
+test('the sheet: a load that failed is made again on a line from the server, one at a time and not in a hurry', async (t) => {
+  const turn = () => new Promise((r) => setImmediate(r));
+  const h = { setUp: true, checking: true, problem: '', videos: null, lastCheck: now, everyMinutes: 0, checks: [], ideas: [idea('v1-1')] };
+  const p = standIn(h), asked = [], orders = [];
+  let clock = 0, timers = [], down = true, held = null;
+  asPage(t, { ...p.fake,
+    performance: { now: () => clock },
+    setTimeout: (fn, ms = 0) => timers.push({ fn, at: clock + ms }),
+    fetch: async (url, o) => {
+      if (url === '/api/jobs') { orders.push(JSON.parse(o.body)); return { ok: true, json: async () => ({ job: { id: 'j2', building: 0 } }) }; }
+      if (url !== '/api/harbor') return { ok: true, json: async () => ({}) };
+      asked.push(clock);
+      const bad = down;
+      if (held) await held;
+      return bad ? { ok: false, status: 500, json: async () => ({ error: 'It is down.' }) } : { ok: true, json: async () => h };
+    },
+  });
+  const pass = async (ms) => { clock += ms; const due = timers.filter((x) => x.at <= clock); timers = timers.filter((x) => x.at > clock); for (const x of due) x.fn(); await turn(); };
+  const line = () => p.heard['factory:stream']({ detail: { type: 'harbor', line: 'Reading video 1 of 2' } });
+  await import(`${pathToFileURL(path.join(PUBLIC, 'harbor.js')).href}?again`); // a page of its own
+  await turn();
+  p.heard['harbor:open'](); // opening tries once more, and that fails too
+  await turn();
+  const problem = () => p.el('hbList').innerHTML + p.el('hbProblem').innerHTML;
+  assert.match(problem(), /Try again/);
+
+  asked.length = 0;
+  for (let i = 0; i < 100; i++) { line(); await pass(100); } // ten seconds of quick lines while it stays down
+  assert.ok(asked.length >= 2 && asked.length <= 4, `asked ${asked.length} times in 10 s`);
+
+  await pass(5000);
+  asked.length = 0;
+  down = false;
+  let answer;
+  held = new Promise((r) => { answer = r; });
+  line();
+  await pass(3000);
+  for (let i = 0; i < 100; i++) { line(); await pass(100); } // the answer is slow: the lines wait for it
+  assert.equal(asked.length, 1, 'one load at a time');
+  answer();
+  held = null;
+  await turn();
+  assert.doesNotMatch(problem(), /Try again/);
+  const send = p.el('hbList').children.find((b) => b.dataset.a === 'send' && b.dataset.id === 'v1-1');
+  assert.ok(send, 'the list is back');
+
+  asked.length = 0;
+  line();
+  await pass(10000);
+  assert.equal(asked.length, 0, 'a working page does not load on every line');
+
+  p.el('harbor').on.click({ target: send });
+  await turn();
+  p.el('hbForm').on.click({ target: p.el('hbSend') });
+  await turn();
+  assert.equal(orders.length, 1, p.el('hbErr').textContent);
+  assert.match(orders[0].prompt, /Idea v1-1/);
 });
