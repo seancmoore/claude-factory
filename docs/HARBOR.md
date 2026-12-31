@@ -64,6 +64,8 @@ stderr is thrown away: to see errors, run the program yourself in a terminal.
 - It is ended, with everything it started, after 30 minutes and when the factory stops or restarts. Save after each video, so
   that the next check goes on from there. If another `check` is still running, print only a `done` with a `problem` and
   exit with 1.
+- End every helper you started before you exit. What is left of your process group is stopped on macOS and Linux; on Windows
+  the factory cannot tell for certain what was yours and leaves it alone.
 
 **`list`**: print one JSON object with all ideas and videos you have. It must be quick (a minute at most) and use no
 network. It runs after every check, also after one that failed. If your
@@ -133,7 +135,8 @@ Times are in milliseconds since 1970.
 | `checks`, newest first, at most 60 | `{ first, at, times, ms, newVideos, newIdeas, later, failed, problem }`. `at`: when it ended. `times`: how many equal checks in a row this stands for, `first`: when the first of them ended. `ms`: how long the newest took. A count is a whole number from 0 up, or `null` if the program gave none. |
 | `moves` of an idea, oldest first, at most 20 | `{ state, at, jobId }`. `new` means brought back. `jobId` is `null` if there is none. |
 
-`/api/stream` sends `{ type: 'harbor', harbor }` with the same content after every change.
+`/api/stream` sends `{ type: 'harbor', harbor }` with the same content after every change. A new `progress` text comes alone, as
+`{ type: 'harbor', line }`, at most about three times a second.
 
 ## Turning it off
 Delete or rename `data/harbor.json`. The file is read again before every check, so from the next one on the harbor is locked. To

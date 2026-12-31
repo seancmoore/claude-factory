@@ -141,6 +141,9 @@ export function emptyOf(h) {
     v.waiting && `${it(v.waiting)} still waiting to be read.`, v.failed && `${v.failed} could not be read.`, fileHint(v)].filter(Boolean).join(' ')];
 }
 
+// The stream sends a check's newest line alone. It says nothing to a page that knows of no check: that one is still loading.
+export const withLine = (h, line) => (h?.checking && typeof line === 'string' ? { ...h, line } : h);
+
 // Folders are shown with ~ for the home folder, like in the order box, so no screen shows a user's path.
 const HOME = /^(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/]+|\/Users\/[^/]+|\/home\/[^/]+)(?=[\\/]|$)/i;
 export const tilde = (p) => String(p || '').replace(HOME, '~');

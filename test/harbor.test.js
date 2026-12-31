@@ -26,6 +26,10 @@ if (mode[0] === '{') return say({ type: 'done', ...JSON.parse(mode) });
 if (mode === 'beat') return setInterval(() => fs.writeFileSync(at('beat'), String(Date.now())), 50);
 if (mode === 'hang') { require('child_process').spawn(process.execPath, [__filename, 'x'], { cwd: require('os').tmpdir(), stdio: 'ignore', env: { ...process.env, BEAT: '1' } }); return setInterval(() => {}, 1000); }
 if (mode === 'early') process.exit(3);
+if (mode === 'leave') { // ends well as soon as its helper runs, and leaves that behind
+  require('child_process').spawn(process.execPath, [__filename, 'x'], { stdio: 'ignore', env: { ...process.env, BEAT: '1' } }).unref();
+  return setInterval(() => { if (fs.existsSync(at('beat'))) { say(done); process.exit(0); } }, 20);
+}
 if (mode === 'rubbish') { process.stdout.write('{"type":\\nnull\\n[]\\n7\\n' + 'x'.repeat(70000) + '\\n'); say({ type: 'other' }); process.stdout.write(Buffer.from([0xff, 0xfe, 10])); return; }
 if (mode === 'flood') return setInterval(() => process.stdout.write('y'.repeat(60000)), 1);
 if (mode === 'stay') { say(done); return setInterval(() => {}, 1000); }
@@ -188,6 +192,41 @@ describe('the inbox program', { concurrency: 3 }, () => {
     assert.deepEqual(seen.map((s) => s[1]), [false, true, false, true], 'the check and the list');
   });
 
+  test('a helper left behind by a program that ended by itself is ended too', async (t) => {
+    const p = program(t, 'leave'), h = harborFor(t, p);
+    assert.equal((await h.checked()).problem, '');
+    assert.equal(await p.beats(), false);
+  });
+
+  test('a restart that fails before the old check is gone: checks go on by themselves', async (t) => {
+    const p = program(t, 'beat'), told = [], h = harborFor(t, p, { kill: (pid) => setTimeout(kill, 300, pid), changed: (v) => told.push(v) });
+    p.setUp({ everyMinutes: 5 });
+    h.check();
+    await until(() => h.view().line);
+    p.set('mode', 'ok');
+    h.stop();
+    h.begin();
+    assert.equal(h.view().nextCheck, null, 'not while the old one still ends');
+    await until(() => h.view().lastCheck);
+    assert.deepEqual(p.calls(), ['check', 'check', 'list']);
+    assert.ok(told.some((v) => !v.checking && v.nextCheck && !v.lastCheck), 'and the page hears of it');
+    p.set('mode', 'beat');
+    h.check();
+    await until(() => h.view().line);
+    h.stop(); h.begin(); h.stop();
+    await until(async () => !(await p.beats()));
+    await wait(300);
+    assert.deepEqual([p.calls().length, h.view().nextCheck], [4, null], 'stopped for good is stopped');
+  });
+
+  test('a progress line is told alone, not with every idea', async (t) => {
+    const p = program(t, 'beat'), told = [], said = [], h = harborFor(t, p, { saved: LIST, changed: (v) => told.push(v), said: (line) => said.push(line) });
+    h.check();
+    await until(() => said.length || told.length > 1);
+    assert.deepEqual([said, told.length, told[0].checking], [['Reading video 1 of 1'], 1, true]);
+    assert.equal(h.view().line, 'Reading video 1 of 1', 'a page that asks gets all of it');
+  });
+
   test('by itself at the start and again and again, not while held; without its file it is locked', async (t) => {
     const p = program(t);
     let held = true;
@@ -314,6 +353,12 @@ describe('the inbox program', { concurrency: 3 }, () => {
 describe('the harbor in the server', { concurrency: 2 }, () => { // the rig before the program: it is cleaned up first
   const post = async (r, p, body, headers = { 'x-factory': '1' }) => { const a = await fetch(`http://127.0.0.1:${r.port}${p}`, { method: 'POST', headers, body: JSON.stringify(body) }); return [a.status, await a.json()]; };
   const harbor = (r) => r.req('GET', '/api/harbor');
+  const listen = (t, r) => {
+    const told = [], page = http.get({ host: '127.0.0.1', port: r.port, path: '/api/stream' }, (res) => { let s = ''; res.setEncoding('utf8').on('data', (d) => { s += d; for (let i; (i = s.indexOf('\n\n')) >= 0; s = s.slice(i + 2)) if (s.startsWith('data: ')) { const m = JSON.parse(s.slice(6, i)); if (m.type !== 'jobs') told.push(m); } }); });
+    page.on('error', () => {});
+    t.after(() => page.destroy());
+    return told;
+  };
   const FAST = { FACTORY_HARBOR_FIRST_MS: '50' };
 
   test('locked without harbor.json; set up, checked, told to the page, and remembered', async (t) => {
@@ -322,9 +367,7 @@ describe('the harbor in the server', { concurrency: 2 }, () => { // the rig befo
     assert.deepEqual(await harbor(r), { setUp: false, problem: '' });
     assert.equal((await post(r, '/api/harbor/check', {}))[0], 404);
     assert.deepEqual(fs.readdirSync(path.join(r.dir, 'data')).filter((f) => f.includes('harbor')), []);
-    const told = [], page = http.get({ host: '127.0.0.1', port: r.port, path: '/api/stream' }, (res) => { let s = ''; res.setEncoding('utf8').on('data', (d) => { s += d; for (let i; (i = s.indexOf('\n\n')) >= 0; s = s.slice(i + 2)) if (s.startsWith('data: ')) { const m = JSON.parse(s.slice(6, i)); if (m.type !== 'jobs') told.push(m); } }); });
-    page.on('error', () => {});
-    t.after(() => page.destroy());
+    const told = listen(t, r);
     await r.until(() => told.length);
     fs.writeFileSync(json, '{');
     assert.match((await post(r, '/api/harbor/check', { reload: true, command: p.command }))[1].error, /not valid JSON/);
@@ -352,7 +395,11 @@ describe('the harbor in the server', { concurrency: 2 }, () => { // the rig befo
   test('a restart does not wait for a check but ends it, and the next server makes its own', async (t) => {
     const r = await rig(t, [], FAST), p = program(t, 'beat'), { pid } = await r.state();
     fs.copyFileSync(p.file, path.join(r.dir, 'data', 'harbor.json'));
+    const told = listen(t, r), line = () => told.find((m) => m.type === 'harbor' && 'line' in m);
+    await r.until(() => told.length);
     await post(r, '/api/harbor/check', { reload: true });
+    await r.until(line);
+    assert.deepEqual(line(), { type: 'harbor', line: 'Reading video 1 of 1' }, 'no `harbor` in it: a page from before this leaves it alone');
     await r.until(() => p.beats());
     p.set('mode', 'ok');
     await r.req('POST', '/api/restart');
