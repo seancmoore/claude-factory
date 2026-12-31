@@ -39,8 +39,9 @@ const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'i
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
 // Plates of full size stand clear of each other from this scale of the site plan on (CSS px per metre: two neighbours
-// lie 7.8 m apart, a plate is 50 px high). Below it every plate has a fixed place of its own, see smallTown().
-const FULL_PLATES = 52 / (SITE.lots[0].z - SITE.lots[1].z);
+// lie 7.8 m apart, a plate is 50 px high). Below it every plate in a narrow panel (style.css: the floor's
+// 720 px) has a fixed place of its own, see smallTown(). A wide one stays as it is, however low.
+const FULL_PLATES = 52 / (SITE.lots[0].z - SITE.lots[1].z), NARROW = 720;
 // the UI accent (style.css --accent per theme) for the Blueprint site plan's focused building
 const SITE_ACCENT = { night: '#b4a8f4', day: '#6e62b8' };
 const STATUS_TINT = { free: null, running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
@@ -251,18 +252,18 @@ export class Scene2D {
     const b = SITE.bounds, bw = b.x1 - b.x0, bh = b.z1 - b.z0;
     const tb = Math.min(0.42, (paper.w * 0.5) / TITLE_BLOCK.w);
     const room = paper.h - 28 - TITLE_BLOCK.h * tb - 20;
-    // negative in a panel lower than the title block and its margins (a phone with the order box open): smallTown() does without it
+    // 0 in a panel lower than the title block and its margins (a phone with the order box open)
     const z = Math.max(0, Math.min((paper.w - 28) / bw, room / bh));
-    if (z < FULL_PLATES) return this.smallTown(paper, tb);
+    if (z < FULL_PLATES && paper.w <= NARROW) return this.smallTown(paper, tb);
     const ox = paper.x + (paper.w - bw * z) / 2 - b.x0 * z;
     const oy = paper.y + 14 + Math.max(0, (room - bh * z) / 2) - b.z0 * z;
-    return { paper, z, ox, oy, cells: this.siteCells(z, ox, oy), tb };
+    return { paper, z, ox, oy, cells: z ? this.siteCells(z, ox, oy) : [], tb };
   }
   siteCells(z, ox, oy) {
     const { lots, shell } = SITE;
     return lots.map((l, i) => ({ i, x: ox + (l.x - shell.w / 2) * z, y: oy + (l.z - shell.d / 2) * z, w: shell.w * z, h: shell.d * z }));
   }
-  // The town in a small panel (a phone, or a panel made low by the order box). The places of the plates come from the
+  // The town in a small panel (a phone, more so with the order box open). The places of the plates come from the
   // panel's size alone, never from what is written on them, so nothing moves while people come and go.
   // `slots`: each building's plate; `ship`: the span the ship's plate may use, and its top; `low`: plates in a row.
   smallTown(paper, tb) {

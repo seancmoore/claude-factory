@@ -79,14 +79,27 @@ for (const [phone, w] of [[320, 274], [360, 314], [390, 344]]) test(`${phone} px
   delete globalThis.factoryHarbor; name([]);
 });
 
-test('from a phone to a wide screen, plates stay apart and on the paper at every size', async () => {
+test('from a phone to the widest narrow panel, plates stay apart and on the paper at every size', async () => {
   const t = await town(), { s, texts, draw, name } = t;
   busy(t, true);
   for (const names of [['', '', ''], LONG]) for (const state of ['idle', 'checking']) {
     globalThis.factoryHarbor = { state }; name(names);
-    for (let w = 260; w <= 1300; w += 40) for (let h = 76; h <= 900; h += 32) { draw(w, h); check(s, texts, `${w}x${h} ${names[0]} ${state}`); }
+    for (let w = 260; w <= 720; w += 20) for (let h = 76; h <= 900; h += 32) { draw(w, h); check(s, texts, `${w}x${h} ${names[0]} ${state}`); }
   }
   delete globalThis.factoryHarbor; name([]);
+});
+
+test('a wide panel keeps the full plates beside their buildings, also when the order box makes it low', async () => {
+  const { s, draw } = await town();
+  for (const [w, h] of [[1234, 372], [1234, 660], [721, 372]]) {
+    draw(w, h);
+    const L = s.siteLayout();
+    assert.ok(!L.slots && L.cells.length === 3, `${w}x${h}`);
+    L.cells.forEach((c, i) => {
+      const p = s.plates[i];
+      assert.ok(Math.abs(p.x + p.w / 2 - c.x - c.w / 2) < 0.01 && Math.abs(p.y - (i === 2 ? c.y + c.h + 12 : c.y - 62)) < 0.01, `${w}x${h}: plate ${i + 1}`);
+    });
+  }
 });
 
 test('the name box may stay open while the window shrinks until there is no plan left', async () => {
