@@ -191,6 +191,8 @@ const STYLE = `
   .hb-note { margin-left: 1.1rem; margin-right: 1.1rem; }
   .hb-main.writing { grid-template-columns: minmax(0, 1fr); } .hb-main.writing .hb-side { display: none; }
   .hb-form { border-left: 0; }
+  .hb-day li { flex-wrap: wrap; gap: .5rem .75rem; } .hb-day li > div { flex-basis: calc(100% - 8rem); } /* beside the time and the dot (7.5rem) */
+  .hb-day li > .ghost { margin-left: 7.5rem; } /* "Open the shift" goes below the idea */
 }
 `;
 
