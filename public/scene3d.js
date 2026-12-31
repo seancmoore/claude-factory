@@ -2098,23 +2098,28 @@ export class Scene3D {
   }
 
   // The Foreman of the open floor (each factory has its own) takes his desk, under his own name. A model once built is
-  // kept, one per look, so going from factory to factory only swaps them.
+  // kept, one per look, so going from factory to factory only swaps them. While a new one is being linked the one before
+  // him stays, under the name before: figure and name change together.
   seatForeman() {
-    const F = foremanOf(this.shown), look = `${F.morph}|${F.hat}`;
+    const F = foremanOf(this.shown), look = `${F.morph}|${F.hat}`, all = this.foremen || (this.foremen = new Map()), had = all.get(look);
+    if (had && this.newLooks && this.newLooks.foreman === had.parts.root) return; // asked for again while he is being linked
     if (this.newLooks) this.newLooks.foreman = null; // changed again before the last look was up
-    if (look !== this.foremanLook) {
-      const all = this.foremen || (this.foremen = new Map()), had = all.get(look), { parts, anim } = had || this.buildForeman(F);
-      this.linkLook('foreman', parts.root, had ? null : this.foremanParts, () => {
-        if (this.foremanParts) this.floor.remove(this.foremanParts.root);
-        all.set(look, { parts, anim });
-        this.foremanLook = look;
-        this.floor.add(parts.root);
-        this.foremanParts = parts;
-        this.foremanAnim = anim;
-      });
-    }
-    const tag = this.foremanTag && this.foremanTag.querySelector('span');
-    if (tag && tag.textContent !== F.name) { tag.textContent = F.name; this.foremanTag.mk = (this.foremanTag.mk | 0) + 1; }
+    if (look === this.foremanLook) { this.nameForeman(); return; }
+    const man = had || this.buildForeman(F);
+    all.set(look, man);
+    this.linkLook('foreman', man.parts.root, man.linked ? null : this.foremanParts, () => {
+      if (this.foremanParts) this.floor.remove(this.foremanParts.root);
+      man.linked = true;
+      this.foremanLook = look;
+      this.floor.add(man.parts.root);
+      this.foremanParts = man.parts;
+      this.foremanAnim = man.anim;
+      this.nameForeman(); // the name of now: he may have been renamed meanwhile
+    });
+  }
+  nameForeman() {
+    const { name } = foremanOf(this.shown), tag = this.foremanTag && this.foremanTag.querySelector('span');
+    if (tag && tag.textContent !== name) { tag.textContent = name; this.foremanTag.mk = (this.foremanTag.mk | 0) + 1; }
   }
   // His suit, headset and mug always; colour and hat from the Staff tab (sim.js foremanOf).
   buildForeman(F) {
@@ -2504,7 +2509,9 @@ export class Scene3D {
     const shadows = !!cfg.shadow;
     if (shadows !== this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.enabled = shadows;
-      this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
+      const again = (o) => { if (o.material) o.material.needsUpdate = true; };
+      this.scene.traverse(again);
+      if (this.foremen) for (const { parts } of this.foremen.values()) parts.root.traverse(again); // also those not on the floor
     }
     if (shadows && this.sun.shadow.mapSize.x !== cfg.shadow) {
       this.sun.shadow.mapSize.setScalar(cfg.shadow);
