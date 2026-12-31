@@ -410,14 +410,18 @@ export function shipsOut(name, input) {
   return /(^|_)(send|publish|deploy|forward|reply|share|upload|submit)(_|$)/.test(act) || /^post(_|$)/.test(act)
     || /(create|merge)_(pull_request|release)/.test(act) || /(add|create)_(\w+_)?comment/.test(act) || /^push_files/.test(act);
 }
-// What left, in the plain words of the label at the dock door. The last command of a line that ships says it.
+// What left, in the plain words of the label at the dock door. The last command of a line that ships says it. A command and a
+// connector's action are looked up apart: in a command the action's words may be a branch or a file (git push origin fix_comment_box).
 const SHIP_WORDS = [
-  [/^gh\s+pr\s+merge\b|merge_pull_request/, 'Pull request merged'], [/^gh\s+pr\s+create\b|create_pull_request/, 'Pull request sent'],
-  [/^gh\s+pr\s+review\b/, 'Review sent'], [/^gh\s+(pr|issue)\s+comment\b|(^|_)comment(_|$)/, 'Comment sent'],
-  [/^gh\s+issue\s+create\b/, 'Issue opened'], [/^gh\s+workflow\b/, 'Workflow started'],
-  [/^gh\s+release\b|create_release|^\w+\s+(run\s+)?release\b/, 'Release published'], [/^(git\b.*\spush\b|push_files)/, 'Pushed'],
+  [/^gh\s+pr\s+merge\b/, 'Pull request merged'], [/^gh\s+pr\s+create\b/, 'Pull request sent'], [/^gh\s+pr\s+review\b/, 'Review sent'],
+  [/^gh\s+(pr|issue)\s+comment\b/, 'Comment sent'], [/^gh\s+issue\s+create\b/, 'Issue opened'], [/^gh\s+workflow\b/, 'Workflow started'],
+  [/^gh\s+release\b|^\w+\s+(run\s+)?release\b/, 'Release published'], [/^git\b.*\spush\b/, 'Pushed'],
   [/^(docker|gem)\b.*\spush\b|^twine\b|^(npm|pnpm|yarn|bun|cargo|poetry)\s+publish\b/, 'Package published'],
-  [/^(aws|scp|rsync)\b|(^|_)upload(_|$)/, 'Files uploaded'], [/\b(deploy|up|apply)\b|\s--prod\b|(^|_)deploy(_|$)/, 'Deployed'],
+  [/^(aws|scp|rsync)\b/, 'Files uploaded'], [/\b(deploy|up|apply)\b|\s--prod\b/, 'Deployed'], [/publish/, 'Published'],
+];
+const ACT_WORDS = [
+  [/merge_pull_request/, 'Pull request merged'], [/create_pull_request/, 'Pull request sent'], [/(^|_)comment(_|$)/, 'Comment sent'],
+  [/create_release/, 'Release published'], [/^push_files/, 'Pushed'], [/(^|_)upload(_|$)/, 'Files uploaded'], [/(^|_)deploy(_|$)/, 'Deployed'],
   [/publish/, 'Published'], [/(^|_)(send|reply|forward|post)(_|$)/, 'Message sent'],
 ];
 // SendMessage has none: it goes to the crew, a helper or the Foreman, never out of the factory, so there is no parcel.
@@ -426,7 +430,7 @@ export function shipWords(name, input) {
   if (name in SHIP_NAMES) return SHIP_NAMES[name];
   const shell = name === 'Bash' || name === 'PowerShell';
   const what = shell ? commandsOf(input).filter((c) => SHIP_CMD.some((re) => re.test(c))).pop() || '' : actOf(name);
-  const hit = SHIP_WORDS.find(([re]) => re.test(what));
+  const hit = (shell ? SHIP_WORDS : ACT_WORDS).find(([re]) => re.test(what));
   return hit ? hit[1] : 'Sent';
 }
 // ---------- which room a shell command belongs in ----------
@@ -1056,6 +1060,7 @@ export class FloorSim {
     if (!w || w.doneQueued) return;
     w.doneQueued = true;
     w.status = status;
+    this.dropUnsent((p) => p.by === w.id);
     w.queue.push({ at: this.time, kind: 'deliver', status });
     w.queue.push({ kind: 'exit' });
   }
@@ -1092,8 +1097,9 @@ export class FloorSim {
   }
   // A shipment, to look at: the parcel a worker brings lies on the conveyor until the tool's result is in. Gone well, it
   // rides through the door into the truck and the label says what left; failed, it goes away. Nothing in the sim waits for it.
-  layParcel(a) {
-    if (!this.instant && a.ships) this.parcels.push({ id: a.toolId, state: 'wait', t: 0, words: a.ships });
+  // One whose tool will never answer (its worker was stopped on the way here) is not laid down: nothing would take it away.
+  layParcel(w, a) {
+    if (!this.instant && a.ships && (a.result || !w.doneQueued)) this.parcels.push({ id: a.toolId, state: 'wait', t: 0, words: a.ships, by: w.id, act: a });
   }
   // The Foreman stays in the office: their parcel comes through the ship pipe and then goes the same way. It is not counted
   // (truck.crates): the answer's own crate is what sends the truck off. Its result may be in before it has landed (p.ok).
@@ -1108,8 +1114,9 @@ export class FloorSim {
     if (p && p.boss && (p.state === 'pipe' || p.t < DROP)) p.ok = ok;
     else if (p) { p.state = ok ? 'next' : 'back'; p.t = 0; }
   }
-  // The Foreman's turn is over: a tool of theirs without a result (stopped) will not get one any more.
-  dropUnsent() { for (const p of this.parcels) if (p.boss) this.sendParcel(p.id, false); }
+  // The Foreman's turn, a worker or the whole shift is over: a tool of theirs without a result (stopped) will not get one any
+  // more. One that has its result (p.act) still goes, as soon as the worker is through with it (closeTool).
+  dropUnsent(whose = (p) => p.boss) { for (const p of this.parcels) if (whose(p) && !(p.act && p.act.result)) this.sendParcel(p.id, false); }
   stepParcels(dt) {
     if (!this.parcels.length) return;
     const parked = this.truck.state === 'parked';
@@ -1130,7 +1137,7 @@ export class FloorSim {
   }
   end(status) {
     this.shift.state = status;
-    this.dropUnsent();
+    this.dropUnsent(() => true);
     if (status === 'stopped') this.foreman.bubble = { text: 'Shift stopped.', kind: 'say', until: this.time + 4 };
   }
 
@@ -1175,7 +1182,7 @@ export class FloorSim {
         w.cur = { ...lastTool, arrived: true, t: 0, target, walks: true, settled: !!lastTool.result };
         w.state = 'work';
         w.bubble = { text: lastTool.summary, kind: 'say', until: this.time + 999 };
-        if (lastTool.ships && !lastTool.result) this.parcels.push({ id: lastTool.toolId, state: 'wait', t: 1, words: lastTool.ships });
+        if (lastTool.ships && !lastTool.result) this.parcels.push({ id: lastTool.toolId, state: 'wait', t: 1, words: lastTool.ships, by: w.id, act: w.cur });
       } else {
         // No tool yet, or the station is full: at their own place in Crew Desks.
         target = deskSpot(w.desk);
@@ -1598,10 +1605,11 @@ export class FloorSim {
     for (const ft of this.floaters) ft.t += dt;
     if (this.floaters.length) this.floaters = this.floaters.filter((ft) => ft.t < 1.6);
 
-    // truck: leaves once the shift's answer is shipped and nobody is mid-turn
+    // truck: leaves once the shift's answer is shipped, nobody is mid-turn and no parcel is still to be loaded: one on the
+    // rollers belongs to a tool that is still running (a worker in the background) or is on its way in
     const tr = this.truck;
-    if (tr.crates >= 1 && tr.state === 'parked' && this.shift.state !== 'running' && this.shift.state !== 'idle') { tr.state = 'leaving'; tr.t = 0; }
-    if (tr.state === 'leaving') { tr.t += dt; tr.x = Math.pow(tr.t, 2) * 160; if (tr.t > 2.4) { tr.state = 'returning'; tr.t = 0; tr.crates = 0; this.loaded = 0; this.parcels = this.parcels.filter((p) => p.state !== 'wait' || p.boss); } }
+    if (tr.crates >= 1 && tr.state === 'parked' && this.shift.state !== 'running' && this.shift.state !== 'idle' && this.parcels.every((p) => p.in || p.state === 'back')) { tr.state = 'leaving'; tr.t = 0; }
+    if (tr.state === 'leaving') { tr.t += dt; tr.x = Math.pow(tr.t, 2) * 160; if (tr.t > 2.4) { tr.state = 'returning'; tr.t = 0; tr.crates = 0; this.loaded = 0; } }
     if (tr.state === 'returning') { tr.t += dt; tr.x = Math.max(0, 900 * (1 - ease(Math.min(1, tr.t / 2.2)))); if (tr.t >= 2.2) { tr.state = 'parked'; tr.x = 0; if (this.shift.state !== 'waiting') this.shift.state = 'idle'; } }
 
     this.stepParcels(dt);
@@ -1764,7 +1772,7 @@ export class FloorSim {
   // so its result is shown where the worker is when it arrives (toolResult()). a.settled (settle()) closes quietly.
   closeTool(w, a) {
     const seen = w.state !== 'hidden';
-    if (a.result && a.station === 'dock') this.sendParcel(a.toolId, a.result === 'ok');
+    if ((a.result || a.t > TOOL_CAP) && a.station === 'dock') this.sendParcel(a.toolId, a.result === 'ok'); // given up: it does not hold the truck
     if (!a.result) {
       if (a.toolId != null) (w.openTools = w.openTools || new Set()).add(a.toolId);
       if (w.bubble) w.bubble.until = this.time + 0.9;
@@ -1933,7 +1941,7 @@ export class FloorSim {
     w.x = wk.xs[j0] + dx * f; w.y = wk.ys[j0] + dy * f;
   }
   arrive(w, a) {
-    if (a.kind === 'tool' && a.station === 'dock') { w.carry = null; this.layParcel(a); } // the parcel they came with goes on the conveyor
+    if (a.kind === 'tool' && a.station === 'dock') { w.carry = null; this.layParcel(w, a); } // the parcel they came with goes on the conveyor
     if (a.kind === 'tool') { w.state = 'work'; w.bubble = { text: a.summary, kind: 'say', until: this.time + 999 }; }
     if (a.kind === 'break' && !a.back && !a.cut) {
       w.state = 'break';

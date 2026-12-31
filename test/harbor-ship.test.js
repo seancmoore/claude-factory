@@ -88,6 +88,16 @@ test('a change in the middle of any movement ends in the state it names', async 
   }
 });
 
+test('more ideas while the van is still busy leave no crate behind on the deck', async () => {
+  const { Harbor } = await mod('harbor3d.js');
+  for (let wait = 50; wait < 80; wait += 2) {
+    const p = new Harbor(H('idle'));
+    p.read(H('cargo', 8, 3)); run(p, wait); // the crane brings crates for the van while the ship comes home with a full deck
+    p.read(H('cargo', 10, 3));
+    run(p, 500, () => p.resting && p.quay.length === 8);
+  }
+});
+
 // the real town, built on a stub canvas (as in city-r7.test.js)
 async function city() {
   const ctx = () => new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'createImageData' || k === 'getImageData' ? (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) : /Gradient/.test(String(k)) ? () => ({ addColorStop() {} }) : k === 'measureText' ? () => ({ width: 10 }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });

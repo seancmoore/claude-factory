@@ -216,3 +216,64 @@ test('every demo that builds something ships it: five times in the rush hour', a
   assert.ok(ships('') >= 1, 'the default demo');
   assert.ok(ships('audit the page') >= 1);
 });
+
+// a worker at the dock (or on the way there: at = 'walk') with a push that has no result yet
+async function pushing(at) {
+  const { FloorSim } = await loadSim();
+  const sim = new FloorSim({ now: () => 0 }), step = (s) => { for (let t = 0; t < s; t += 0.05) sim.update(0.05); };
+  sim.prompt('Ship it');
+  sim.spawn({ id: 'a', name: 'a', color: '#f28ba8', morph: 'pink', type: 'general-purpose', description: 'Ship it' });
+  step(14);
+  sim.tool('a', { toolId: 't', name: 'Bash', input: { command: 'git push' }, summary: '$ git push' });
+  step(1);
+  if (at !== 'walk') { while (!sim.parcels.length) step(0.05); step(2); }
+  return { sim, step };
+}
+
+test('a stopped shift leaves no parcel on the rollers, and what had already left still goes', async () => {
+  const kill = (s) => { s.done('a', 'killed'); s.end('stopped'); };
+  for (const [say, at, stop] of [['at the dock', 'dock', kill], ['on the way there', 'walk', kill], ['a worker alone', 'dock', (s) => s.done('a', 'killed')], ['no word of the worker', 'dock', (s) => s.end('stopped')]]) {
+    const { sim, step } = await pushing(at);
+    stop(sim);
+    step(30);
+    assert.deepEqual([sim.parcels.length, sim.loaded], [0, 0], say);
+  }
+  const { sim, step } = await pushing('dock');
+  sim.toolResult('a', 't', false);
+  kill(sim);
+  step(0.3);
+  assert.notEqual(sim.parcels[0].state, 'back', 'the push went through before the stop');
+  let rode = false;
+  for (let t = 0; t < 10; t += 0.05) { step(0.05); rode ||= sim.parcels.some((p) => p.state === 'ride'); }
+  assert.ok(rode && !sim.parcels.length);
+});
+
+test('the truck waits for a parcel whose tool is still running, and then takes it along', async () => {
+  const { shipping } = await loadSim();
+  const { sim, step } = await pushing('dock');
+  sim.result(true); sim.waiting(); // the answer is out, the worker goes on in the background
+  for (let t = 0; t < 20; t += 0.05) { step(0.05); assert.deepEqual([sim.truck.state, sim.parcels.length], ['parked', 1], `after ${t.toFixed(1)} s`); }
+  sim.toolResult('a', 't', false);
+  let words = null, left = false;
+  for (let t = 0; t < 12; t += 0.05) {
+    step(0.05);
+    if (shipping(sim.parcels)) words = shipping(sim.parcels).words;
+    if (sim.truck.state === 'leaving' && !left) { left = true; assert.ok(sim.parcels.every((p) => p.in), 'not from under the parcel'); }
+  }
+  assert.deepEqual([words, left, sim.parcels.length], ['Pushed', true, 0]);
+  // a tool that never answers does not hold the truck for good
+  const b = await pushing('dock');
+  b.sim.result(true); b.sim.waiting();
+  b.step(620);
+  assert.deepEqual([b.sim.parcels.length, b.sim.truck.crates], [0, 0]);
+});
+
+test('the label goes by the command, not by the name of a branch or a file', async () => {
+  const { shipWords } = await loadSim();
+  const sh = (command) => shipWords('Bash', { command });
+  for (const name of ['fix_comment_box', 'comment', 'merge_pull_request', 'create_release']) assert.equal(sh(`git push -u origin ${name}`), 'Pushed', name);
+  assert.equal(sh('scp new_comment_list.txt host:/srv'), 'Files uploaded');
+  assert.equal(sh('gh pr comment 12 --body "x"'), 'Comment sent');
+  assert.deepEqual(['mcp__github__push_files', 'mcp__github__create_release', 'mcp__github__merge_pull_request', 'mcp__x__upload_file', 'mcp__vercel__deploy_to_vercel', 'mcp__x__publish'].map((n) => shipWords(n, {})),
+    ['Pushed', 'Release published', 'Pull request merged', 'Files uploaded', 'Deployed', 'Published']);
+});
