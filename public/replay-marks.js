@@ -296,7 +296,8 @@ function injectStyle() {
 .rpm-pop-head span { color: var(--faint); font-weight: 500; margin-left: 4px; }
 .rpm-list { max-height: 20rem; overflow-y: auto; scrollbar-width: thin; }
 .rpm-row { display: flex; align-items: center; gap: .625rem; width: 100%; padding: .375rem .625rem; border: 0; border-radius: .6875rem; background: none; color: var(--text); font: .7813rem var(--sans); text-align: left; cursor: pointer; }
-.rpm-row:hover, .rpm-row:focus-visible { background: var(--card-hi); outline: none; }
+.rpm-row:hover, .rpm-row:focus-visible { background: var(--card-hi); }
+.rpm-row:focus-visible { outline-offset: -2px; } /* inside the row: the list cuts off what sticks out */
 .rpm-row.cur { background: var(--card); }
 .rpm-row i { flex: none; width: .5rem; height: .5rem; border-radius: 999px; }
 .rpm-row time { flex: none; min-width: 2.125rem; font: .75rem var(--mono); color: var(--faint); }
