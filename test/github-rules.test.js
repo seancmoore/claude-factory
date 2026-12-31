@@ -187,6 +187,23 @@ test('after a write a difference counts only if it stays: GitHub needs a moment 
   await go(['--check'], github(), () => assert.fail('--check wrote nothing, so it does not wait'));
 });
 
+test('after a write a failed read is tried again too, and only the last one counts; --check does not wait', async () => {
+  for (const argv of [['--apply', '--yes'], ['--trial', 'flow-trial', '--yes']]) {
+    for (const [good, code] of [[2, 0], [Infinity, 2]]) { // the reads are back after two pauses, or never
+      const hub = github(), { gh } = hub, writes = argv[0] === '--apply' ? 4 : 1;
+      let pauses = 0;
+      hub.gh = (args, input) => (hub.writes.length === writes && args[1] !== '-X' && pauses < good ? assert.fail('HTTP 502') : gh(args, input));
+      const got = await go(argv, hub, () => { pauses++; });
+      assert.equal(got.code, code, got.text);
+      assert.equal(hub.writes.length, writes, 'only the reading is repeated');
+      assert.equal(pauses, code ? 5 : 2);
+      if (code) assert.match(got.after, /\nCould not finish: HTTP 502\nEverything was written, but reading it back failed.*--check/);
+      else assert.doesNotMatch(got.after, /502|difference/, 'a read that worked a moment later is not reported');
+    }
+  }
+  assert.equal((await go(['--check'], github([], { broken: 'HTTP 502' }), () => assert.fail('--check wrote nothing, so it does not wait'))).code, 2);
+});
+
 test('--trial puts the rules of main on the scratch branch only, --remove-trial takes away only those', async () => {
   const hub = github((await load).readFiles());
   assert.equal((await go(['--trial', 'flow-trial', '--yes'], hub)).code, 0);
