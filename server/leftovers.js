@@ -21,46 +21,54 @@ function family(table, sessions, until) {
   }
   return [...found.values()];
 }
-const LIST = "Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }";
-function processes(then) {
-  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', LIST], { windowsHide: true, timeout: 20000, maxBuffer: 1 << 24 }, (e, out) => {
+const LIST = "Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,CreationDate | ForEach-Object { if ($_.CreationDate) { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() } }";
+function processes(then, timeout = 20000) {
+  execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', LIST], { windowsHide: true, timeout, maxBuffer: 1 << 24 }, (e, out) => {
     const table = String(out || '').split(/\r?\n/).map((l) => l.trim().split(' ').map(Number)).filter((n) => n.length === 3 && n.every(Number.isFinite)).map(([pid, parent, born]) => ({ pid, parent, born }));
     then(e || !table.length ? null : table);
   });
 }
-const lives = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+// The list can be old by the time it is here, and a number in it be another program's: only one born at the same moment is ended.
+// (.Handle is asked for first: as long as it is held, Windows does not give the number away.)
+const endAll = (list) => `foreach ($x in '${list.map((p) => `${p.pid} ${p.born}`).join(',')}'.Split(',')) { $id, $born = $x.Split(' '); try { $p = Get-Process -Id $id -ErrorAction Stop; $null = $p.Handle; if ([Math]::Abs(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() - [long]$born) -lt 1000) { $p.Kill() } } catch { } }`;
 const groupLives = (pid) => { try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // Ends them and calls then() once a look finds none of them. stopped(): the owner is closing everything, do not wait.
+// Without a list nothing is ended and nothing goes on: the number of a session says too little. It can be gone while Claude Code,
+// which it started, works on, and it can be another program's by now. So it says so, and asks again until there is one.
 // list: tests put their own in the place of the process list.
 function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, list = processes } = {}, then) {
   const seen = new Map(); // all found so far: one can outlive the parent it was found by
-  let blind = 0;
-  const end = (pids, flags, round) => execFile('taskkill', [...pids.flatMap((pid) => ['/PID', String(pid)]), ...flags], { windowsHide: true, timeout: 20000 }, () => again(round, pids.length));
+  let blind = 0, over = false; // blind: how many times in a row there was no list
+  if (!sessions.length) return then();
+  const finish = () => { if (over) return; over = true; clearInterval(watch); then(); };
+  const watch = setInterval(() => { if (stopped()) finish(); }, 500); // a list can take a minute
+  const end = (left, round) => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', endAll(left)], { windowsHide: true, timeout: 60000 }, () => again(round, left.length));
   const again = (round, n) => {
     if (round === 30) say(`Still waiting for ${n || 'the'} sessions of the last server to end.`);
-    setTimeout(look, 1000, round + 1);
+    setTimeout(look, blind > 3 ? 10000 : 1000, round + 1);
   };
   function look(round) {
-    if (!sessions.length || stopped()) return then();
+    if (over) return;
+    if (stopped()) return finish();
     if (!IS_WIN) { // each session is a group of its own
       const left = sessions.filter((s) => groupLives(s.pid));
-      if (!left.length) return then();
+      if (!left.length) return finish();
       for (const s of left) { try { process.kill(-s.pid, 'SIGKILL'); } catch { /* gone */ } }
       return again(round, left.length);
     }
     list((table) => {
-      if (!table) { // no list, no certainty: tried three times, then the sessions' own numbers have to do
-        if (++blind < 3) return again(round);
-        const left = sessions.map((s) => s.pid).filter(lives);
-        return left.length ? end(left, ['/T', '/F'], round) : then();
+      if (over) return;
+      if (!table) {
+        if (++blind === 1) say('Windows does not say which programs are running, so a session of the last server may still be at work. The next server waits until that is known. If it takes long: restart the computer, then start Lotlworks again.');
+        return again(round);
       }
       blind = 0;
       const left = family(table, [...sessions, ...[...seen].map(([pid, at]) => ({ pid, at }))], until);
-      if (!left.length) return then();
+      if (!left.length) return finish();
       for (const p of left) seen.set(p.pid, p.born);
-      end(left.map((p) => p.pid), ['/F'], round);
-    });
+      end(left, round);
+    }, Math.min(20000 * (blind + 1), 60000)); // a busy computer gets more time
   }
   look(0);
 }

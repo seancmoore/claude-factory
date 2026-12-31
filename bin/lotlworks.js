@@ -36,7 +36,7 @@ function again(why, code, sessions = []) {
   crashes = [...crashes.filter((at) => now - at < 24 * 3600000), now];
   for (const [n, ms, name] of LIMITS) {
     const times = crashes.filter((at) => now - at < ms).length;
-    if (times > n) { say(`The server failed ${times} times in ${name}. It stays closed.`); return clear(() => process.exit(code)); }
+    if (times > n) { say(`The server failed ${times} times in ${name}, the last time with ${why}. It stays closed.`); return clear(() => process.exit(code)); }
   }
   say(`The server failed (${why}) and is started again.`);
   clear(() => setTimeout(() => (closing ? process.exit(code) : start(null)), WAIT_MS));
