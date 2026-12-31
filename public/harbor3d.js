@@ -109,7 +109,8 @@ export class Harbor {
     const want = Math.min(MAX_CRATES, this.now.waiting), grow = (c) => { c.size = Math.min(1, c.size + dt * 2.5); };
     if (this.now.waiting > this.landed && this.home) { while (this.have < want) this.deck.push(this.crate(0)); this.landed = this.now.waiting; }
     this.deck.forEach(grow); this.quay.forEach(grow);
-    this.off = !this.job && this.now.waiting <= this.landed && this.have !== want ? this.off + dt : 0;
+    // one too many goes at any time: beside a full quay the crane cannot land it, and with it on deck the ship never sails for the rest
+    this.off = !this.job && (this.have > want || (this.have < want && this.now.waiting <= this.landed)) ? this.off + dt : 0;
     if (this.off > 0.6) { // a moment's patience: `sent` and `waiting` may arrive one after the other
       if (this.have < want) this.quay.push(this.crate(0));
       else { const list = this.deck.length ? this.deck : this.quay, c = list[list.length - 1]; if (!c) this.sends.length = 0; else if ((c.size -= dt * 7) <= 0) list.pop(); }

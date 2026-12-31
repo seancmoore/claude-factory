@@ -1389,6 +1389,8 @@ First load and the first seconds of a shift (`scene3d.js`, `portrait.js`, `app.j
   in parallel, instead of linking one by one inside that frame, which froze the page.
 - `compileFor(root)` compiles for `post.sceneRT`, the target the floor really draws into. A program compiled for the
   canvas is another variant, so the old `prewarm()` built every shader twice. `scene3d.linkInfo` has the time and count.
+- `linkLook()`: a new look for the Foreman, the Secretary or the harborer is compiled first and takes the old one's place when
+  it is linked (the party hat's paper and the antenna's light are shaders of their own).
 - `renderer.debug.checkShaderErrors` is off (reading each program's log blocks until it is linked); `?debug` turns it on.
   Run one tour with `?debug` after changing a shader.
 - `releasePortraits()` (from `liftVeil`): the portrait renderer starts after the floor's first frame; its warm-up links
@@ -1753,6 +1755,9 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
   result is in, then rides through the door (`RIDE` s) and its words (`shipWords`) stay on the label a moment longer. A failed tool's
   parcel goes away. Nothing in the sim waits for it, and `truck.crates` counts as before; renderers draw `sim.loaded`, which
   goes up when a parcel lands. `parcelAt()`, `parcelsSeen()` and `shipping()` are shared by both views. A replay jump clears the list.
+- The truck does not leave while a parcel is still to be loaded, so a worker in the background gets theirs away. What will never
+  have a result is taken off the rollers by `dropUnsent()`: the Foreman's at the end of the turn, a worker's when they are done,
+  everybody's at the end of the shift, and a tool given up after `TOOL_CAP`.
 - The Foreman stays in the office, so their shipment comes through the ship pipe (`pipeParcel`) and hops onto the rollers; from there
   it goes like a worker's. The result may be in before it lands (`p.ok`). It is not in `truck.crates`: the answer's crate sends the truck off.
   After a jump, one whose tool still runs lies on the rollers. `SendMessage` gets no parcel, from anybody: it goes to another agent.

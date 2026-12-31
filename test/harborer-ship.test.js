@@ -114,6 +114,37 @@ test('a new name reaches his tag at once, a new look replaces the figure and fre
   assert.match(require('node:fs').readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8'), /if \(ch\.secretary \|\| ch\.harborer\) views\.call\('setStaff'/, 'the page passes a change on');
 });
 
+test('a new look on any of the staff is drawn only when its shaders are linked, and the last choice counts', async () => {
+  const { THREE, s, h } = await town(), { STAFF, FRONT_DESK_LOOK, foremanOf } = await mod('sim.js'), tick = () => new Promise((r) => setTimeout(r, 0));
+  const tag = { querySelector: () => ({}), style: { setProperty() {} } }, jobs = [], target = { post: true };
+  Object.defineProperty(s, 'shown', { value: 0 });
+  Object.assign(s, { floor: new THREE.Group(), deskTag: tag, post: { sceneRT: target }, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
+  let at = null;
+  s.renderer = { getRenderTarget: () => at, setRenderTarget(t) { at = t; }, compileAsync(root) { assert.equal(at, target, 'for the target the floor draws into'); return new Promise((done) => jobs.push({ root, done })); } };
+  s.buildFrontDeskClerk(); s.seatForeman();
+  assert.equal(jobs.length, 0, 'the first figures are linked with the first frame');
+  const F = foremanOf(0), kinds = { harborer: [STAFF.harborer, () => s.harborer, h.ship], secretary: [FRONT_DESK_LOOK, () => s.deskParts, s.floor], foreman: [F, () => s.foremanParts, s.floor] };
+  for (const [who, [look, now, home]] of Object.entries(kinds)) {
+    const was = { ...look }, change = (hat) => { look.hat = hat; s.setStaff({ [who]: true }); }, up = (P) => home.children.includes(P.root);
+    try {
+      s.linked = true; jobs.length = 0;
+      const first = now();
+      change('party'); change('antenna');
+      assert.ok(now() === first && up(first), `${who}: the old look stays up meanwhile`);
+      assert.deepEqual([jobs.length, jobs.some((j) => home.children.includes(j.root))], [2, false], who);
+      jobs[1].done(); await tick();
+      const second = now();
+      assert.ok(second.root === jobs[1].root && up(second) && !up(first), `${who}: then they change places`);
+      jobs[0].done(); await tick();
+      assert.ok(now() === second && !home.children.includes(jobs[0].root), `${who}: an earlier choice comes too late`);
+      // still before the first frame: it goes in at once and is linked with everything else
+      s.linked = false; change('party');
+      assert.ok(now() !== second && up(now()) && jobs.length === 2, who);
+    } finally { Object.assign(look, was); }
+  }
+  assert.equal(s.floor.children.filter((o) => o.isGroup).length, 2, 'one Secretary, one Foreman');
+});
+
 test('he is drawn live over the kept picture, and is nobody\'s worker', async () => {
   const { s } = await town(), { FloorSim, census } = await mod('sim.js'), sim = new FloorSim();
   assert.ok(s.harborer.root.userData.live && s.harborer.root.userData.reach, 'marked as a figure');

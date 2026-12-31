@@ -1383,10 +1383,14 @@ export class Scene3D {
     parts.root.rotation.y = Math.atan2(FRONT_DESK.face[0] - FRONT_DESK.x, FRONT_DESK.face[1] - FRONT_DESK.y);
     parts.ring.visible = false;
     figure(parts.root);
-    this.floor.add(parts.root);
-    this.deskParts = parts;
-    this.deskAnim = createAnim('frontdesk', parts);
+    this.linkLook('secretary', parts.root, this.deskParts, () => {
+      if (this.deskParts) this.floor.remove(this.deskParts.root);
+      this.floor.add(parts.root);
+      this.deskParts = parts;
+      this.deskAnim = createAnim('frontdesk', parts);
+    });
     // the task cards in the air (two clock-in places, so two at most); drawn only during a hop
+    if (this.cardFlyers) return; // a new look keeps them
     this.cardFlyers = [buildCard(), buildCard()];
     for (const m of this.cardFlyers) { roomLit(m.material); this.floor.add(m); }
   }
@@ -1395,23 +1399,39 @@ export class Scene3D {
   // Built with the scene, so his shaders are linked before the first frame, and again when the Staff tab changes his look.
   buildHarborer() {
     const { morph, hat } = STAFF.harborer, look = `${morph}|${hat}`, ship = this.city.harbor && this.city.harbor.ship, old = this.harborer;
+    if (this.newLooks) this.newLooks.harborer = null; // changed again before the last look was up
     if (!ship || (old && old.look === look && old.root.parent === ship)) return;
-    if (old) { // its body is his alone (coat and hook); face, shadow and hat trims are shared with the crew
-      old.root.removeFromParent();
-      old.skin.geometry.dispose(); old.matte.geometry.dispose(); old.skeleton.dispose(); old.ring.material.dispose();
-    }
-    const P = this.harborer = buildAxo(morph, hat, { pirate: true, detail: 'floor' });
+    const P = buildAxo(morph, hat, { pirate: true, detail: 'floor' });
     dressCrew(P, THREE);
     P.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) crewLit(o.material); o.castShadow = false; }); // the sun's shadows are kept, so his would stay behind
     P.root.position.set(HARBORER.x, HARBORER.y, HARBORER.z);
     P.root.scale.multiplyScalar(HARBORER.size);
     if (P.hat.position.y) P.hat.scale.multiplyScalar(HARBORER.hat); // not the ones that wrap the head (tiara, flower, bucket, visor)
-    P.root.rotation.y = old ? old.root.rotation.y : 0;
     P.ring.visible = false;
     P.look = look; P.anim = createAnim('harborer', P); P.time = 0;
     figure(P.root); // drawn live over the kept picture, which never holds him
-    ship.add(P.root);
     animateHarborer(P, P.anim, 0, 0);
+    this.linkLook('harborer', P.root, old, () => {
+      if (old) { // its body is his alone (coat and hook); face, shadow and hat trims are shared with the crew
+        P.root.rotation.y = old.root.rotation.y;
+        old.root.removeFromParent();
+        old.skin.geometry.dispose(); old.matte.geometry.dispose(); old.skeleton.dispose(); old.ring.material.dispose();
+      }
+      this.harborer = P;
+      ship.add(P.root);
+    });
+  }
+  // A new look (Staff tab) may bring a shader nobody has used yet: the paper of a party hat, the light of an antenna. Drawn at
+  // once it would be linked inside that frame, which stood still for it. So `old` stays until the new figure's are ready
+  // (LINK_MAX s at most), then show() swaps them; of several changes the last one counts. Before the first frame is being
+  // linked there is nothing to wait for: linkFirst() takes the figure with the rest.
+  linkLook(who, root, old, show) {
+    const looks = this.newLooks || (this.newLooks = {}), r = this.renderer;
+    looks[who] = null;
+    if (!old || !r || !r.compileAsync || (!this.linked && !this.linkT0)) { show(); return; }
+    looks[who] = root;
+    const go = () => { if (looks[who] === root && !this.disposed) { looks[who] = null; show(); } };
+    Promise.race([this.compileFor(root).catch(() => {}), new Promise((res) => setTimeout(res, LINK_MAX * 1000))]).then(go);
   }
   moveHarborer(dt) {
     const P = this.harborer, h = this.city.harbor;
@@ -2081,15 +2101,17 @@ export class Scene3D {
   // kept, one per look, so going from factory to factory only swaps them.
   seatForeman() {
     const F = foremanOf(this.shown), look = `${F.morph}|${F.hat}`;
+    if (this.newLooks) this.newLooks.foreman = null; // changed again before the last look was up
     if (look !== this.foremanLook) {
-      const all = this.foremen || (this.foremen = new Map());
-      if (this.foremanParts) this.floor.remove(this.foremanParts.root);
-      if (!all.has(look)) all.set(look, this.buildForeman(F));
-      this.foremanLook = look;
-      const { parts, anim } = all.get(look);
-      this.floor.add(parts.root);
-      this.foremanParts = parts;
-      this.foremanAnim = anim;
+      const all = this.foremen || (this.foremen = new Map()), had = all.get(look), { parts, anim } = had || this.buildForeman(F);
+      this.linkLook('foreman', parts.root, had ? null : this.foremanParts, () => {
+        if (this.foremanParts) this.floor.remove(this.foremanParts.root);
+        all.set(look, { parts, anim });
+        this.foremanLook = look;
+        this.floor.add(parts.root);
+        this.foremanParts = parts;
+        this.foremanAnim = anim;
+      });
     }
     const tag = this.foremanTag && this.foremanTag.querySelector('span');
     if (tag && tag.textContent !== F.name) { tag.textContent = F.name; this.foremanTag.mk = (this.foremanTag.mk | 0) + 1; }
@@ -2260,7 +2282,6 @@ export class Scene3D {
   setStaff(changed = { foreman: true, secretary: true, harborer: true }) {
     if (changed.foreman && this.foremanParts) this.seatForeman();
     if (changed.secretary && this.deskParts) {
-      this.floor.remove(this.deskParts.root);
       this.buildFrontDeskClerk();
       this.deskTag.querySelector('span').textContent = FRONT_DESK_LOOK.name;
       this.deskTag.style.setProperty('--c', (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui);
