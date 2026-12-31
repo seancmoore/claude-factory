@@ -22,6 +22,10 @@ const SETTINGS = [
 const callGh = (args, input) => execFileSync('gh', args, { input, encoding: 'utf8', timeout: 60000, maxBuffer: 1 << 26, stdio: ['pipe', 'pipe', 'pipe'] });
 export const readFiles = () => readdirSync(DIR).filter((f) => f.endsWith('.json')).sort().map((f) => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')));
 
+// GitHub needs a moment before it shows what was just written: read again this often, this many seconds apart.
+const AGAIN = 5, PAUSE = 2;
+const pause = (seconds) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000);
+
 const isMap = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // GitHub fills in settings nobody asked for. Those that are off: off, empty and absent are the same thing. One it turns on belongs in the file.
 const isOff = (v) => !v || (typeof v === 'object' && Object.values(v).every(isOff));
@@ -54,7 +58,7 @@ export function differences(files, live) {
   return [...out, ...live.filter((r) => !files.some((f) => f.name === r.name)).map((r) => `"${r.name}": on GitHub, not in the files`)];
 }
 
-export function run(argv, { gh = callGh, files = readFiles(), log = console.log } = {}) {
+export function run(argv, { gh = callGh, files = readFiles(), log = console.log, sleep = pause } = {}) {
   const yes = argv.includes('--yes');
   const [mode, branch, ...more] = argv.filter((a) => a !== '--yes');
   const words = mode === '--trial' ? 2 : 1;
@@ -75,17 +79,25 @@ export function run(argv, { gh = callGh, files = readFiles(), log = console.log 
     };
     const list = () => get(`${base}?includes_parents=false&per_page=100`);
     const put = (want, old) => old ? send(want.name, 'PUT', `${base}/${old.id}`, want) : send(want.name, 'POST', base, want);
-    // Always read back from GitHub: what was sent proves nothing.
-    const check = (wanted, settings = SETTINGS, only = () => true) => {
-      const found = differences(wanted, list().filter(only).map((r) => get(`${base}/${r.id}`)));
-      found.forEach((line) => log(line)); // before the settings: without access those end in an error
+    const look = (wanted, settings, only, found) => {
+      found.push(...differences(wanted, list().filter(only).map((r) => get(`${base}/${r.id}`))));
       for (const { name, path, want } of settings) {
         const live = get(`repos/${repo}${path}`);
         const wrong = Object.keys(want).filter((k) => live[k] !== want[k]);
-        for (const k of wrong) log(`${name}, ${k}: wanted ${spell(want[k])}, GitHub ${live[k] == null ? 'hides it from this login' : spell(live[k])}`);
-        found.push(...wrong);
+        found.push(...wrong.map((k) => `${name}, ${k}: wanted ${spell(want[k])}, GitHub ${live[k] == null ? 'hides it from this login' : spell(live[k])}`));
       }
-      log(found.length ? `${repo}: ${found.length} difference(s)` : `${repo}: GitHub has everything as in the files (${wanted.map((f) => f.name).join(', ')})`);
+    };
+    // Always read back from GitHub: what was sent proves nothing. After a write a difference counts only if it stays.
+    const check = (wanted, { settings = SETTINGS, only = () => true, again = 0 } = {}) => {
+      let found;
+      for (let left = again; ; left--) {
+        found = [];
+        try { look(wanted, settings, only, found); } catch (e) { found.forEach((line) => log(line)); throw e; } // without access the settings end in an error
+        if (!found.length || !left) break;
+        sleep(PAUSE);
+      }
+      found.forEach((line) => log(line));
+      log(found.length ? `${repo}: ${found.length} difference(s)${again ? `, still there after ${again * PAUSE} seconds` : ''}` : `${repo}: GitHub has everything as in the files (${wanted.map((f) => f.name).join(', ')})`);
       return found.length ? 1 : 0;
     };
 
@@ -104,14 +116,14 @@ export function run(argv, { gh = callGh, files = readFiles(), log = console.log 
       check(files);
       for (const { name, method, path, want } of SETTINGS) send(name, method, `repos/${repo}${path}`, want);
       for (const f of files) put(f, live.find((r) => r.name === f.name));
-      return check(files);
+      return check(files, { again: AGAIN });
     }
     if (mode === '--remove-trial') return trial ? send(TRIAL, 'DELETE', `${base}/${trial.id}`) : log('There is no trial to remove'), 0;
     if (branch.toLowerCase() === main.toLowerCase()) return log(`Refused: ${main} is the real branch, a trial needs a scratch branch.`), 1;
     gh(['api', `repos/${repo}/branches/${encodeURIComponent(branch)}`]); // stops here when there is no such branch
     const want = { ...files.find((f) => f.name === 'main'), name: TRIAL, conditions: { ref_name: { include: [`refs/heads/${branch}`], exclude: [] } } };
     put(want, trial);
-    return check([want], [], (r) => r.name === TRIAL);
+    return check([want], { settings: [], only: (r) => r.name === TRIAL, again: AGAIN });
   } catch (e) {
     log(`Could not finish: ${String(e.stderr || e.message).trim()}`);
     if (writing) log(`Failed while writing "${writing}": it may or may not be stored on GitHub. Nothing after it was written. Run --check, then ${argv.join(' ')} again.`);

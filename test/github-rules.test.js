@@ -45,9 +45,9 @@ function github(rulesets = [], { hideBypass = false, broken = '', set = settings
   return { gh, live, writes, set };
 }
 
-async function go(argv, hub) {
+async function go(argv, hub, sleep = () => {}) {
   const { run } = await load, before = [], after = []; // the first write
-  return { code: run(argv, { gh: hub.gh, log: (l) => (hub.writes.length ? after : before).push(l) }), before: before.join('\n'), after: after.join('\n'), text: [...before, ...after].join('\n') };
+  return { code: run(argv, { gh: hub.gh, sleep, log: (l) => (hub.writes.length ? after : before).push(l) }), before: before.join('\n'), after: after.join('\n'), text: [...before, ...after].join('\n') };
 }
 
 test('the files ask for what CONTRIBUTING.md promises', async () => {
@@ -164,6 +164,27 @@ test('--apply creates what is missing, repairs what is there, and reads it back'
   const { code, text } = await go(['--apply', '--yes'], hub);
   assert.equal(code, 0, text);
   assert.deepEqual(hub.writes.slice(6), ['PUT 100', 'POST new']);
+});
+
+test('after a write a difference counts only if it stays: GitHub needs a moment to show what was stored', async () => {
+  const stale = (v) => v.rules ? { ...v, enforcement: 'disabled' } : v;
+  for (const argv of [['--apply', '--yes'], ['--trial', 'flow-trial', '--yes']]) {
+    const slow = github([], { stored: stale }), waits = [];
+    const { code, after } = await go(argv, slow, (seconds) => {
+      if (waits.push(seconds) === 2) for (const r of slow.live.values()) r.enforcement = 'active';
+    });
+    assert.equal(code, 0, after);
+    assert.equal(waits.length, 2);
+    assert.doesNotMatch(after, /difference|enforcement/, 'what was gone a moment later is not reported');
+
+    let slept = 0;
+    const wrong = await go(argv, github([], { stored: stale }), (seconds) => { slept += seconds; });
+    assert.equal(wrong.code, 1);
+    assert.ok(slept >= 5 && slept <= 20, `${slept} seconds`);
+    assert.match(wrong.after, new RegExp(`difference\\(s\\), still there after ${slept} seconds$`));
+    assert.equal(wrong.after.match(/"main[^"]*", enforcement/g).length, 1, 'each difference is said once');
+  }
+  await go(['--check'], github(), () => assert.fail('--check wrote nothing, so it does not wait'));
 });
 
 test('--trial puts the rules of main on the scratch branch only, --remove-trial takes away only those', async () => {

@@ -43,8 +43,11 @@ export function matches(glob, path, anyCase = false) {
 const onList = (list, path, anyCase) => (list || []).some((glob) => matches(glob, path, anyCase));
 const linesOf = (files) => files.reduce((sum, f) => sum + f.additions + f.deletions, 0);
 const namesOf = (f) => (f.previousPath && f.previousPath !== f.path ? [f.path, f.previousPath] : [f.path]);
-const say = (paths) => {
-  const all = [...new Set(paths)].map((p) => p.replace(/[\x00-\x1f\x7f-\x9f]/g, '?')); // a stranger picks these names
+// A worker reads what is printed here, and in a pull request from a fork a stranger picks the names: only what a plain path is made of,
+// so no spaces either, 40 characters of it, in quotes. The number of reviews is worked out from the full names.
+const fromFork = (p) => `"${p.slice(0, 40).replace(/[^\w./+-]/g, '?')}${p.length > 40 ? '...' : ''}"`;
+const say = (paths, fork = false) => {
+  const all = [...new Set(paths)].map((p) => (fork ? fromFork(p) : p.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, '?')));
   return all.slice(0, 3).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : '');
 };
 
@@ -79,17 +82,17 @@ export function tierFor({ flow: rules, files, fork = false, askedFor = 0, branch
   const flow = rules || BUILT_IN;
   const refuse = [];
   const votes = [];
-  const vote = (reviews, why, paths) => { if (!paths || paths.length) votes.push({ reviews, why: paths ? `${why}: ${say(paths)}` : why }); };
+  const vote = (reviews, why, paths) => { if (!paths || paths.length) votes.push({ reviews, why: paths ? `${why}: ${say(paths, fork)}` : why }); };
 
   const sized = (...sizes) => files.filter((f) => sizes.includes(sizeOf(flow, f)));
   const counted = linesOf(sized('counts', 'fake', 'hidden', 'renamed'));
   if (!(counted <= flow.maxLines)) refuse.push(`${counted} changed lines, the limit is ${flow.maxLines}`);
   const names = files.flatMap(namesOf);
   const forbidden = fork ? names.filter((p) => onList(flow.forkMayNotTouch, p, true)) : [];
-  if (forbidden.length) refuse.push(`a fork may not change ${say(forbidden)}`);
+  if (forbidden.length) refuse.push(`a fork may not change ${say(forbidden, fork)}`);
 
   const hidden = sized('hidden').map((f) => f.path);
-  if (hidden.length) refuse.push(`GitHub does not show the size of ${say(hidden)}`);
+  if (hidden.length) refuse.push(`GitHub does not show the size of ${say(hidden, fork)}`);
 
   if (!rules) vote(2, 'no .github/flow.json on the base branch');
   if (fork) vote(2, 'from a fork');
