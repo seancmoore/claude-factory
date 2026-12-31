@@ -71,6 +71,9 @@ test('the shift it went to: its result, that it runs, or that it is gone', async
   assert.equal(await shift({ status: 'failed' }), 'Check an idea Failed Open the shift');
   assert.match(await shift({ status: 'running', live: true, workers: 0, costUsd: 0, createdAt: noon }), /^Check an idea Running now Started .*12:00 PM Open the shift$/);
   assert.match(await shift({ status: 'waiting', live: true, workers: 1 }), /Waiting for you 1 worker Open/);
+  const plan = { kind: 'limit', at: new Date(2099, 0, 5, 14, 5).getTime() };
+  assert.match(await shift({ status: 'waiting', live: true, workers: 1, plan }), /^Check an idea Paused for the usage limit, goes on by itself at 2:05 PM on Jan 5 1 worker Open/);
+  assert.match(await shift({ status: 'done', workers: 1, plan: { ...plan, kind: 'network', offline: true } }), /^Check an idea Lost the connection, goes on by itself once it is back 1 worker Open/, 'closed, and still not done');
   assert.match(await draw(i, { jobs: { j1: { status: 'done' } } }), /data-a="shift" data-id="v1-1" data-n="0" data-job="j1"/);
   const gone = await draw(i);
   assert.match(gone, /That shift is no longer in the shift log\./);

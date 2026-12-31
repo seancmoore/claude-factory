@@ -18,6 +18,25 @@ export function fmtClock12(ms) {
   return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
+// ---------- does a shift wait for the owner, or go on by itself? (Shift log, Harbor) ----------
+// The server's plans say it, not the shift: a plan that was cancelled or given up leaves the shift waiting for the owner.
+// A standing order's next round (kind 'round') is a new shift, so the last one is not waiting for it.
+export function withPlans(jobs, schedule) {
+  const plans = new Map((schedule || []).filter((p) => p.kind !== 'round').map((p) => [p.jobId, p]));
+  return plans.size ? jobs.map((j) => (plans.has(j.id) ? { ...j, plan: plans.get(j.id) } : j)) : jobs;
+}
+const PAUSED = { limit: 'Paused for the usage limit', network: 'Lost the connection', restart: 'Cut off by a restart' };
+// j: a shift from withPlans(). live: is it still open? -> { cls, word }, or null for one that works or is over.
+export function shiftWait(j, live, now = Date.now()) {
+  const p = j.status === 'running' ? null : j.plan;
+  if (!p) return live && j.status === 'waiting' ? { cls: 'waiting', word: 'Waiting for you' } : null;
+  const why = p.offline ? 'network' : Object.hasOwn(PAUSED, p.kind) ? p.kind : 'limit', d = new Date(p.at);
+  const day = d.toDateString() === new Date(now).toDateString() ? '' : ` on ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+  const at = p.at > now && !p.offline ? `at ${fmtClock12(d)}${day}` : '';
+  const then = why === 'network' ? (at ? `, next try ${at}` : ' once it is back') : at && ` ${at}`;
+  return { cls: 'paused', word: `${PAUSED[why]}, goes on by itself${then}` };
+}
+
 // "just now", "2 min ago", "3 hr ago", "yesterday", "4 days ago".
 export function relTime(at, now = Date.now()) {
   const s = Math.max(0, Math.round((now - at) / 1000));

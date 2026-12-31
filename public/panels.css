@@ -199,6 +199,8 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
 .wst .ic { width: .8125rem; height: .8125rem; }
 .wst.done { color: var(--ok); }
 .wst.failed { color: var(--bad); }
+.wst.paused { flex: 0 1 auto; white-space: normal; } /* a sentence, not a word: it wraps in a narrow window */
+.wst.paused .ic { flex: none; }
 @keyframes cf-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .wcard .task {
   margin-top: .5625rem; font-size: .7813rem; line-height: 1.45; color: var(--soft);
@@ -497,6 +499,12 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
 .srow .cont { display: inline-flex; align-items: center; gap: .375rem; padding: .375rem .75rem; border-radius: .625rem; font-size: .7813rem; font-weight: 600; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: none; }
 .srow .cont:hover, .srow .cont:focus-visible { color: var(--on-accent); background: var(--accent); }
 .srow .cont .ic { width: .875rem; height: .875rem; }
+@media (max-width: 560px) { /* the sentence of a paused shift gets the width, the buttons go under it */
+  .srow:has(.wst.paused) { flex-wrap: wrap; }
+  .srow:has(.wst.paused) .sl-crew { width: auto; }
+  .srow:has(.wst.paused) .tt { flex-basis: calc(100% - 7rem); }
+  .srow:has(.wst.paused) .acts { margin-left: auto; }
+}
 .qb.del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .srow .more { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
 .srow:hover .more, .srow:focus-within .more { opacity: 1; }
