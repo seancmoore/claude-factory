@@ -55,7 +55,9 @@ export const BLD = { x0: 8, y0: -22, x1: W - 8, y1: H + 12 };
 const EXT = 18, WALL = 14;
 
 // ---------- small helpers ----------
+// A rounded box. One without a width or a height adds nothing: a negative side would hand arcTo a negative radius, which throws.
 export function rrPath(g, x, y, w, h, r) {
+  if (!(w > 0 && h > 0)) return;
   r = Math.max(0, Math.min(r, w / 2, h / 2));
   g.moveTo(x + r, y);
   g.arcTo(x + w, y, x + w, y + h, r);

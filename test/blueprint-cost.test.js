@@ -13,6 +13,9 @@ function context() {
       if (k === 'measureText') return (s) => ({ width: String(s).length * 7 });
       if (k === 'createImageData' || k === 'getImageData') return (...a) => ({ data: new Uint8ClampedArray(4 * a[a.length - 2] * a[a.length - 1]) });
       if (/Gradient/.test(String(k))) return () => ({ addColorStop() {} });
+      // a real canvas throws on these two
+      if (k === 'arc' || k === 'arcTo') return (...a) => { calls++; if (a[k === 'arc' ? 2 : 4] < 0) throw new RangeError(`${k}: the radius is negative`); };
+      if (k === 'drawImage') return (img) => { calls++; if (!img.width || !img.height) throw new RangeError('drawImage: a canvas without a size'); };
       return () => { calls++; };
     },
     set(t, k, v) { t[k] = v; return true; },
@@ -147,4 +150,35 @@ test('the ship on the plan is drawn again when the harbor has news, and a click 
     for (const q of s.plates) assert.ok(p.x > q.x + q.w || p.x + p.w < q.x || p.y > q.y + q.h || p.y + p.h < q.y, 'on a building\'s plate');
   }
   delete globalThis.factoryHarbor;
+});
+
+test('a rounded box smaller than its radius is drawn rounder, one with no or a negative size not at all', async () => {
+  const { rr } = await import(pathToFileURL(path.join(__dirname, '..', 'public', 'blueprint-art.js')).href);
+  const radii = (w, h) => {
+    const seen = [];
+    rr({ beginPath() {}, moveTo() {}, closePath() {}, arcTo(...a) { seen.push(a[4]); } }, 5, 5, w, h, 12);
+    return seen;
+  };
+  assert.deepEqual(radii(40, 30), [12, 12, 12, 12]);
+  assert.deepEqual(radii(10, 4), [2, 2, 2, 2]);
+  for (const [w, h] of [[-1.14, 9], [9, -1.14], [-3, -3], [0, 9], [NaN, 9]]) assert.deepEqual(radii(w, h), [], `${w} by ${h}`);
+});
+
+test('a panel of any size, down to none, is drawn without an error, and the plan comes back when it grows', async () => {
+  const { s, frame } = await blueprint();
+  const panel = s.canvas.parentElement;
+  s.focus = 0; s.hoverB = 1;
+  for (const w of [0, 1, 20, 274, 314, 344]) for (const h of [0, 1, 20, 36, 45, 60, 75, 90, 100, 144, 660]) {
+    panel.clientWidth = w; panel.clientHeight = h; s.resize();
+    for (const block of [true, false]) { s.blockView = block; assert.doesNotThrow(frame, `${w} by ${h}, ${block ? 'town' : 'floor'}`); }
+  }
+  // too low for the plan: bare paper, and nothing on it to click
+  s.showBlock();
+  panel.clientWidth = 314; panel.clientHeight = 660; s.resize(); frame();
+  assert.equal(s.plates.length, 3);
+  panel.clientHeight = 36; s.resize();
+  assert.ok(frame() > 0, 'the paper is there');
+  for (let x = 0; x < 314; x += 6) for (let y = 0; y < 36; y += 6) assert.ok(s.pickBuilding(x, y) < 0 && s.pickPen(x, y) < 0 && !s.pickShip(x, y), `${x}, ${y}`);
+  panel.clientHeight = 660; s.resize();
+  assert.ok(frame() > 100 && s.plates.length === 3, 'drawn again');
 });
