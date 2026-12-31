@@ -102,6 +102,26 @@ test('a wide panel keeps the full plates beside their buildings, also when the o
   }
 });
 
+test('where plates overlap in a wide, low panel, a tap goes to the one on top', async () => {
+  const t = await town(), { s, draw } = t;
+  busy(t, true);
+  for (const [w, h] of [[1234, 372], [844, 390]]) {
+    draw(w, h);
+    const inside = (p, x, y) => x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h;
+    let shared = 0;
+    s.plates.forEach((p, i) => {
+      for (let k = 0; k <= 60; k++) for (let y = 0; y <= p.h; y++) {
+        const x = p.x + (p.w * k) / 60, top = s.plates.map((q) => inside(q, x, p.y + y)).lastIndexOf(true), pen = s.pickPen(x, p.y + y);
+        if (top !== i) shared++;
+        assert.equal(s.pickBuilding(x, p.y + y), top, `${w}x${h}: ${x}, ${p.y + y}`);
+        assert.ok(pen < 0 || pen === top, `${w}x${h}: the pencil of ${pen + 1} through plate ${top + 1}`);
+      }
+      assert.equal(s.pickPen(p.penX, p.penY), i);
+    });
+    assert.ok(shared > 0, `${w}x${h}: the plates overlap here`);
+  }
+});
+
 test('the name box may stay open while the window shrinks until there is no plan left', async () => {
   let at = null;
   const { s, cv, draw } = await town({ onRename: (b, rect) => { at = rect; } });

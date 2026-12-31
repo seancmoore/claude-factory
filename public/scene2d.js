@@ -303,11 +303,18 @@ export class Scene2D {
       ship: side ? { x0: sx, x1: sx + SHIP_W, cx: sx, y, side } : { x0: 6, x1: w - 6, cx: w / 2, y },
     };
   }
-  // The pencil on a site plan plate under a point (-1: none).
-  pickPen(sx, sy) { return this.blockView ? (this.plates || []).findIndex((p) => p && Math.hypot(sx - p.penX, sy - p.penY) < 13) : -1; }
+  // The plate under a point (-1: none), and up to mx, my px beside it. Plates may overlap in a wide, low panel: the last
+  // one drawn lies on top.
+  plateAt(sx, sy, mx = 0, my = 0) { return (this.plates || []).map((p) => !!p && sx >= p.x - mx && sx <= p.x + p.w + mx && sy >= p.y - my && sy <= p.y + p.h + my).lastIndexOf(true); }
+  // The pencil on a site plan plate under a point (-1: none), but not one through the plate that lies over it.
+  pickPen(sx, sy) {
+    if (!this.blockView) return -1;
+    const top = this.plateAt(sx, sy);
+    return (this.plates || []).map((p, i) => !!p && (top < 0 || top === i) && Math.hypot(sx - p.penX, sy - p.penY) < 13).lastIndexOf(true);
+  }
   // The building under a point (-1: none): its plate, or its footprint and a little round it.
   pickBuilding(sx, sy) {
-    const L = this.siteLayout(), on = L.z ? (this.plates || []).findIndex((p) => p && sx >= p.x - 2 && sx <= p.x + p.w + 2 && sy >= p.y - 6 && sy <= p.y + p.h + 6) : -1;
+    const L = this.siteLayout(), exact = L.z ? this.plateAt(sx, sy) : -1, on = exact < 0 && L.z ? this.plateAt(sx, sy, 2, 6) : exact;
     if (on >= 0) return on;
     if (L.slots) { // a small plan: the nearest one
       const far = L.cells.map((c) => Math.hypot(Math.max(c.x - sx, 0, sx - c.x - c.w), Math.max(c.y - sy, 0, sy - c.y - c.h))), d = Math.min(...far);
