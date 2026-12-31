@@ -26,10 +26,16 @@ export function withPlans(jobs, schedule) {
   return plans.size ? jobs.map((j) => (plans.has(j.id) ? { ...j, plan: plans.get(j.id) } : j)) : jobs;
 }
 const PAUSED = { limit: 'Paused for the usage limit', network: 'Lost the connection', restart: 'Cut off by a restart' };
+// An answered shift with helpers or commands still at work in the background (the server keeps `behind` on its row) does not wait
+// for the owner yet. The panels say the same (waitState in app.js).
+function behindWord(j) {
+  const { workers = 0, commands = 0 } = (j && j.status === 'waiting' && j.behind) || {};
+  return workers ? `Answered, ${workers} still working` : commands ? `Answered, ${commands} command${commands === 1 ? '' : 's'} running` : '';
+}
 // j: a shift from withPlans(). live: is it still open? -> { cls, word }, or null for one that works or is over.
 export function shiftWait(j, live, now = Date.now()) {
   const p = j.status === 'running' ? null : j.plan;
-  if (!p) return live && j.status === 'waiting' ? { cls: 'waiting', word: 'Waiting for you' } : null;
+  if (!p) return !live || j.status !== 'waiting' ? null : behindWord(j) ? { cls: 'working', word: behindWord(j) } : { cls: 'waiting', word: 'Waiting for you' };
   const why = p.offline ? 'network' : Object.hasOwn(PAUSED, p.kind) ? p.kind : 'limit', d = new Date(p.at);
   const day = d.toDateString() === new Date(now).toDateString() ? '' : ` on ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
   const at = p.at > now && !p.offline ? `at ${fmtClock12(d)}${day}` : '';
@@ -55,7 +61,9 @@ export function classify(ev, job) {
   switch (ev.kind) {
     case 'job.status':
       if (ev.status !== 'waiting') return null;
-      return { kind: 'answered', level: 'info', title: 'Answer ready', body: titleOf(job) };
+      return { kind: 'answered', level: 'info', title: behindWord(job) || 'Answer ready', body: titleOf(job) };
+    case 'job.free': // what still worked behind the answer has ended, and the Foreman had nothing to add
+      return { kind: 'answered', level: 'info', title: 'Waiting for you', body: titleOf(job) };
     case 'job.paused': {
       const at = fmtClock12(ev.resumeAt);
       if (ev.why === 'network') return { kind: 'paused', level: 'warn', title: 'Lost the connection to Claude', body: 'Carries on by itself once it is back' };

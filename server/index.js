@@ -453,6 +453,7 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
     if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
   }
+  noteBehind(run); // a helper or command may just have started or ended behind the answer
 }
 
 // The foreman can build reusable workers and factories by writing a factory-save block (see crew.js).
@@ -488,6 +489,8 @@ function handleSaves(run, text) {
 function setStatus(run, status) {
   if (run.meta.status === status) return;
   run.meta.status = status;
+  clearTimeout(run.freeTimer);
+  noteBehind(run); // before the event: the inbox reads the row to say what kind of answer this is
   emit(run, { kind: 'job.status', status });
   saveIndex();
   pushJobs();
@@ -553,6 +556,23 @@ function noteBackground(run, tasks) {
   if (commands === (run.bgCommands || 0)) return;
   run.bgCommands = commands;
   emit(run, { kind: 'job.background', commands });
+}
+
+// What still works behind an answered shift, on its row: the Shift log, the Harbor and the inbox say it from there
+// (shiftWait). Counted like the page counts for its panels (waitState). Only a shift that waits has it.
+const FREE_MS = 3000;
+function noteBehind(run) {
+  const { meta } = run, waits = meta.status === 'waiting';
+  if (!waits && !meta.behind) return;
+  const workers = waits ? [...run.norm.workers.values()].filter((w) => !w.done).length : 0, commands = waits ? run.bgCommands || 0 : 0;
+  const was = meta.behind;
+  if (workers === (was?.workers || 0) && commands === (was?.commands || 0)) return;
+  if (workers + commands) meta.behind = { workers, commands }; else delete meta.behind;
+  saveIndex();
+  pushJobs();
+  // Mostly the Foreman goes on by itself now, with an answer of its own. If not, the inbox hears that it is the owner's turn.
+  clearTimeout(run.freeTimer);
+  if (waits && !meta.behind) run.timers.push(run.freeTimer = setTimeout(() => { if (!run.ended && !run.closing && !meta.pausedUntil) emit(run, { kind: 'job.free' }); }, FREE_MS));
 }
 
 // A background task may be silent for long (a render, a download, a sleep), but one that says nothing for this long is
