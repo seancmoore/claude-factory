@@ -63,7 +63,7 @@ test('the order box waits for its first shape: it is not drawn as one thing and 
   assert.match(read('world.css'), /body\.booting :is\(\.order,[^)]*\) \{ visibility: hidden;/);
   assert.match(read('layout.js'), /function settle\(\) \{ if \(!booting\(\)\) return; sync\(\); B\.classList\.remove\('booting'\); \}/);
   assert.match(read('app.js'), /resync\(\{ first: !helloSeen \}\)[^\n]*\.then\(\(\) => layout\.settle\(\)\)/, 'shown once the running shifts are seated');
-  assert.match(read('app.js'), /setTimeout\(layout\.settle, \d+\)/, 'and shown without a server too');
+  assert.match(read('app.js'), /layout = createLayout\(layoutApp\);\n  setTimeout\(layout\.settle, \d+\)/, 'and shown without a server too: the clock starts before the page waits for it');
 });
 
 test('a sent order folds the box, the note under an answer keeps its own height, a sign\'s faces are not the floor\'s canvas', async () => {

@@ -3764,6 +3764,7 @@ function veilAfterFirstFrame() {
   watchFloorCounts();
   views.call('setFocus', S.focus, { snap: true });
   layout = createLayout(layoutApp);
+  setTimeout(layout.settle, 5000); // no answer from the server, or a very long history: show the order box anyway
   // With nothing running the page opens over the town; a running shift opens on its floor (resync).
   const early = await Promise.race([stateP.catch(() => null), new Promise((r) => setTimeout(r, 2500, null))]);
   if (!early || !(early.live || []).length) showBlock({ snap: true });
@@ -3797,7 +3798,6 @@ function veilAfterFirstFrame() {
     logEntry('err', 'Could not reach the factory server: ' + esc(e.message));
   }
   connect(); // its hello seats the running shifts (see resync)
-  setTimeout(layout.settle, 5000); // no answer from the server, or a very long history: show the order box anyway
   markDirty();
   if (store.get('perf', false)) togglePerf();
 })();
