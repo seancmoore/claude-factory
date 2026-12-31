@@ -3,7 +3,7 @@
 import { BUILDINGS } from './block.js';
 import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
-import { readHarbor, harborWords, harborerTag, openHarbor } from './harbor3d.js';
+import { readHarbor, harborWords, harborerTag, openHarbor, BERTH } from './harbor3d.js';
 import { FloorSim, STAFF, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, parcelAt, parcelsSeen, shipping, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
 import { PAPER, FONT, ink, rgba, rr, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, drawHarbor, drawHarborer, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
@@ -38,6 +38,10 @@ const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'i
 // CSS px at the top of the canvas kept clear for controls drawn over it. 0 since the Blueprint canvas became the
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
+// Plates of full size stand clear of each other from this scale of the site plan on (CSS px per metre: two neighbours
+// lie 7.8 m apart, a plate is 50 px high). Below it every plate in a narrow panel (style.css: the floor's
+// 720 px) has a fixed place of its own, see smallTown(). A wide one stays as it is, however low.
+const FULL_PLATES = 52 / (SITE.lots[0].z - SITE.lots[1].z), NARROW = 720;
 // the UI accent (style.css --accent per theme) for the Blueprint site plan's focused building
 const SITE_ACCENT = { night: '#b4a8f4', day: '#6e62b8' };
 const STATUS_TINT = { free: null, running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
@@ -248,17 +252,75 @@ export class Scene2D {
     const b = SITE.bounds, bw = b.x1 - b.x0, bh = b.z1 - b.z0;
     const tb = Math.min(0.42, (paper.w * 0.5) / TITLE_BLOCK.w);
     const room = paper.h - 28 - TITLE_BLOCK.h * tb - 20;
-    // a panel lower than the title block and its margins (a phone with the order box open) has no room for the plan: no cells
+    // 0 in a panel lower than the title block and its margins (a phone with the order box open)
     const z = Math.max(0, Math.min((paper.w - 28) / bw, room / bh));
+    if (z < FULL_PLATES && paper.w <= NARROW) return this.smallTown(paper, tb);
     const ox = paper.x + (paper.w - bw * z) / 2 - b.x0 * z;
     const oy = paper.y + 14 + Math.max(0, (room - bh * z) / 2) - b.z0 * z;
-    const cells = !z ? [] : SITE.lots.map((l, i) => ({ i, x: ox + (l.x - SITE.shell.w / 2) * z, y: oy + (l.z - SITE.shell.d / 2) * z, w: SITE.shell.w * z, h: SITE.shell.d * z }));
-    return { paper, z, ox, oy, cells, tb };
+    return { paper, z, ox, oy, cells: z ? this.siteCells(z, ox, oy) : [], tb };
   }
-  // The pencil on a site plan plate under a point (-1: none).
-  pickPen(sx, sy) { return this.blockView ? (this.plates || []).findIndex((p) => p && Math.hypot(sx - p.penX, sy - p.penY) < 13) : -1; }
+  siteCells(z, ox, oy) {
+    const { lots, shell } = SITE;
+    return lots.map((l, i) => ({ i, x: ox + (l.x - shell.w / 2) * z, y: oy + (l.z - shell.d / 2) * z, w: shell.w * z, h: shell.d * z }));
+  }
+  // The town in a small panel (a phone, more so with the order box open). The places of the plates come from the
+  // panel's size alone, never from what is written on them, so nothing moves while people come and go.
+  // `slots`: each building's plate; `ship`: the span the ship's plate may use, and its top; `low`: plates in a row.
+  smallTown(paper, tb) {
+    const { bounds: b, lots, shell } = SITE, w = paper.w, h = paper.h, bw = b.x1 - b.x0, bh = b.z1 - b.z0, wide = (w - 28) / bw;
+    // no room for a plan at all: no cells
+    if (w < 150 || h < 70) return { paper, z: 0, ox: 0, oy: 0, cells: [], tb: 0 };
+    // Two columns: 1 on the left, 2 over 3 on the right. 1 and 3 have their plates under them, 2 over it (over 1 lies the
+    // ship). What must fit over and under the middle of the plan, each as metres and px: the drawing, a building with its
+    // plate, the ship with its own.
+    const edge = lots[2].z + shell.d / 2, berth = SITE.river.near + 16.8 + BERTH.z;
+    const ups = [[-b.z0, 4], [edge, 66], [0.5 - berth, 34]], downs = [[b.z1, 4], [edge, 66]];
+    const need = (list, z) => Math.max(...list.map(([m, px]) => m * z + px));
+    const fits = (room) => Math.min(wide, ...ups.flatMap(([m, p]) => downs.map(([n, q]) => (room - p - q) / (m + n))));
+    // the title block only where it does not make the plan smaller than a phone's width does
+    let foot = TITLE_BLOCK.h * tb + 22, z = fits(h - foot);
+    if (z < Math.min(3.8, wide)) { foot = tb = 0; z = fits(h); }
+    if (z >= 3.3) {
+      const ox = paper.x + (w - bw * z) / 2 - b.x0 * z, top = need(ups, z);
+      const oy = paper.y + top + (h - foot - top - need(downs, z)) / 2, cells = this.siteCells(z, ox, oy);
+      const mid = ox + 1.5 * z; // between building 1 and its neighbours, a little to the right: 1 has the narrower column
+      const slots = cells.map((c, i) => {
+        const x0 = i ? mid + 3 : 4, x1 = i ? w - 4 : mid - 3, pw = Math.min(200, x1 - x0);
+        return { x: Math.max(x0, Math.min(x1 - pw, c.x + (c.w - pw) / 2)), y: i === 1 ? c.y - 62 : c.y + c.h + 12, w: pw, h: 50 };
+      });
+      return { paper, z, ox, oy, cells, tb, slots, ship: { x0: 4, x1: mid - 3, cx: ox + BERTH.x * z, y: oy + (berth - 0.5) * z - 30 } };
+    }
+    // Too low for that: the plates in a row along the bottom, a number on each roof, and the ship's plate beside the
+    // plan or over it, whichever leaves the plan bigger.
+    const rh = h >= 120 ? 36 : 24, room = h - rh - 18, SHIP_W = 118;
+    const beside = Math.min(room / bh, (w - 18 - SHIP_W) / bw), under = Math.min((room - 26) / bh, wide), side = beside >= under;
+    z = side ? beside : under;
+    const left = paper.x + (w - bw * z - (side ? 6 + SHIP_W : 0)) / 2, ox = left - b.x0 * z, y = paper.y + 6;
+    const oy = y + (side ? 0 : 26) - b.z0 * z, pw = Math.min(200, (w - 20) / 3), px = (w - 3 * pw - 8) / 2, sx = left + bw * z + 6;
+    return {
+      paper, z, ox, oy, cells: this.siteCells(z, ox, oy), tb: 0, low: true,
+      slots: lots.map((l, i) => ({ x: px + i * (pw + 4), y: paper.y + h - 6 - rh, w: pw, h: rh })),
+      ship: side ? { x0: sx, x1: sx + SHIP_W, cx: sx, y, side } : { x0: 6, x1: w - 6, cx: w / 2, y },
+    };
+  }
+  // The plate under a point (-1: none), and up to mx, my px beside it. Plates may overlap in a wide, low panel: the last
+  // one drawn lies on top.
+  plateAt(sx, sy, mx = 0, my = 0) { return (this.plates || []).map((p) => !!p && sx >= p.x - mx && sx <= p.x + p.w + mx && sy >= p.y - my && sy <= p.y + p.h + my).lastIndexOf(true); }
+  // The pencil on a site plan plate under a point (-1: none), but not one through the plate that lies over it.
+  pickPen(sx, sy) {
+    if (!this.blockView) return -1;
+    const top = this.plateAt(sx, sy);
+    return (this.plates || []).map((p, i) => !!p && (top < 0 || top === i) && Math.hypot(sx - p.penX, sy - p.penY) < 13).lastIndexOf(true);
+  }
+  // The building under a point (-1: none): its plate, or its footprint and a little round it.
   pickBuilding(sx, sy) {
-    for (const c of this.siteLayout().cells) if (sx >= c.x - 6 && sx <= c.x + c.w + 6 && sy >= c.y - 40 && sy <= c.y + c.h + 40) return c.i;
+    const L = this.siteLayout(), exact = L.z ? this.plateAt(sx, sy) : -1, on = exact < 0 && L.z ? this.plateAt(sx, sy, 2, 6) : exact;
+    if (on >= 0) return on;
+    if (L.slots) { // a small plan: the nearest one
+      const far = L.cells.map((c) => Math.hypot(Math.max(c.x - sx, 0, sx - c.x - c.w), Math.max(c.y - sy, 0, sy - c.y - c.h))), d = Math.min(...far);
+      return d <= 12 ? far.indexOf(d) : -1;
+    }
+    for (const c of L.cells) if (sx >= c.x - 6 && sx <= c.x + c.w + 6 && sy >= c.y - 40 && sy <= c.y + c.h + 40) return c.i;
     return -1;
   }
   pick(sx, sy) {
@@ -309,7 +371,7 @@ export class Scene2D {
       const r = cv.getBoundingClientRect();
       if (drag && !drag.moved) {
         const pen = this.pickPen(e.clientX - r.left, e.clientY - r.top);
-        if (pen >= 0 && this.opts.onRename) this.opts.onRename(pen, () => { const o = cv.getBoundingClientRect(), p = this.plates[pen]; return new DOMRect(o.left + p.x, o.top + p.y, p.w, p.h); });
+        if (pen >= 0 && this.opts.onRename) this.opts.onRename(pen, () => { const o = cv.getBoundingClientRect(), p = this.plates && this.plates[pen]; return p && new DOMRect(o.left + p.x, o.top + p.y, p.w, p.h); });
         else if (this.pickShip(e.clientX - r.left, e.clientY - r.top)) openHarbor();
         else if (this.blockView) { const b = this.pickBuilding(e.clientX - r.left, e.clientY - r.top); if (b >= 0 && this.opts.onBuilding) this.opts.onBuilding(b); }
         else { const id = this.pick(e.clientX - r.left, e.clientY - r.top); this.opts.onPick && this.opts.onPick(id); }
@@ -430,6 +492,8 @@ export class Scene2D {
       if (L.z) {
         g.setTransform(dpr * L.z, 0, 0, dpr * L.z, dpr * L.ox, dpr * L.oy);
         drawSitePlan(g, T, 1 / (dpr * L.z));
+      }
+      if (L.tb && L.z) {
         const tb = L.tb;
         const tx = L.paper.x + L.paper.w - 20 - TITLE_BLOCK.w * tb, ty = L.paper.y + L.paper.h - 18 - TITLE_BLOCK.h * tb;
         g.setTransform(dpr * tb, 0, 0, dpr * tb, dpr * tx, dpr * ty);
@@ -455,7 +519,7 @@ export class Scene2D {
       // one glyph per room with somebody in it, where that room is under the roof: the count rule (census, sim.js), so
       // the glyphs plus "n walking" on the label always add up to "n on the floor"
       const { onFloor: n, rooms: occ, moving } = crowds[c.i];
-      for (const key2 of Object.keys(ROOMS)) {
+      for (const key2 of L.low ? [] : Object.keys(ROOMS)) {
         const r = ROOMS[key2], cnt = occ[key2] || 0;
         const fm = key2 === 'office' && sim.foreman.state !== 'idle';
         if (!cnt && !fm) continue;
@@ -470,11 +534,12 @@ export class Scene2D {
       }
       // selection: a soft lavender ring (the UI accent, style.css --accent) on the open building, ink on hover.
       // Polish round 4: was gold, which broke the ART_BIBLE gold rule (gold is the Foreman's and the logo's)
-      const on = c.i === this.focus, hot = c.i === this.hoverB, acc = SITE_ACCENT[this.themeName] || SITE_ACCENT.night;
+      const on = c.i === this.focus, hot = c.i === this.hoverB, acc = SITE_ACCENT[this.themeName] || SITE_ACCENT.night, o = L.low ? 2 : 7;
       if (on || hot) {
-        ctx.strokeStyle = on ? alpha(acc, 0.28) : ink(T, 0.18); ctx.lineWidth = 9; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
-        ctx.strokeStyle = on ? acc : ink(T, 0.6); ctx.lineWidth = 2; rr(ctx, c.x - 7, c.y - 7, c.w + 14, c.h + 14, 12); ctx.stroke();
+        ctx.strokeStyle = on ? alpha(acc, 0.28) : ink(T, 0.18); ctx.lineWidth = L.low ? 4 : 9; rr(ctx, c.x - o, c.y - o, c.w + 2 * o, c.h + 2 * o, o + 5); ctx.stroke();
+        ctx.strokeStyle = on ? acc : ink(T, 0.6); ctx.lineWidth = 2; rr(ctx, c.x - o, c.y - o, c.w + 2 * o, c.h + 2 * o, o + 5); ctx.stroke();
       }
+      if (L.slots) { this.drawSmallPlate(L, c, info, n, moving, on ? alpha(acc, 0.85) : ink(T, 0.35)); continue; }
       // label plate: number in a circle, two lines (the building and its shift, then who is on the floor); above the
       // building (below for building 3). Two lines give the shift's name the plate's full width.
       const below = c.i === 2;
@@ -490,7 +555,7 @@ export class Scene2D {
       if (roomFor < 60 && title) { count = `${clipText(title, 20)}, ${count}`; title = ''; roomFor = 0; }
       while (title.length > 1 && ctx.measureText(title).width > roomFor) title = title.slice(0, -2).trimEnd() + '…';
       const pw = left + Math.max(nw + gap + ctx.measureText(title).width + pen, ctx.measureText(count).width) + 16;
-      const px0 = c.x + (c.w - pw) / 2;
+      const px0 = Math.max(4, Math.min(this.cw - 4 - pw, c.x + (c.w - pw) / 2));
       ctx.fillStyle = T.plate; rr(ctx, px0, py, pw, ph, 13); ctx.fill();
       ctx.strokeStyle = on ? alpha(acc, 0.85) : ink(T, 0.35); ctx.lineWidth = 1; ctx.stroke();
       const cy = py + ph / 2, y1 = py + 17, y2 = py + 35;
@@ -506,14 +571,50 @@ export class Scene2D {
       ctx.fillStyle = ink(T, 0.6); ctx.fillText(count, px0 + left, y2);
       // the rename pencil at the end of the first line
       const P = (this.plates || (this.plates = []))[c.i] = { x: px0, y: py, w: pw, h: ph, penX: px0 + pw - 20, penY: y1 - 1 };
-      ctx.save(); ctx.translate(P.penX, P.penY); ctx.rotate(Math.PI / 4);
-      ctx.strokeStyle = ink(T, this.hoverPen === c.i ? 1 : 0.5); ctx.lineWidth = 1.3;
-      ctx.beginPath(); ctx.moveTo(-2.2, -6.5); ctx.lineTo(2.2, -6.5); ctx.lineTo(2.2, 3.5); ctx.lineTo(0, 7); ctx.lineTo(-2.2, 3.5); ctx.closePath(); ctx.moveTo(-2.2, -3.8); ctx.lineTo(2.2, -3.8); ctx.stroke();
-      ctx.restore();
+      this.drawPen(P, c.i);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }
     this.drawShipPlate(L, harbor, ...ship);
     this.drawHarborerTag(L);
+  }
+  drawPen(P, i) {
+    const { ctx, T } = this;
+    ctx.save(); ctx.translate(P.penX, P.penY); ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = ink(T, this.hoverPen === i ? 1 : 0.5); ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.moveTo(-2.2, -6.5); ctx.lineTo(2.2, -6.5); ctx.lineTo(2.2, 3.5); ctx.lineTo(0, 7); ctx.lineTo(-2.2, 3.5); ctx.closePath(); ctx.moveTo(-2.2, -3.8); ctx.lineTo(2.2, -3.8); ctx.stroke();
+    ctx.restore();
+  }
+  // A building's plate in a small panel, in its fixed place: name, what it is doing and who is there under each other,
+  // as many of the three as the plate is high. Where the plates are not beside their buildings, the roof has the number.
+  drawSmallPlate(L, c, info, n, moving, edge) {
+    const { ctx, T } = this, s = L.slots[c.i], tall = s.h === 50, r = tall ? 10 : 8, left = 2 * r + 9, nx = s.x + r + 4, cy = s.y + s.h / 2, pen = s.w >= 104 ? 22 : 0;
+    const number = (x, y, rad) => {
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.fillStyle = T.plate; ctx.fill(); ctx.strokeStyle = ink(T, 0.85); ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.font = `700 ${Math.round(rad * 1.25)}px ${FONT}`; ctx.fillStyle = ink(T, 0.95); ctx.textAlign = 'center'; ctx.fillText(String(c.i + 1), x, y + 0.5);
+    };
+    ctx.textBaseline = 'middle';
+    if (L.low) number(c.x + c.w / 2, c.y + c.h / 2, Math.min(9, 7.5 * L.z));
+    ctx.fillStyle = T.plate; rr(ctx, s.x, s.y, s.w, s.h, Math.min(13, s.h / 2)); ctx.fill();
+    ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke();
+    number(nx, cy, r);
+    const tint = STATUS_TINT[info.status];
+    if (tint) { ctx.beginPath(); ctx.arc(nx + 0.7 * r, cy - 0.75 * r, 3.2, 0, 7); ctx.fillStyle = tint; ctx.fill(); }
+    ctx.textAlign = 'left';
+    const room = s.w - left - 7, width = (t) => { ctx.font = `500 11px ${FONT}`; return ctx.measureText(t).width; };
+    const words = n ? [`${n} on the floor${moving ? `, ${moving} walking` : ''}`, `${n} on the floor`, `${n} here`] : ['nobody on the floor', 'nobody here', 'empty'];
+    // an empty floor is called the same on all three plates: by what fits the narrowest
+    const narrow = n ? room : room - s.w + Math.min(...L.slots.map((q) => q.w)), count = words.find((t) => width(t) <= narrow) || words[2];
+    const lines = [[factoryName(c.i), 600, 12, 0.95, room - pen], [info.status === 'free' ? 'Free' : info.title || '', 500, 11, info.status === 'free' ? 0.5 : 0.8, room], [count, 500, 11, 0.6, room]];
+    const ys = tall ? [13, 28, 41] : s.h === 36 ? [12, 0, 25] : [12];
+    ys.forEach((y, k) => {
+      const [text, weight, size, a, max] = lines[k];
+      if (!y || !text) return;
+      const t = fitText(ctx, text, weight, size, max);
+      ctx.fillStyle = ink(T, a); ctx.fillText(t, s.x + left, s.y + y + 0.5);
+    });
+    const P = (this.plates || (this.plates = []))[c.i] = { ...s, penX: pen ? s.x + s.w - 14 : NaN, penY: s.y + ys[0] };
+    if (pen) this.drawPen(P, c.i);
+    ctx.textBaseline = 'alphabetic';
   }
   // The harborer's tag: beside the bow, or under or over it where a plate is in the way; none where there is no room.
   drawHarborerTag(L) {
@@ -521,7 +622,8 @@ export class Scene2D {
     const width = (text, bold) => { ctx.font = `${bold ? 600 : 500} 11px ${FONT}`; return ctx.measureText(text).width; };
     const nw = width(name, true), w = 14 + nw + (role ? 4 + width(role) : 0), taken = [S, ...(this.plates || [])].filter(Boolean);
     const free = ([x, y]) => x > 4 && x + w < this.cw - 4 && y > L.paper.y + 4 && !taken.some((p) => x < p.x + p.w + 3 && x + w > p.x - 3 && y < p.y + p.h + 3 && y + h > p.y - 3);
-    const at = [[x0, S.sy - h / 2], [x0, S.sy - h - 4], [x0 - w, S.sy + 2.6 * L.z], [S.sx - 2.9 * L.z - w, S.sy - h / 2]].find(free);
+    // in a low panel: under the ship's plate, if that is beside the plan
+    const at = (L.low ? (L.ship.side ? [[S.x, S.y + S.h + 4]] : []) : [[x0, S.sy - h / 2], [x0, S.sy - h - 4], [x0 - w, S.sy + 2.6 * L.z], [S.sx - 2.9 * L.z - w, S.sy - h / 2]]).find(free);
     this.harborerPlate = at ? { x: at[0], y: at[1], w, h } : null;
     if (!at) return;
     ctx.fillStyle = T.plate; rr(ctx, at[0], at[1], w, h, h / 2); ctx.fill();
@@ -539,10 +641,12 @@ export class Scene2D {
     const hits = (x, y, w, h) => plates.filter((p) => x < p.x + p.w + 4 && x + w > p.x - 4 && y < p.y + p.h + 4 && y + h > p.y - 4);
     let small = false, ph = 28, pw, x, y;
     const size = () => { ctx.font = `600 ${small ? 11 : 13}px ${FONT}`; pw = (small ? 30 : 38) + ctx.measureText(words).width; };
+    if (L.ship) { small = true; ph = 22; }
     size();
     x = Math.max(6, Math.min(this.cw - pw - 6, sx - pw / 2)); y = sy - 0.5 * L.z - 8 - ph;
-    for (const p of hits(x, y, pw, ph)) y = Math.min(y, p.y - 6 - ph);
-    if (y < L.paper.y + 4) {
+    if (L.ship) { x = Math.max(L.ship.x0, Math.min(L.ship.x1 - pw, L.ship.cx - pw / 2)); y = L.ship.y; } // its fixed place in a small panel
+    else for (const p of hits(x, y, pw, ph)) y = Math.min(y, p.y - 6 - ph);
+    if (!L.ship && y < L.paper.y + 4) {
       small = true; ph = 22; size();
       const spots = [];
       for (const top of [sy - ph / 2, L.paper.y + 6]) for (const left of [sx - pw / 2, 4, this.cw - pw - 4]) spots.push([left, top]);
