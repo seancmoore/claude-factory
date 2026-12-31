@@ -34,4 +34,5 @@ Details go in `docs/NOTES.md` (long: never read it whole; `grep -n -i "<word>" d
 - User lines to a shift go through `writeTurn()`; JSON files through `writeJSONAtomic()`.
 - Switch quality through `changeTier()`. A draw with an unlinked shader freezes the page: link first (`linkFirst()`, `compileFor()`).
 - A change that shows on the page is also checked at 360 px wide: nothing cut off or scrolling sideways, nothing jumping by itself (layout shift 0.1 at most). The body hides overflow, so no scrollbar proves nothing: compare edges, inner panels and boxes with `overflow: hidden`.
+- Keyboard focus always shows: no `outline: none` without a ring in its place. An error is said in words on the page, never only in red or in a tooltip.
 - Icons come from the sprite, never emoji. Clock times are 12-hour. No em dashes in copy.
