@@ -8,6 +8,7 @@ import { createSound } from './sound.js';
 import { BUILDINGS, createBlock, assign, seatIn, takeOver, finish, release, buildingOf, jobIn, startOrder } from './block.js';
 import { factoryName, setFactories, openRename } from './names.js';
 import { createLayout } from './layout.js';
+import { shiftWait, withPlans } from './attention-rules.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -63,15 +64,16 @@ function toolIcon(name, station) {
 // Status as one small dot (or icon) plus a word: working, waiting, done, failed.
 function statusWord(s) {
   if (s === 'working' || s === 'running') return { cls: 'working', word: s === 'running' ? 'running' : 'working' };
-  if (s === 'waiting' || s === 'open') return { cls: 'waiting', word: s === 'open' ? 'waiting for you' : 'waiting' };
+  if (s === 'waiting') return { cls: 'waiting', word: 'waiting' };
   if (s === 'arriving') return { cls: 'arriving', word: 'arriving' };
   if (s === 'completed' || s === 'done') return { cls: 'done', word: 'done' };
   if (s === 'stopped') return { cls: 'stopped', word: 'stopped' };
   return { cls: 'failed', word: s === 'failed' || s === 'error' ? 'failed' : String(s || 'failed') };
 }
+// s: a status, or what shiftWait() says.
 function statusHtml(s, tag = 'span') {
-  const w = statusWord(s);
-  const mark = w.cls === 'done' ? CHECK_SVG : w.cls === 'failed' ? icon('x-circle') : '<i></i>';
+  const w = s?.word ? { cls: s.cls, word: s.word[0].toLowerCase() + s.word.slice(1) } : statusWord(s);
+  const mark = w.cls === 'done' ? CHECK_SVG : w.cls === 'paused' ? icon('pause') : w.cls === 'failed' ? icon('x-circle') : '<i></i>';
   return `<${tag} class="wst ${w.cls}">${mark}${esc(w.word)}</${tag}>`;
 }
 // the done tick is an inline path (not the sprite) so a crew card can draw it on when the worker finishes
@@ -2362,7 +2364,7 @@ async function api(path, opts = {}) {
 }
 
 function onJobs(msg) {
-  S.jobs = nameShifts(msg.jobs);
+  S.jobs = withPlans(nameShifts(msg.jobs), msg.schedule);
   S.live = new Set(msg.live);
   S.schedule = msg.schedule || []; S.standing = msg.standing || [];
   renderRestartNote(msg);
@@ -2792,7 +2794,7 @@ function renderShifts() {
     if (d !== day) { day = d; html += `<div class="sl-day">${esc(d)}</div>`; }
     const live = S.live.has(j.id);
     const when = new Date(j.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
-    const status = live ? (j.status === 'waiting' ? 'open' : 'running') : j.status;
+    const status = shiftWait(j, live) || (live ? 'running' : j.status);
     const tags = `${j.demo ? '<span class="tag">Demo</span>' : j.continued ? '<span class="tag">Continued</span>' : ''}${j.profileName && j.profileId !== 'general' && j.profileName !== 'Auto' ? `<span class="tag">${esc(j.profileName)}</span>` : ''}`;
     const tr = tracks.get(j.id), nw = Math.max(j.workers || 0, tr ? tr.idents.size : 0), nt = Math.max(j.tools || 0, tr ? tr.toolIds.size : 0);
     const meta = [when, `${nw} ${nw === 1 ? 'worker' : 'workers'}`, `${nt} ${nt === 1 ? 'tool' : 'tools'}`, j.turns > 1 ? `${j.turns} turns` : '', j.durationMs ? fmtDur(j.durationMs) : '', j.costUsd ? '$' + j.costUsd.toFixed(2) : '', j.cwd && j.cwd !== 'demo' ? esc(shortPath(j.cwd)) : ''].filter(Boolean);
@@ -3780,7 +3782,7 @@ function veilAfterFirstFrame() {
   });
   try {
     const s = await stateP;
-    S.jobs = nameShifts(s.jobs); S.live = new Set(s.live); S.schedule = s.schedule || []; S.standing = s.standing || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
+    S.jobs = withPlans(nameShifts(s.jobs), s.schedule); S.live = new Set(s.live); S.schedule = s.schedule || []; S.standing = s.standing || []; S.defaultCwd = s.defaultCwd; S.recentCwds = s.recentCwds;
     S.crew = s.crew; S.settings = s.settings || {}; S.options = s.options || {}; S.claude = s.claude;
     applyStaff(s.staff);
     applyNames(s.factories);

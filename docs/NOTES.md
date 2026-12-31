@@ -99,6 +99,8 @@ imports from app.js (they read `window.factory` and click existing controls):
   Agent tool_use id or `foreman`; results cut at 20k chars) behind `GET /api/jobs/:id/transcript?worker=`;
   `server/export.js` (`buildMarkdown(meta, events)`) behind `GET /api/jobs/:id/export?format=md|json` (attachment).
   `public/transcript.js` is the sheet (filters, search, polls while live), opened by `[data-tx]` in app.js panels.
+- Does a shift wait for the owner or go on by itself? Only `shiftWait()` (attention-rules.js) says it, from the plans that `withPlans()` puts on `S.jobs`; never read
+  `pausedUntil` for that (it outlives a plan that was given up). Used by the Shift log and the Harbor details.
 - Inbox: `public/attention-rules.js` (pure: `classify(ev, job)`, dedupe by `job:seq`, 12-hour clock) +
   `public/attention.js` (own EventSource, `#btnInbox` bell + `#inbox` popover, opt-in desktop notifications).
   A demo's `job.result` counts as "Answer ready" (demos never send `job.status waiting`).

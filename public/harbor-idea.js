@@ -2,6 +2,7 @@
 // (test/harbor-idea.test.js). Every word of an idea, and the title of a shift, is a stranger's text: it goes through
 // clean() and esc() and never becomes a link, a path or a command. What is not known is left out.
 import { FILTERS, clean, sureOf, timeOf, when } from './harbor-data.js';
+import { shiftWait } from './attention-rules.js';
 import { esc } from './md.js';
 
 export const STEP = { sent: ['Sent to a factory', 'paper-plane'], dismissed: ['Dismissed', 'close'], new: ['Brought back', 'rotate-left'] };
@@ -31,10 +32,10 @@ const costOf = (usd) => (!(usd > 0) ? '' : usd < 0.01 ? 'under $0.01' : `$${usd.
 function shiftHtml(id, m, n, j, icon) {
   if (!m.jobId) return '';
   if (!j) return `<p class="hb-gone">${j === null ? 'That shift is no longer in the shift log.' : 'The shift log is not here yet.'}</p>`;
-  const on = j.live || j.status === 'running', [cls, word] = on ? (j.status === 'waiting' ? ['waiting', 'Waiting for you'] : ['working', 'Running now']) : Object.hasOwn(STATUS, j.status) ? STATUS[j.status] : ['stopped', clean(j.status, 40)];
+  const on = j.live || j.status === 'running', wait = shiftWait(j, on), [cls, word] = wait ? [wait.cls, wait.word] : on ? ['working', 'Running now'] : Object.hasOwn(STATUS, j.status) ? STATUS[j.status] : ['stopped', clean(j.status, 40)];
   const crew = Number.isInteger(j.workers) && (j.workers > 0 || !on) ? `${j.workers} ${j.workers === 1 ? 'worker' : 'workers'}` : '';
   const facts = [on ? j.createdAt && `Started ${when(j.createdAt)}` : tookOf(j.durationMs) && `Took ${tookOf(j.durationMs)}`, crew, !on && costOf(j.costUsd)];
-  return `<div class="hb-shift"><div><b>${esc(clean(j.title, 300) || 'Shift without a title')}</b><div class="hb-meta">${word ? `<span class="wst ${cls}">${cls === 'done' ? icon('check') : cls === 'failed' ? icon('x-circle') : '<i></i>'}${esc(word)}</span>` : ''}${facts.filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join('')}</div></div>
+  return `<div class="hb-shift"><div><b>${esc(clean(j.title, 300) || 'Shift without a title')}</b><div class="hb-meta">${word ? `<span class="wst ${cls}">${cls === 'done' ? icon('check') : cls === 'failed' ? icon('x-circle') : cls === 'paused' ? icon('pause') : '<i></i>'}${esc(word)}</span>` : ''}${facts.filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join('')}</div></div>
     <button type="button" class="ghost small" data-a="shift" data-id="${id}" data-n="${n}" data-job="${esc(m.jobId)}">${icon('eye')}Open the shift</button></div>`;
 }
 
