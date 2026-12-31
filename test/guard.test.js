@@ -137,6 +137,13 @@ test('a 0 cap never trips, and raising a cap re-arms its warning', () => {
   assert.equal(g.check(c, u, 0), null, 'an unchanged cap does not warn twice');
 });
 
+test('no page script leaves the reason of a failure in a tooltip only', () => {
+  const dir = path.join(ROOT, 'public');
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.js'))) {
+    assert.ok(!/\.title = ['"`]Could not/.test(fs.readFileSync(path.join(dir, f), 'utf8')), `${f}: say it on the page`);
+  }
+});
+
 test('copy has no em dashes', () => {
   const texts = [
     g.warnText({ limit: 'cost', value: 4.1, cap: 5 }), g.warnText({ limit: 'tokens', value: 41000, cap: 50000 }),
