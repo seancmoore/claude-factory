@@ -337,7 +337,9 @@ wide, 19.5 px at 2560), so everything is sized in rem. Labels are sentence case,
 
 **Spacing and shape.** Spacing scale 4 / 8 / 12 / 16 / 24 (`--sp-1..5`). Radii: panels and sheets 22 to 28 px
 (`--radius-lg` 24), cards 16 (`--radius-md`), fields and small buttons 12 (`--radius-sm`), everything that is a
-button, chip or tray is a full pill (`--radius-pill`). No hard 1 px borders: hairline rings are inset box-shadows
+button, chip or tray is a full pill (`--radius-pill`). A button's label stays on one line: when room is short
+the row of buttons wraps and the words are never cut off (a card you can press may hold a longer line that wraps).
+No hard 1 px borders: hairline rings are inset box-shadows
 (`--ring` 6 % white at night, `--ring-hi` 11 %), dividers are `--hair`.
 
 **Surface recipe.** A panel is a solid, softly lit object, never glass: no `backdrop-filter` and no see-through fills
@@ -630,3 +632,5 @@ harder to read, and tests are green.
 - 2026-12-24 the kept picture (section 9a): a resting view is an average of many exposures with true soft shadows, clean
   edges and a little lens blur, and each frame draws only what moves. Because most of the town was lit and drawn again
   for every frame although nothing in it moved. A haze under the lamps was tried and dropped: it burned the pools white.
+- 2026-12-31 a button's label stays on one line and its row wraps instead (Spacing and shape). Because in a phone-width
+  window "Use for next shift" in the Hiring hall broke onto four lines. Its list and form stack again under 1100 px.
