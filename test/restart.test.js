@@ -212,12 +212,15 @@ fs.rename = (a, b, cb) => { if (!String(b).endsWith('index.json')) return real(a
 
 test('a new version that never answers is ended, and the old one goes on', async (t) => {
   const c = copy(t), r = await rig(t, [], { FACTORY_HANDOVER_MS: '3000' }, path.join(c.app, 'server/index.js'));
-  const { pid } = await r.state(), mark = path.join(r.dir, 'next.pid');
+  const { pid } = await r.state(), mark = path.join(r.dir, 'next.beats');
   await r.req('POST', '/api/standing', r.order);
-  c.atStart(`fs.writeFileSync(${JSON.stringify(mark)}, String(process.pid)); setInterval(() => {}, 1000); return;`);
+  c.atStart(`setInterval(() => fs.appendFileSync(${JSON.stringify(mark)}, '.'), 50); return;`);
   await r.req('POST', '/api/restart');
   assert.match(await goesOn(r, pid), /did not answer/);
-  assert.throws(() => process.kill(Number(fs.readFileSync(mark, 'utf8')), 0), 'it is gone');
+  // Not asked by its number: Windows may have given that to another process by now.
+  const beats = () => fs.existsSync(mark) ? fs.statSync(mark).size : 0, n = beats();
+  await wait(1000);
+  assert.equal(beats(), n, 'it is gone');
 });
 
 test('a new server the system refuses to start: the old one goes on', async (t) => {
