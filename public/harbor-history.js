@@ -10,8 +10,9 @@ const count = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
 const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const split = (ms, now) => when(ms, now).split(', '); // ['today', '3:05 PM']
 
-// { old, full: [checks, moves], days: [{ day, list }] }. old: the server does not keep checks yet. full: older entries may
-// be gone. An entry is { check, at } or { idea, n, state, at, jobId }; a move without a time has no place here.
+// { old, full: [checks, moves], days: [{ day, list }] }. old: the server does not keep checks yet. full: as many as the server
+// keeps; whether older ones were dropped it does not say, so the page does not either. An entry is { check, at } or
+// { idea, n, state, at, jobId }; a move without a time has no place here.
 export function historyOf(h, ideas, now = Date.now()) {
   if (!Array.isArray(h?.checks)) return { old: !!h, full: [false, false], days: [] };
   const checks = h.checks.filter((c) => c?.at > 0).map((check) => ({ check, at: check.at }));
@@ -30,9 +31,9 @@ export function historyOf(h, ideas, now = Date.now()) {
 // What a check, or a row of equal ones, brought. The counts are those of one check, so a row says "each time".
 export function sayCheck(c) {
   const [read, found, later, failed] = [c.newVideos, c.newIdeas, c.later, c.failed].map(count), times = count(c.times) || 1, each = times > 1 ? ' each time' : '';
-  const said = [read && `read ${many(read, 'video')}`, found ? many(found, 'new idea') : found === 0 && read !== 0 && 'no new ideas',
+  const none = found === 0 && (read > 0 || (read === null && !c.problem)); // after a problem nobody knows whether there was something new
+  const said = [read && `read ${many(read, 'video')}`, found ? many(found, 'new idea') : none && 'no new ideas',
     later && `${many(later, 'video')} left for the next check${each}`, failed && `${many(failed, 'video')} could not be read${each}`].filter(Boolean);
-  // After a problem nobody knows whether there was something new.
   if (!said.length && read === 0) said.push(found === 0 && !c.problem ? 'nothing new' : 'no video read');
   if (!said.length && c.problem) said.push('with a problem');
   const text = said.join(', ');
@@ -59,8 +60,8 @@ function moveHtml(m, shiftOf, icon, now) {
 // v: from historyOf. shiftOf and icon: as in harbor-idea.js. '' when there is nothing to show.
 export function historyHtml(v, shiftOf, icon, now = Date.now()) {
   if (!v.days.length) return '';
-  const gone = [v.full[0] && `The log of checks is full: it keeps ${CHECKS} lines, older ones are gone.`, v.full[1] && `Of each idea the last ${MOVES} moves are kept, older ones are gone.`].filter(Boolean).join(' ');
-  return v.days.map((d) => `<section class="hb-day"><h3>${esc(d.day)}</h3><ol>${d.list.map((e) => (e.check ? checkHtml(e, icon, now) : moveHtml(e, shiftOf, icon, now))).join('')}</ol></section>`).join('') + (gone ? `<p class="hb-end">${gone}</p>` : '');
+  const kept = [v.full[0] && `The last ${CHECKS} lines of checks are kept.`, v.full[1] && `Of each idea the last ${MOVES} moves are kept.`].filter(Boolean).join(' ');
+  return v.days.map((d) => `<section class="hb-day"><h3>${esc(d.day)}</h3><ol>${d.list.map((e) => (e.check ? checkHtml(e, icon, now) : moveHtml(e, shiftOf, icon, now))).join('')}</ol></section>`).join('') + (kept ? `<p class="hb-end">${kept}</p>` : '');
 }
 // The title and the text while there is nothing to show.
 export const noHistory = (v) => (v.old ? ['No history yet', 'This factory server does not keep one. Update the factory and restart it.'] : ['No history yet', 'History starts with the next check.']);

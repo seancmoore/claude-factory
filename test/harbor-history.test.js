@@ -39,6 +39,9 @@ test('a check says what its counts say, and nothing about the ones it does not h
   assert.equal(say(2, null, null, null), 'Read 2 videos');
   assert.equal(say(null, 3), '1 check, 3 new ideas');
   assert.equal(say(null, 0), '1 check, no new ideas');
+  assert.equal(say(null, 0, 0, 0, { problem: 'x' }), '1 check, with a problem', 'and no "no new ideas" either');
+  assert.equal(say(null, 0, 2, 0, { problem: 'x' }), '1 check, 2 videos left for the next check');
+  assert.equal(say(2, 0, 0, 0, { problem: 'x' }), 'Read 2 videos, no new ideas', 'those it did read');
   assert.equal(say(0, null), '1 check, no video read');
   assert.equal(say(null, null, null, null), '1 check');
   assert.equal(say(null, null, null, null, { problem: 'x' }), '1 check, with a problem');
@@ -76,9 +79,12 @@ test('nothing yet, an older server, and a log that is full', async () => {
   assert.equal(historyOf({ checks: [null, 7, { at: 'x' }, {}] }, [], now).days.length, 0);
   const server = fs.readFileSync(path.join(__dirname, '..', 'server/harbor.js'), 'utf8'), lines = (n) => Array.from({ length: n }, (_, i) => check(now - i * 6e4));
   assert.match(server, /CHECKS_MAX = 60, MOVES_MAX = 20;/, 'the numbers the page names');
-  assert.match(await draw(lines(60)), /it keeps 60 lines, older ones are gone/);
-  assert.doesNotMatch(await draw(lines(59)), /are gone/);
-  assert.match(await draw([], [idea('v1-1', Array.from({ length: 20 }, (_, i) => move(i % 2 ? 'new' : 'sent', now - 1e6 + i)))]), /the last 20 moves are kept/);
+  // At 60 the page cannot know whether a 61st was dropped: it says what is kept, never that something is gone.
+  const full = await draw(lines(60)), moved = await draw([], [idea('v1-1', Array.from({ length: 20 }, (_, i) => move(i % 2 ? 'new' : 'sent', now - 1e6 + i)))]);
+  assert.match(full, /<p class="hb-end">The last 60 lines of checks are kept\.<\/p>$/);
+  assert.match(moved, /<p class="hb-end">Of each idea the last 20 moves are kept\.<\/p>$/);
+  assert.doesNotMatch(full + moved, /older|gone|full/);
+  assert.doesNotMatch(await draw(lines(59)), /hb-end/);
 });
 
 test('no word of a stranger becomes markup, a link or a button', async () => {
@@ -96,4 +102,83 @@ test('the tab: last, without a count, never with the pick bar, icons from the sp
   const used = new Set([...html.matchAll(/data-i="([^"]+)/g)].map((m) => m[1]));
   assert.equal(used.size, 8, [...used].join());
   for (const n of used) assert.ok(sprite.includes(`id="i-${n}"`), n);
+});
+
+test('on a phone "Open the shift" goes below the idea instead of beside it', () => {
+  const phone = fs.readFileSync(path.join(PUBLIC, 'harbor.js'), 'utf8').split('@media (max-width: 760px)')[1].split('`;')[0];
+  assert.match(phone, /\.hb-day li \{ flex-wrap: wrap;/);
+  assert.match(phone, /\.hb-day li > div \{ flex-basis: calc\(100% - 8rem\); \}/, 'the text takes the whole line, so the button cannot stay on it');
+});
+
+// The sheet itself (public/harbor.js) on a stand-in for the page that knows just enough: elements by id, and the buttons and
+// rows in what was drawn.
+function standIn(h) {
+  const ids = new Map(), heard = {}, calls = [];
+  class El {
+    constructor(attrs = '') {
+      this.cls = new Set(/class="([^"]*)"/.exec(attrs)?.[1].split(' ')); this.dataset = {}; this.attrs = {}; this.on = {}; this.kids = []; this.textContent = ''; this.style = { setProperty() {} };
+      for (const [, k, v] of attrs.matchAll(/data-([a-z]+)="([^"]*)"/g)) this.dataset[k] = v;
+      this.classList = { contains: (c) => this.cls.has(c), add: (c) => this.cls.add(c), remove: (c) => this.cls.delete(c), toggle: (c, on = !this.cls.has(c)) => { this.cls[on ? 'add' : 'delete'](c); } };
+    }
+    set id(v) { ids.set(v, this); }
+    set className(v) { this.cls = new Set(v.split(' ')); }
+    set innerHTML(v) { this.html = v; this.kids = [...v.matchAll(/<button([^>]*)>/g)].map((m) => new El(m[1])); }
+    get innerHTML() { return this.html || ''; }
+    get children() { return this.kids; }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    addEventListener(k, fn) { this.on[k] = fn; }
+    querySelector() { return null; }
+    querySelectorAll(q) { const a = /data-a="(\w+)"/.exec(q)?.[1]; return this.kids.filter((k) => k.dataset.a && (!a || k.dataset.a === a)); }
+    closest() { return this; }
+    contains(x) { return this === x || this.kids.includes(x); }
+    getClientRects() { return [1]; }
+    getBoundingClientRect() { return { top: 0, bottom: 0 }; }
+    appendChild(x) { return x; }
+    focus() { document.activeElement = this; }
+  }
+  const el = (id) => { if (!ids.has(id)) ids.set(id, new El()); return ids.get(id); }, card = new El();
+  const fake = {
+    document: { getElementById: el, createElement: () => new El(), querySelector: () => card, querySelectorAll: () => [], head: new El(), body: new El(), documentElement: new El(), activeElement: null, addEventListener() {} },
+    window: { addEventListener: (k, fn) => { heard[k] = fn; }, factory: { S: { jobs: [{ id: 'j1', title: 'x', status: 'done' }], live: new Set() }, tracks: new Map(), hello: true, openShift: async (id) => { calls.push(id); if (calls.length === 1) throw new Error('It is away.'); } } },
+    MutationObserver: class { observe() {} }, setInterval: () => 0, fetch: async () => ({ ok: true, json: async () => h }), localStorage: { getItem: () => null, setItem() {} },
+  };
+  return { fake, el, card, heard, calls };
+}
+
+test('the sheet: History is drawn on its tab, its ideas and shifts open from there', async (t) => {
+  const h = { setUp: true, checking: false, problem: '', videos: null, lastCheck: now, everyMinutes: 0, checks: [check(now)], ideas: [idea('v1-1', [move('sent', now - 9e5, 'j1')]), idea('v2-1', [move('dismissed', now - 6e5)]), idea('v3-1')] };
+  const p = standIn(h), was = Object.fromEntries(Object.keys(p.fake).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  for (const [k, value] of Object.entries(p.fake)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  t.after(() => { for (const [k, d] of Object.entries(was)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k]; delete globalThis.factoryHarbor; });
+  await import(pathToFileURL(path.join(PUBLIC, 'harbor.js')).href);
+  const sheet = p.el('harbor'), list = p.el('hbList'), tabs = p.el('hbTabs'), turn = () => new Promise((r) => setTimeout(r, 5));
+  tabs.innerHTML = /id="hbTabs"[^>]*>(.*?)<\/div>/.exec(sheet.innerHTML)[1]; // the real tabs
+  const tab = (f) => tabs.children.find((b) => b.dataset.f === f), on = () => tabs.children.filter((b) => b.classList.contains('on') && b.attrs['aria-pressed'] === 'true').map((b) => b.dataset.f).join();
+  const click = async (target) => { sheet.on.click({ target }); await turn(); }, button = (a, id) => list.children.find((b) => b.dataset.a === a && b.dataset.id === id);
+  await turn();
+  p.heard['harbor:open']();
+  assert.equal(on(), 'new');
+  assert.ok(!list.innerHTML.includes('hb-day'));
+
+  list.scrollTop = 99;
+  await click(tab('history'));
+  assert.equal(on(), 'history');
+  assert.equal(list.scrollTop, 0);
+  assert.match(words(list.innerHTML), /nothing new .*Dismissed Idea v2-1 .*Sent to a factory Idea v1-1 .*Open the shift/);
+
+  for (const [id, state] of [['v1-1', 'sent'], ['v2-1', 'dismissed']]) {
+    await click(tab('history'));
+    await click(button('goto', id));
+    assert.equal(on(), state, 'the tab the idea is in now');
+    assert.equal(button('detail', id) === document.activeElement, true, 'the focus goes to the idea');
+    assert.match(list.innerHTML, new RegExp(`data-a="detail" data-id="${id}" aria-expanded="true"[\\s\\S]*id="hbIdea"`), 'with its details open');
+  }
+
+  await click(tab('history'));
+  await click(button('shift', 'v1-1'));
+  assert.match(p.el('hbSaid').innerHTML, /That shift could not be opened\. It is away\./);
+  assert.ok(!sheet.classList.contains('hidden'), 'a shift that does not open leaves the sheet open');
+  await click(button('shift', 'v1-1'));
+  assert.deepEqual(p.calls, ['j1', 'j1']);
+  assert.ok(sheet.classList.contains('hidden'));
 });
