@@ -5,7 +5,7 @@ import { factoryName } from './names.js';
 import { watched, skips } from './pace.js';
 import { readHarbor, harborWords, harborerTag, openHarbor } from './harbor3d.js';
 import { FloorSim, STAFF, W, H, ROOMS, STATIONS, DESKS, FOREMAN_SEAT, FRONT_DESK, FRONT_DESK_LOOK, foremanOf, parcelAt, parcelsSeen, shipping, polyAt, lerp, ease, clipText, morphOf, mix, census, MARK_COLOR } from './sim.js';
-import { PAPER, FONT, ink, rgba, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, drawHarbor, drawHarborer, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
+import { PAPER, FONT, ink, rgba, rr, drawSheet, drawPlan, drawTitleBlock, TITLE_BLOCK, roomPlate, drawAxoToken, drawPaw, pawX, standPose, drawSitePlan, drawHarbor, drawHarborer, SITE, siteXY, ROOM_WASH, deskPlan } from './blueprint-art.js';
 
 // The two sheets (blueprint-art.js PAPER) plus what only the live layer needs.
 const THEMES = {
@@ -18,16 +18,6 @@ const THEMES = {
 const TRUCK_X = () => ROOMS.dock.x + ROOMS.dock.w + 16;
 const SHEET = { x0: -165, x1: Math.max(W + 60, TRUCK_X() + 134 + 62), planTop: -112, planBot: H + 52, head: 16, foot: TITLE_BLOCK.h + 44, margin: 0 };
 
-function rr(ctx, x, y, w, h, r) {
-  r = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
 function shade(hex, amt) {
   const n = parseInt(hex.slice(1), 16);
   let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
@@ -258,10 +248,11 @@ export class Scene2D {
     const b = SITE.bounds, bw = b.x1 - b.x0, bh = b.z1 - b.z0;
     const tb = Math.min(0.42, (paper.w * 0.5) / TITLE_BLOCK.w);
     const room = paper.h - 28 - TITLE_BLOCK.h * tb - 20;
-    const z = Math.min((paper.w - 28) / bw, room / bh);
+    // a panel lower than the title block and its margins (a phone with the order box open) has no room for the plan: no cells
+    const z = Math.max(0, Math.min((paper.w - 28) / bw, room / bh));
     const ox = paper.x + (paper.w - bw * z) / 2 - b.x0 * z;
     const oy = paper.y + 14 + Math.max(0, (room - bh * z) / 2) - b.z0 * z;
-    const cells = SITE.lots.map((l, i) => ({ i, x: ox + (l.x - SITE.shell.w / 2) * z, y: oy + (l.z - SITE.shell.d / 2) * z, w: SITE.shell.w * z, h: SITE.shell.d * z }));
+    const cells = !z ? [] : SITE.lots.map((l, i) => ({ i, x: ox + (l.x - SITE.shell.w / 2) * z, y: oy + (l.z - SITE.shell.d / 2) * z, w: SITE.shell.w * z, h: SITE.shell.d * z }));
     return { paper, z, ox, oy, cells, tb };
   }
   // The pencil on a site plan plate under a point (-1: none).
@@ -415,6 +406,7 @@ export class Scene2D {
   // once at panel resolution; the labels, a glyph per busy room and the selection ring are added when they change.
   drawBlock() {
     const { ctx, dpr, T } = this;
+    if (!this.canvas.width || !this.canvas.height) return; // no panel at all: copying from a canvas without a size throws
     const L = this.siteLayout();
     const key = `${this.cw}x${this.ch}@${dpr}|${this.themeName}`;
     // The plan stands still between two people changing rooms: everything it shows goes into one line of text, and while
@@ -435,14 +427,16 @@ export class Scene2D {
       const g = c.getContext('2d');
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawSheet(g, T, 1 / dpr, L.paper, { x: 0, y: 0, w: this.cw, h: this.ch }, 0.45, false);
-      g.setTransform(dpr * L.z, 0, 0, dpr * L.z, dpr * L.ox, dpr * L.oy);
-      drawSitePlan(g, T, 1 / (dpr * L.z));
-      const tb = L.tb;
-      const tx = L.paper.x + L.paper.w - 20 - TITLE_BLOCK.w * tb, ty = L.paper.y + L.paper.h - 18 - TITLE_BLOCK.h * tb;
-      g.setTransform(dpr * tb, 0, 0, dpr * tb, dpr * tx, dpr * ty);
-      // a scale bar of two whole steps that fits its column
-      const unitM = [1, 2, 5, 10, 20, 50].find((m) => (2 * m * L.z) / tb >= 120) || 50;
-      drawTitleBlock(g, T, 1 / (dpr * tb), 0, 0, { title: 'The block, Site plan', subtitle: 'Three buildings, one shift each', note: 'Click a building to open its floor plan.', sheet: 'A-00', date: dateText(), scale: 'Site plan', unit: (unitM * L.z) / tb, unitM });
+      if (L.z) {
+        g.setTransform(dpr * L.z, 0, 0, dpr * L.z, dpr * L.ox, dpr * L.oy);
+        drawSitePlan(g, T, 1 / (dpr * L.z));
+        const tb = L.tb;
+        const tx = L.paper.x + L.paper.w - 20 - TITLE_BLOCK.w * tb, ty = L.paper.y + L.paper.h - 18 - TITLE_BLOCK.h * tb;
+        g.setTransform(dpr * tb, 0, 0, dpr * tb, dpr * tx, dpr * ty);
+        // a scale bar of two whole steps that fits its column
+        const unitM = [1, 2, 5, 10, 20, 50].find((m) => (2 * m * L.z) / tb >= 120) || 50;
+        drawTitleBlock(g, T, 1 / (dpr * tb), 0, 0, { title: 'The block, Site plan', subtitle: 'Three buildings, one shift each', note: 'Click a building to open its floor plan.', sheet: 'A-00', date: dateText(), scale: 'Site plan', unit: (unitM * L.z) / tb, unitM });
+      }
       this.site = { key, c };
       this.toBitmap(this.site);
     }
@@ -450,6 +444,7 @@ export class Scene2D {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.site.bmp || this.site.c, 0, 0);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!L.z) { this.plates = this.shipPlate = this.harborerPlate = null; return; } // bare paper, nothing on it to click
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     ctx.save(); ctx.translate(L.ox, L.oy); ctx.scale(L.z, L.z);
     const ship = drawHarbor(ctx, T, 1 / (dpr * L.z), harbor);
