@@ -17,6 +17,10 @@ function bomb(t, more = '') { // more: what else goes into each of our processes
     ${more}`);
   return { dir, env: { NODE_OPTIONS: `--require "${pre}"` }, set: (how = 'throw', name = 'boom') => fs.writeFileSync(path.join(dir, name), how) };
 }
+const front = (r, headers = {}) => new Promise((done) => { // what somebody who opens the factory gets
+  require('http').get({ host: '127.0.0.1', port: r.port, path: '/', headers }, (res) => { let text = ''; res.on('data', (d) => { text += d; }); res.on('end', () => done({ status: res.statusCode, waiting: res.headers['x-lotlworks-waiting'], text })); }).on('error', () => done({}));
+});
+const run = (file, args, env) => new Promise((done) => { require('child_process').execFile(file, args, { windowsHide: true, timeout: 60000, env: { ...process.env, ...env } }, (e, out, err) => done({ code: e ? e.code : 0, out: out + err })); });
 const gone = (pid) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 const up = async (r) => { try { return await r.state(); } catch { return null; } };
 
@@ -87,11 +91,38 @@ test('only what a session itself started counts as its leftovers', () => {
   assert.deepEqual(family([P(10, 1, 100010), P(13, 10, 600000)], session, until), [10, 13], 'it still lives and has started something since');
   assert.deepEqual(family([P(20, 10, 5000)], session, until), [], 'older than the session: its parent had the same number once');
   assert.deepEqual(family([P(10, 1, 503000), P(21, 10, 504000)], session, until), [], 'the number was given to another program since');
+  const ended = [{ ...session[0], till: 520000 }];
+  assert.deepEqual(family([P(14, 10, 519000), P(15, 14, 530000)], ended, until), [14, 15], 'started before we ended its parent');
+  assert.deepEqual(family([P(16, 10, 520001)], ended, until), [], 'started after that: by another program with the same number');
+});
+
+// What the launcher does: `starts` gets a line for each server, `busy` has the port taken once, `ctrl-c` is what it says.
+const LAUNCHER = `if (String(process.argv[1]).endsWith('index.js')) fs.appendFileSync(__dirname + '/starts', 'x');
+  else if (String(process.argv[1]).endsWith('lotlworks.js')) {
+    const net = require('net'), listen = net.Server.prototype.listen, once = (n) => { if (!fs.existsSync(__dirname + '/' + n)) return false; fs.rmSync(__dirname + '/' + n); return true; };
+    net.Server.prototype.listen = function (...a) { if (!once('busy')) return listen.apply(this, a); setImmediate(() => this.emit('error', Object.assign(new Error('busy'), { code: 'EADDRINUSE' }))); return this; };
+    setInterval(() => { if (once('ctrl-c')) process.emit('SIGINT'); }, 100).unref();
+  }`;
+
+test('the wait before the next start has a page that says why, also when the port was taken at first', async (t) => {
+  const b = bomb(t, LAUNCHER), r = await rig(t, [], b.env, 'bin/lotlworks.js');
+  const { pid } = await r.state();
+  b.set('', 'busy'); b.set();
+  const f = await r.until(async () => { const got = await front(r); return got.waiting && got; });
+  assert.equal(f.status, 503);
+  assert.match(f.text, /The server failed \(code 70\) and is started again/);
+  await r.until(async () => { const s = await up(r); return s && s.pid !== pid; });
+  assert.equal((await front(r)).waiting, undefined, 'the port is the server\'s again');
+  assert.ok(!fs.existsSync(path.join(b.dir, 'busy')));
+  assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'xx');
 });
 
 const { spawn } = require('child_process');
 const sleeper = (t) => { const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }); t.after(() => p.kill()); return p; };
 const clear = (sessions, o) => new Promise((r) => require('../server/leftovers').endLeftovers(sessions, Date.now(), o, r));
+
+const NO_LIST = `const cp = require('child_process'), run = cp.execFile; // instead of the list, a program that is never done in time
+    cp.execFile = (c, a, o, then) => (c === 'powershell' && fs.existsSync(__dirname + '/no-list') ? run(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { ...o, timeout: 200 }, then) : run(c, a, o, then));`;
 
 test('without a list of processes nothing is ended and nothing goes on, until there is one', { skip: process.platform !== 'win32' }, async (t) => {
   const p = sleeper(t), at = Date.now(), said = [], times = []; // 999990, the session itself, is gone; what it started (p) works on
@@ -114,12 +145,50 @@ test('a number that belongs to another program by now is left alone, and closing
   asked = 0;
   await clear([{ pid: p.pid, at: old }], { list: (then) => { asked++; then(null); }, stopped: () => asked >= 4 });
   assert.ok(!gone(p.pid), 'no list, no certainty');
-  await clear([{ pid: p.pid, at: old }], { list: () => { asked = 9; }, stopped: () => asked === 9 });
+  const said = [];
+  await clear([{ pid: p.pid, at: old }], { say: (s) => said.push(s), list: () => { asked = 9; }, stopped: () => asked === 9 });
+  assert.equal(said.length, 1); assert.match(said[0], /they may still be running/);
+});
+
+test('a second start during the wait starts no server, and closing says what may still be running', { skip: process.platform !== 'win32' }, async (t) => {
+  const b = bomb(t, `${LAUNCHER} ${NO_LIST}`), r = await rig(t, [], b.env, 'bin/lotlworks.js');
+  r.set('slow', 180000);
+  await r.req('POST', '/api/standing', r.order);
+  const old = await r.until(() => { const c = r.calls()[0]; return c && fs.statSync(path.join(r.dir, `beat-${c.pid}`), { throwIfNoEntry: false })?.size && c.pid; });
+  t.after(() => { try { process.kill(old); } catch { /* gone */ } });
+  b.set('', 'no-list'); b.set();
+  await r.until(() => /waits until that is known/.test(r.log()), 30000);
+  assert.match((await front(r)).text, /Windows does not say which programs are running/);
+  assert.equal((await front(r, { host: 'example.com' })).status, 403);
+  assert.equal(await up(r), null, 'an open page goes on trying');
+  const env = { ...b.env, FACTORY_PORT: String(r.port), FACTORY_DATA: path.join(r.dir, 'data'), FACTORY_WORKSPACE: r.dir, CLAUDE_BIN: path.join(r.dir, 'claude.cmd') };
+  const second = await run(process.execPath, [path.join(__dirname, '../bin/lotlworks.js'), '--no-open'], env);
+  assert.equal(second.code, 1); assert.match(second.out, /no second one is started/);
+  // the shortcut: opens the page (here it only prints what it would start), no message about another program
+  const link = await run('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `function Start-Process { "start $args" }; function Add-Type { throw 'a message' }; & '${path.join(__dirname, '../scripts/launch-windows.ps1')}'`], env);
+  assert.match(link.out, new RegExp(`^start .*http://127\\.0\\.0\\.1:${r.port}\\s*$`));
+  assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'x', 'one server so far');
+  b.set('', 'ctrl-c');
+  await r.until(() => r.started().exitCode != null, 5000);
+  assert.match(r.log(), /they may still be running/);
+  assert.ok(!gone(old), 'and it is');
+  assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'x');
+  process.kill(old); await r.until(() => gone(old));
+});
+
+test('what a session starts between the look and its end is found too', { skip: process.platform !== 'win32' }, async (t) => {
+  const p = sleeper(t), at = Date.now(), P = (q, parent, born) => ({ pid: q.pid, parent, born });
+  let look = 0, late, other, lateAt, otherAt;
+  await new Promise((done) => require('../server/leftovers').endLeftovers([{ pid: p.pid, at }], at - 60000, { list: (then) => { // it failed a minute ago
+    if (++look === 1) { late = sleeper(t); lateAt = Date.now(); return then([P(p, 1, at)]); } // made just before `late` was there
+    if (!other) { other = sleeper(t); otherAt = Date.now(); } // p has ended: its number may be another program's
+    then([...(gone(late.pid) ? [] : [P(late, p.pid, lateAt)]), P(other, p.pid, otherAt)]);
+  } }, done));
+  assert.ok(gone(p.pid)); assert.ok(gone(late.pid), 'the late one has ended'); assert.ok(!gone(other.pid), 'a stranger lives');
 });
 
 test('a list that times out: the next server is not there before the old session is gone', { skip: process.platform !== 'win32' }, async (t) => {
-  const b = bomb(t, `const cp = require('child_process'), run = cp.execFile; // instead of the list, a program that is never done in time
-    cp.execFile = (c, a, o, then) => (c === 'powershell' && fs.existsSync(__dirname + '/no-list') ? run(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { ...o, timeout: 200 }, then) : run(c, a, o, then));`);
+  const b = bomb(t, NO_LIST);
   const r = await rig(t, [], b.env, 'bin/lotlworks.js');
   const { pid } = await r.state();
   r.set('slow', 180000);
