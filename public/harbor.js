@@ -1,7 +1,7 @@
 // Harbor sheet: ideas from videos you sent to your own inbox account, and the way to hand one to a factory (menu row
 // "Harbor", and the ship outside through the window event 'harbor:open'). Rules live in harbor-data.js. Like the other
 // add-ons it never imports app.js: it reads window.factory and hears the stream as the window event 'factory:stream'.
-import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, watchNow, hostHtml, emptyOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder } from './harbor-data.js';
+import { FILTERS, MODES, orderText, ideasOf, listOf, countOf, signOf, watchNow, hostHtml, emptyOf, fileHint, when, sureOf, timeOf, clean, tilde, realFolder, withLine } from './harbor-data.js';
 import { ideaHtml } from './harbor-idea.js';
 import { historyOf, historyHtml, noHistory } from './harbor-history.js';
 import { STEPS, guideHtml } from './harbor-guide.js';
@@ -551,6 +551,7 @@ mount();
 window.addEventListener('factory:stream', ({ detail: m }) => {
   if (m?.type === 'hello') load(); // the server is new or was away
   else if (m?.type === 'harbor' && m.harbor) take(m.harbor);
+  else if (m?.type === 'harbor') { st.h = withLine(st.h, m.line); paint(); } // no st.seq: a load under way brings more than this
   else if (m?.type === 'staff' || m?.type === 'jobs') setTimeout(paint); // app.js hears this message after us: a moment later the name and the shifts are the new ones
   else if (st.form) paintForm();
 });

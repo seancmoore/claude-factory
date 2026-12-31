@@ -80,6 +80,13 @@ test('an order that is out counts as sent, also when the server could not note i
   assert.equal(all[2].state, 'dismissed', 'the server knows better');
 });
 
+test('a progress line that comes alone changes only the line, and only of a check under way', async () => {
+  const { withLine } = await load();
+  const h = { setUp: true, checking: true, line: 'a', ideas: [idea('v1-1')] };
+  assert.deepEqual(withLine(h, 'b'), { ...h, line: 'b' });
+  for (const [was, line] of [[null, 'b'], [{ ...h, checking: false }, 'b'], [{ setUp: false }, 'b'], [h, undefined]]) assert.equal(withLine(was, line), was);
+});
+
 test('the sign for the ship: locked, checking, trouble, cargo, idle', async () => {
   const { signOf, ideasOf } = await load();
   const sign = (h) => signOf(h, ideasOf(h), 3, 2);

@@ -1174,7 +1174,7 @@ if (after) process.on(LAUNCHED ? 'message' : 'disconnect', (m) => { if (!LAUNCHE
 // check is no shift: a restart does not wait for it but ends it, and the next server makes a new one.
 const harbor = createHarbor({
   file: path.join(DATA, 'harbor.json'), saved: readJSON(HARBOR_STATE, null), parse: parseFile, kill: killTree, running: tellSessions, hold: () => !!draining,
-  save: () => writeJSONAtomic(HARBOR_STATE, () => harbor.toSave()), changed: (view) => broadcast({ type: 'harbor', harbor: view }),
+  save: () => writeJSONAtomic(HARBOR_STATE, () => harbor.toSave()), changed: (view) => broadcast({ type: 'harbor', harbor: view }), said: (line) => broadcast({ type: 'harbor', line }),
   firstMs: Number(process.env.FACTORY_HARBOR_FIRST_MS || 5000),
 });
 

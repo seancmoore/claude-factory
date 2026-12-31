@@ -69,8 +69,9 @@ const cleanMoves = (list) => (Array.isArray(list) ? list : []).filter((m) => STA
   .slice(-MOVES_MAX).map((m) => ({ state: m.state, at: m.at, jobId: clean(m.jobId, 80) || null }));
 
 // saved: what toSave() gave last time. parse: reads JSON, also behind a byte order mark. kill(pid): ends a process tree.
+// changed(view): something is new. said(line): only the line of a check under way is.
 // running(pid, over): a program of ours has started or ended. hold(): no check by itself just now.
-function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, changed = () => {}, kill, running = () => {}, hold = () => false, firstMs = 5000, maxMs = 30 * 60000, listMs = 60000, leaveMs = 10000, minute = 60000 }) {
+function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, changed = () => {}, said = () => {}, kill, running = () => {}, hold = () => false, firstMs = 5000, maxMs = 30 * 60000, listMs = 60000, leaveMs = 10000, minute = 60000 }) {
   const old = saved && typeof saved === 'object' ? saved : {};
   let { setup, why } = readSetup(file, parse);
   let ideas = cleanIdeas(old.ideas);
@@ -145,7 +146,11 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
         if (size > max) stop('big'); else onText(d, () => within(leaveMs, () => stop('')));
       });
       proc.stdout.on('error', () => {});
-      proc.on('exit', (code) => within(2000, () => end(code)));
+      proc.on('exit', (code) => {
+        // What it left behind goes too: here it is the rest of its own process group. Windows has no such thing (docs/HARBOR.md).
+        if (!IS_WIN) try { process.kill(-proc.pid, 'SIGTERM'); } catch { /* nothing left */ }
+        within(2000, () => end(code));
+      });
       proc.on('close', end);
     });
   }
@@ -159,7 +164,7 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
       if (m?.type === 'done') { done = m; leave(); }
       if (m?.type !== 'progress') return;
       line = clean(m.text, 200);
-      soon ||= setTimeout(tell, 300).unref(); // a program that counts aloud does not flood the page
+      soon ||= setTimeout(() => { soon = null; said(line); }, 300).unref(); // a program that counts aloud does not flood the page
     });
     const { code, bad } = await run(p, 'check', maxMs, CHECK_MAX, (d, l) => { leave = l; split(d); });
     split('\n'); // the last line may have no end
@@ -178,7 +183,7 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     return '';
   }
   async function start() {
-    const p = pass = { stopped: false, stop: null }, began = Date.now();
+    const p = pass = { stopped: false, again: false, stop: null }, began = Date.now();
     line = problem = '';
     arm(null);
     tell();
@@ -190,13 +195,18 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     } catch (e) { console.error('Harbor:', e.message); r.problem = FAILED.silent; }
     pass = null;
     line = '';
-    if (p.stopped) return;
+    if (p.stopped) { if (p.again) { begin(); tell(); } return; }
     problem = r.problem;
     lastCheck = Date.now();
     logCheck(cleanCheck({ ...r.done, first: lastCheck, at: lastCheck, times: 1, ms: lastCheck - began, problem }));
     arm(setup.everyMinutes ? setup.everyMinutes * minute : null);
     keep();
     tell();
+  }
+
+  // After a restart that failed the check it ended may still be on its way out: then the next one waits for that.
+  function begin() {
+    if (pass) pass.again = true; else if (setup) arm(firstMs);
   }
 
   // Starts a check. Answers 202, 409 (one is under way) or 404 (not set up). A harbor that is set up reads its file again
@@ -211,15 +221,15 @@ function createHarbor({ file, saved, parse = JSON.parse, save = () => {}, change
     return 404;
   }
   return {
-    view, toSave, check,
+    view, toSave, check, begin,
     save: () => { if (dirty) save(); },
-    begin: () => { if (setup && !pass) arm(firstMs); },
     // Ends a check with all it started. Nothing starts by itself until begin().
     stop() {
       arm(null);
       clearTimeout(soon);
       if (!pass) return;
       pass.stopped = true;
+      pass.again = false;
       pass.stop?.();
     },
     setState(id, state, jobId) {
