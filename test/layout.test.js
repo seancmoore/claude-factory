@@ -68,6 +68,15 @@ test('every id app.js and the add-ons take from the page is in the page', async 
   assert.deepEqual(missing, []);
 });
 
+test('the order box waits for its first shape: it is not drawn as one thing and then jumps to another', async () => {
+  await loaded;
+  assert.match(HTML, /<body class="booting"/);
+  assert.match(read('world.css'), /body\.booting :is\(\.order,[^)]*\) \{ visibility: hidden;/);
+  assert.match(read('layout.js'), /function settle\(\) \{ if \(!booting\(\)\) return; sync\(\); B\.classList\.remove\('booting'\); \}/);
+  assert.match(read('app.js'), /resync\(\{ first: !helloSeen \}\)[^\n]*\.then\(\(\) => layout\.settle\(\)\)/, 'shown once the running shifts are seated');
+  assert.match(read('app.js'), /layout = createLayout\(layoutApp\);\n  setTimeout\(layout\.settle, \d+\)/, 'and shown without a server too: the clock starts before the page waits for it');
+});
+
 test('a sent order folds the box, the note under an answer keeps its own height, a sign\'s faces are not the floor\'s canvas', async () => {
   await loaded;
   assert.equal([...read('app.js').matchAll(/new Event\('sent'\)/g)].length, 2, 'Send and New shift');
