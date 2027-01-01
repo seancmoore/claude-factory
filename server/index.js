@@ -161,18 +161,21 @@ function writeJSONAtomic(f, get) {
 const flushSync = (f, v) => { try { writeJSONSync(f, v); return true; } catch (e) { console.error(`Could not save ${f}: ${e.message}`); return false; } };
 let jobs = readJSON(INDEX, []);
 // What a new shift may use unless the owner says otherwise (docs/NOTES.md, "Cheaper by default").
-const THRIFTY = { effort: 'medium', maxWorkers: 3, workerCache: '5m', lightModel: 'claude-sonnet-5-6' };
-let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...THRIFTY, ...readJSON(CONFIG, {}) };
+const THRIFTY = { effort: 'medium', maxWorkers: 0, workerCache: '5m' };
+const savedConfig = readJSON(CONFIG, {}) || {};
+if (savedConfig.guardSeen) { // from the one version that set 3 workers and $25 by itself: a 3 and a $25 go, once
+  if (savedConfig.maxWorkers === 3) savedConfig.maxWorkers = 0;
+  if (savedConfig.guard?.maxCostUsd === 25) savedConfig.guard.maxCostUsd = 0;
+  for (const k of ['guardSeen', 'lightModel']) delete savedConfig[k];
+}
+let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...THRIFTY, ...savedConfig };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
-const firstLimit = !config.guardSeen && !guardLib.hasCaps(config.guard); // once: switched off after this, it stays off
-if (firstLimit) config.guard.maxCostUsd = 25;
-config.guardSeen = true;
 config.staff = staffLib.normalizeStaff(config.staff); // the built-in staff's names and looks (Staff tab)
 config.factories = staffLib.withForemen(namesLib.normalizeFactories(config.factories), config.staff.foreman); // the three buildings: names (names.js), Foremen
-// One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
+// One model for the whole crew ('' = off: the Foreman picks for each hire). A model id or alias; anything else reads as off.
 const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !/^-/.test(String(m)) ? String(m) : '');
 const cleanCap = (n) => Math.ceil(Math.max(0, Math.min(64, Number(n) || 0))); // workers at once, 0 = no cap
-const CLEAN = { crewModel: cleanModel, lightModel: cleanModel, maxWorkers: (n) => (Number.isFinite(parseFloat(n)) ? cleanCap(parseFloat(n)) : THRIFTY.maxWorkers), effort: crewLib.cleanEffort, workerCache: (v) => (v === '1h' ? '1h' : '5m') };
+const CLEAN = { crewModel: cleanModel, maxWorkers: cleanCap, effort: crewLib.cleanEffort, workerCache: (v) => (v === '1h' ? '1h' : '5m') };
 for (const [k, clean] of Object.entries(CLEAN)) config[k] = clean(config[k]);
 const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard, ...Object.fromEntries(Object.keys(CLEAN).map((k) => [k, config[k]])) });
 let crew = crewLib.loadCrew(CREW);
@@ -705,26 +708,22 @@ function runReal(body, extra = {}) {
   const runDir = path.join(RUNS, meta.id);
   fs.mkdirSync(runDir, { recursive: true });
 
-  // Simple jobs go to the Lookout on a cheaper model. Not where the whole shift runs on Haiku: there it would be the dearer one.
-  const light = meta.delegate && (!/haiku/i.test(meta.model || defaultModel()) || /haiku/i.test(config.lightModel)) ? config.lightModel : '';
-  const mixed = !!(light && config.crewModel && light !== config.crewModel); // one model for everybody but the Lookout
-  const lookout = light ? { model: light, shell: meta.mode === 'full' } : null;
-
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...modeArgs(meta.mode)];
   // --resume keeps the model the session started on, so a shift that hit that model's usage limit would resume on it
   // again. With no model picked, resume on the user's current default model instead.
   const model = meta.model || (meta.resumeFrom ? defaultModel() : '');
   if (model) args.push('--model', model);
+  const haiku = /haiku/i.test(model || defaultModel()); // then nobody gets a dearer model than the Foreman's
   if (meta.effort) args.push('--effort', meta.effort);
   if (extra.lean) args.push(...standingLib.LEAN_ARGS);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
-    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing, readonly: meta.mode === 'readonly', lookout, mixed }));
+    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing, readonly: meta.mode === 'readonly', oneModel: !!config.crewModel, haiku }));
     args.push('--append-system-prompt-file', sp);
   }
   // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,
   // with the owner's private house notes (<data>/front-desk.md) if there are any.
-  const agents = crewLib.agentsFor(profile, crew, { staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing, lookout, crewModel: mixed ? config.crewModel : '' });
+  const agents = crewLib.agentsFor(profile, crew, { staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing, haiku });
   if (Object.keys(agents).length) {
     const ap = path.join(runDir, 'agents.json');
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
@@ -742,8 +741,10 @@ function runReal(body, extra = {}) {
   args.push('--append-subagent-system-prompt-file', wp);
   if (meta.resumeFrom) args.push('--resume', meta.resumeFrom);
 
-  const run = startRun(meta, { hires: Object.keys(agents), ...(lookout ? { crew: [...crewSnapshot(profile), { ...crewLib.LOOKOUT, model: light, onProfile: true }] } : {}), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
+  const run = startRun(meta, { hires: Object.keys(agents), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
   const env = { ...process.env };
+  // Started from inside a shift, the server has that shift's own cap and effort: not the owner's choice, so not for this one.
+  if (env.CLAUDECODE) for (const k of ['MAX_CONCURRENT_SUBAGENTS', 'SUBAGENT_EFFORT']) delete env['CLAUDE_CODE_' + k];
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
   const thrifty = { // what the owner has set in the environment wins; an older Claude Code ignores what it does not know
@@ -753,10 +754,10 @@ function runReal(body, extra = {}) {
   };
   for (const [k, v] of Object.entries({ ...thrifty, ...standingLib.shiftEnv(own.env), ...(meta.standing ? standingLib.ROUND_ENV : {}), ...(extra.lean ? standingLib.LEAN_ENV : {}) })) if (v) env[k] ||= v;
   // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
-  // and a model the Foreman asks for on a hire. It would cover the Lookout too: with one, the agent definitions say it instead,
-  // and a FORCE this server has inherited (started from inside a shift, say) must not reach the shift either.
-  if (lookout) delete env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE;
-  if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel }, mixed ? {} : { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
+  // and a model the Foreman asks for on a hire. Off, the Foreman's choice counts, so what this server has inherited (started
+  // from inside a shift, say) must not reach the shift; the last one would beat every effort too.
+  for (const k of ['SUBAGENT_MODEL', 'SUBAGENT_MODEL_FORCE', 'EFFORT_LEVEL']) delete env['CLAUDE_CODE_' + k];
+  if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
 
   let proc;
   try { proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN }); } catch (e) {
@@ -1228,7 +1229,6 @@ function ownWhenAlone() {
   after = 0;
   owner = true;
   if (!fs.existsSync(CREW)) flushSync(CREW, crew);
-  if (firstLimit) saveConfig();
   if (interrupted.length) saveSchedule();
   setTimeout(() => packRest().catch((e) => console.error('Shift logs left unpacked:', e.message)), 5000).unref();
   for (const e of schedule) armSchedule(e);

@@ -42,10 +42,10 @@ test('Continue is a button everywhere, and puts no words in the owner\'s mouth',
 function composer(S) {
   const sent = [], picked = [], v = (value) => ({ value });
   const opt = { workers: v('4'), model: v(''), mode: v('read'), delegate: { checked: true }, profile: v('auto'), cwd: v('') };
-  const start = new Function('S', 'opt', 'exitReplay', 'pickUpShift', 'api', 'realCwd', 'viewed', 'tracks', 'watch', 'renderStatus', 'viewShift',
+  const start = new Function('S', 'opt', 'exitReplay', 'pickUpShift', 'api', 'realCwd', 'viewed', 'tracks', 'watch', 'renderStatus', 'viewShift', 'store', 'showCap',
     `${fn('liveShiftOpen')}; ${fn('canReply')}; ${fn('startShift')}; return startShift;`)(S, opt, () => { S.mode = 'idle'; S.meta = null; },
-    async (id, text) => { picked.push([id, text]); }, async (url, o) => { sent.push(JSON.parse(o.body)); return { job: { id: 'n' } }; }, (x) => x, () => true, new Map(), async () => {}, () => {}, () => {});
-  return { start, sent, picked };
+    async (id, text) => { picked.push([id, text]); }, async (url, o) => { sent.push(JSON.parse(o.body)); return { job: { id: 'n' } }; }, (x) => x, () => true, new Map(), async () => {}, () => {}, () => {}, { get: () => 9 }, (n) => { opt.workers.value = n; });
+  return { opt, start, sent, picked };
 }
 const state = (o) => ({ jobs: [], starting: 0, mine: new Set(), defaultCwd: '/new', meta: { id: 'a', sessionId: 's1', cwd: '/old' }, ...o });
 
@@ -60,6 +60,7 @@ test('the box writes to the shift on screen, open, over or from the Shift log; a
     assert.equal(n.picked.length, 0);
     assert.equal(n.sent[0].resumeSessionId, undefined);
     assert.equal(n.sent[0].cwd, '/new');
+    assert.deepEqual([n.sent[0].maxWorkers, n.opt.workers.value], [4, 9], 'then the slider is back at the owner\'s own number');
   }
   const demo = composer(state({ mode: 'live', ended: true, meta: { id: 'd', sessionId: 'x', demo: true } }));
   await demo.start('hi');
