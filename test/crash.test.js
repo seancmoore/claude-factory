@@ -5,7 +5,16 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { rig, remove, wait, job } = require('./rig');
+const { remove, wait, job, ...base } = require('./rig');
+
+// These tests wait for Windows' list of programs, up to three times in a row. With all processors busy one list takes 15 to 30 seconds
+// (5 on a quiet computer), and one that takes over 20 is asked for again. So the limit is far off: it only ends a wait for nothing.
+const PATIENCE = 240000;
+async function rig(...a) {
+  const r = await base.rig(...a), { until } = r;
+  r.until = (fn, ms = PATIENCE, what) => until(fn, ms, what);
+  return r;
+}
 
 // the server fails as soon as the file `boom` is there, in the way it names; with `boom-stays` it does so on every start
 function bomb(t, more = '') { // more: what else goes into each of our processes, the launcher too
@@ -30,14 +39,14 @@ for (const how of ['throw', 'abort']) {
   test(`a server that fails (${how}) is started again and its order goes on, one session at a time`, async (t) => {
     const b = bomb(t), r = await rig(t, [], b.env, 'bin/lotlworks.js');
     const { pid } = await r.state();
-    r.set('slow', 180000); // it would work on beside the next one, for longer than the wait below
+    r.set('slow', 600000); // it would work on beside the next one, for longer than the wait below
     await r.req('POST', '/api/standing', r.order);
     await r.until(async () => (await job(r, 0))?.sessionId);
     await r.until(() => fs.statSync(path.join(r.dir, `beat-${r.calls()[0].pid}`), { throwIfNoEntry: false })?.size && r.saved('jobs/index.json')[0]?.sessionId && r.saved('standing.json')[0]?.on);
     const [old] = r.calls();
     r.unset('slow');
     b.set(how);
-    await r.until(async () => { const s = await up(r); return s && s.pid !== pid; }, 90000); // Windows lists all programs first, twice: slow on a busy computer
+    await r.until(async () => { const s = await up(r); return s && s.pid !== pid; }); // Windows lists all programs first, twice
     const seen = Date.now(), beat = () => Number(fs.readFileSync(path.join(r.dir, `beat-${old.pid}`), 'utf8'));
     await wait(400);
     assert.ok(beat() > 0, 'it did work');
@@ -65,7 +74,7 @@ test('a server that does not come up after a failure is tried again; at the firs
 test('a server that fails again and again stays closed after the fourth time', async (t) => {
   const b = bomb(t), r = await rig(t, [], b.env, 'bin/lotlworks.js');
   b.set('', 'boom-stays'); b.set();
-  await r.until(() => r.started().exitCode != null, 60000);
+  await r.until(() => r.started().exitCode != null);
   // A computer with too much to do can refuse to start a program at all (Windows: 0xC0000142, seen in CI). That start failed as well,
   // but without our error, and when it was the last one the launcher leaves with its code.
   const refused = (r.log().match(/code 3221225794\b/g) || []).length;
@@ -118,7 +127,7 @@ test('the wait before the next start has a page that says why, also when the por
 });
 
 const { spawn, execFile } = require('child_process');
-const sleeper = (t) => { const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }); t.after(() => p.kill()); return p; };
+const sleeper = (t) => { const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }); t.after(() => p.kill()); return p; };
 // When Windows says it was born. Date.now() after the start can be more than the allowed second later on a busy computer.
 const bornAt = (p) => new Promise((done, no) => { execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', `([DateTimeOffset](Get-Process -Id ${p.pid}).StartTime).ToUnixTimeMilliseconds()`], { windowsHide: true }, (e, out) => (e ? no(e) : done(Number(out)))); });
 const clear = (sessions, o) => new Promise((r) => require('../server/leftovers').endLeftovers(sessions, Date.now(), o, r));
@@ -154,12 +163,12 @@ test('a number that belongs to another program by now is left alone, and closing
 
 test('a second start during the wait starts no server, and closing says what may still be running', { skip: process.platform !== 'win32' }, async (t) => {
   const b = bomb(t, `${LAUNCHER} ${NO_LIST}`), r = await rig(t, [], b.env, 'bin/lotlworks.js');
-  r.set('slow', 180000);
+  r.set('slow', 600000);
   await r.req('POST', '/api/standing', r.order);
   const old = await r.until(() => { const c = r.calls()[0]; return c && fs.statSync(path.join(r.dir, `beat-${c.pid}`), { throwIfNoEntry: false })?.size && c.pid; });
   t.after(() => { try { process.kill(old); } catch { /* gone */ } });
   b.set('', 'no-list'); b.set();
-  await r.until(() => /waits until that is known/.test(r.log()), 30000);
+  await r.until(() => /waits until that is known/.test(r.log()));
   assert.match((await front(r)).text, /Windows does not say which programs are running/);
   assert.equal((await front(r, { host: 'example.com' })).status, 403);
   assert.equal(await up(r), null, 'an open page goes on trying');
@@ -171,7 +180,7 @@ test('a second start during the wait starts no server, and closing says what may
   assert.match(link.out, new RegExp(`^start .*http://127\\.0\\.0\\.1:${r.port}\\s*$`));
   assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'x', 'one server so far');
   b.set('', 'ctrl-c');
-  await r.until(() => r.started().exitCode != null, 5000);
+  await r.until(() => r.started().exitCode != null);
   assert.match(r.log(), /they may still be running/);
   assert.ok(!gone(old), 'and it is');
   assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'x');
@@ -181,19 +190,19 @@ test('a second start during the wait starts no server, and closing says what may
 // The window closed, the Task Manager: no word is possible any more. The start after it has to know by itself.
 test('a launcher that is gone in the middle of the wait: the next start ends the old session first', { skip: process.platform !== 'win32' }, async (t) => {
   const b = bomb(t, `${LAUNCHER} ${NO_LIST}`), r = await rig(t, [], b.env, 'bin/lotlworks.js');
-  r.set('slow', 180000);
+  r.set('slow', 600000);
   await r.req('POST', '/api/standing', r.order);
   const beat = (c) => c && Number(fs.readFileSync(path.join(r.dir, `beat-${c.pid}`), { encoding: 'utf8', flag: 'a+' }));
   const old = await r.until(() => { const c = r.calls()[0]; return beat(c) && r.saved('standing.json')[0]?.on && c; });
   let ended = false; // then its number may be another program's
   t.after(() => { if (!ended) try { process.kill(old.pid); } catch { /* gone */ } });
   b.set('', 'no-list'); b.set();
-  await r.until(() => /waits until that is known/.test(r.log()), 30000);
+  await r.until(() => /waits until that is known/.test(r.log()));
   r.started().kill('SIGKILL');
   await r.until(() => r.started().signalCode);
   assert.ok(!gone(old.pid), 'the old session works on');
   const boot = r.boot(); // the list still fails
-  await r.until(() => /was closed before the sessions of its last server had ended/.test(r.log()), 30000);
+  await r.until(() => /was closed before the sessions of its last server had ended/.test(r.log()));
   const f = await r.until(async () => { const got = await front(r); return got.waiting && got; });
   assert.match(f.text, /was closed before the sessions of its last server had ended/);
   assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'x', 'no second server beside it');
@@ -290,12 +299,19 @@ test('a note from another computer may be deleted, and one that cannot be read i
 });
 
 // Windows tells a closed console window as SIGHUP, and ends a process that does not listen for it at once. (Tried with a real window too.)
-const CLOSING = `if (String(process.argv[1]).endsWith('index.js')) { const cp = require('child_process'), run = cp.execFile;
-  cp.execFile = (c, ...a) => (c === 'taskkill' && fs.existsSync(__dirname + '/no-kill') ? {} : run(c, ...a));
-  setInterval(() => { if (!fs.existsSync(__dirname + '/close')) return; fs.rmSync(__dirname + '/close'); if (!process.emit('SIGHUP')) process.exit(1); }, 50).unref(); }`;
+// `slow-kill`: taskkill only gets to its work after 10 seconds. `no-help`: the program that is to end the sessions then does not run.
+// `closed` gets what the server itself saw: whether the note was there at once, and how long it stayed.
+const CLOSING = `if (String(process.argv[1]).endsWith('leftovers.js') && fs.existsSync(__dirname + '/no-help')) process.exit(1);
+  if (String(process.argv[1]).endsWith('index.js')) { const cp = require('child_process'), run = cp.execFile;
+  cp.execFile = (c, a, ...more) => (c === 'taskkill' && fs.existsSync(__dirname + '/slow-kill') ? run(process.execPath, ['-e', 'setTimeout(() => require("child_process").execFileSync("taskkill", ' + JSON.stringify(a) + '), 10000)'], ...more) : run(c, a, ...more));
+  setInterval(() => { if (!fs.existsSync(__dirname + '/close')) return; fs.rmSync(__dirname + '/close');
+    const t0 = Date.now(); if (!process.emit('SIGHUP')) process.exit(1);
+    const noted = fs.existsSync(process.env.FACTORY_DATA + '/leftovers.json');
+    process.on('exit', () => fs.writeFileSync(__dirname + '/closed', JSON.stringify({ noted, ms: Date.now() - t0 }))); }, 50).unref(); }`;
+const closed = (b) => JSON.parse(fs.readFileSync(path.join(b.dir, 'closed'), 'utf8'));
 async function working(t) { // a factory in a window, with a session at work
   const b = bomb(t, CLOSING), r = await rig(t, [], b.env, 'bin/lotlworks.js');
-  r.set('slow', 180000);
+  r.set('slow', 600000);
   await r.req('POST', '/api/standing', r.order);
   const beat = (c) => Number(c && fs.statSync(path.join(r.dir, `beat-${c.pid}`), { throwIfNoEntry: false })?.size && fs.readFileSync(path.join(r.dir, `beat-${c.pid}`), 'utf8'));
   const old = await r.until(() => { const c = r.calls()[0]; return beat(c) && r.saved('standing.json')[0]?.on && r.saved('jobs/index.json')[0]?.sessionId && c; });
@@ -305,39 +321,48 @@ test('the window is closed while it works: the sessions end with it, and the shi
   const { b, r, old, note } = await working(t);
   b.set('', 'close');
   await r.until(() => r.started().exitCode != null);
-  await wait(300);
+  const late = fs.existsSync(note); // a busy computer: the server had to leave first, and the session ends a little later
+  if (late) await r.until(() => gone(old.pid)); else await wait(300);
   assert.ok(gone(old.pid), 'the session has ended');
   assert.equal(r.saved('jobs/index.json')[0].status, 'running', 'cut off, not stopped'); assert.equal(r.saved('standing.json')[0].on, true);
-  assert.ok(!fs.existsSync(note), 'nothing is left to be ended');
+  assert.ok(!late || closed(b).ms >= 4000, 'the note only stays when the time ran out');
+});
+test('the window is closed and taskkill is too slow: the session ends all the same, without another start', { skip: process.platform !== 'win32' }, async (t) => {
+  const { b, r, old, note } = await working(t);
+  let ended = false; // then its number may be another program's
+  t.after(() => { if (!ended) try { process.kill(old.pid); } catch { /* gone */ } });
+  b.set('', 'slow-kill'); b.set('', 'close');
+  await r.until(() => r.started().exitCode != null);
+  assert.ok(closed(b).ms < 7000, 'it does not wait for ever');
+  ended = await r.until(() => gone(old.pid), PATIENCE, 'the session works on, and nobody ends it');
+  assert.ok(fs.existsSync(note), 'the next start looks once more');
 });
 test('a note of another computer: the page says it in words, with the same time after an update and a failure, and it is still there after the end', { skip: process.platform !== 'win32' }, async (t) => {
   const b = bomb(t, `if (String(process.argv[1]).endsWith('lotlworks.js')) fs.writeFileSync(process.env.FACTORY_DATA + '/leftovers.json', '{"host":"another"}');${CLOSING}`);
   const r = await rig(t, [], b.env, 'bin/lotlworks.js'), note = path.join(r.dir, 'data', 'leftovers.json');
   const { pid, startNote } = await r.state();
   assert.match(startNote.text, /from another computer/);
-  const next = (old) => r.until(async () => { const s = await up(r); return s && s.pid !== old && s; }, 90000);
+  const next = (old) => r.until(async () => { const s = await up(r); return s && s.pid !== old && s; });
   await r.req('POST', '/api/restart');
   const updated = await next(pid);
   assert.deepEqual(updated.startNote, startNote, 'after an update');
   await r.until(async () => !(await up(r))?.restarting);
   b.set();
   assert.deepEqual((await next(updated.pid)).startNote, startNote, 'after a failure');
-  r.set('slow', 180000);
+  r.set('slow', 600000);
   await r.req('POST', '/api/standing', r.order);
-  await r.until(() => r.calls()[0]);
+  const old = await r.until(() => r.calls()[0]);
   b.set('', 'close');
-  await r.until(() => r.started().exitCode != null);
+  await r.until(() => r.started().exitCode != null && gone(old.pid)); // on a busy computer the session ends a little after the server
   assert.equal(fs.readFileSync(note, 'utf8'), '{"host":"another"}');
 });
 test('the window is closed and there is no time to end the sessions: the next start ends them first', { skip: process.platform !== 'win32' }, async (t) => {
   const { b, r, beat, old, note } = await working(t);
   let ended = false; // then its number may be another program's
   t.after(() => { if (!ended) try { process.kill(old.pid); } catch { /* gone */ } });
-  b.set('', 'no-kill'); b.set('', 'close');
-  const t0 = Date.now();
-  await r.until(() => fs.existsSync(note), 2000, 'written down at once');
+  b.set('', 'slow-kill'); b.set('', 'no-help'); b.set('', 'close');
   await r.until(() => r.started().exitCode != null);
-  assert.ok(Date.now() - t0 < 7000, 'it does not wait for ever'); assert.ok(!gone(old.pid), 'the old session works on'); assert.ok(fs.existsSync(note));
+  assert.ok(closed(b).noted, 'written down at once'); assert.ok(closed(b).ms < 7000, 'it does not wait for ever'); assert.ok(!gone(old.pid), 'the old session works on'); assert.ok(fs.existsSync(note));
   await r.boot();
   const seen = Date.now();
   await wait(400);
@@ -382,17 +407,17 @@ test('a list that times out: the next server is not there before the old session
   const b = bomb(t, NO_LIST);
   const r = await rig(t, [], b.env, 'bin/lotlworks.js');
   const { pid } = await r.state();
-  r.set('slow', 180000);
+  r.set('slow', 600000);
   await r.req('POST', '/api/standing', r.order);
   await r.until(() => { const c = r.calls()[0]; return c && fs.statSync(path.join(r.dir, `beat-${c.pid}`), { throwIfNoEntry: false })?.size && r.saved('standing.json')[0]?.on; });
   const beat = () => Number(fs.readFileSync(path.join(r.dir, `beat-${r.calls()[0].pid}`), 'utf8'));
   b.set('', 'no-list'); b.set();
-  await r.until(() => /waits until that is known/.test(r.log()), 30000);
+  await r.until(() => /waits until that is known/.test(r.log()));
   await wait(6000); // it used to go on after three tries
   assert.equal(await up(r), null, 'no next server yet');
   assert.ok(Date.now() - beat() < 2000, 'the old session still works');
   fs.rmSync(path.join(b.dir, 'no-list'));
-  await r.until(async () => { const s = await up(r); return s && s.pid !== pid; }, 90000);
+  await r.until(async () => { const s = await up(r); return s && s.pid !== pid; });
   const seen = Date.now();
   await wait(400);
   assert.ok(beat() <= seen, 'it has ended before the next server is there');

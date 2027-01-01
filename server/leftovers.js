@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createHash } = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const IS_WIN = process.platform === 'win32';
 
 // Windows ends the process a server started itself, but not what that one started: under claude.cmd that is Claude Code. So they
@@ -149,4 +149,17 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, 
   look(0);
 }
 
-module.exports = { family, endLeftovers, leftOpen, keep, drop };
+// A server that has to leave before its sessions have ended: taskkill ends with it, and under claude.cmd Claude Code would work on
+// unseen until the next start, if there is one. So a program of its own, outside the window, ends them as the next start would. It
+// leaves the note alone: by then it can be another server's. After ten minutes it gives up, and the note is there for the next start.
+const GIVE_UP_MS = 10 * 60000;
+function handOver(sessions, until) {
+  try { spawn(process.execPath, [__filename, JSON.stringify({ sessions, until })], { detached: true, stdio: 'ignore', windowsHide: true, cwd: os.tmpdir() }).on('error', () => { /* the next start does it */ }).unref(); } catch { /* same */ }
+}
+
+module.exports = { family, endLeftovers, leftOpen, keep, drop, handOver };
+
+if (require.main === module) {
+  const { sessions, until } = JSON.parse(process.argv[2]), by = Date.now() + GIVE_UP_MS;
+  endLeftovers(sessions, until, { stopped: () => Date.now() > by }, () => process.exit(0));
+}

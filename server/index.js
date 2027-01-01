@@ -1844,13 +1844,15 @@ function saveAll() {
   return [...(ideas ? [[HARBOR_STATE, ideas]] : []), [INDEX, jobs], [SCHEDULE, schedule], [STANDING, standing], [CREW, crew], [CONFIG, config], [USAGE, usage]].map(([f, v]) => flushSync(f, v)).every(Boolean);
 }
 // A closed terminal window (SIGHUP) leaves about 5 seconds on Windows. Ending the sessions can take longer, so what has to end is
-// written down first, and the next start ends what is left of it (leftovers.js).
+// written down first. What has not ended halfway is handed to a program outside the window (a busy computer needs seconds for
+// taskkill), and the next start looks once more (leftovers.js).
 const LEFT = path.join(DATA, 'leftovers.json');
-const LEAVE_MS = 4000;
+const LEAVE_MS = 4000, HAND_OVER_MS = 2000;
 function shutdown() {
   if (shuttingDown) return; // the window's close, and then the launcher that is gone
   shuttingDown = true;
-  const by = Date.now() + LEAVE_MS, open = [...sessions].map(([pid, at]) => ({ pid, at }));
+  const from = Date.now(), by = from + LEAVE_MS, open = [...sessions].map(([pid, at]) => ({ pid, at }));
+  let handed = !open.length;
   killFailed = false;
   const noted = open.length > 0 && leftovers.keep(LEFT, Date.now(), open);
   if (namer?.pid) killTree(namer.pid);
@@ -1860,6 +1862,7 @@ function shutdown() {
   if (owner) saveAll();
   const leave = () => {
     const busy = IS_WIN && (killing.size > 0 || sessions.size > 0);
+    if (!handed && (busy ? Date.now() >= from + HAND_OVER_MS : killFailed)) { handed = true; leftovers.handOver(open, from); }
     if (busy && Date.now() < by) return setTimeout(leave, 50);
     if (noted && !busy && !killFailed) leftovers.drop(LEFT);
     process.exit(0);
