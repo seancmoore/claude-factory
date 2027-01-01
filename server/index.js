@@ -449,6 +449,7 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
   if (raw.type === 'system' && raw.subtype === 'background_tasks_changed' && Array.isArray(raw.tasks)) noteBackground(run, raw.tasks);
   for (const ev of run.norm.feed(raw)) {
     if (run.guardStopped) break;
+    if (ev.kind === 'job.result' && lostConnection(run, ev) && canRetry(run)) ev.cut = true; // job.paused comes right after it and says what happened
     emit(run, ev);
     if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
@@ -518,7 +519,7 @@ function turnEnd(run, ev) {
   run.last = { isError: !!ev.isError, result: ev.result };
   run.cut = false; // plan() says it when this turn was cut off: then the wait that follows is no answer (the inbox reads it)
   if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt, ev.result);
-  else if (ev.isError && !ev.limitHit && overnight.isConnectionTrouble(ev.result || run.turnErr)) scheduleRetry(run);
+  else if (lostConnection(run, ev)) scheduleRetry(run);
   else if (!ev.limitHit) {
     run.meta.resumeAttempt = 0;
     if (!ev.isError) { run.meta.netAttempt = 0; run.meta.restarts = 0; }
@@ -976,10 +977,13 @@ function entryFor(meta, kind, at) {
 // night offline costs one try, not all of them.
 const NET_MAX_TRIES = 12;
 const NET_UNIT_MS = Number(process.env.FACTORY_NET_RETRY_MS || 60000);
+const lostConnection = (run, ev) => !!ev.isError && !ev.limitHit && overnight.isConnectionTrouble(ev.result || run.turnErr);
+const mayRetry = (run) => !!run.meta.autoResume && !run.meta.demo && !run.stopping && !run.guardStopped;
+const canRetry = (run) => mayRetry(run) && (run.meta.netAttempt || 0) < NET_MAX_TRIES;
 function scheduleRetry(run) {
-  if (!run.meta.autoResume || run.meta.demo || run.stopping || run.guardStopped) return;
+  if (!mayRetry(run)) return;
   const n = run.meta.netAttempt || 0;
-  if (n >= NET_MAX_TRIES) {
+  if (!canRetry(run)) {
     run.meta.pausedUntil = null;
     cancelSchedule(run.meta.id);
     emit(run, { kind: 'job.stderr', text: `Auto-resume failed: Claude could not be reached after ${n} tries, so the factory stopped trying. Continue this shift by hand once the connection is back.` });

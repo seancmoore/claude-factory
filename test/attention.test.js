@@ -62,6 +62,8 @@ rt('job.result: blocked tools listed once, limit hit is left to job.paused, erro
   assert.equal(e.kind, 'failed');
   assert.equal(e.level, 'error');
   assert.equal(e.title, 'Turn ended with an error');
+  assert.equal(m.classify({ kind: 'job.result', isError: true, cut: true, result: 'API Error: Connection error.' }, job), null, 'job.paused says it');
+  assert.equal(m.classify({ kind: 'job.result', isError: true, result: 'API Error: Connection error.' }, job).kind, 'failed', 'no mark (given up, or an older server): it shows');
   assert.equal(m.classify({ kind: 'job.result', isError: false, permissionDenials: [] }, job), null);
   assert.equal(m.classify({ kind: 'job.result', isError: false }, undefined), null);
   // demos never go to waiting, so their answer counts as the answer

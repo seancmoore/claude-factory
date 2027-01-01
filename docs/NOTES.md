@@ -104,6 +104,7 @@ imports from app.js (they read `window.factory` and click existing controls):
 - Inbox: `public/attention-rules.js` (pure: `classify(ev, job)`, dedupe by `job:seq`, 12-hour clock) +
   `public/attention.js` (own EventSource, `#btnInbox` bell + `#inbox` popover, opt-in desktop notifications).
   A demo's `job.result` counts as "Answer ready" (demos never send `job.status waiting`).
+  `cut: true` on `job.result` and `job.status` (server): `job.paused` says what happened, so neither makes an item.
 - Palette: `public/palette-match.js` (pure fuzzy `score`/`rank`) + `public/palette.js` (Ctrl+K palette, `?` sheet;
   commands come from visible controls; tag a control `data-palette="Label"` to list it; recent in
   `factory.palette.recent`). `window.factoryPalette` for scripts.
@@ -1471,6 +1472,9 @@ Goal: fix what round 6's judge listed (8/10). Merged from three branches: floor,
 - A shift that gets two limit notices in one pause is resumed once: `scheduleResume()` clears the replaced entry's timer (test/resume-once.test.js).
 - Quality switches go through `changeTier()`, never `setTier()` straight: Low <-> the others changes every material's shader, so the new set links while
   the old tier keeps drawing (one frozen frame of 25 s before, 3.7 s after, night floor on the owner's laptop with three shifts running).
+  `linkTier()` does it in parts (2026-12-31): three's `compileAsync()` is not enough, it waits only for the program a material used last, and the old tier
+  takes that place back with every frame. The sky's own shader (`skyTwin()`) and the post stack's are linked with the rest. A change of tier sets
+  `tierLook()`, never `applyTheme()`, which paints the town's ground again.
 
 ## Continue, overnight, and the front desk in the corner (2026-12-23)
 - Continue is a reply (2026-12-27; `continueShift()`, `replyIn()`, `canReply()`, `pickUpShift()` in app.js, `reply()` in layout.js): it opens an empty box
