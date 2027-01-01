@@ -75,7 +75,18 @@ process.stdin.on('end', () => {
 // Below the numbers the system gives to anybody who asks (from 32768 on): a server that is started again leaves its port for
 // seconds, and with such a number another program could have it by then.
 const isFree = (port) => new Promise((done) => { const s = net.createServer(); s.once('error', () => done(false)); s.listen(port, '127.0.0.1', () => s.close(() => done(true))); });
-async function freePort() { for (;;) { const port = 20000 + Math.floor(Math.random() * 12000); if (await isFree(port)) return port; } }
+// A free port is not enough: between that look and the start of the server, and while a server restarts, another test would see it
+// free too. So whoever takes a port also listens on the one 6000 higher, until its process ends: no other test, in this file or
+// another, gets the port meanwhile. The system drops it with the process, so a test that is killed leaves nothing locked.
+const hold = (port) => new Promise((done) => { const s = net.createServer(); s.once('error', () => done(null)); s.listen(port, '127.0.0.1', () => { s.unref(); done(s); }); });
+async function freePort() {
+  for (;;) {
+    const port = 20000 + Math.floor(Math.random() * 6000), held = await hold(port + 6000);
+    if (!held) continue;
+    if (await isFree(port)) return port;
+    held.close();
+  }
+}
 // Deletes a folder that a server had. A second line only: the server has to have ended (kill() below waits for that). Windows lets go
 // of its files a moment later, and the retries of rmSync only try the emptied folder again, not a file that came late.
 async function remove(dir) {
@@ -102,8 +113,10 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
   fs.writeFileSync(bin, IS_WIN ? '@node "%~dp0fake.js" %*\r\n' : '#!/bin/sh\nexec node "$(dirname "$0")/fake.js" "$@"\n', { mode: 0o755 });
   const port = await freePort();
   let log = '', proc = null, pid = 0; // pid: the server on the port, also when it has replaced the one we started
-  // Only a refused connection says that nobody is there. One that gets no answer is a server that hangs.
-  const nobody = () => Promise.race([r.state().then(() => false, (e) => e.code === 'ECONNREFUSED'), new Promise((done) => { setTimeout(done, 5000, false).unref(); })]);
+  // The folder is this rig's alone, so it tells our server from one that somebody else has on the port.
+  const foreign = (s) => !!s.defaultCwd && s.defaultCwd !== dir;
+  // Nobody of ours. Only a refused connection or another server's answer says so: one that gets no answer is a server that hangs.
+  const nobody = () => Promise.race([r.state().then(foreign, (e) => e.code === 'ECONNREFUSED'), new Promise((done) => { setTimeout(done, 5000, false).unref(); })]);
   const end = (p) => new Promise((done) => { if (IS_WIN) return execFile('taskkill', ['/pid', String(p), '/T', '/F'], { windowsHide: true }, done); try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } done(); });
   const r = {
     closeMs: 30000, dir, port, set: (f, v = '') => fs.writeFileSync(path.join(dir, f), String(v)), unset: (f) => fs.rmSync(path.join(dir, f), { force: true }), log: () => log, order: { ...base, cwd: dir, stateFile: path.join(dir, 'STATE.md'), effort: 'medium' },
@@ -137,6 +150,7 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
     let last = 0, open = null; // last: the one on the port, whoever started it
     try { // the sessions first: they write to the folder too, and outlive a server that is killed
       const s = await r.state();
+      if (foreign(s)) throw new Error('not our server'); // nothing on it is ours to stop
       last = s.pid;
       for (const o of s.standing) await r.req('POST', `/api/standing/${o.id}/stop`, { now: true });
       for (const id of s.live) await r.req('POST', `/api/jobs/${id}/stop`);
@@ -152,4 +166,4 @@ async function rig(t, flags = [], env = {}, script = 'server/index.js') {
 const job = async (r, i) => (await r.state()).jobs.slice().reverse()[i]; // oldest first
 const lastEvent = async (r, id) => (await r.req('GET', `/api/jobs/${id}/events`)).events.at(-1);
 
-module.exports = { rig, remove, wait, job, lastEvent, base, ROOT };
+module.exports = { rig, freePort, remove, wait, job, lastEvent, base, ROOT };

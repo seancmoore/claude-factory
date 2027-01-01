@@ -4,10 +4,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
-const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { pick, moveIn } = require('../server/buildings');
+const { freePort } = require('./rig');
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, 'public', f), 'utf8').replace(/\r\n/g, '\n');
 const load = (f) => import('data:text/javascript;base64,' + fs.readFileSync(path.join(ROOT, 'public', f)).toString('base64'));
@@ -48,11 +48,6 @@ test('a replay in line has no say in which building it gets', () => {
   assert.deepEqual([want('live'), want('old'), want('unheard of')], [2, null, undefined]);
 });
 
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = net.createServer();
-  srv.on('error', reject);
-  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
 test('API: each factory keeps its own Foreman, and the shift that starts there says so', async (t) => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-foremen-'));
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ staff: { foreman: { name: 'Big Boss', morph: 'mint', hat: 'tophat' } }, factories: [{ name: 'Shop' }] }));

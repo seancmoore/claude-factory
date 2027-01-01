@@ -9,6 +9,7 @@ const http = require('http');
 const net = require('net');
 const { spawn, spawnSync } = require('child_process');
 const O = require('../server/overnight');
+const { freePort } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
@@ -81,7 +82,6 @@ process.stdin.on('data', (d) => {
 });
 process.stdin.on('end', () => process.exit(0));
 `;
-const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 function request(port, method, p, body) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : '';
