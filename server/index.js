@@ -571,7 +571,7 @@ function reopened(run) {
   noteBackground(run, []); // what was still open has ended with the old process
   for (const ev of run.norm.finish('failed')) emit(run, ev);
   if (!openSession(run, run.norm.sessionId)) return;
-  if (run.switched?.killed) run.proc.stdin.write(ASK_COUNT); // before the messages: they add to it
+  if (run.switched?.killed) askCount(run); // before the messages: they add to it
   emit(run, { kind: 'crew.ready', hires: crewSnapshot(null).filter((h) => ids.has(h.id)) });
   for (const text of lines) writeTurn(run, text);
   if (run.closing) run.proc.stdin.end(); // clocked out meanwhile: what was written is still answered
@@ -581,7 +581,9 @@ function reopened(run) {
 // Claude Code saves what a session has cost only when it ends by itself. After one that was killed the next counts on from the
 // last saved count, so what is missing (run.lost) is added to all it reports. One that is being killed may still save its count
 // (SIGTERM), so the new process is asked what it starts from. An older version does not say: then the last saved count it is.
-const ASK_COUNT = JSON.stringify({ type: 'control_request', request_id: 'start-count', request: { subtype: 'get_session_cost' } }) + '\n';
+function askCount(run) {
+  run.proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'start-count', request: { subtype: 'get_session_cost' } }) + '\n');
+}
 function switchedFrom(run, killed) {
   const cost = run.meta.costUsd, own = cost - (run.lost || 0); // own: as the old process counted it
   if (!(cost > 0)) return;
