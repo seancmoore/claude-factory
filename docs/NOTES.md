@@ -1770,5 +1770,5 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
 
 ## Low windows (2026-12-31)
 - 2D town: the scale of the plan decides, not the width of the panel. Under `FULL_PLATES` px per metre the plates have fixed places (`smallTown()`).
-- Upright phone, 2D view: the open order box leaves the sheet 7rem (style.css, next to `.sheet2d`); its buttons stick to its lower edge.
+- Upright phone up to 780 px high, 2D view: the open order box leaves the sheet 7rem (style.css, next to `.sheet2d`); its buttons stick to its lower edge.
 - Shift log under 500 px high: the sheet scrolls as one (panels.css), its title and Close stay on top.
