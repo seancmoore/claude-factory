@@ -39,9 +39,9 @@ const SIM_STATE = ['workers', 'foreman', 'frontDesk', 'time', 'stationLight', 'i
 // sheet on the drafting table (style.css .sheet2d): the chips and tools sit on the table above it.
 const TOP_STRIP = 0;
 // Plates of full size stand clear of each other from this scale of the site plan on (CSS px per metre: two neighbours
-// lie 7.8 m apart, a plate is 50 px high). Below it every plate in a narrow panel (style.css: the floor's
-// 720 px) has a fixed place of its own, see smallTown(). A wide one stays as it is, however low.
-const FULL_PLATES = 52 / (SITE.lots[0].z - SITE.lots[1].z), NARROW = 720;
+// lie 7.8 m apart, a plate is 50 px high). Below it (a phone, or a low window with the order box open) every plate has
+// a fixed place of its own, see smallTown().
+const FULL_PLATES = 52 / (SITE.lots[0].z - SITE.lots[1].z);
 // the UI accent (style.css --accent per theme) for the Blueprint site plan's focused building
 const SITE_ACCENT = { night: '#b4a8f4', day: '#6e62b8' };
 const STATUS_TINT = { free: null, running: '#e2bd6a', waiting: '#8ee6a8', done: '#8fb3ff', failed: '#ff8a80' };
@@ -254,7 +254,7 @@ export class Scene2D {
     const room = paper.h - 28 - TITLE_BLOCK.h * tb - 20;
     // 0 in a panel lower than the title block and its margins (a phone with the order box open)
     const z = Math.max(0, Math.min((paper.w - 28) / bw, room / bh));
-    if (z < FULL_PLATES && paper.w <= NARROW) return this.smallTown(paper, tb);
+    if (z < FULL_PLATES) return this.smallTown(paper, tb);
     const ox = paper.x + (paper.w - bw * z) / 2 - b.x0 * z;
     const oy = paper.y + 14 + Math.max(0, (room - bh * z) / 2) - b.z0 * z;
     return { paper, z, ox, oy, cells: z ? this.siteCells(z, ox, oy) : [], tb };
@@ -279,7 +279,9 @@ export class Scene2D {
     const fits = (room) => Math.min(wide, ...ups.flatMap(([m, p]) => downs.map(([n, q]) => (room - p - q) / (m + n))));
     // the title block only where it does not make the plan smaller than a phone's width does
     let foot = TITLE_BLOCK.h * tb + 22, z = fits(h - foot);
-    if (z < Math.min(3.8, wide)) { foot = tb = 0; z = fits(h); }
+    // in a wide panel it lies beside the plan, right of the plates of 2 and 3
+    const full = fits(h), c = (b.x0 + b.x1) / 2, beside = w / 2 - 24 - TITLE_BLOCK.w * tb > Math.max((bw / 2) * full, (lots[1].x - c) * full + 100, (1.5 - c) * full + 203);
+    if (beside || z < Math.min(3.8, wide)) { foot = 0; z = full; if (!beside) tb = 0; }
     if (z >= 3.3) {
       const ox = paper.x + (w - bw * z) / 2 - b.x0 * z, top = need(ups, z);
       const oy = paper.y + top + (h - foot - top - need(downs, z)) / 2, cells = this.siteCells(z, ox, oy);
@@ -293,8 +295,8 @@ export class Scene2D {
     // Too low for that: the plates in a row along the bottom, a number on each roof, and the ship's plate beside the
     // plan or over it, whichever leaves the plan bigger.
     const rh = h >= 120 ? 36 : 24, room = h - rh - 18, SHIP_W = 118;
-    const beside = Math.min(room / bh, (w - 18 - SHIP_W) / bw), under = Math.min((room - 26) / bh, wide), side = beside >= under;
-    z = side ? beside : under;
+    const next = Math.min(room / bh, (w - 18 - SHIP_W) / bw), under = Math.min((room - 26) / bh, wide), side = next >= under;
+    z = side ? next : under;
     const left = paper.x + (w - bw * z - (side ? 6 + SHIP_W : 0)) / 2, ox = left - b.x0 * z, y = paper.y + 6;
     const oy = y + (side ? 0 : 26) - b.z0 * z, pw = Math.min(200, (w - 20) / 3), px = (w - 3 * pw - 8) / 2, sx = left + bw * z + 6;
     return {

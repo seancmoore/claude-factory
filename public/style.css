@@ -651,6 +651,12 @@ body.view-2d .table-props { opacity: 1; }
 [data-theme="day"] .prop-pencil .pc-body { fill: #6d7a94; } [data-theme="day"] .prop-pencil .pc-hi { fill: #808daa; } [data-theme="day"] .prop-pencil .pc-lo { fill: #5d6882; }
 @container floor (max-width: 860px) { .prop-pencil { display: none; } }
 @container floor (max-width: 720px) { .sheet2d { top: 100px; } }
+/* A phone held upright: the open order box leaves the sheet 7rem under those 100px. What no longer fits scrolls in the box, and its buttons stay in sight. */
+@media (max-width: 760px) and (orientation: portrait) {
+  body.view-2d[data-order="compose"] .order { max-height: max(17rem, calc(100vh - 100px - 2 * var(--gap) - 7rem)); }
+  body.view-2d[data-order="compose"] .order > .actions { position: sticky; bottom: -1rem; z-index: 1; margin: .5rem -1rem -1rem; padding: .5rem 1rem 1rem; background: rgb(var(--s0)); }
+}
+@media (max-width: 760px) and (max-height: 600px) and (orientation: portrait) { body.view-2d[data-order="compose"] .order > .welcome { display: none; } } /* the field before the examples */
 
 /* view switch: the outgoing canvas stays for --dur-view while it fades; the incoming one fades in and settles 1.5 % */
 @keyframes vx-in { from { opacity: 0; transform: scale(1.015); } to { opacity: 1; transform: none; } }

@@ -1767,3 +1767,8 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
 - 3D: three copies of a truck crate are in the one skinned mesh of the moving parts, so they cost no draw; the lamp over the door is one.
   `skinNodes()` takes rest poses from the meshes: taken from the bones, whatever was hidden at that moment (the truck's
   crates) had scale 0 as its rest pose and never showed again. The two boxes modelled onto the rollers are cut away (`clearBelt`).
+
+## Low windows (2026-12-31)
+- 2D town: the scale of the plan decides, not the width of the panel. Under `FULL_PLATES` px per metre the plates have fixed places (`smallTown()`).
+- Upright phone, 2D view: the open order box leaves the sheet 7rem (style.css, next to `.sheet2d`); its buttons stick to its lower edge.
+- Shift log under 500 px high: the sheet scrolls as one (panels.css), its title and Close stay on top.
