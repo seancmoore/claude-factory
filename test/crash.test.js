@@ -183,7 +183,8 @@ test('a launcher that is gone in the middle of the wait: the next start ends the
   await r.req('POST', '/api/standing', r.order);
   const beat = (c) => c && Number(fs.readFileSync(path.join(r.dir, `beat-${c.pid}`), { encoding: 'utf8', flag: 'a+' }));
   const old = await r.until(() => { const c = r.calls()[0]; return beat(c) && r.saved('standing.json')[0]?.on && c; });
-  t.after(() => { try { process.kill(old.pid); } catch { /* gone */ } });
+  let ended = false; // then its number may be another program's
+  t.after(() => { if (!ended) try { process.kill(old.pid); } catch { /* gone */ } });
   b.set('', 'no-list'); b.set();
   await r.until(() => /waits until that is known/.test(r.log()), 30000);
   r.started().kill('SIGKILL');
@@ -198,7 +199,8 @@ test('a launcher that is gone in the middle of the wait: the next start ends the
   await boot;
   const seen = Date.now();
   await wait(400);
-  assert.ok(beat(old) <= seen && gone(old.pid), 'it has ended before the next server is there');
+  ended = gone(old.pid);
+  assert.ok(beat(old) <= seen && ended, 'it has ended before the next server is there');
   assert.ok(!fs.existsSync(path.join(r.dir, 'data', 'leftovers.json')), 'nothing is left to be ended');
 });
 
