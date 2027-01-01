@@ -5,19 +5,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const net = require('net');
 const { spawn, spawnSync } = require('child_process');
 const g = require('../server/guard');
+const { freePort } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
-// A port the OS says is free right now (listen on 0), so parallel test runs and other local apps never collide.
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = net.createServer();
-  srv.unref();
-  srv.on('error', reject);
-  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
 // A stand-in for Claude Code that only records that it ran and fails. An empty or missing CLAUDE_BIN is not enough:
 // findClaude() then falls back to the developer's real, signed-in claude, so a regressed guard would spend money.
 function noClaude(dir) {

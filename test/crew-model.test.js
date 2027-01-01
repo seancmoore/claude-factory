@@ -5,18 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const net = require('net');
 const { spawn, spawnSync } = require('child_process');
 const { foremanPrompt, seedCrew } = require('../server/crew.js');
+const { freePort } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = net.createServer();
-  srv.on('error', reject);
-  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
 const FAKE = `const e = process.env;
 require('fs').appendFileSync(e.FAKE_OUT, JSON.stringify({ args: process.argv.slice(2), sub: e.CLAUDE_CODE_SUBAGENT_MODEL || '', force: e.CLAUDE_CODE_SUBAGENT_MODEL_FORCE || '' }) + '\\n');`;
 
