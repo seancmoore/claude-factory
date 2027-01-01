@@ -64,7 +64,6 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, 
   let blind = 0, over = false; // blind: how many times in a row there was no list
   if (!sessions.length) return then();
   const all = () => [...sessions, ...[...seen].map(([pid, s]) => ({ pid, ...s }))];
-  keep(file, until, sessions);
   const finish = () => { if (over) return; over = true; clearInterval(watch); then(); };
   const close = () => { // the owner closes everything: nobody looks any more
     if (!over) say(`Closed before the sessions of the last server had ended for certain: they may still be running. ${file && IS_WIN ? 'The next start of Lotlworks looks for them and ends them first. A restart of the computer ends them too.' : 'To be sure, restart the computer before you start Lotlworks again.'}`);
@@ -73,7 +72,6 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, 
   const watch = setInterval(() => { if (stopped()) close(); }, 500); // a list can take a minute
   const end = (left, round) => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', endAll(left)], { windowsHide: true, timeout: 60000 }, (e, out) => {
     for (const [pid, till] of String(out || '').split(/\r?\n/).map((l) => l.trim().split(' ').map(Number))) if (seen.has(pid) && till) seen.get(pid).till = till;
-    if (!over) keep(file, until, all());
     again(round, left.length);
   });
   const again = (round, n) => {
@@ -82,6 +80,7 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, 
   };
   function look(round) {
     if (over) return;
+    keep(file, until, all()); // at every look: a write that failed is made good by the next one
     if (stopped()) return close();
     if (!IS_WIN) { // each session is a group of its own
       const left = sessions.filter((s) => groupLives(s.pid));
