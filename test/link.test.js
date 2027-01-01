@@ -1,0 +1,112 @@
+'use strict';
+// An open page and a server that went away: when it says so, when it stays quiet, and how it comes back.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const PUB = path.join(__dirname, '..', 'public');
+const APP = fs.readFileSync(path.join(PUB, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
+const HTML = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
+
+// A clock that only moves when told to, and a server that is there (up), refuses, or takes the connection and says nothing (dumb).
+async function page(o = {}) {
+  const { keepLink, ...times } = await import('../public/link.js');
+  const p = { t: 1e6, server: 'up', told: [], open: [], timers: new Map(), n: 0, ...times };
+  p.link = keepLink({
+    now: () => p.t, later: (fn, ms) => { p.timers.set(++p.n, { fn, at: p.t + ms }); return p.n; }, cancel: (id) => p.timers.delete(id),
+    open() {
+      const es = { closed: false, close() { es.closed = true; } }, how = p.server;
+      p.open.push(es);
+      if (how !== 'dumb') p.timers.set(++p.n, { at: p.t + 10, fn: () => { if (!es.closed) { if (how === 'up') es.onmessage({ data: '{"type":"hello"}' }); else es.onerror(); } } });
+      return es;
+    },
+    onMessage: (m) => p.told.push(m.type), onBreak: () => p.told.push('break'), onGone: (at) => { p.told.push('gone'); p.since = at; }, ...o,
+  });
+  p.run = (ms) => {
+    for (const end = p.t + ms; ;) {
+      const next = [...p.timers].filter(([, x]) => x.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) { p.t = end; return; }
+      p.timers.delete(next[0]); p.t = Math.max(p.t, next[1].at); next[1].fn();
+    }
+  };
+  p.drop = (server) => { p.server = server; p.open.at(-1).onerror(); };
+  p.said = () => p.told.splice(0);
+  p.run(100);
+  assert.deepEqual(p.said(), ['hello']);
+  return p;
+}
+
+test('a server that stops is said within seconds, once, and the page comes back by itself with one stream', async () => {
+  const p = await page(), at = p.t;
+  p.drop('refuses');
+  p.run(4000);
+  assert.deepEqual(p.said(), ['break'], 'not yet: it may be a restart');
+  p.run(3000);
+  assert.deepEqual(p.said(), ['gone']);
+  assert.equal(p.since, at, 'since it broke, not since it was said');
+  p.run(60000);
+  assert.deepEqual(p.said(), [], 'said once');
+  p.server = 'up';
+  p.run(p.GRACE_MS);
+  assert.deepEqual(p.said(), ['hello']);
+  assert.equal(p.open.filter((es) => !es.closed).length, 1);
+  p.open[0].onmessage({ data: '{"type":"event"}' }); p.open[0].onerror();
+  assert.deepEqual(p.said(), [], 'an old stream has no say any more, so nothing comes twice');
+});
+
+test('an ordinary restart is not mentioned, and an update that takes over gets longer', async () => {
+  const p = await page();
+  p.drop('refuses'); p.run(3000); p.server = 'up'; p.run(1100);
+  assert.deepEqual(p.said(), ['break', 'hello']);
+  const { HANDOVER_MS } = p, q = await page({ grace: () => HANDOVER_MS });
+  q.drop('refuses'); q.run(15000);
+  assert.deepEqual(q.said(), ['break']);
+  q.run(8000);
+  assert.deepEqual(q.said(), ['gone']);
+});
+
+test('an answer without hello is not the factory: another program or the page of the launcher', async () => {
+  const p = await page();
+  p.drop('refuses'); p.run(7000); p.said();
+  p.server = 'dumb'; p.run(120000);
+  assert.deepEqual(p.said(), []);
+  assert.ok(p.open.length > 5, 'it goes on trying');
+});
+
+test('a laptop that wakes up, or a tab that is looked at again, tries before it says anything', async () => {
+  const p = await page();
+  p.drop('up');
+  p.t += 3600000; // slept: every timer is late
+  p.link.retry(); p.run(100);
+  assert.deepEqual(p.said(), ['break', 'hello']);
+  p.link.retry();
+  assert.equal(p.open.filter((es) => !es.closed).length, 1, 'a stream that stands is left alone');
+});
+
+test('while it is gone no shift is shown as running, and an ended one stays as it was', () => {
+  const src = APP.match(/const ownWait = [^]*?\nconst shownStatus = .*\n/)[0], quiet = APP.match(/function goneQuiet\([^]*?\nfunction backAgain\([^]*?\n\}\n/)[0];
+  const S = { gone: 0, lost: true, mode: 'live', live: new Set(['a']), jobs: [{ id: 'a', status: 'running', sessionId: 's' }, { id: 'b', status: 'done' }] }, note = {};
+  const f = new Function('S', 'waitState', '$', 'setHTML', 'icon', 'renderShifts', 'markDirty', 'CHECK_SVG', 'setTimeout', `let backTimer = 0; ${src}; ${quiet}; return { waitOf, shownStatus, goneQuiet, backAgain };`)(
+    S, () => null, (id) => id, (id, html) => { note[id] = html; }, () => '', () => {}, () => {}, '', () => 0);
+  assert.equal(f.waitOf({ status: 'running' }), null);
+  assert.equal(f.shownStatus({ status: 'working' }), 'working');
+  f.goneQuiet(5);
+  assert.match(note.goneNote, /The factory cannot be reached\./);
+  assert.equal(S.live.size, 0);
+  assert.deepEqual(S.jobs.map((j) => j.status), ['interrupted', 'done']);
+  assert.equal(S.jobs[0].sessionId, 's', 'what is being written stays with its shift');
+  const w = f.waitOf({ status: 'running' });
+  assert.deepEqual([w.kind, w.word], ['paused', 'No contact']);
+  assert.equal(f.shownStatus({ status: 'working' }).word, 'No contact');
+  assert.equal(f.shownStatus({ status: 'done' }), 'done');
+  assert.equal(f.waitOf({ status: 'done', ended: true }), null);
+  f.backAgain();
+  assert.equal(S.gone, 5, 'broken off again while it caught up');
+  S.lost = false; f.backAgain();
+  assert.equal(f.waitOf({ status: 'running' }), null);
+  assert.match(note.goneNote, /The factory is back\./);
+  assert.match(APP, /resync\(\{ first: !helloSeen \}\)[^\n]*\.then\(backAgain\)/, 'only once the shifts have caught up');
+  assert.match(HTML, /id="goneNote" role="status"/, 'read aloud');
+  assert.match(APP, /if \(S\.gone\) \$\('btnSend'\)\.disabled = true;/);
+  assert.match(APP, /tr\.ended \|\| S\.lost\) return;/, 'a list that could not be read is no ending');
+});
