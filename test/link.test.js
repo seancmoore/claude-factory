@@ -111,6 +111,7 @@ test('while it is gone no shift is shown as running, and an ended one stays as i
   assert.match(APP, /if \(S\.gone\) \$\('btnSend'\)\.disabled = true;/);
   assert.match(APP, /hired: `[^\n]*statusHtml\(shownStatus\(w\), 'small'\)/, "the list in the Foreman's panel says it too");
   const foot = (sel, max) => CSS.split('\n').some((l) => l.startsWith(`@media (max-width: ${max}px)`) && l.slice(0, l.indexOf('.gone-note {')).includes(sel) && /\.gone-note \{ top: auto; bottom:/.test(l));
-  for (const [open, max] of [['[data-left="talk"]', 760], ['[data-right="worker"]', 760], ['[data-right="crew"]', 1180]]) assert.ok(foot(open, max), `the notice stays off the top of ${open}: the close button is there`);
+  for (const [open, max] of [['[data-left="talk"]', 760], ['[data-right="worker"]', 800], ['[data-right="crew"]', 1180]]) assert.ok(foot(open, max), `the notice stays off the top of ${open}: the close button is there`);
+  assert.match(CSS, /@media \(min-width: 1180px\) \{ \[data-left="talk"\]:is\(\[data-right="crew"\], \[data-right="worker"\]\) \.gone-note:not\(:empty\) \{ max-width: min\(38rem, 100vw - var\(--fl, 0px\) - var\(--fr, 0px\) - 2 \* var\(--gap\)\); \} \}/, 'between two open panels it is no wider than what they leave free');
   assert.match(APP, /tr\.ended \|\| S\.lost\) return;/, 'a list that could not be read is no ending');
 });

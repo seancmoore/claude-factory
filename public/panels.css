@@ -502,7 +502,8 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
 .qb.del:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .srow .more { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
 .srow:hover .more, .srow:focus-within .more { opacity: 1; }
-.sched { padding: 0 .875rem .375rem; }
+.sched { padding: 0 .875rem .375rem; min-height: 0; overflow-y: auto; } /* many plans scroll: they give way before the shifts have less than a day and two rows */
+.shift-list { flex: 1 0 10rem; min-height: 0; }
 .sched-row { gap: .75rem; border-radius: 1rem; background: color-mix(in srgb, var(--warn) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 22%, transparent); cursor: default; }
 .sched-row .sr-ic { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); flex: none; }
 .sched-row .sr-meta { overflow-wrap: anywhere; } /* the title of a plan may be one long word, such as an address */
@@ -526,7 +527,7 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
   body > #shifts > .sheet-card { height: calc(100vh - 2.5rem); overflow-y: auto; scroll-padding-block: 4rem .5rem; } /* the focus never stops under the title */
   #shifts .panel-head { position: sticky; top: 0; z-index: 2; padding-block: .6rem .4rem; background: rgb(var(--s1)); }
   #shifts .panel-head .muted { display: none; }
-  #shifts .controls, #shifts .sched, #shifts .shift-list { flex: none; max-height: none; overflow: visible; }
+  #shifts .controls, #shifts .sched, #shifts .shift-list { flex: none; max-height: none; min-height: 0; overflow: visible; }
   #shifts .sl-day { position: static; z-index: auto; } /* a z-index counts here without a position too: the days would lie over Close */
   .srow .more { opacity: 1; }
 }

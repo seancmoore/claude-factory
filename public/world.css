@@ -142,7 +142,7 @@ header.top { display: contents; }
 
 /* ---------- bottom: the order, one object in four shapes ---------- */
 body.booting :is(.order, .boss, .puck, .floor-tools) { visibility: hidden; } /* until the page knows whether a shift is running (layout.js settle): nothing is drawn in one shape and then jumps to another */
-.order { position: fixed; z-index: 8; bottom: var(--gap); left: var(--cx, 50%); transform: translateX(-50%); margin: 0; max-width: calc(100vw - 2 * var(--gap)); overflow: hidden; box-shadow: var(--sh2), var(--rim); display: flex; flex-wrap: wrap; align-items: center; transition: left var(--d3) var(--out), transform var(--d2) var(--out), opacity var(--d2); }
+.order { position: fixed; z-index: 8; bottom: var(--gap); left: var(--cx, 50%); transform: translateX(-50%); margin: 0; max-width: min(100vw - 2 * var(--gap), 200vw - 2 * var(--cx, 50vw) - 2 * var(--gap)); overflow: hidden; box-shadow: var(--sh2), var(--rim); display: flex; flex-wrap: wrap; align-items: center; transition: left var(--d3) var(--out), transform var(--d2) var(--out), opacity var(--d2); }
 .order > * { min-width: 0; }
 .order:not(.x) > .o-hi, .order > .welcome, .order > .opts, .order > .live-card, .order > .o-to, .order > .live-hint, .order > .o-well { display: none; }
 .actions { display: flex; align-items: center; gap: .5rem; flex: none; }
@@ -210,6 +210,7 @@ body:not(.no-msg)[data-order="status"] #btnCompose, [data-order="reply"] #btnCom
 
 [data-order="reply"] .order { width: 47rem; min-height: 4rem; border-radius: 2rem; padding: .55rem .65rem .55rem 1.4rem; gap: .2rem .7rem; }
 [data-order="reply"] .order > .o-well { display: block; flex: 1; }
+@media (min-width: 761px) { [data-order="reply"] .order > .o-well { flex: 1 1 14rem; } [data-order="reply"] .actions { margin-left: auto; } } /* beside Talk in a narrow window the buttons go under the words */
 [data-order="reply"] #prompt { font-size: 1rem; line-height: 1.5; max-height: 9rem; overflow-y: auto; }
 [data-order="reply"] .order > .o-to { display: block; flex: 1 0 100%; font-size: var(--fs-s); color: var(--faint); padding-top: .15rem; } .o-to b { color: var(--soft); font-weight: 620; }
 [data-order="reply"][data-shift="ended"]:not(.has-text) .actions > #btnCompose { display: inline-flex; } [data-order="reply"] #btnCompose { height: 2.4rem; padding: 0 1.1rem; font-size: var(--fs-m); }
@@ -311,6 +312,7 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
 @media (max-width: 600px) { /* a phone: the factories get a line of their own under the numbers */
   :root { --under-top: calc(var(--gap) * 3 + 6rem); } .hud.tl.hud { top: calc(var(--gap) * 1.6 + 3rem); } .stats { gap: 0; } .stat { margin-right: .7rem; } :is(.stats:hover, .stats:focus-visible, body.nums-open .stats) .stat:not(.x) { display: none; } /* no room for all five: the two others take their place */
 }
+@media (max-width: 379px) { .stat .ring { display: none; } .hud .stats { padding: 0 .55rem; } .stats:hover .stat.x, body.nums-open .stats .stat.x { margin-right: .5rem; } } /* the number says the same, and the money of the day needs the room */
 @media (max-width: 760px) {
   :root { --gap: .7rem; } .lc-who { display: none; } /* the factory's tab says it */
   .hud.tl { max-width: calc(100vw - 2 * var(--gap)); } .hud.tl .logo { display: none; }

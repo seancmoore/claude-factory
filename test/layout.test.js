@@ -41,6 +41,23 @@ test('open panels take their side of the window, on a phone nothing does', async
   }
 });
 
+test('beside the open conversation the order box ends at the edge of the window, so Send is never off it', async () => {
+  await loaded;
+  const css = read('world.css'), gap = 1.15 * 14.5;
+  assert.match(css, /\.order \{[^}]*max-width: min\(100vw - 2 \* var\(--gap\), 200vw - 2 \* var\(--cx, 50vw\) - 2 \* var\(--gap\)\);/);
+  for (const w of [761, 800, 844, 900, 1000, 1100]) {
+    const { l } = freeArea({ w, h: 700, r: 14.5, left: 'talk', right: '', rail: false, order: 'reply', orderH: 80 }), cx = (l + w) / 2; // --cx, see push()
+    const box = Math.min(47 * 14.5, w - 2 * gap, 2 * w - 2 * cx - 2 * gap);
+    assert.ok(cx + box / 2 <= w - gap + 0.01, `${w}px: right edge`);
+    assert.ok(cx - box / 2 >= l, `${w}px: clear of the conversation`);
+  }
+  assert.match(css, /@media \(min-width: 761px\) \{ \[data-order="reply"\] \.order > \.o-well \{ flex: 1 1 14rem; \}/, 'the buttons go under the words before these are crushed');
+});
+
+test('a very narrow phone: the rings of the limits give their room to the money of the day', () => {
+  assert.match(read('world.css'), /@media \(max-width: 379px\) \{ \.stat \.ring \{ display: none; \} \.hud \.stats/);
+});
+
 test('no panel is see-through glass', async () => {
   await loaded;
   for (const f of fs.readdirSync(path.join(__dirname, '../public')).filter((n) => /\.(css|js)$/.test(n) || n === 'index.html')) {

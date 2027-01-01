@@ -143,6 +143,21 @@ test('an upright phone with the order box open: the box leaves a town to see and
   }
 });
 
+test('a phone held sideways with the order box open: the town stands beside the box, every building to see and tap', async () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8').replace(/\r/g, '');
+  const block = /@media \(min-width: 560px\) and \(max-height: 450px\) and \(orientation: landscape\) \{([\s\S]*?)\n\}/.exec(css)[1];
+  const [max, vw] = /--side: min\((\d+)rem, (\d+)vw\)/.exec(block).slice(1).map(Number);
+  assert.match(block, /\.order \{ left: auto; right: var\(--gap\); transform: none; width: var\(--side\);/);
+  assert.match(block, /\.sheet2d \{ right: calc\(var\(--side\) \+ var\(--gap\) \+ 1\.6rem\); bottom: calc\(var\(--gap\) \* 1\.5\); \}/);
+  assert.match(block, /\.order > \.actions \{ position: sticky; bottom: calc\(1px - 1rem\);/, 'its buttons stay in sight');
+  const { s, texts, draw } = await town();
+  for (const [w, h] of [[667, 375], [844, 390], [932, 430]]) {
+    const gap = (w > 760 ? 1.15 : 0.7) * 14.5, side = Math.min(max * 14.5, (w * vw) / 100);
+    draw(Math.floor(w - 23 - side - gap - 23), Math.floor(h - 100 - gap * 1.5)); check(s, texts, `${w}x${h}`);
+    for (let i = 0; i < 3; i++) assert.equal(s.pickBuilding(s.plates[i].x + 5, s.plates[i].y + 5), i, `${w}x${h}`);
+  }
+});
+
 test('should plates ever overlap, a tap goes to the one on top', async () => {
   const { s, draw } = await town();
   draw(1234, 660);
