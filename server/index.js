@@ -482,6 +482,7 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
     if (ev.kind === 'job.result' && lostConnection(run, ev) && canRetry(run) && !guardLib.wouldStop(run.meta.guard, run.guardTally, ev, guardElapsed(run))) ev.cut = true;
     emit(run, ev);
     if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
+    if (ev.kind === 'worker.done' && ev.reason && !run.meta.pausedUntil) (run.cutNews ||= []).push(ev);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
   }
   noteBehind(run); // a helper or command may just have started or ended behind the answer
@@ -556,6 +557,7 @@ function turnEnd(run, ev) {
     if (!ev.isError) { run.meta.netAttempt = 0; run.meta.restarts = 0; }
     if (!ev.isError && !run.meta.pausedUntil) { run.cutBefore = null; run.norm.settle(); }
   }
+  tellCut(run);
   if (!run.proc) { run.turnActive = false; return; } // demo
   run.pendingTurns = Math.max(0, (run.pendingTurns || 0) - 1);
   // A queued follow-up (or the save-fix message) is still to be answered: the shift is still working.
@@ -650,6 +652,7 @@ function endRun(run, status, extra = {}) {
   if (status === 'stopped' && !shuttingDown) cancelSchedule(run.meta.id);
   run.timers.forEach(clearTimeout);
   noteCut(run);
+  tellCut(run);
   for (const ev of run.norm.finish(status, !!run.meta.pausedUntil)) emit(run, ev);
   run.meta.status = status;
   run.meta.endedAt = Date.now();
@@ -1073,6 +1076,13 @@ function noteCut(run) {
   entry.helpers = helpers;
   saveSchedule();
 }
+// A helper died on the limit or the network. Only the end of the turn shows if that pauses the shift too: then job.paused
+// says it. If not, this tells the inbox why the helper stopped.
+function tellCut(run) {
+  const news = run.cutNews || [];
+  run.cutNews = [];
+  if (!run.meta.pausedUntil) for (const { workerId, reason } of news) emit(run, { kind: 'worker.cut', workerId, reason });
+}
 const PLAN_MIN_MS = Number(process.env.FACTORY_PLAN_MIN_MS) || 1000;
 function armSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
@@ -1128,7 +1138,7 @@ const RESUME_WHY = {
   network: 'The connection was lost for a while and is back.',
   restart: 'The factory was restarted while you were working: helpers and background commands that were running are gone, so check what they finished.',
 };
-const cutText = (helpers) => (helpers.length ? ` These helpers were cut off before they finished: ${helpers.map((h) => `"${h.job}" (${h.type}${h.id ? `, id ${h.id}` : ''})`).join('; ')}. First look at what they finished. Then continue each one with SendMessage to its id where that is possible, and hire a new one only if that fails.` : '');
+const cutText = (helpers) => (helpers.length ? ` These helpers were cut off before they finished: ${helpers.map((h) => `"${h.job}" (${h.type}${h.id ? `, id ${h.id}` : ''})`).join('; ')}. First look at what they finished, and check whether someone else has done the job since. Then continue each one that is still needed with SendMessage to its id where that is possible, and hire a new one only if that fails.` : '');
 let firing = null; // the plan that is being carried out: if its round fails at once, roundEnded() plans the next one
 // Starts the resume. Throws (and keeps the entry) if it could not start, so "Resume now" can say why.
 function fireSchedule(entry) {
@@ -1165,7 +1175,8 @@ function fireSchedule(entry) {
       { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, guard: entry.guard ?? undefined, resumeSessionId: entry.sessionId, autoResume: true },
       { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId, resumeAttempt: attempt, netAttempt: entry.netAttempt, restarts: entry.restarts },
     );
-    live.get(meta.id).cutBefore = helpers;
+    const next = live.get(meta.id); // gone already if Claude Code could not be started
+    if (next) next.cutBefore = helpers;
   }
   dropEntry(entry);
   pushJobs();

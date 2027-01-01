@@ -23,7 +23,7 @@ const LAUNCH_ACK = /^\s*(async agent launched|cloud agent launched|the agent has
 // words for it. What a helper says about its work (a service that refused the connection) is not looked at.
 const isCutOff = (text) => isLimitMessage(text) || isConnectionTrouble(text);
 const CUT_RE = /^\s*(?:Agent ".*" failed: )?Agent terminated early due to an (API error: .*)/i;
-const endOf = (text, otherwise) => (isCutOff(String(text || '').match(CUT_RE)?.[1]) ? 'paused' : otherwise);
+const cutReason = (text) => { const s = String(text || '').match(CUT_RE)?.[1]; return isCutOff(s) ? clip(s, 200) : ''; };
 
 const STATION_OF = {
   Read: 'archive', Glob: 'archive', Grep: 'archive', LS: 'archive', NotebookRead: 'archive',
@@ -158,11 +158,10 @@ class Normalizer {
     return status;
   }
 
-  // The helpers that did not get to finish: cut off, and (`open`) still at work in a session that may close on them. One
-  // whose own boss is on the list is left out: the boss carries it on.
+  // The helpers that did not get to finish: cut off, and (`open`) still at work in a session that may close on them. Only
+  // the Foreman's own: one hired by another helper is that one's business, also when it went on or finished without it.
   unfinished(open = true) {
-    const all = [...this.workers.values()].filter((w) => w.cut || (open && !w.done));
-    return all.filter((w) => !all.some((p) => this.descendsFrom(w, p.id))).map((w) => ({ id: w.taskId, type: w.type, job: w.job }));
+    return [...this.workers.values()].filter((w) => !w.parent && (w.cut || (open && !w.done))).map((w) => ({ id: w.taskId, type: w.type, job: w.job }));
   }
 
   // The Foreman finished a turn. He knows of the helpers he was told about; one cut off during this turn is news to him still.
@@ -232,7 +231,6 @@ class Normalizer {
             if (m.is_backgrounded) w.background = true;
             if (w.done) {
               w.done = w.cut = false;
-              for (const x of this.workers.values()) if (this.descendsFrom(x, wid)) x.cut = false; // its own helpers are its business again
               push('worker.reopened', {
                 workerId: wid, taskId: m.task_id, type: m.subagent_type || 'agent', description: m.description || 'Worker', prompt: m.prompt || '', background: !!w.background,
               });
@@ -273,9 +271,9 @@ class Normalizer {
           const wid = this.workerOfTask(m);
           const w = wid && this.workers.get(wid);
           if (!w || w.done) break;
-          const status = this.close(w, endOf(m.summary, m.status || 'completed'));
+          const reason = cutReason(m.summary), status = this.close(w, reason ? 'paused' : m.status || 'completed');
           push('worker.done', {
-            workerId: wid, status, summary: status === 'paused' ? '' : m.summary || '', // Claude Code's own text calls it failed
+            workerId: wid, status, ...(reason ? { reason, summary: '' } : { summary: m.summary || '' }), // Claude Code's own text calls it failed
             tokens: m.usage?.total_tokens ?? null, toolUses: m.usage?.tool_uses ?? null, durationMs: m.usage?.duration_ms ?? null,
           });
           // Its foreground helpers cannot outlive it (normally their hand-backs came first): close any left open.
@@ -379,10 +377,10 @@ class Normalizer {
             if (!w.done) push('worker.backgrounded', { workerId: tid });
           } else {
             const fullText = Array.isArray(c.content) ? c.content.map((x) => x.text || '').join('\n') : String(c.content ?? '');
-            push('worker.handback', { workerId: tid, isError: !!c.is_error, report: stripHandback(fullText).slice(0, 8000) });
+            const report = stripHandback(fullText), reason = cutReason(report), cut = reason ? { reason } : {};
+            push('worker.handback', { workerId: tid, isError: !!c.is_error, report: report.slice(0, 8000), ...cut });
             if (!w.done) {
-              const report = stripHandback(fullText);
-              push('worker.done', { workerId: tid, status: this.close(w, endOf(report, c.is_error ? 'failed' : 'completed')), summary: report.slice(0, 4000) });
+              push('worker.done', { workerId: tid, status: this.close(w, reason ? 'paused' : c.is_error ? 'failed' : 'completed'), summary: report.slice(0, 4000), ...cut });
             }
           }
         } else {

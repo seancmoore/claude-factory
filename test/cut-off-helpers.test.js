@@ -20,7 +20,7 @@ test('a helper stopped by the limit or the network is paused, one that failed at
   for (const error of [LIMIT, 'Connection error.', 'Overloaded (error type overloaded_error, HTTP 529)']) {
     const n = hired('a');
     const end = n.feed(ended('a', error));
-    assert.deepEqual([how(end), end[0].summary], [['paused'], ''], error);
+    assert.deepEqual([how(end), end[0].summary, end[0].reason], [['paused'], '', `API error: ${error}`], error);
     assert.deepEqual(n.unfinished(), [{ id: 't-a', type: 'doc-writer', job: 'Job a' }], error);
   }
   const n = hired('a', 'b');
@@ -60,6 +60,38 @@ test('who is on the list: not the finished, not the woken, not a helper whose ow
   assert.deepEqual(jobs(n, false), ['Job a'], 'in a session that stays open it goes on');
   n.feed(started('a', { tool_use_id: 'send-1' }));
   assert.deepEqual(jobs(n, false), []);
+});
+
+test('a helper hired by another helper is never on the list, whatever became of its boss', () => {
+  for (const boss of ['at work', 'finished']) {
+    const n = hired('a');
+    n.feed(started('d', { parent_task_id: 't-a', is_backgrounded: true }));
+    n.feed(ended('d', LIMIT));
+    if (boss === 'finished') n.feed(ended('a', '', { status: 'completed', summary: 'done' }));
+    assert.deepEqual(jobs(n, false), [], boss);
+  }
+});
+
+test('why a helper was cut off: a warning in Problems, never a failed worker, and a line in the inbox if the shift went on', async () => {
+  const page = (f) => import('data:text/javascript;base64,' + fs.readFileSync(path.join(__dirname, '../public', f)).toString('base64'));
+  const [{ collectProblems }, { classify }] = [await page('problems-data.js'), await page('attention-rules.js')];
+  const n = new Normalizer();
+  n.feed(agent('a', 'Job a'));
+  const back = n.feed({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'a', is_error: true, content: 'Agent terminated early due to an API error: Connection error.' }] } });
+  for (const events of [hired('a').feed(ended('a', 'Connection error.')), back]) {
+    const { items } = collectProblems(events);
+    assert.deepEqual(items.map((x) => [x.severity, x.title, x.detail, x.count]), [['warn', 'Worker interrupted', 'API error: Connection error.', 1]]);
+    assert.match(items[0].hint, /continue it/);
+  }
+  const it = classify({ kind: 'worker.cut', workerId: 'a', reason: 'API error: Connection error.' }, { title: 'x' });
+  assert.deepEqual([it.level, it.title, it.body], ['warn', 'A worker was interrupted', 'API error: Connection error.']);
+});
+
+test('the strip and the folded rail give it the grey of the crew panel, not the red of a failure', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '../public', f), 'utf8');
+  const segOf = new Function(`${read('app.js').match(/const BAD_ST = [\s\S]*?const segOf = .*\n/)[0]} return segOf;`)();
+  assert.deepEqual(['paused', 'failed', 'working', 'completed'].map((status) => segOf({ status })), ['cut', 'bad', 'run', 'ok']);
+  for (const mark of ['.lc-strip i.cut', '.rail .w.cut::after']) assert.ok(read('world.css').includes(`${mark} { background: var(--faint); }`), mark);
 });
 
 test('a helper cut off during a turn outlives the end of that turn, and no more', () => {
