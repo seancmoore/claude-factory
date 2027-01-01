@@ -129,12 +129,15 @@ const renameRetry = (a, b, late, cb, i = 0) => {
   cb();
 };
 const writers = new Map();
+const dropTmp = (f) => { try { fs.rmSync(f + '.tmp', { force: true }); } catch { /* held by somebody: nothing reads it */ } };
 // The last save can come while an ordinary one is being written. It has a .tmp of its own, and that one then leaves the file alone (late).
+// What the ordinary one has written goes: here while it waits to rename it, else once it is written.
 const writeJSONSync = (f, v) => {
   fs.writeFileSync(f + '.last.tmp', JSON.stringify(v, null, 1));
   renameSyncRetry(f + '.last.tmp', f);
   const w = writers.get(f);
   if (w) w.late = true;
+  if (w?.busy) dropTmp(f);
 };
 // Async atomic write (tmp + rename), one write in flight per file; a save asked for meanwhile writes the newest value after.
 // A save that failed is tried again a second later, a few times: nothing else would write the change before a restart.
@@ -154,6 +157,7 @@ function writeJSONAtomic(f, get) {
       w.fails = e ? w.fails + 1 : 0;
       if (w.again) { w.again = false; writeJSONAtomic(f, get); } else if (e && w.fails <= SAVE_AGAIN) setTimeout(() => { if (!w.busy) writeJSONAtomic(f, get); }, 1000).unref();
     };
+    if (w.late) dropTmp(f);
     if (err) return done(err);
     renameRetry(tmp, f, () => w.late, done);
   });
@@ -462,8 +466,8 @@ function startRun(meta, extraCreated = {}) {
 // `line` is the same message as text, when it came from Claude (a demo has none).
 function handleRaw(run, raw, line = JSON.stringify(raw)) {
   run.rawStream.write(line + '\n');
+  if (raw.type === 'control_response') return startCount(run, raw.response); // before the next line: it is no answer to a message, and no sign of life in the turn
   run.quietFrom = run.lastRawAt = awake();
-  if (raw.type === 'control_response') return startCount(run, raw.response); // before the next line: it is no answer to a message
   if (!run.held) run.unsent = null; // the new process speaks: it has what was held for it
   if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
   // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
@@ -582,7 +586,9 @@ function reopened(run) {
 }
 // Claude Code saves what a session has cost only when it ends by itself. After one that was killed the next counts on from the
 // last saved count, so what is missing (run.lost) is added to all it reports. One that is being killed may still save its count
-// (SIGTERM), so the new process is asked what it starts from. An older version does not say: then the last saved count it is.
+// (SIGTERM), and one that ends by itself may crash before it does, so every process that goes on with a session we have a count of
+// is asked what it starts from: after a switch, and when a shift continues an earlier one, which may have been stopped.
+// An older version does not say: then the last saved count it is.
 function askCount(run) {
   run.proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'start-count', request: { subtype: 'get_session_cost' } }) + '\n');
 }
@@ -594,8 +600,12 @@ function switchedFrom(run, killed) {
 }
 function startCount(run, answer) {
   const s = run.switched, said = Number(/cost:\s*\$([\d.,]+)/i.exec(answer?.response?.text)?.[1].replaceAll(',', ''));
-  if (!s || !(said >= 0)) return;
-  const start = [s.own, s.from].find((n) => Math.abs(n - said) < 0.01) ?? said; // it is rounded to a cent
+  if (!(said >= 0) || (!s && (!run.firstProc || run.costBefore != null))) return;
+  const session = run.meta.resumeFrom, off = (n) => Math.abs(n - said);
+  const known = s ? [s.own, s.from] : [usage.sessions[session]?.usd, ...jobs.filter((j) => j.sessionId === session).map((j) => j.costUsd)];
+  // It is rounded to a cent. One we do not know is taken as low as it can be: above the next report it would look like a count that began again.
+  const start = known.filter((n) => n != null && off(n) < 0.0051).sort((a, b) => off(a) - off(b))[0] ?? Math.max(0, said - 0.005);
+  if (!s) return keepCount(run, start); // what the session had cost before this shift
   run.switched = null;
   run.lost = Math.max(0, s.cost + s.tail - start);
   keepCount(run, start);
@@ -889,6 +899,7 @@ function openSession(run, session) {
     endRun(run, 'failed', { error: `Could not start Claude Code (${CLAUDE}): ${e.message}` });
     return false;
   }
+  run.firstProc = !run.proc;
   run.proc = proc;
   meta.pid = proc.pid;
   tellSessions(proc.pid);
@@ -937,6 +948,8 @@ function openSession(run, session) {
     over(code);
   }, EXIT_WAIT_MS).unref());
   proc.stdin.on('error', () => {});
+  // (after a kill reopened() asks)
+  if (session && (run.firstProc ? usage.sessions[session] || jobs.some((j) => j.sessionId === session && j.costUsd > 0) : !run.switched?.killed)) askCount(run);
   return true;
 }
 

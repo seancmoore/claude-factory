@@ -3,7 +3,8 @@
 // plan (5 hours and a week). Pure; index.js feeds it and saves it as data/usage.json. It has a file of its own because the
 // shift list forgets old shifts, and because Claude Code reports a session's cost as one growing number: every shift that
 // continues a session starts from what the earlier ones had cost, so adding up the shifts would count it again. Claude Code
-// saves that number only when it ends by itself: after a shift that was stopped the count goes on from the last clean end.
+// saves that number when it ends by itself. After a shift that was stopped the count goes on from the last one saved, which can be
+// 0: the next process is asked for it (index.js askCount); one too old to say is taken to go on from the last clean end.
 
 const STEP = 30 * 60000;
 const KEEP_MS = 9 * 864e5; // a week, and a little more
@@ -17,7 +18,7 @@ const share = (n) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, 
 function load(raw) {
   const r = obj(raw), u = { spent: {}, sessions: {}, runs: {}, rate: null };
   for (const [k, v] of Object.entries(obj(r.spent))) if (good(v) && good(+k)) u.spent[k] = v;
-  for (const [k, v] of Object.entries(obj(r.sessions))) if (good(obj(v).usd)) u.sessions[k] = { usd: v.usd, tail: share(v.tail) || 0, at: +v.at || 0 };
+  for (const [k, v] of Object.entries(obj(r.sessions))) if (share(obj(v).usd) != null) u.sessions[k] = { usd: v.usd, tail: share(v.tail) || 0, at: +v.at || 0 };
   for (const [k, v] of Object.entries(obj(r.runs))) if (good(obj(v).usd)) u.runs[k] = { usd: v.usd, over: !!v.over, at: +v.at || 0 };
   if (r.rate && typeof r.rate === 'object') setRate(u, r.rate, +r.rate.at || 0);
   return u;

@@ -42,6 +42,14 @@ test('a shift that continues a stopped one counts from the last clean end', () =
   assert.equal(today(again), 11.5);
 });
 
+test('a saved count of 0 is still known after a restart', () => {
+  const u = U.load(null);
+  U.saved(u, 'a', 0, 0, NOW);
+  const again = U.load(JSON.parse(JSON.stringify(u)));
+  assert.equal(U.before(again, 'a', 20), 0); // null would be: never heard of it
+  assert.deepEqual(again, u);
+});
+
 test('what was estimated after the last number of a clean end is not paid twice', () => {
   const u = U.load(null);
   U.book(u, '1', 'a', 4, NOW);
