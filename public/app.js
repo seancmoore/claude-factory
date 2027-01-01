@@ -2384,11 +2384,12 @@ function onJobs(msg) {
   renderShifts();
   markDirty();
 }
-// One line under the status: an update waits for the shifts, or was given up (said for two hours).
-function renderRestartNote({ restarting, restartNote: n }) {
-  const old = n && Date.now() - n.at > 2 * 36e5;
-  const text = restarting ? 'An update waits until the running shifts are done. Planned rounds start again after it.'
-    : n && !old ? `The update was not put in place at ${fmtClock(n.at)}: ${n.text}. Work goes on as before.` : '';
+// One line under the status: an update waits for the shifts, or was given up (said for two hours), and what the start had to
+// say about old sessions (said for a day).
+function renderRestartNote({ restarting, restartNote: n, startNote: s }) {
+  const old = n && Date.now() - n.at > 2 * 36e5, start = s && Date.now() - s.at < 24 * 36e5 ? s.text : '';
+  const update = restarting ? 'An update waits until the running shifts are done. Planned rounds start again after it.'
+    : n && !old ? `The update was not put in place at ${fmtClock(n.at)}: ${n.text}. Work goes on as before.` : '', text = [update, start].filter(Boolean).join(' ');
   say($('restartNote'), text);
   $('restartNote').classList.toggle('hidden', !text);
 }

@@ -3,6 +3,8 @@
 // again, so they have to be gone for certain first, or two sessions would do the same work.
 const fs = require('fs');
 const os = require('os');
+const path = require('path');
+const { createHash } = require('crypto');
 const { execFile } = require('child_process');
 const IS_WIN = process.platform === 'win32';
 
@@ -43,23 +45,38 @@ const groupLives = (pid) => { try { process.kill(-pid, 0); return true; } catch 
 // (Closed while PowerShell ends them, the moment they ended is not in it.)
 function keep(file, until, sessions) {
   if (!file || !IS_WIN) return false;
+  file = mine(file);
   try {
     fs.writeFileSync(`${file}.tmp`, JSON.stringify({ host: os.hostname(), uptime: os.uptime(), saved: Date.now(), until, sessions }));
     fs.renameSync(`${file}.tmp`, file);
     return true;
   } catch { return false; /* the wait itself goes on */ }
 }
-const drop = (file) => { try { fs.rmSync(file, { force: true }); } catch { /* looked at again at the next start */ } };
+const remove = (file) => { try { fs.rmSync(file, { force: true }); } catch { /* looked at again at the next start */ } };
+// Two computers can share the data folder. While the note there is another one's (or cannot be read, so it may be), ours goes into
+// a file of its own beside it. Theirs is never written over and never deleted: only they can end what is in it.
+const beside = (file) => file.replace(/(\.json)?$/, `-${createHash('sha1').update(os.hostname()).digest('hex').slice(0, 8)}.json`);
+function theirs(file) {
+  try { const { host } = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; return !!host && host !== os.hostname(); } catch (e) { return !!e.code && e.code !== 'ENOENT'; /* damaged: nobody's */ }
+}
+const mine = (file) => (theirs(file) ? beside(file) : file);
+function drop(file) {
+  if (!theirs(file)) remove(file);
+  remove(beside(file));
+}
 // Number and birth only say enough on the same computer, not restarted since (then nothing is left anyway) and with a steady clock:
 // the computer's start, counted back from now, has to be where it was. When in doubt there is nothing to go on from.
 // Over days clock and uptime drift apart by themselves, a few seconds a day (DRIFT: nearly nine). A clock put back by as much looks
 // the same, and then a program born after the failure can seem to be up to that much older. So that much before the failure counts
 // as after it, and a session that was not clearly older than that is left alone.
 const STEADY = 10000, DRIFT = 1e-4;
-function leftOpen(file, say = () => {}) {
+// (The one in the usual place is newer than the one beside it, and has all of it: endLeftovers.)
+const leftOpen = (file, say = () => {}) => readNote(file, say) || readNote(beside(file), say);
+function readNote(file, say) {
+  const name = path.basename(file);
   let text, f;
   try { text = IS_WIN && fs.readFileSync(file, 'utf8'); } catch (e) {
-    if (e.code !== 'ENOENT') say(`The note about old sessions (leftovers.json) could not be read (${e.code}). Nothing is ended by it. If old sessions may still be running, restart the computer.`);
+    if (e.code !== 'ENOENT') say(`The note about old sessions (${name}) could not be read (${e.code}). Nothing is ended by it. If old sessions may still be running, restart the computer.`);
   }
   if (typeof text !== 'string') return null;
   try { f = JSON.parse(text); } catch { /* damaged */ }
@@ -70,13 +87,13 @@ function leftOpen(file, say = () => {}) {
     && sessions.every((s) => s && Number.isInteger(s.pid) && time(s.at, 0) && (s.till === undefined || time(s.till, until)))) {
     if (moved < STEADY) return { until, sessions };
     if (moved < Math.min(STEADY + (now - saved) * DRIFT, uptime * 1000) && sessions.every((s) => s.at + 5000 < until - less)) { // (a restart moves it by the uptime at least)
-      say(`The clock has drifted by ${Math.round(moved / 1000)} seconds since the note about old sessions (leftovers.json) was written. What they started in the last moments before that may be left alone. To be sure that nothing of it runs, restart the computer.`);
+      say(`The clock has drifted by ${Math.round(moved / 1000)} seconds since the note about old sessions (${name}) was written. What they started in the last moments before that may be left alone. To be sure that nothing of it runs, restart the computer.`);
       return { until: until - less, sessions: sessions.map(({ till, ...s }) => (till ? { ...s, till: till - less } : s)) };
     }
   }
-  if (host && !here) say('The note about old sessions (leftovers.json in the data folder) is from another computer. Nothing is ended by it, and it stays for that computer. If it is not needed there any more, delete the file, and this is not said again.');
-  else if (!here || !(up < uptime)) say('The note about old sessions (leftovers.json) is damaged, or from before a restart or a change of the clock. Nothing is ended by it. If old sessions may still be running, restart the computer.');
-  if (here || !host) drop(file); // another computer may still need its own
+  if (host && !here) say(`The note about old sessions (${name} in the data folder) is from another computer. Nothing is ended by it, and it stays for that computer. If it is not needed there any more, delete the file, and this is not said again.`);
+  else if (!here || !(up < uptime)) say(`The note about old sessions (${name}) is damaged, or from before a restart or a change of the clock. Nothing is ended by it. If old sessions may still be running, restart the computer.`);
+  if (here || !host) remove(file); // another computer may still need its own
   return null;
 }
 
@@ -118,7 +135,7 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, 
     list((table) => {
       if (over) return;
       if (!table) {
-        if (++blind === 1) say('Windows does not say which programs are running, so a session of the last server may still be at work. The next server waits until that is known. If it takes long: restart the computer (Restart, not Shut down), then start Lotlworks again. If it still waits after that: close it, delete leftovers.json in its data folder and start it again.');
+        if (++blind === 1) say('Windows does not say which programs are running, so a session of the last server may still be at work. The next server waits until that is known. If it takes long: restart the computer (Restart, not Shut down), then start Lotlworks again. If it still waits after that: close it, delete ' + path.basename(file ? mine(file) : 'leftovers.json') + ' in its data folder and start it again.');
         return again(round);
       }
       blind = 0;

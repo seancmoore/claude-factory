@@ -58,6 +58,18 @@ test('a very narrow phone: the rings of the limits give their room to the money 
   assert.match(read('world.css'), /@media \(max-width: 379px\) \{ \.stat \.ring \{ display: none; \} \.hud \.stats/);
 });
 
+test('under 360 px each number at the top stands under its word, so an opened cost is not cut by the window', () => {
+  const rule = /@media \(max-width: 359px\) \{(.*)\}/.exec(read('world.css'))[1];
+  assert.match(rule, /\.hud \.stat, \.hud \.stat\.limit \{ flex-direction: column;/);
+  assert.match(rule, /\.hud \.stat:has\(#stToday\) span \{ display: inline; \}/);
+});
+
+test('a phone held sideways over the 3D town keeps Start shift at the bottom edge of the order box', () => {
+  const css = read('style.css'), at = css.indexOf('/* The same phone over the 3D town'), part = css.slice(at, css.indexOf('\n}', at));
+  assert.match(part, /\[data-order="compose"\] \.order > \.actions \{ position: sticky; bottom: -1rem;/);
+  assert.match(part, /scroll-padding-block: \.5rem 4\.5rem/, 'what Tab reaches is not behind the buttons');
+});
+
 test('no panel is see-through glass', async () => {
   await loaded;
   for (const f of fs.readdirSync(path.join(__dirname, '../public')).filter((n) => /\.(css|js)$/.test(n) || n === 'index.html')) {

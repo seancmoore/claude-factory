@@ -331,7 +331,7 @@ function skinNodes(s, nodes) {
   let nv = 0, ni = 0;
   for (const g of parts) { nv += g.attributes.position.count; ni += g.index.count; }
   const geo = sk.geometry, pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
-  const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  const si = new Float32Array(nv * 4) /* floats: see merge() in axo3d.js */, sw = new Float32Array(nv * 4), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
   let vo = 0, io = 0;
   parts.forEach((g, bi) => {
     const a = g.attributes, n = a.position.count;
