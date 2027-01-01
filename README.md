@@ -257,7 +257,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Files changed.** Press **C** (or the **Files** tab of the conversation) for every file the shift edited or wrote, with a line diff per change, which worker made it, and whether it applied or failed. A file that two workers both changed is flagged as a possible conflict.
 - **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. A small warning appears under the crew's faces only when something went wrong; click it or press **X**.
 - **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
-- **The harbor.** Send a video to an inbox of your own, and the ideas in it arrive by cargo ship for you to hand to a factory. A history shows every check and every choice you made. Locked until you set it up. See [The harbor](#the-harbor-ideas-from-videos-you-send).
+- **The harbor.** Send a video to an inbox of your own, and the ideas in it arrive by cargo ship for you to hand to a factory. A history shows what recent checks brought and what you did with each idea. Locked until you set it up. See [The harbor](#the-harbor-ideas-from-videos-you-send).
 - **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
@@ -280,7 +280,7 @@ The harborer at the top says what is waiting. Below him you see when the last ch
 
 ![Details of a made-up idea: a warning that it asks to install a program, its low confidence, the time in the video and when it came in](docs/harbor-details.jpg)
 
-**History** lists, day by day, what each check brought and every idea you sent, dismissed or brought back.
+**History** lists, day by day, what the latest checks brought and which ideas you sent, dismissed or brought back. Older checks drop off the list.
 
 ![The History tab with made-up entries for today and yesterday: checks that read a video, quiet checks in one line, one idea sent and one dismissed](docs/harbor-history.jpg)
 
