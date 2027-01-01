@@ -349,6 +349,12 @@ top edge, `--sh1` / `--sh2` a contact shadow plus one deep soft one. Text wells 
 `--hover`, chips `--chip`; the chosen one of a group is `--accent-bg` with accent text. Under the top and bottom rows and
 round an open panel the picture is darkened a little by a painted `#shade`, so white text on the world stays readable.
 
+**No new colours.** A colour in the chrome is a token that is already there, mixed with `color-mix` when it must be fainter.
+Greys are `--text`, `--soft`, `--faint` and the surfaces (plum at night, warm brown by day), never a plain grey; only the
+Blueprint's drawing table has its own blue-grey set. A shadow is `--sh1`, `--sh2` or `rgb(var(--cast) / x)`, and under a gold
+or lavender button that button's own colour (`--gold-glow`, `--lav`). Never `rgba(0, 0, 0, x)`: older rules in `style.css`,
+`panels.css` and `overlay.css` still have it, do not copy them.
+
 **Icons.** Sprite only: `public/assets/icons/icons.svg` (Phosphor, regular weight, rounded caps), used as
 `<svg class="ic"><use href="assets/icons/icons.svg#i-name"/></svg>`, 16 to 17 px in buttons, colour from the text.
 No emoji and no unicode glyph icons (arrows, crosses, play symbols, moons) anywhere in the chrome. User data (a
