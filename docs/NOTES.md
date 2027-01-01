@@ -666,7 +666,7 @@ imports from app.js (they read `window.factory` and click existing controls):
     carries `quality`, `tier` and `scale`.
 
 ## One model for the whole crew (2026-12-22)
-`config.crewModel` ('' = off; Settings > Shifts, `PUT /api/settings { crewModel }`): new shifts, auto-resumes included, start with
+`config.crewModel` ('' = off; Settings > Shifts, `PUT /api/settings { crewModel }`; with a Lookout on another model it works differently, see "Cheaper by default"): new shifts, auto-resumes included, start with
 `--model <it>` and `CLAUDE_CODE_SUBAGENT_MODEL` + `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` (Claude Code 2.1.257+), which
 beats a saved worker's model, built-in workers' defaults and a model asked for on a hire. Not covered: Claude Code's own
 page summariser behind WebFetch, which runs on Haiku and shows up in `modelUsage`. Test: `test/crew-model.test.js`.
@@ -1702,7 +1702,7 @@ Same day: static files answer 304 by ETag, `/events?kinds=a,b` filters by kind, 
 
 ## What every shift gets (2026-12-27)
 `shiftEnv()` in standing.js: commands move to the background after 4.5 minutes, before the workers' 5 minute cache runs out. Not where the owner switched background tasks off (environment or settings `env`): there the command would be killed. A foreground worker hears of the end of a moved command only while it is still at work, and its report stops the command (2 of 101 moved ones were lost that way in 4 days, before this), so the waiting rule in `workerRules()` covers moved commands. `output.js`: a PostToolUse http hook (`--settings data/runs/<id>/hooks.json`) posts each command's result to `POST /api/jobs/:id/output`; a success over 12,000 characters is saved in the session's own `tool-results` folder and answered with its beginning, end and path. Not `BASH_MAX_OUTPUT_LENGTH` or `bashOutputMaxChars`: both also cut a failed command's output to its first so many characters, with no file (tested on 2.1.354), so the error at the end was lost. No answer from the server means the whole output, as before.
-Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5 minutes for workers (Claude Code's defaults) are the cheaper ones; a 200k compaction window is within 2% of the best.
+Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5 minutes for workers are the cheaper ones (the workers' is a setting since 2027-01-01, see "Cheaper by default"); a 200k compaction window is within 2% of the best.
 
 ## The server over weeks (2026-12-26)
 - `server/history.js`: a shift's files are read in 1 MB pieces and events pass through as bytes. Never read a whole `.events.jsonl` or `.raw.jsonl` into a text: single files pass 100 MB. A line is an event when it ends in `"job":"<id>"}`; one cut short by a crash is skipped. `/transcript?from=<n>` sends only the entries after the first n.
@@ -1783,3 +1783,13 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
 - Shift log, any height: many plans scroll in `.sched`; `.shift-list` keeps 10rem, a day and two rows.
 - Phone held sideways, 2D view: the open order box stands beside the sheet (`--side`, style.css), not over it.
 - `.order` is never wider than twice the way from `--cx` to the nearer edge of the window, else Talk pushes Send off the right side.
+
+## Cheaper by default (2027-01-01)
+Settings of new shifts, in config.json, set in Hiring hall > Settings (`THRIFTY` and `CLEAN` in index.js). The environment's own value of a variable wins; an older Claude Code ignores those it does not know.
+- `effort` (medium; '' = Claude Code's own): `--effort` and `CLAUDE_CODE_SUBAGENT_EFFORT`. A standing order's own effort wins for its rounds, a saved worker's `effort` for that worker. `code-reviewer` and `pr-reviewer` are high until their row has an `effort`, also an empty one.
+- `maxWorkers` (3; 0 = no cap): for a request that names none, a factory with 0 and a standing order with 0. Passed as `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. An explicit 0 from the page is still no cap.
+- `guard.maxCostUsd` is 25 when no limit was ever set; `guardSeen` in config.json says it was done, so switched off stays off. A round stopped by it is followed by the next one.
+- `workerCache` (5m or 1h): `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`. Measured on a week of real shifts, 479 workers: 1 hour came out about 5% dearer, because most steps follow within 5 minutes and an hour-long write costs 2x input against 1.25x.
+- `lightModel` (Sonnet; '' = off): adds the built-in worker `lookout` (crew.js, reserved id) to every shift with a Foreman prompt, rounds and only-crew factories too, except where the shift itself runs on Haiku, picked or as Claude Code's own default. With `crewModel` on another model FORCE would cover the Lookout as well, so it is left out and every other definition gets `crewModel` as its `model`. Built-in types then follow `CLAUDE_CODE_SUBAGENT_MODEL` unless they have a model of their own, and the Foreman is told never to pass one on a hire; a worker from the user's own agents folder keeps its model. With a Lookout an inherited FORCE is taken out too: a server started from inside a shift has one, and it put the Lookout on the crew's model.
+- `total_cost_usd` counts from the start of the session, so a shift that continues one takes off what it began with (`costBefore` on `job.result`): from the ledger (`before()` in usage.js), or else the first report minus our own estimate of this shift.
+- Test: `test/cheaper.test.js`.

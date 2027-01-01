@@ -6,7 +6,7 @@
 const crypto = require('crypto');
 
 const MIN = 60000;
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const { EFFORTS } = require('./crew');
 const text = (v, max) => String(v ?? '').trim().slice(0, max);
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 });
 

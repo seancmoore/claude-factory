@@ -2557,10 +2557,18 @@ const crewLabel = (v) => (+v >= 33 ? 'Any' : String(v));
 const crewSlider = (n) => (+n > 0 ? Math.min(32, Math.round(+n)) : 33);
 opt.model.value = store.get('model', '');
 opt.mode.value = store.get('mode', 'readonly');
-opt.workers.value = store.get('workers', 4);
+// Under a new name since the default became 3: a number stored before that no longer counts.
+opt.workers.value = store.get('crewMax', null) ?? 3; // with none picked here: crewDefault(), once it is known
 opt.delegate.checked = store.get('delegate', true);
 $('crewVal').textContent = crewLabel(opt.workers.value);
-opt.workers.oninput = () => { $('crewVal').textContent = crewLabel(opt.workers.value); store.set('workers', +opt.workers.value); };
+opt.workers.oninput = () => { $('crewVal').textContent = crewLabel(opt.workers.value); store.set('crewMax', +opt.workers.value); };
+// With no number picked by hand: the chosen factory's own, or else the one from Settings.
+const ownCap = () => S.crew?.profiles.find((x) => x.id === opt.profile.value)?.maxWorkers || 0;
+function crewDefault() {
+  store.set('crewMax', null);
+  opt.workers.value = crewSlider(ownCap() || (S.settings?.maxWorkers ?? 3));
+  $('crewVal').textContent = crewLabel(opt.workers.value);
+}
 opt.model.onchange = () => store.set('model', opt.model.value);
 // Settings, "One model for the whole crew": while it is on it decides for every new shift, so the pickers say so. The
 // composer's gives way to the model's name (a click opens Settings); a worker's and a factory's own choice stays
@@ -2637,10 +2645,10 @@ function prefetchCrewLooks() {
 }
 function applyProfileDefaults() {
   const p = S.crew && S.crew.profiles.find((x) => x.id === opt.profile.value);
+  crewDefault();
   if (!p) return;
   opt.mode.value = p.mode; store.set('mode', p.mode);
   if (p.model !== undefined) { opt.model.value = [...opt.model.options].some((o) => o.value === p.model) ? p.model : ''; store.set('model', opt.model.value); }
-  if (p.maxWorkers != null) { opt.workers.value = crewSlider(p.maxWorkers); opt.workers.oninput(); }
   if (p.cwd) { opt.cwd.value = p.cwd; store.set('cwd', p.cwd); markCwd(); }
 }
 
@@ -3059,6 +3067,8 @@ $('rpClose').onclick = () => exitReplay();
 // ---------- Hiring hall ----------
 const TOOLSET_LABEL = { read: 'Read files only', research: 'Research (read + web)', edit: 'Research + edit files', all: 'Everything the shift allows' };
 const MODEL_LABEL = { '': 'Same as shift', haiku: 'Haiku (fast, cheap)', sonnet: 'Sonnet', opus: 'Opus (smartest)' };
+const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
+const optionsOf = (list, cur) => list.map(([v, n]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', tiara: 'Tiara', party: 'Party hat', pirate: 'Pirate hat', none: 'No hat' };
 const TEMPLATES = [
   { name: 'Penny', title: 'Stingy shopper', color: 'gold', hat: 'visor', tools: 'research', when: 'Finding the lowest real price for something.', style: 'You are extremely frugal. Hunt for coupon codes, cashback, refurbished options and cheaper equivalents. Always report the out-the-door price with shipping and tax, and link the exact listing.' },
@@ -3128,7 +3138,7 @@ function uniqueId(base, taken) { let id = base.length < 2 ? base + '-1' : base; 
 function blankHire(seed = {}) {
   const taken = new Set(S.crew.hires.map((h) => h.id));
   const name = seed.name || 'New worker';
-  return { id: uniqueId(slugify(seed.title || name), taken), name, title: seed.title || '', color: seed.color || 'pink', hat: seed.hat || 'hardhat', model: seed.model || '', tools: seed.tools || 'research', when: seed.when || '', style: seed.style || '', stats: { shifts: 0, hires: 0 } };
+  return { id: uniqueId(slugify(seed.title || name), taken), name, title: seed.title || '', color: seed.color || 'pink', hat: seed.hat || 'hardhat', model: seed.model || '', effort: '', tools: seed.tools || 'research', when: seed.when || '', style: seed.style || '', stats: { shifts: 0, hires: 0 } };
 }
 
 async function saveCrew(next) {
@@ -3225,7 +3235,7 @@ function renderFactories(body) {
   const C = S.crew;
   if (hall.profileId !== '__new' && (!hall.profileId || !C.profiles.some((p) => p.id === hall.profileId))) hall.profileId = C.profiles.some((p) => p.id === opt.profile.value) ? opt.profile.value : C.profiles[0].id;
   const p = hall.profileId === '__new' ? null : C.profiles.find((x) => x.id === hall.profileId);
-  const d = hall.draftProfile && hall.draftProfile.__for === hall.profileId ? hall.draftProfile : (hall.draftProfile = { ...(p ? clone(p) : { id: '', name: 'New factory', icon: 'factory', brief: '', crew: [], onlyCrew: false, mode: 'readonly', model: '', maxWorkers: 6, cwd: '' }), __for: hall.profileId });
+  const d = hall.draftProfile && hall.draftProfile.__for === hall.profileId ? hall.draftProfile : (hall.draftProfile = { ...(p ? clone(p) : { id: '', name: 'New factory', icon: 'factory', brief: '', crew: [], onlyCrew: false, mode: 'readonly', model: '', maxWorkers: 0, cwd: '' }), __for: hall.profileId });
   body.innerHTML = `
     <div class="hall-split">
       <div class="hall-list">
@@ -3241,7 +3251,7 @@ function renderFactories(body) {
         <div class="frow">
           <label class="field"><span>Default access</span><select id="pfMode">${['readonly', 'edits', 'full'].map((m) => `<option value="${m}" ${d.mode === m ? 'selected' : ''}>${{ readonly: 'Read only', edits: 'Read + edit files', full: 'Full (commands too)' }[m]}</option>`).join('')}</select></label>
           <label class="field"><span>Default model</span><select id="pfModel" ${forcedModel() ? 'disabled' : ''}>${['', 'opus', 'sonnet', 'haiku'].map((m) => `<option value="${m}" ${d.model === m ? 'selected' : ''}>${m ? m[0].toUpperCase() + m.slice(1) : 'Default'}</option>`).join('')}</select>${forcedModelHint()}</label>
-          <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="32" value="${d.maxWorkers}" title="0 = no cap"></label>
+          <label class="field" style="width:110px"><span>Crew cap</span><input id="pfMax" type="number" min="0" max="32" value="${d.maxWorkers}" title="Most workers at once. 0 = the default from Settings"></label>
         </div>
         <label class="field"><span>Default folder <em class="muted">Optional</em></span><input id="pfCwd" value="${esc(tildify(d.cwd))}" placeholder="${esc(tildify(SHOW_FOLDER || S.defaultCwd))}" spellcheck="false"></label>
         <div class="sec-h"><b>Saved crew on call</b><label class="toggle small sw-toggle"><span>Only hire these</span><span class="switch"><input type="checkbox" id="pfOnly" ${d.onlyCrew ? 'checked' : ''}><i></i></span></label></div>
@@ -3383,6 +3393,7 @@ function hireEditor(h, factories) {
         <label class="field grow"><span>Tools</span><select id="heTools">${Object.entries(TOOLSET_LABEL).map(([k, v]) => `<option value="${k}" ${h.tools === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="field grow"><span>Model</span><select id="heModel" ${forcedModel() ? 'disabled' : ''}>${Object.entries(MODEL_LABEL).map(([k, v]) => `<option value="${k}" ${h.model === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${forcedModelHint()}</label>
       </div>
+      <label class="field"><span>Effort <em class="muted">How hard they think</em></span><select id="heEffort">${optionsOf([['', 'Same as the crew'], ...EFFORTS], h.effort || '')}</select></label>
       <div class="field"><span>Color</span><div class="swatches">${morphs.map((m) => `<button class="sw ${h.color === m ? 'on' : ''}" data-m="${m}" title="${m}" aria-label="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
       <div class="field"><span>Hat</span><div class="chips">${Object.entries(HAT_LABEL).map(([k, v]) => `<button class="chipb ${h.hat === k ? 'on' : ''}" data-hat="${k}">${v}</button>`).join('')}</div></div>
       <label class="field he-id"><span>Worker id</span><input id="heId" value="${esc(h.id)}" ${isNew ? '' : 'disabled'} spellcheck="false" title="Used as the subagent type. Lowercase letters, numbers and dashes."></label>
@@ -3411,6 +3422,7 @@ function bindHireEditor(h) {
   $('heStyle').oninput = () => { h.style = $('heStyle').value; mark(); };
   $('heTools').onchange = () => { h.tools = $('heTools').value; mark(); };
   $('heModel').onchange = () => { h.model = $('heModel').value; mark(); };
+  $('heEffort').onchange = () => { h.effort = $('heEffort').value; mark(); };
   // Scoped to the editor: the Shift log's filter chips are also .chips .chipb.
   const root = $('hallBody');
   const sws = root.querySelectorAll('.swatches .sw'), hats = root.querySelectorAll('.chips .chipb[data-hat]');
@@ -3540,7 +3552,7 @@ function paintQuality() {
 const CREW_MODELS = [['', 'Off'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
 function crewModelOptions(cur) {
   const list = CREW_MODELS.some(([v]) => v === cur) ? CREW_MODELS : [...CREW_MODELS, [cur, cur]]; // one set by hand in config.json
-  return list.map(([v, n]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  return optionsOf(list, cur);
 }
 function renderSettings(body) {
   const s = S.settings;
@@ -3549,7 +3561,11 @@ function renderSettings(body) {
       <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
         <div class="set-row"><div><b>Close finished shifts after</b><span>A shift that has answered and has nothing running stays open this long for a follow-up, then closes to free its memory. The answer stays in Reports, where you can pick the shift back up (0 keeps it open until you clock out).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 10}"><em>min</em></span></div>
         <div class="set-row"><div><b>Pick shifts back up by themselves</b><span>After a usage limit, a lost connection, the computer sleeping, or a restart in the middle of the work, a shift carries on without you.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
-        <div class="set-row"><div><b>One model for the whole crew</b><span>Runs the Foreman and every worker of new shifts on this model, whatever a worker is set to. Off lets each worker keep its own.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
+        <div class="set-row"><div><b>One model for the whole crew</b><span>Runs the whole crew of new shifts on this model, except the Lookout and, while it is on, workers from your own Claude agents folder that have a model of their own. Off lets each worker keep its own.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
+        <div class="set-row"><div><b>Simple jobs</b><span>Finding files, looking things up and counting go to the Lookout, a built-in worker on this cheaper model. Off gives them to the rest of the crew.</span></div><span class="ctl"><select id="setLightModel" aria-label="Model for simple jobs">${crewModelOptions(s.lightModel || '')}</select></span></div>
+        <div class="set-row"><div><b>Effort</b><span>How hard the Foreman and the workers of new shifts think. More effort helps with hard jobs and uses more. A worker with its own effort keeps it. Not set leaves it to Claude Code.</span></div><span class="ctl"><select id="setEffort" aria-label="Effort">${optionsOf([['', 'Not set'], ...EFFORTS], s.effort ?? '')}</select></span></div>
+        <div class="set-row"><div><b>Workers at once</b><span>The most workers a new shift has at work at the same time. Factories and standing orders with 0 use this number. 0 here is no cap.</span></div><span class="ctl"><input id="setWorkers" type="number" min="0" max="32" value="${s.maxWorkers ?? 3}" aria-label="Workers at once"></span></div>
+        <div class="set-row"><div><b>Worker memory</b><span>How long Claude keeps a worker's conversation at hand between two steps. 1 hour pays only when your workers often wait 5 to 60 minutes; otherwise it costs more.</span></div><span class="ctl"><select id="setCache" aria-label="Worker memory">${optionsOf([['5m', '5 minutes'], ['1h', '1 hour']], s.workerCache)}</select></span></div>
         <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>
         <div class="set-row"><div><b>Claude Code</b><span>The command every real shift runs.</span></div><span class="ctl"><button type="button" class="code-chip" id="setClaude" title="Copy the path">${icon('terminal')}<code>${esc(SHOW_FOLDER ? 'claude' : shortPath(S.claude || 'not found'))}</code>${icon('copy')}</button></span></div>
       </div></section>
@@ -3564,18 +3580,24 @@ function renderSettings(body) {
   requestAnimationFrame(paintQuality); // the pill needs the laid-out buttons
   $('setClaude').onclick = async () => { try { await navigator.clipboard.writeText(S.claude || ''); flashMsg('Path copied'); } catch { /* clipboard blocked */ } };
   $('setClaude').title = S.claude ? `Copy ${S.claude}` : 'Claude Code was not found';
-  const saveSettings = async () => {
+  // Only what was changed is sent: a page that has been open for long must not put the other settings back.
+  const saveSettings = async (changed) => {
     try {
-      const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ idleMinutes: +$('setIdle').value, autoResume: $('setResume').checked, crewModel: $('setCrewModel').value }) });
+      const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify(changed) });
       S.settings = settings;
-      S.idleArmedAt = Date.now(); // the server starts every waiting shift's idle minutes again
+      if (changed.maxWorkers != null && !ownCap()) crewDefault();
+      if (changed.idleMinutes != null) S.idleArmedAt = Date.now(); // the server starts every waiting shift's idle minutes again
       paintCrewModel();
       flashMsg('Saved');
     } catch (e) { $('setMsg').textContent = e.message; }
   };
-  $('setIdle').onchange = saveSettings;
-  $('setResume').onchange = saveSettings;
-  $('setCrewModel').onchange = saveSettings;
+  $('setIdle').onchange = () => saveSettings({ idleMinutes: +$('setIdle').value });
+  $('setResume').onchange = () => saveSettings({ autoResume: $('setResume').checked });
+  $('setWorkers').onchange = () => { // emptied: the saved number comes back, it is not "no cap"
+    if ($('setWorkers').value === '') $('setWorkers').value = S.settings.maxWorkers ?? 3;
+    else saveSettings({ maxWorkers: +$('setWorkers').value });
+  };
+  for (const [id, key] of Object.entries({ setCrewModel: 'crewModel', setLightModel: 'lightModel', setEffort: 'effort', setCache: 'workerCache' })) $(id).onchange = () => saveSettings({ [key]: $(id).value });
   $('setQuality').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-q]');
     if (!b || b.dataset.q === savedQuality()) return;
@@ -3827,6 +3849,7 @@ function veilAfterFirstFrame() {
     applyNames(s.factories);
     paintCrewModel();
     renderProfiles();
+    if (store.get('crewMax', null) == null) crewDefault();
     opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;
     markCwd();
     store.set('defaultCwd', s.defaultCwd);

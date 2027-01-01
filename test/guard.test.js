@@ -116,7 +116,7 @@ test('cost limit, minutes limit with elapsed time, and the most pressing limit w
   g.addEvent(both, { kind: 'foreman.usage', model: 'x', inputRaw: 51234, cacheRead: 0, cacheWrite: 0, output: 0 });
   const s = g.check(g.normalizeGuard({ maxTokens: 50000, maxMinutes: 10 }), both, 9 * 60000);
   assert.equal(s.level, 'stop', 'a stop beats a warn');
-  assert.equal(g.stopText(s), 'Stopped by its limit: 51k of 50k tokens. Continue this session to keep going, or raise the limit.');
+  assert.equal(g.stopText(s), 'Stopped by its limit: 51k of 50k tokens. Continue this session to keep going. The Limits button under your order changes the limit for new shifts.');
 });
 
 test('a 0 cap never trips, and raising a cap re-arms its warning', () => {
@@ -289,7 +289,7 @@ test('the limits setting is saved, cleaned, and survives a restart', async (t) =
   let s = await startServer(t);
   const data = s.data;
   try {
-    assert.deepEqual((await s.state()).settings.guard, { maxCostUsd: 0, maxTokens: 0, maxMinutes: 0 });
+    assert.deepEqual((await s.state()).settings.guard, { maxCostUsd: 25, maxTokens: 0, maxMinutes: 0 });
     const put = await s.req('PUT', '/api/settings', { guard: { maxCostUsd: 5, maxTokens: 200000, maxMinutes: 'x' } });
     assert.equal(put.status, 200);
     assert.deepEqual(put.body.settings.guard, { maxCostUsd: 5, maxTokens: 200000, maxMinutes: 0 });
