@@ -6,18 +6,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const net = require('net');
 const { spawn, spawnSync } = require('child_process');
+const { freePort } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = net.createServer();
-  srv.unref();
-  srv.on('error', reject);
-  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
 
 function request(port, method, p, body) {
   return new Promise((resolve, reject) => {

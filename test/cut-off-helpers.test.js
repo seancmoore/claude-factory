@@ -62,7 +62,7 @@ test('who is on the list: not the finished, not the woken, not a helper whose ow
   assert.deepEqual(jobs(n, false), []);
 });
 
-test('a helper hired by another helper is never on the list, whatever became of its boss', () => {
+test('a helper hired by another helper, cut off while that one was at work, is never on the list', () => {
   for (const boss of ['at work', 'finished']) {
     const n = hired('a');
     n.feed(started('d', { parent_task_id: 't-a', is_backgrounded: true }));
@@ -70,6 +70,28 @@ test('a helper hired by another helper is never on the list, whatever became of 
     if (boss === 'finished') n.feed(ended('a', '', { status: 'completed', summary: 'done' }));
     assert.deepEqual(jobs(n, false), [], boss);
   }
+});
+
+test('a background helper whose boss had finished before it was cut off is on the list', () => {
+  const nested = (boss) => {
+    const n = hired('a');
+    n.feed(started('d', { parent_task_id: 't-a', is_backgrounded: true, description: 'Job d' }));
+    n.feed(ended('a', LIMIT, boss));
+    return n;
+  };
+  const finished = { status: 'completed', summary: 'done' };
+  let n = nested(finished);
+  assert.deepEqual([jobs(n), jobs(n, false)], [['Job d'], []], 'still at work: only if the session closes on it');
+  n.feed(ended('d', LIMIT));
+  assert.deepEqual(jobs(n, false), ['Job d']);
+  n.settle(); n.settle();
+  assert.deepEqual(jobs(n), [], 'cleared like any other');
+  n = nested(finished);
+  n.finish('done', true);
+  assert.deepEqual(jobs(n), ['Job d'], 'the session closed on it');
+  n = nested({});
+  n.feed(ended('d', LIMIT));
+  assert.deepEqual(jobs(n), ['Job a'], 'its boss was cut off too, and is continued');
 });
 
 test('why a helper was cut off: a warning in Problems, never a failed worker, and a line in the inbox if the shift went on', async () => {

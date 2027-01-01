@@ -6,10 +6,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const net = require('net');
 const { spawn } = require('child_process');
+const { freePort } = require('./rig');
 
-const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 
 test('a page that asks for rows can rebuild the list from them; one that does not gets all of it', async (t) => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-list-')), port = await freePort(), B = `http://127.0.0.1:${port}`;

@@ -575,7 +575,7 @@ function reopened(run) {
   run.held = run.newHires = null;
   run.goOn = false;
   noteBackground(run, []); // what was still open has ended with the old process
-  for (const ev of run.norm.finish('failed')) emit(run, ev);
+  for (const ev of run.norm.finish('failed', !!run.meta.pausedUntil)) emit(run, ev); // paused: its last turn hit the limit
   if (!openSession(run, run.norm.sessionId)) return;
   if (run.switched?.killed) askCount(run); // before the messages: they add to it
   emit(run, { kind: 'crew.ready', hires: crewSnapshot(null).filter((h) => ids.has(h.id)) });
@@ -662,7 +662,8 @@ function turnEnd(run, ev) {
   else if (!ev.limitHit) {
     run.meta.resumeAttempt = 0;
     if (!ev.isError) { run.meta.netAttempt = 0; run.meta.restarts = 0; }
-    if (!ev.isError && !run.meta.pausedUntil) { run.cutBefore = null; run.norm.settle(); }
+    // Not while a message waits behind this turn (held for a new process, or queued): it may be the one that names them.
+    if (!ev.isError && !run.meta.pausedUntil && !run.held && !(run.pendingTurns > 1)) { run.cutBefore = null; run.norm.settle(); }
   }
   tellCut(run);
   if (!run.proc) { run.turnActive = false; return; } // demo

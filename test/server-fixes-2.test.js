@@ -6,18 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const net = require('net');
 const { spawn, spawnSync } = require('child_process');
+const { freePort } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
-// A port the OS says is free right now (listen on 0), so parallel test runs and other local apps never collide.
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = net.createServer();
-  srv.unref();
-  srv.on('error', reject);
-  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
 
 // A fake Claude Code. Each stream-json user line gets init, an optional scripted opening, one assistant line and a
 // result, after FAKE_TURN_MS. FAKE_LIMIT_TEXT: every result is a usage-limit error with that text (FAKE_LIMIT_FIRST=1:
@@ -112,7 +105,8 @@ async function startServer(t, env = {}, prep) {
       // own SIGTERM shutdown never runs and its fake claude children would be left holding the ws folder.
       try {
         const st = await request(port, 'GET', '/api/state');
-        for (const id of (st.body && st.body.live) || []) await request(port, 'POST', `/api/jobs/${id}/stop`).catch(() => {});
+        if (st.body.defaultCwd !== ws) throw new Error('not our server'); // nothing on it is ours to stop
+        for (const id of st.body.live || []) await request(port, 'POST', `/api/jobs/${id}/stop`).catch(() => {});
         for (let i = 0; i < 50; i++) { const r = await request(port, 'GET', '/api/state'); if (!r.body.live || !r.body.live.length) break; await wait(60); }
       } catch { /* server not answering: kill it anyway */ }
       if (IS_WIN) spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
