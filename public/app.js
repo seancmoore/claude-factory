@@ -885,10 +885,10 @@ function panelApply(tr, ev) {
       endThinking();
       S.chipRow = null;
       S.lastForeman = null;
-      if (ev.auto) { logSys('The save block had a problem, so the factory asked the foreman to fix it.'); break; }
+      S.paused = null;
+      if (ev.auto) { logSys(/was not saved/.test(ev.text) ? 'The save block had a problem, so the factory asked the foreman to fix it.' : /ready to hire/.test(ev.text) ? 'The factory asked the foreman to go on with the new workers.' : 'The factory asked the foreman to carry on where the shift left off.'); break; }
       logEntry('user', `<div class="who">You · follow-up${ev.queued ? ' <span class="muted">(queued until the current turn ends)</span>' : ''}</div><div class="body">${esc(ev.text)}</div>`);
       if (S.meta) S.meta.status = 'running';
-      S.paused = null;
       S.foreman.orders++;
       S.toasted = false;
       cue('order'); cue('whoosh'); cue('ring');

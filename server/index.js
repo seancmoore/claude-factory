@@ -463,6 +463,7 @@ function startRun(meta, extraCreated = {}) {
 function handleRaw(run, raw, line = JSON.stringify(raw)) {
   run.rawStream.write(line + '\n');
   run.quietFrom = run.lastRawAt = awake();
+  if (!run.held) run.unsent = null; // the new process speaks: it has what was held for it
   if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
   // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
   // Also after a clock out: it may finish that turn like any other.
@@ -475,6 +476,7 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
   if (raw.type === 'system' && raw.subtype === 'background_tasks_changed' && Array.isArray(raw.tasks)) noteBackground(run, raw.tasks);
   for (const ev of run.norm.feed(raw)) {
     if (run.guardStopped) break;
+    if (ev.kind === 'job.result' && ev.costUsd > 0) ev.costUsd = countOn(run, ev.costUsd);
     if (ev.kind === 'job.result' && run.meta.resumeFrom && ev.costUsd > 0) {
       // The cost counts from the session's first day. What earlier shifts ran up in it is no part of this one's limit;
       // where the ledger does not know it, it is all but our own estimate of this shift.
@@ -540,7 +542,9 @@ function goOn(run) {
   run.goOns = (run.goOns || 0) + 1;
   const ids = [...run.newHires].join(', ');
   reopen(run);
-  writeTurn(run, `[Lotlworks] Saved, and ready to hire (subagent_type): ${ids}. Go on with what the order still needs from them.`);
+  const msg = `[Lotlworks] Saved, and ready to hire (subagent_type): ${ids}. Go on with what the order still needs from them.`;
+  writeTurn(run, msg);
+  emit(run, { kind: 'job.message', text: msg, auto: true });
   setStatus(run, 'running');
   return true;
 }
@@ -552,8 +556,9 @@ function reopen(run) {
   try { old.stdin.end(); } catch { /* already closed */ }
   (function check() {
     run.timers.push(setTimeout(() => {
-      if (run.ended || run.proc !== old) return;
+      if (run.ended || run.proc !== old || gone(old)) return; // ended: over() goes on, also when something holds its output
       if (run.held.busy || openWork(run)) return check();
+      run.held.killed = true;
       killTree(old.pid); // it has nothing to do, and does not go
     }, EXIT_WAIT_MS));
   })();
@@ -562,12 +567,23 @@ function reopened(run) {
   const { lines } = run.held, ids = run.newHires;
   run.held = run.newHires = null;
   run.goOn = false;
+  noteBackground(run, []); // what was still open has ended with the old process
+  for (const ev of run.norm.finish('failed')) emit(run, ev);
   if (!openSession(run, run.norm.sessionId)) return;
   emit(run, { kind: 'crew.ready', hires: crewSnapshot(null).filter((h) => ids.has(h.id)) });
   for (const text of lines) writeTurn(run, text);
   if (run.closing) run.proc.stdin.end(); // clocked out meanwhile: what was written is still answered
   saveIndex();
   pushJobs();
+}
+// Claude Code saves what a session has cost only when it ends by itself. After one that was killed the next counts on from the
+// last saved count, so what is missing (run.lost) is added to all it reports.
+function countOn(run, usd) {
+  const s = run.switched, lost = run.lost || 0, from = run.savedCost ?? run.costBefore ?? 0;
+  run.switched = null;
+  if (s?.cost > 0 && (s.killed || usd + lost < s.cost)) run.lost = s.cost + s.tail - (usd >= from ? from : 0);
+  else if (s?.cost > 0) run.savedCost = s.cost - lost;
+  return usd + (run.lost || 0);
 }
 
 function setStatus(run, status) {
@@ -688,7 +704,7 @@ function armIdle(run) {
 function closeUsage(run, clean) {
   if (run.meta.demo || run.usageClosed) return;
   run.usageClosed = true;
-  usageLib.close(usage, run.meta.id, run.meta.sessionId, { tail: run.guardTally.estimate, clean }, Date.now());
+  usageLib.close(usage, run.meta.id, run.meta.sessionId, { tail: run.guardTally.estimate, clean, lost: run.lost }, Date.now());
   run.guardTally.estimate = 0;
   saveUsage();
   tellUsage();
@@ -702,6 +718,7 @@ function endRun(run, status, extra = {}) {
   // A shift the owner stopped stays stopped. (Server shutdown also stops shifts, but keeps their pending resumes.)
   if (status === 'stopped' && !shuttingDown) cancelSchedule(run.meta.id);
   run.timers.forEach(clearTimeout);
+  for (const text of run.unsent || []) emit(run, { kind: 'job.stderr', text: `Not delivered, the session ended first. Send it again: ${text.slice(0, 600)}` });
   for (const ev of run.norm.finish(status)) emit(run, ev);
   run.meta.status = status;
   run.meta.endedAt = Date.now();
@@ -874,8 +891,9 @@ function openSession(run, session) {
   };
   const over = (code) => {
     if (run.proc !== proc) return; // the session goes on in another process
-    if (!run.held || run.stopping || run.ended || shuttingDown) return run.finish(code);
+    if (!run.held || run.stopping || run.stuck || run.ended || shuttingDown) return run.finish(code);
     for (const s of [proc.stdout, proc.stderr]) s.destroy();
+    run.switched = { killed: run.held.killed && code !== 0, cost: meta.costUsd, tail: run.guardTally.estimate };
     reopened(run);
   };
   proc.on('close', over);
@@ -969,8 +987,9 @@ function sendMessage(id, text, opts = {}) {
   if (!opts.auto) { cancelSchedule(id); run.meta.resumeAttempt = 0; run.meta.netAttempt = 0; run.goOns = 0; }
   run.meta.pausedUntil = null;
   if (canReopen(run)) reopen(run); // while something still runs, it goes to the session as it is
+  if (run.held) (run.unsent ||= []).push(text);
   writeTurn(run, text);
-  emit(run, { kind: 'job.message', text, queued: run.meta.status === 'running' });
+  emit(run, { kind: 'job.message', text, queued: run.meta.status === 'running', ...(opts.auto ? { auto: true } : {}) });
   setStatus(run, 'running');
   if (!opts.auto) nameJob(run, text);
 }
@@ -1275,6 +1294,7 @@ const ROUND_GAP = Number(process.env.FACTORY_ROUND_GAP || 1); // tests shrink ev
 // After a restart, and as a safety net: an order that is on always has a round working or planned.
 function keepStanding(wait) { for (const o of standing) if (o.on && !roundOf(o) && !schedule.some((s) => s.standing === o.id)) { planRound(o, wait); pushJobs(); } }
 // A session that hangs, or does not go when it is told to, would hold its order up for ever (standing.js stuck()).
+const gone = (proc) => proc.exitCode != null || !!proc.signalCode; // ended by itself: its number may be another program's now
 const openWork = (run) => run.bgTasks > 0 || [...run.norm.workers.values()].some((w) => !w.done);
 function endStuck() {
   for (const run of live.values()) {
@@ -1284,7 +1304,7 @@ function endStuck() {
   }
 }
 function killStuck(run, why) {
-  if (run.proc.exitCode != null || run.proc.signalCode) return; // it has ended by itself: its number may be another program's now
+  if (gone(run.proc)) return;
   run.stuck = why;
   emit(run, { kind: 'job.stderr', text: standingLib.STUCK_TEXT[why] });
   killTree(run.proc.pid);
