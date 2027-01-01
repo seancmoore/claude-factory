@@ -279,6 +279,11 @@ test('an open page says that a restart waits, or that it was given up', () => {
   assert.match(el.textContent, /update waits/); assert.equal(el.classList.on, false);
   show({ restartNote: { text: 'the new version did not start', at: Date.now() } });
   assert.match(el.textContent, /5:23 PM: the new version did not start/);
+  const startNote = { text: 'A note was not followed.', at: Date.now() };
+  show({ restarting: true, startNote });
+  assert.match(el.textContent, /^An update waits .* A note was not followed\.$/);
+  show({ startNote });
+  assert.deepEqual([el.textContent, el.classList.on], ['A note was not followed.', false]);
   show({});
   assert.deepEqual([el.textContent, el.classList.on], ['', true]);
 });

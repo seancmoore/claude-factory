@@ -313,6 +313,7 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
   :root { --under-top: calc(var(--gap) * 3 + 6rem); } .hud.tl.hud { top: calc(var(--gap) * 1.6 + 3rem); } .stats { gap: 0; } .stat { margin-right: .7rem; } :is(.stats:hover, .stats:focus-visible, body.nums-open .stats) .stat:not(.x) { display: none; } /* no room for all five: the two others take their place */
 }
 @media (max-width: 379px) { .stat .ring { display: none; } .hud .stats { padding: 0 .55rem; } .stats:hover .stat.x, body.nums-open .stats .stat.x { margin-right: .5rem; } } /* the number says the same, and the money of the day needs the room */
+@media (max-width: 359px) { .hud .stat, .hud .stat.limit { flex-direction: column; align-items: center; gap: .1rem; line-height: 1.15; } .hud .stat:has(#stToday) span { display: inline; } } /* each word over its number: side by side the first one is cut by the window */
 @media (max-width: 760px) {
   :root { --gap: .7rem; } .lc-who { display: none; } /* the factory's tab says it */
   .hud.tl { max-width: calc(100vw - 2 * var(--gap)); } .hud.tl .logo { display: none; }

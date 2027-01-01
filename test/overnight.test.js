@@ -75,7 +75,7 @@ process.stdin.on('data', (d) => {
     }, 50);
   }
   if (has('hang')) return;
-  if (has('drop')) { fs.rmSync(path.join(__dirname, 'drop')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: Connection error.', session_id: 'sess-1', usage: {} }); }
+  if (has('drop')) { fs.rmSync(path.join(__dirname, 'drop')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: Connection error.', session_id: 'sess-1', usage: {}, total_cost_usd: 1 }); }
   out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'sess-1', usage: {} });
 });
 process.stdin.on('end', () => process.exit(0));
@@ -186,6 +186,13 @@ test('a lost connection is one item in the inbox, and an error no retry follows 
   r.set('drop', true);
   await r.post('/api/jobs', { prompt: 'again', mode: 'readonly', delegate: false, autoResume: false }); await waits();
   assert.equal((await items())[0], 'Turn ended with an error', 'nobody tries again: the error is the news');
+  r.set('drop', true);
+  await r.post('/api/jobs', { prompt: 'dear', mode: 'readonly', delegate: false, guard: { maxCostUsd: 0.5 } });
+  await r.until(async () => (await r.state()).jobs[0].status === 'stopped');
+  assert.equal((await items())[0], 'Turn ended with an error', 'its own limit stops it at that result');
+  r.set('drop', true);
+  await r.post('/api/jobs', { prompt: 'on', mode: 'readonly', delegate: false, resumeSessionId: 'an-old-session', guard: { maxCostUsd: 0.5 } }); await waits();
+  assert.deepEqual(await items(), ['Lost the connection to Claude'], 'what the session had cost before does not count for the limit');
 });
 
 test('continuing by hand takes the place of a planned resume', async (t) => {

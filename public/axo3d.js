@@ -258,7 +258,8 @@ function merge(list) {
   out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   out.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
   if (skinned) {
-    out.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    // as floats, like the shader reads them: whole numbers made Direct3D build each of these shaders again inside its first draw
+    out.setAttribute('skinIndex', new THREE.Float32BufferAttribute(si, 4));
     out.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
   }
   out.setIndex(idx);

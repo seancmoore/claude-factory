@@ -41,6 +41,13 @@ test('the Blueprint draws the hat, with its skull', async () => {
   assert.ok(own.includes('#33344a') && own.includes('#fbf3e2'), own.join());
 });
 
+test('bones are numbered in floats: whole numbers make Direct3D build each skinned shader again inside its first draw', async () => {
+  const { buildAxo } = await mod('axo3d.js');
+  const skins = ['floor', 'high'].flatMap((detail) => meshes(buildAxo('mint', 'pirate', { detail }))).filter((m) => m.isSkinnedMesh);
+  assert.ok(skins.length > 1);
+  for (const m of skins) assert.ok(m.geometry.attributes.skinIndex.array instanceof Float32Array);
+});
+
 test('the hook replaces the left mitten only, is steel, and hangs on the left arm', async () => {
   const { buildAxo } = await mod('axo3d.js');
   for (const detail of ['floor', 'high']) {
