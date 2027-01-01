@@ -1752,7 +1752,7 @@ export class FloorSim {
           const good = a.status === 'completed';
           if (!this.quiet) this.burst(INBOX.x, INBOX.y, 'confetti', good ? 14 : 0, 40);
           this.floatText(INBOX.x, INBOX.y, good ? 'report in' : a.status, good ? '#e6c27a' : '#ff7a7a', 60);
-          w.bubble = { text: good ? 'Report delivered!' : a.status === 'paused' ? 'Paused for the limit' : 'Had to stop here', kind: 'say', until: this.time + 1.8 };
+          w.bubble = { text: good ? 'Report delivered!' : a.status === 'paused' ? 'Paused for now' : 'Had to stop here', kind: 'say', until: this.time + 1.8 };
           this.handoff({ x: w.x, y: w.y }, { x: INBOX.x, y: INBOX.y }, w.color, 'report');
           this.onDeliver && this.onDeliver(w);
         }

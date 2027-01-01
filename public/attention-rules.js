@@ -95,11 +95,13 @@ export function classify(ev, job) {
     }
     case 'worker.done': {
       const status = ev.status || 'completed';
-      // completed is good news; paused is covered by job.paused.
+      // completed is good news; paused is covered by job.paused, or by worker.cut if the shift went on.
       if (status === 'completed' || status === 'paused') return null;
       const summary = clip(ev.summary, 120);
       return { kind: 'worker', level: 'warn', title: 'A worker stopped', body: summary ? `${status}: ${summary}` : `${status}: ${titleOf(job)}` };
     }
+    case 'worker.cut':
+      return { kind: 'worker', level: 'warn', title: 'A worker was interrupted', body: clip(ev.reason, 140) || titleOf(job) };
     default:
       return null;
   }
