@@ -1373,34 +1373,43 @@ export class Scene3D {
     return { base, handset };
   }
   // The Secretary herself: always at the front desk, like the Foreman in his office. Her look is FRONT_DESK_LOOK (her
-  // dress always; colour and hat from the Staff tab, see setStaff).
+  // dress always; colour and hat from the Staff tab, see setStaff). Like his, her name waits for her new figure.
   buildFrontDeskClerk() {
-    const L = FRONT_DESK_LOOK;
+    const L = FRONT_DESK_LOOK, look = `${L.morph}|${L.hat}`;
+    if (this.linking('secretary', look)) return;
+    if (this.deskParts && this.deskParts.root.userData.look === look) { this.nameClerk(); return; }
     const parts = buildAxo(L.morph, L.hat, { vest: L.vest, dress: L.dress, accent: (MORPHS[L.morph] || MORPHS.sky).ui });
     parts.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) crewLit(o.material); });
     dressCrew(parts, THREE);
     parts.root.position.set(X(FRONT_DESK.x), 0.05, Z(FRONT_DESK.y));
     parts.root.rotation.y = Math.atan2(FRONT_DESK.face[0] - FRONT_DESK.x, FRONT_DESK.face[1] - FRONT_DESK.y);
     parts.ring.visible = false;
+    parts.root.userData.look = look;
     figure(parts.root);
     this.linkLook('secretary', parts.root, this.deskParts, () => {
       if (this.deskParts) this.floor.remove(this.deskParts.root);
       this.floor.add(parts.root);
       this.deskParts = parts;
       this.deskAnim = createAnim('frontdesk', parts);
+      this.nameClerk(); // the name of now, like the Foreman's
     });
     // the task cards in the air (two clock-in places, so two at most); drawn only during a hop
     if (this.cardFlyers) return; // a new look keeps them
     this.cardFlyers = [buildCard(), buildCard()];
     for (const m of this.cardFlyers) { roomLit(m.material); this.floor.add(m); }
   }
+  nameClerk() {
+    const L = this.deskAs = { ...FRONT_DESK_LOOK }; // who stands there: the Lobby's label and her bubble go by it too
+    this.retag(this.deskTag, L.name, L.morph);
+  }
 
   // The harborer: always aboard the harbor's ship, so he sails, turns and bobs with it. No worker, and nobody counts him.
   // Built with the scene, so his shaders are linked before the first frame, and again when the Staff tab changes his look.
   buildHarborer() {
     const { morph, hat } = STAFF.harborer, look = `${morph}|${hat}`, ship = this.city.harbor && this.city.harbor.ship, old = this.harborer;
-    if (this.newLooks) this.newLooks.harborer = null; // changed again before the last look was up
-    if (!ship || (old && old.look === look && old.root.parent === ship)) return;
+    if (this.linking('harborer', look)) return;
+    if (!ship) return;
+    if (old && old.root.userData.look === look && old.root.parent === ship) { this.nameHarborer(); return; }
     const P = buildAxo(morph, hat, { pirate: true, detail: 'floor' });
     dressCrew(P, THREE);
     P.root.traverse((o) => { if (o.material && !Array.isArray(o.material)) crewLit(o.material); o.castShadow = false; }); // the sun's shadows are kept, so his would stay behind
@@ -1408,7 +1417,7 @@ export class Scene3D {
     P.root.scale.multiplyScalar(HARBORER.size);
     if (P.hat.position.y) P.hat.scale.multiplyScalar(HARBORER.hat); // not the ones that wrap the head (tiara, flower, bucket, visor)
     P.ring.visible = false;
-    P.look = look; P.anim = createAnim('harborer', P); P.time = 0;
+    P.root.userData.look = look; P.anim = createAnim('harborer', P); P.time = 0;
     figure(P.root); // drawn live over the kept picture, which never holds him
     animateHarborer(P, P.anim, 0, 0);
     this.linkLook('harborer', P.root, old, () => {
@@ -1419,7 +1428,20 @@ export class Scene3D {
       }
       this.harborer = P;
       ship.add(P.root);
+      this.nameHarborer();
     });
+  }
+  nameHarborer() {
+    const { name, morph } = STAFF.harborer, [who, role] = harborerTag(name), em = this.harborerTag && this.harborerTag.querySelector('em');
+    if (em) em.textContent = role;
+    this.retag(this.harborerTag, who, morph);
+  }
+  // Is this look being linked for them already? Another one that was on its way is called off.
+  linking(who, look) {
+    const next = this.newLooks && this.newLooks[who];
+    if (next && next.userData.look === look) return true;
+    if (next) this.newLooks[who] = null;
+    return false;
   }
   // A new look (Staff tab) may bring a shader nobody has used yet: the paper of a party hat, the light of an antenna. Drawn at
   // once it would be linked inside that frame, which stood still for it. So `old` stays until the new figure's are ready
@@ -2283,22 +2305,17 @@ export class Scene3D {
     }
   }
   // The Staff tab renamed or restyled one of the staff (app.js applyStaff; changed = { foreman, secretary, harborer }):
-  // swap their models in place and rename their tags.
+  // swap their models in place; the name on the tag changes with the figure.
   setStaff(changed = { foreman: true, secretary: true, harborer: true }) {
     if (changed.foreman && this.foremanParts) this.seatForeman();
-    if (changed.secretary && this.deskParts) {
-      this.buildFrontDeskClerk();
-      this.deskTag.querySelector('span').textContent = FRONT_DESK_LOOK.name;
-      this.deskTag.style.setProperty('--c', (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui);
-      this.deskTag.mk = (this.deskTag.mk | 0) + 1;
-    }
-    if (changed.harborer && this.harborer) {
-      this.buildHarborer();
-      const [name, role] = harborerTag(STAFF.harborer.name), el = this.harborerTag;
-      el.querySelector('span').textContent = name; el.querySelector('em').textContent = role;
-      el.style.setProperty('--c', (MORPHS[STAFF.harborer.morph] || MORPHS.sky).ui);
-      el.mk = (el.mk | 0) + 1;
-    }
+    if (changed.secretary && this.deskParts) this.buildFrontDeskClerk();
+    if (changed.harborer && this.harborer) this.buildHarborer();
+  }
+  retag(el, name, morph) {
+    if (!el) return; // the figures are built before the tags
+    el.querySelector('span').textContent = name;
+    el.style.setProperty('--c', (MORPHS[morph] || MORPHS.sky).ui);
+    el.mk = (el.mk | 0) + 1; // measure it again
   }
   mkTag(name, color, gold) {
     const el = document.createElement('div');
@@ -2511,7 +2528,8 @@ export class Scene3D {
       this.renderer.shadowMap.enabled = shadows;
       const again = (o) => { if (o.material) o.material.needsUpdate = true; };
       this.scene.traverse(again);
-      if (this.foremen) for (const { parts } of this.foremen.values()) parts.root.traverse(again); // also those not on the floor
+      // also those not on the floor; they are linked anew before they come back
+      if (this.foremen) for (const man of this.foremen.values()) { man.parts.root.traverse(again); man.linked = man.parts === this.foremanParts; }
     }
     if (shadows && this.sun.shadow.mapSize.x !== cfg.shadow) {
       this.sun.shadow.mapSize.setScalar(cfg.shadow);
@@ -4554,7 +4572,7 @@ export class Scene3D {
     // round 4: in front of the counter it sat on the Planning Room label in the closer floor fits and was hidden), her
     // bubble over the tag (it counts toward BUBBLE_MAX like the Foreman's). Without a drawn head it falls back to the
     // old spot in front of the counter.
-    const dk = this.charScale || 1, desk = this.frontDesk, dCol = (MORPHS[FRONT_DESK_LOOK.morph] || MORPHS.sky).ui;
+    const dk = this.charScale || 1, desk = this.frontDesk, { name: dName, morph: dMorph } = this.deskAs, dCol = (MORPHS[dMorph] || MORPHS.sky).ui;
     const dTopP = this.deskParts && this.deskParts.root.visible ? this.headTop(this.deskParts) : null;
     const dp = dTopP && dTopP[1] >= 0 ? dTopP : this.proj(X(FRONT_DESK.x), 0, Z(FRONT_DESK.y + 52));
     let dh = this.proj(X(FRONT_DESK.x), 0.78 * dk, Z(FRONT_DESK.y));
@@ -4568,9 +4586,9 @@ export class Scene3D {
         const LI = this.lobbyIt, LL = this.labelEls.lobby;
         const closeIn = !!this.fitR && this.cam.t.r < this.fitR * DESK_SPLIT_R;
         const merge = !!(LI && LL && LL.with) && deskMerge([LI.x, LI.y, LI.x + LI.w, LI.y + LI.h], [tx, ty, tx + w * tagScale, ty + h * tagScale], closeIn, !!this.deskMerged);
-        if (merge !== !!this.deskMerged || (merge && LL.with.dataset.name !== FRONT_DESK_LOOK.name)) {
+        if (merge !== !!this.deskMerged || (merge && LL.with.dataset.name !== dName)) {
           this.deskMerged = merge;
-          if (merge) { LL.with.dataset.name = FRONT_DESK_LOOK.name; LL.with.querySelector('b').textContent = FRONT_DESK_LOOK.name; LL.with.style.setProperty('--c', dCol); }
+          if (merge) { LL.with.dataset.name = dName; LL.with.querySelector('b').textContent = dName; LL.with.style.setProperty('--c', dCol); }
           LL.el.classList.toggle('with', merge); LL.el.mk = (LL.el.mk | 0) + 1;
         }
         if (merge) {

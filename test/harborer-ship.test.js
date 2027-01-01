@@ -145,6 +145,34 @@ test('a new look on any of the staff is drawn only when its shaders are linked, 
   assert.equal(s.floor.children.filter((o) => o.isGroup).length, 2, 'one Secretary, one Foreman');
 });
 
+test('the Secretary and the harborer get a new name with their new figure, a name alone at once', async () => {
+  const { THREE, s, span, em } = await town(), { STAFF, FRONT_DESK_LOOK } = await mod('sim.js'), tick = () => new Promise((r) => setTimeout(r, 0)), jobs = [], desk = {};
+  Object.assign(s, { floor: new THREE.Group(), deskTag: { querySelector: () => desk, style: { setProperty(k, v) { this[k] = v; } } }, scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() });
+  s.renderer = { getRenderTarget: () => null, setRenderTarget() {}, compileAsync: (root) => new Promise((done) => jobs.push({ root, done })) };
+  s.buildFrontDeskClerk(); s.setStaff({ secretary: true, harborer: true });
+  s.linked = true;
+  const kinds = { secretary: [FRONT_DESK_LOOK, desk, s.deskTag, () => s.deskParts], harborer: [STAFF.harborer, span, s.harborerTag, () => s.harborer] };
+  for (const [who, [look, tag, el, now]] of Object.entries(kinds)) {
+    const was = { ...look }, first = now(), color = el.style['--c'], set = (o) => { Object.assign(look, o); s.setStaff({ [who]: true }); };
+    try {
+      jobs.length = 0;
+      set({ name: 'Ada' });
+      assert.deepEqual([tag.textContent, jobs.length, now() === first], ['Ada', 0, true], `${who}: a name alone builds nothing`);
+      set({ name: 'Bea', morph: 'gold', hat: 'party' }); set({ name: 'Cleo' });
+      assert.deepEqual([tag.textContent, el.style['--c'], now() === first], ['Ada', color, true], `${who}: nobody else under the new name`);
+      assert.equal(jobs.length, 1, `${who}: renamed meanwhile, the figure is built once`);
+      if (who === 'secretary') assert.equal(s.deskAs.name, 'Ada', 'so do the label of the Lobby and her bubble');
+      jobs[0].done(); await tick();
+      assert.ok(tag.textContent === 'Cleo' && el.style['--c'] !== color && now().root === jobs[0].root, `${who}: name, colour and figure together`);
+      set({ name: 'Dot', hat: 'antenna' }); set({ hat: 'party' });
+      assert.equal(tag.textContent, 'Dot', `${who}: back to the look that is up, there is nothing to wait for`);
+      jobs[1].done(); await tick();
+      assert.ok(now().root === jobs[0].root, `${who}: and the other one never comes`);
+    } finally { Object.assign(look, was); }
+  }
+  assert.equal(em.textContent, 'Harborer');
+});
+
 test('he is drawn live over the kept picture, and is nobody\'s worker', async () => {
   const { s } = await town(), { FloorSim, census } = await mod('sim.js'), sim = new FloorSim();
   assert.ok(s.harborer.root.userData.live && s.harborer.root.userData.reach, 'marked as a figure');
