@@ -383,6 +383,10 @@ Sheets and dialogs enter with a fade, an 8 px rise and a scale from 0.98 (220 ms
 replay bar rises in. Status dots breathe (2.4 s) rather than ping; the header status pill's beacon breathes a soft
 halo out of the dot (2.4 s running, 3.2 s otherwise, 4.8 s idle). `prefers-reduced-motion: reduce` turns every
 animation and transition down to 1 ms and removes hover lifts.
+Motion is smooth or it is left out. Move and fade with `transform` and `opacity`; animating a size makes the browser lay
+the page out on every frame, so it is the exception. Parts that overlap fade as one group, with the opacity on the parent
+they share, never one by one: half faded, they show through each other. Cards that do not overlap may still follow each
+other 30 to 40 ms apart.
 
 - Labels and chips in the 3D overlay: rounded pills in the panel's own colour (near opaque, never blurred glass), 11 to
   12 px, never overlapping each other more than one row. Over the town each factory has a sign: name, status, what it is
