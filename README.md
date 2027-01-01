@@ -178,7 +178,7 @@ Open the **Hiring hall** (or press **R**). Under **Saved crew** you give a worke
 
 ![The Hiring hall's Saved crew tab: Penny the stingy shopper on a turntable card, with her look, hat, tools and working style](docs/hiring-hall.jpg)
 
-Every factory has its own **Foreman**, and the **Secretary** at the front desk turns each order into a clear brief before he plans it. The **harborer** belongs to the harbor and is only there to look at. Under **Staff** you can give all five any name, color and hat, so you see at a glance who runs what. Their instructions are built in. To teach the Secretary your own terms, projects or standing rules, put them in `data/front-desk.md`; that file stays on your machine.
+Every factory has its own **Foreman**, and the **Secretary** at the front desk turns each order into a clear brief before he plans it. The **harborer** sails on the harbor's ship and shows you its ideas, but he never works on an order. Under **Staff** you can give all five any name, color and hat, so you see at a glance who runs what. Their instructions are built in. To teach the Secretary your own terms, projects or standing rules, put them in `data/front-desk.md`; that file stays on your machine.
 
 Every worker is an axolotl built in code: a body color, a hat, a face that changes with the work. Open `/lab.html` on a running server to see the whole crew in one place.
 
@@ -257,7 +257,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Files changed.** Press **C** (or the **Files** tab of the conversation) for every file the shift edited or wrote, with a line diff per change, which worker made it, and whether it applied or failed. A file that two workers both changed is flagged as a possible conflict.
 - **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. A small warning appears under the crew's faces only when something went wrong; click it or press **X**.
 - **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
-- **The harbor.** Send a video to an inbox of your own, and the ideas in it arrive by cargo ship for you to hand to a factory. Locked until you set it up. See [The harbor](#the-harbor-ideas-from-videos-you-send).
+- **The harbor.** Send a video to an inbox of your own, and the ideas in it arrive by cargo ship for you to hand to a factory. A history shows every check and every choice you made. Locked until you set it up. See [The harbor](#the-harbor-ideas-from-videos-you-send).
 - **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
@@ -265,14 +265,24 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 
 You see a short video with a good tip, and then never do anything with it. The harbor is for that. Send the video to an inbox of your own, and a cargo ship brings the ideas in it to your factory.
 
-![The harbor at night: a cargo ship lies beside the crane under a sign that says 4 new ideas, and four crates stand on the quay, one for each idea](docs/harbor-ship.jpg)
+![The harbor at night: a cargo ship with the harborer on its bow lies at the quay under a sign that says 4 new ideas, and four crates stand on the quay, one for each idea](docs/harbor-ship.jpg)
 
 1. **You send a video.** For example, by message to a separate Instagram account that is only your inbox.
 2. **The ship checks for new ones** when the factory starts, every 15 minutes after that (you can change this), and when you press **Check for new videos**.
 3. **The ideas are listed.** Each one says what it would change, how sure the reader is, and where in the video it was. Your inbox program can add a warning to an idea that asks for something risky, such as installing a program.
-4. **You choose.** Read an idea first, then send it to a factory, where it becomes an order like any other, or dismiss it. Nothing reaches a factory until you send it.
+4. **You choose.** Read an idea first, then send it to a factory, where it becomes an order like any other, or dismiss it. You can tick several and send them as one order. Nothing reaches a factory until you send it.
 
-![The Harbor panel with four made-up ideas, each with its confidence, its place in the video and the buttons Send to a factory and Dismiss; the last one has a warning](docs/harbor-panel.jpg)
+![The Harbor panel with made-up ideas: the harborer says that 4 new ideas are waiting, below him are the last and the next check, and each idea has the buttons Details, Send to a factory and Dismiss](docs/harbor-panel.jpg)
+
+The harborer at the top says what is waiting. Below him you see when the last check was, when the next one is, and how many videos were read, failed or still need a file.
+
+**Details** opens everything about one idea: its warnings first, then how sure the reader is, what was done with it, and the other ideas from the same video. If you sent it, you also see the shift it started, with its cost, and can open that shift.
+
+![Details of a made-up idea: a warning that it asks to install a program, its low confidence, the time in the video and when it came in](docs/harbor-details.jpg)
+
+**History** lists, day by day, what each check brought and every idea you sent, dismissed or brought back.
+
+![The History tab with made-up entries for today and yesterday: checks that read a video, quiet checks in one line, one idea sent and one dismissed](docs/harbor-history.jpg)
 
 Open it with a click on the ship in the **Town** view, or with **Harbor** in the menu.
 
