@@ -17,5 +17,5 @@ test('the inbox gets every message, and the hello it may have missed', () => {
   // passed on before app.js acts on it (and so before anything it changes)
   assert.match(app, /window\.factory\.hello = msg;\n\s*window\.dispatchEvent\(new CustomEvent\('factory:stream', \{ detail: msg \}\)\);\n\s*if \(msg\.type === 'hello'/);
   assert.match(inbox, /addEventListener\('factory:stream', \(e\) => take\(e\.detail\)\);/);
-  assert.match(inbox, /if \(window\.factory && window\.factory\.hello\) take\(window\.factory\.hello\);/);
+  assert.match(inbox, /if \(S && window\.factory\.hello\) take\(\{ \.\.\.window\.factory\.hello, jobs: S\.jobs, live: \[\.\.\.S\.live\] \}\);/);
 });

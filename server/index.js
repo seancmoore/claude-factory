@@ -219,7 +219,8 @@ function broadcast(obj) {
   sendJobs(); // messages arrive in the order things happened
   if (clients.size) tell(JSON.stringify(obj));
 }
-setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 20000);
+const BEAT_MS = 20000; // a word for every open page this often, so it notices a server that hangs; hello says that it comes (public/link.js)
+setInterval(() => tell('{"type":"beat"}'), BEAT_MS);
 const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining || !owner ? { restarting: true } : {}), ...(restartNote ? { restartNote } : {}) });
 // The shift list is a megabyte after some weeks, and one step of a shift changes it several times: so changes that follow
 // each other go out as one, and only the rows that can have changed: the live shifts, and each ended one once.
@@ -1368,7 +1369,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (p === '/api/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
-      res.write(`data: ${JSON.stringify({ type: 'hello', usage: usageView(), ...publicState(), factories: namesLib.publicFactories(config.factories) })}\n\n`);
+      res.write(`data: ${JSON.stringify({ type: 'hello', beat: BEAT_MS, usage: usageView(), ...publicState(), factories: namesLib.publicFactories(config.factories) })}\n\n`);
       res.rows = url.searchParams.has('rows');
       clients.add(res);
       req.on('close', () => clients.delete(res));

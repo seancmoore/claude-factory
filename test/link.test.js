@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { rig } = require('./rig');
 const PUB = path.join(__dirname, '..', 'public');
 const APP = fs.readFileSync(path.join(PUB, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
 const HTML = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
@@ -12,13 +13,13 @@ const CSS = fs.readFileSync(path.join(PUB, 'style.css'), 'utf8');
 // A clock that only moves when told to, and a server that is there (up), refuses, or takes the connection and says nothing (dumb).
 async function page(o = {}) {
   const { keepLink, ...times } = await import('../public/link.js');
-  const p = { t: 1e6, server: 'up', told: [], open: [], timers: new Map(), n: 0, ...times };
+  const p = { t: 1e6, set: 0, hello: '{"type":"hello"}', server: 'up', told: [], open: [], timers: new Map(), n: 0, ...times };
   p.link = keepLink({
-    now: () => p.t, later: (fn, ms) => { p.timers.set(++p.n, { fn, at: p.t + ms }); return p.n; }, cancel: (id) => p.timers.delete(id),
+    now: () => p.t, wall: () => p.t + p.set, later: (fn, ms) => { p.timers.set(++p.n, { fn, at: p.t + ms }); return p.n; }, cancel: (id) => p.timers.delete(id),
     open() {
       const es = { closed: false, close() { es.closed = true; } }, how = p.server;
       p.open.push(es);
-      if (how !== 'dumb') p.timers.set(++p.n, { at: p.t + 10, fn: () => { if (!es.closed) { if (how === 'up') es.onmessage({ data: '{"type":"hello"}' }); else es.onerror(); } } });
+      if (how !== 'dumb') p.timers.set(++p.n, { at: p.t + 10, fn: () => { if (!es.closed) { if (how === 'up') es.onmessage({ data: p.hello }); else es.onerror(); } } });
       return es;
     },
     onMessage: (m) => p.told.push(m.type), onBreak: () => p.told.push('break'), onGone: (at) => { p.told.push('gone'); p.since = at; }, ...o,
@@ -82,6 +83,74 @@ test('a laptop that wakes up, or a tab that is looked at again, tries before it 
   assert.deepEqual(p.said(), ['break', 'hello']);
   p.link.retry();
   assert.equal(p.open.filter((es) => !es.closed).length, 1, 'a stream that stands is left alone');
+});
+
+// A server that says a word every 20 s, as its hello promises. hang(): it stands still, its connections stay open.
+const beating = async () => {
+  const p = await page(), beat = () => { if (p.server === 'up') p.open.at(-1).onmessage({ data: '{"type":"beat"}' }); p.timers.set(++p.n, { at: p.t + 20000, fn: beat }); };
+  p.hello = '{"type":"hello","beat":20000}'; p.drop('up'); p.run(1100);
+  assert.deepEqual(p.said(), ['break', 'hello']);
+  p.timers.set(++p.n, { at: p.t + 20000, fn: beat });
+  return p;
+};
+test('a server that hangs without closing anything is noticed, and comes back by itself', async () => {
+  const p = await beating();
+  p.run(600000);
+  assert.deepEqual(p.said(), [], 'its word comes, and is not passed on');
+  p.server = 'dumb'; p.run(40000);
+  assert.deepEqual(p.said(), [], 'one late word is nothing');
+  p.run(45000);
+  assert.deepEqual(p.said(), ['break', 'gone']);
+  p.server = 'up'; p.run(20000);
+  assert.deepEqual(p.said(), ['hello']);
+  p.run(600000);
+  assert.deepEqual(p.said(), []);
+  assert.equal(p.open.filter((es) => !es.closed).length, 1);
+});
+
+test('a server from before the sign of life is never taken for dead', async () => {
+  const p = await page();
+  p.run(3600000);
+  assert.deepEqual(p.said(), []);
+  assert.equal(p.open.length, 1);
+});
+
+test('a page that slept, was busy or is slowed down hears what came meanwhile before it judges', async () => {
+  const p = await beating(), es = p.open.at(-1);
+  for (let i = 0; i < 20; i++) { // the late timer runs first, then the word that waited in line
+    const own = [...p.timers].filter(([, x]) => !/beat/.test(String(x.fn))).sort((a, b) => a[1].at - b[1].at)[0];
+    p.t += 3600000; p.timers.delete(own[0]); own[1].fn();
+    es.onmessage({ data: '{"type":"beat"}' });
+  }
+  assert.deepEqual(p.said(), []);
+  assert.equal(es.closed, false);
+});
+
+test("the computer's clock set back or ahead during an outage changes nothing", async () => {
+  for (const set of [-3600000, 3600000]) {
+    const p = await page(), at = p.t;
+    p.drop('refuses'); p.set = set;
+    p.run(4000);
+    assert.deepEqual(p.said(), ['break']);
+    p.run(3000);
+    assert.deepEqual(p.said(), ['gone']);
+    assert.equal(p.since, at, 'the time of day when it broke');
+  }
+  assert.match(fs.readFileSync(path.join(PUB, 'link.js'), 'utf8'), /now = \(\) => performance\.now\(\)/);
+});
+
+test('the server promises its sign of life in the hello, and sends it', async (t) => {
+  const r = await rig(t);
+  const told = [], page = require('node:http').get({ host: '127.0.0.1', port: r.port, path: '/api/stream?rows=1' }, (res) => {
+    let s = '';
+    res.setEncoding('utf8').on('data', (d) => { s += d; const all = s.split('\n\n'); s = all.pop(); for (const x of all) told.push(JSON.parse(x.replace(/^data: /, ''))); });
+  });
+  page.on('error', () => {});
+  t.after(() => page.destroy());
+  await r.until(() => told.length);
+  assert.equal(told[0].type, 'hello');
+  assert.ok(told[0].beat >= 10000, 'rare');
+  await r.until(() => told.some((m) => m.type === 'beat'), told[0].beat + 20000);
 });
 
 test('while it is gone no shift is shown as running, and an ended one stays as it was', () => {
