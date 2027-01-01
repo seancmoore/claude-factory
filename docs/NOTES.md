@@ -78,6 +78,12 @@ Code pass 3 (2026-12-15), behavior worth knowing:
   running background worker; that worker's task_notification closes any it left open. A launch ack after a fast
   background worker already finished is dropped. `compactInput` clips nested values too, in tiers, to about 6 KB of
   JSON per event (full input stays in raw.jsonl). `summarize` tolerates a null input.
+- A worker saved in a shift works in that shift (`newHires`, `goOn()`, `reopen()`, `reopened()` in index.js): Claude Code reads `--agents`
+  only at its start, so the session goes on in a new process (`--resume`, fresh `agents.json`) before the next message, or by
+  itself if the block had `"hireNow": true` (at most 3 times without a word from the owner). Only when no helper or command is
+  open; a message sent meanwhile goes to the old process as before. Tried with the real 2.1.354 against a local stand-in for the
+  API: same session id, the cost goes on counting, system prompt and tools are the same text (so the cache holds), the new worker
+  comes as one added line, and a process told to end still answers a helper's report that had just come in.
 - Crew: a factory-save can only grant or change hires up to the shift's tool level (Read only: research, Read +
   edit: edit, Full: all); this closes the pass 2 gap. Left over: a Read only shift can still rewrite a read/research
   hire's style/when. Crew caps above 32 load as 32 in the UI (server still accepts up to 64).

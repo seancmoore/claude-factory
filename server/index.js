@@ -468,6 +468,7 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
     run.turnActive = true;
     setStatus(run, 'running');
   }
+  if (run.held && (raw.type === 'assistant' || raw.subtype === 'init')) run.held.busy = true;
   if (raw.type === 'system' && raw.subtype === 'background_tasks_changed' && Array.isArray(raw.tasks)) noteBackground(run, raw.tasks);
   for (const ev of run.norm.feed(raw)) {
     if (run.guardStopped) break;
@@ -503,18 +504,67 @@ function handleSaves(run, text) {
           hires: r.hires.map((id) => crew.hires.find((h) => h.id === id)).filter(Boolean).map((h) => ({ id: h.id, name: h.name, title: h.title, color: h.color, hat: h.hat })),
           factory: f ? { id: f.id, name: f.name, icon: f.icon, crew: f.crew.length } : null,
         });
+        const ids = r.hires.filter((id) => crew.hires.some((h) => h.id === id));
+        if (run.proc && ids.length) {
+          run.meta.saved = [...new Set([...(run.meta.saved || []), ...ids])];
+          run.newHires = new Set([...(run.newHires || []), ...ids]);
+          if (block.data.hireNow === true) run.goOn = true;
+        }
         continue;
       } catch (e) { err = e.message; }
     }
     emit(run, { kind: 'crew.saveError', error: err });
     // Give the foreman one chance to fix a bad block.
-    if (run.proc && !run.closing && !run.saveRetried && run.proc.stdin.writable) {
+    if (canWrite(run) && !run.saveRetried) {
       run.saveRetried = true;
       const msg = `[Lotlworks] Your ${crewLib.SAVE_LANG} block was not saved: ${err}. Reply with a corrected ${crewLib.SAVE_LANG} block.`;
       writeTurn(run, msg);
       emit(run, { kind: 'job.message', text: msg, auto: true });
     }
   }
+}
+
+// ---------- a worker saved in a shift works in that shift ----------
+// Claude Code reads --agents only when it starts. So with new workers the session goes on in a new process (--resume, and the
+// workers as they are now) once nothing runs in it: before the owner's next message, or by itself when the Foreman has asked
+// for that with "hireNow" because the order still has a job for them. Each of those is a turn that costs, so only a few
+// without a word from the owner.
+const GO_ON_MAX = 3;
+const canWrite = (run) => !!run.proc && !run.closing && (!!run.held || run.proc.stdin.writable);
+const canReopen = (run) => !!(run.proc && run.newHires && run.norm.sessionId) && !run.held && !run.closing && !run.stopping && !run.stuck && !run.guardStopped && !run.meta.pausedUntil && !run.turnActive && !run.pendingTurns && !openWork(run);
+function goOn(run) {
+  if (!run.goOn || run.last?.isError || (run.goOns || 0) >= GO_ON_MAX || !canReopen(run)) return false;
+  run.goOns = (run.goOns || 0) + 1;
+  const ids = [...run.newHires].join(', ');
+  reopen(run);
+  writeTurn(run, `[Lotlworks] Saved, and ready to hire (subagent_type): ${ids}. Go on with what the order still needs from them.`);
+  setStatus(run, 'running');
+  return true;
+}
+// Lines written from now on are held for the new process (writeTurn). The old one is told to end and not hurried: if a helper
+// has just reported, it answers that first (held.busy).
+function reopen(run) {
+  const old = run.proc;
+  run.held = { lines: [], busy: false };
+  try { old.stdin.end(); } catch { /* already closed */ }
+  (function check() {
+    run.timers.push(setTimeout(() => {
+      if (run.ended || run.proc !== old) return;
+      if (run.held.busy || openWork(run)) return check();
+      killTree(old.pid); // it has nothing to do, and does not go
+    }, EXIT_WAIT_MS));
+  })();
+}
+function reopened(run) {
+  const { lines } = run.held, ids = run.newHires;
+  run.held = run.newHires = null;
+  run.goOn = false;
+  if (!openSession(run, run.norm.sessionId)) return;
+  emit(run, { kind: 'crew.ready', hires: crewSnapshot(null).filter((h) => ids.has(h.id)) });
+  for (const text of lines) writeTurn(run, text);
+  if (run.closing) run.proc.stdin.end(); // clocked out meanwhile: what was written is still answered
+  saveIndex();
+  pushJobs();
 }
 
 function setStatus(run, status) {
@@ -531,8 +581,8 @@ function setStatus(run, status) {
 function writeTurn(run, text) {
   clearTimeout(run.idleTimer);
   clearTimeout(run.settleTimer);
-  run.proc.stdin.write(userLine(text));
-  run.pendingTurns = (run.pendingTurns || 0) + 1;
+  if (run.held) run.held.lines.push(text);
+  else { run.proc.stdin.write(userLine(text)); run.pendingTurns = (run.pendingTurns || 0) + 1; }
   run.turnActive = true;
   run.quietFrom = awake();
   run.turnErr = '';
@@ -555,6 +605,7 @@ function turnEnd(run, ev) {
     if (!ev.isError) { run.meta.netAttempt = 0; run.meta.restarts = 0; }
   }
   if (!run.proc) { run.turnActive = false; return; } // demo
+  if (run.held) { run.held.busy = false; return; } // the old process's last word: what was written since is still to be answered
   run.pendingTurns = Math.max(0, (run.pendingTurns || 0) - 1);
   // A queued follow-up (or the save-fix message) is still to be answered: the shift is still working.
   // In case Claude folds queued lines into one turn, settle to waiting if no new output arrives for a while.
@@ -575,6 +626,7 @@ function turnEnd(run, ev) {
 
 function toWaiting(run) {
   run.turnActive = false;
+  if (goOn(run)) return;
   setStatus(run, 'waiting');
   armIdle(run);
 }
@@ -604,7 +656,7 @@ function noteBehind(run) {
   pushJobs();
   // Mostly the Foreman goes on by itself now, with an answer of its own. If not, the inbox hears that it is the owner's turn.
   clearTimeout(run.freeTimer);
-  if (waits && !meta.behind) run.timers.push(run.freeTimer = setTimeout(() => { if (!run.ended && !run.closing && !meta.pausedUntil) emit(run, { kind: 'job.free' }); }, FREE_MS));
+  if (waits && !meta.behind) run.timers.push(run.freeTimer = setTimeout(() => { if (!run.ended && !run.closing && !meta.pausedUntil && !goOn(run)) emit(run, { kind: 'job.free' }); }, FREE_MS));
 }
 
 // A background task may be silent for long (a render, a download, a sleep), but one that says nothing for this long is
@@ -724,12 +776,17 @@ function runReal(body, extra = {}) {
   }
   // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,
   // with the owner's private house notes (<data>/front-desk.md) if there are any.
-  const agents = crewLib.agentsFor(profile, crew, { staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing, lookout, crewModel: mixed ? config.crewModel : '' });
-  if (Object.keys(agents).length) {
+  // So is every worker saved in this session, also one that is on no factory. Written again when the session is opened again.
+  const saved = jobs.filter((j) => meta.resumeFrom && j.sessionId === meta.resumeFrom).flatMap((j) => j.saved || []);
+  if (saved.length) meta.saved = [...new Set(saved)];
+  const agentsNow = () => crewLib.agentsFor(profileById(meta.profileId), crew, { staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing, lookout, crewModel: mixed ? config.crewModel : '', also: meta.saved });
+  const agents = agentsNow();
+  const agentArgs = (list = agentsNow()) => {
+    if (!Object.keys(list).length) return [];
     const ap = path.join(runDir, 'agents.json');
-    fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
-    args.push('--agents', ap);
-  }
+    fs.writeFileSync(ap, JSON.stringify(list, null, 1));
+    return ['--agents', ap];
+  };
   const own = ownSettings(cwd);
   if (!own.env.BASH_MAX_OUTPUT_LENGTH && !own.bashOutputMaxChars) { // the owner's own limit wins
     const hp = path.join(runDir, 'hooks.json');
@@ -740,7 +797,6 @@ function runReal(body, extra = {}) {
   const wp = path.join(runDir, 'workers.md');
   fs.writeFileSync(wp, crewLib.workerRules());
   args.push('--append-subagent-system-prompt-file', wp);
-  if (meta.resumeFrom) args.push('--resume', meta.resumeFrom);
 
   const run = startRun(meta, { hires: Object.keys(agents), ...(lookout ? { crew: [...crewSnapshot(profile), { ...crewLib.LOOKOUT, model: light, onProfile: true }] } : {}), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
   const env = { ...process.env };
@@ -758,11 +814,27 @@ function runReal(body, extra = {}) {
   if (lookout) delete env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE;
   if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel }, mixed ? {} : { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
 
+  run.start = { args, agentArgs, cwd, env };
+  if (!openSession(run, meta.resumeFrom)) return meta;
+  writeTurn(run, meta.prompt);
+  if (!extra.title) nameJob(run, meta.prompt);
+
+  config.recentCwds = [cwd, ...(config.recentCwds || []).filter((c) => c.toLowerCase() !== cwd.toLowerCase())].slice(0, 10);
+  saveConfig();
+  return meta;
+}
+
+// Starts Claude Code for a shift, in the session with this id if there is one. false: it could not, and the shift has ended.
+function openSession(run, session) {
+  const { meta } = run, { cwd, env } = run.start;
   let proc;
-  try { proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN }); } catch (e) {
+  try {
+    const args = [...run.start.args, ...run.start.agentArgs(), ...(session ? ['--resume', session] : [])];
+    proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN });
+  } catch (e) {
     // Out of memory, or refused by the system: the shift is on the list already, so it ends there (and a round is planned again).
     endRun(run, 'failed', { error: `Could not start Claude Code (${CLAUDE}): ${e.message}` });
-    return meta;
+    return false;
   }
   run.proc = proc;
   meta.pid = proc.pid;
@@ -799,18 +871,19 @@ function runReal(body, extra = {}) {
     endRun(run, status, { code, reason, error: cut ? standingLib.STUCK_TEXT[run.stuck] : code && !run.stopping && !limitPause && !run.stuck ? errBuf.trim().slice(-600) : undefined });
     for (const s of [proc.stdout, proc.stderr]) s.destroy(); // a program it left behind may still hold them
   };
-  proc.on('close', run.finish);
+  const over = (code) => {
+    if (run.proc !== proc) return; // the session goes on in another process
+    if (!run.held || run.stopping || run.ended || shuttingDown) return run.finish(code);
+    for (const s of [proc.stdout, proc.stderr]) s.destroy();
+    reopened(run);
+  };
+  proc.on('close', over);
   // 'close' waits until nobody holds the output any more, and a program the shift left running can hold it for days.
   proc.on('exit', (code) => setTimeout(() => {
-    run.finish(code);
+    over(code);
   }, EXIT_WAIT_MS).unref());
   proc.stdin.on('error', () => {});
-  writeTurn(run, meta.prompt);
-  if (!extra.title) nameJob(run, meta.prompt);
-
-  config.recentCwds = [cwd, ...(config.recentCwds || []).filter((c) => c.toLowerCase() !== cwd.toLowerCase())].slice(0, 10);
-  saveConfig();
-  return meta;
+  return true;
 }
 
 // ---------- names for the jobs (label.js) ----------
@@ -890,10 +963,11 @@ function sendMessage(id, text, opts = {}) {
     emit(run, { kind: 'job.message', text });
     return;
   }
-  if (!run.proc || run.closing || !run.proc.stdin.writable) throw Object.assign(new Error('This shift is closing'), { status: 409 });
+  if (!canWrite(run)) throw Object.assign(new Error('This shift is closing'), { status: 409 });
   // A manual follow-up replaces the automatic one.
-  if (!opts.auto) { cancelSchedule(id); run.meta.resumeAttempt = 0; run.meta.netAttempt = 0; }
+  if (!opts.auto) { cancelSchedule(id); run.meta.resumeAttempt = 0; run.meta.netAttempt = 0; run.goOns = 0; }
   run.meta.pausedUntil = null;
+  if (canReopen(run)) reopen(run); // while something still runs, it goes to the session as it is
   writeTurn(run, text);
   emit(run, { kind: 'job.message', text, queued: run.meta.status === 'running' });
   setStatus(run, 'running');

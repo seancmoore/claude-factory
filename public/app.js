@@ -495,6 +495,7 @@ function note(tr, ev) {
       if (ev.status !== 'waiting') backToWork(tr, ev); else tr.waitT = ev.t ?? tr.lastT; // the idle close counts from here
       break;
     case 'job.result': tr.turnBad = !!ev.isError; break;
+    case 'crew.ready': tr.crewSnap = [...tr.crewSnap.filter((c) => !ev.hires.some((h) => h.id === c.id)), ...ev.hires]; break; // saved in this shift: they come in their own look
     case 'job.background': tr.commands = ev.commands || 0; tr.bgAt = ev.t ?? tr.lastT; break; // commands still running behind the answer
     case 'job.paused': tr.paused = ev.resumeAt; break;
     case 'job.resumeCancelled': tr.paused = null; break;
@@ -1098,6 +1099,7 @@ function panelApply(tr, ev) {
       if (ev.isError && !ev.limitHit) shiftDone(false, 'Turn ended with an error');
       break;
     }
+    case 'crew.ready': logSys(`${ev.hires.map((h) => h.name).join(', ')} can be hired in this shift now.`); break;
     case 'crew.saved': {
       const hires = ev.hires || [];
       const f = ev.factory;
