@@ -49,7 +49,7 @@ test('only shifts cut off in the middle of recent work carry on after a restart'
 
 // A stand-in for Claude Code. It logs its arguments and the line it was sent. While <dir>/offline exists it fails the way
 // Claude Code does without a network: an error result with a made-up session, before any init. <dir>/drop: the first turn
-// opens its session, then loses the connection. <dir>/hang: a turn that never ends.
+// opens its session, then loses the connection. <dir>/hang: a turn that never ends. <dir>/script: what the first turn says instead.
 const FAKE = `
 const fs = require('fs'), path = require('path');
 const has = (f) => fs.existsSync(path.join(__dirname, f));
@@ -75,6 +75,7 @@ process.stdin.on('data', (d) => {
     }, 50);
   }
   if (has('hang')) return;
+  if (has('script')) { const f = path.join(__dirname, 'script'), s = fs.readFileSync(f, 'utf8'); fs.rmSync(f); return process.stdout.write(s); }
   if (has('drop')) { fs.rmSync(path.join(__dirname, 'drop')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: Connection error.', session_id: 'sess-1', usage: {} }); }
   out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'sess-1', usage: {} });
 });
@@ -102,6 +103,7 @@ async function rig(t, flags = []) {
   let gate = null, proc = null;
   const r = {
     set,
+    script: (lines) => fs.writeFileSync(path.join(dir, 'script'), lines.map((l) => JSON.stringify(l) + '\n').join('')),
     saved: () => { try { return fs.readFileSync(path.join(data, 'jobs/index.json'), 'utf8'); } catch { return ''; } },
     calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     state: () => request(port, 'GET', '/api/state'),
@@ -216,4 +218,73 @@ test('a shift cut off by a restart is picked up once, in its own session', async
   assert.equal(s.jobs[1].status, 'interrupted');
   await wait(400);
   assert.equal(r.calls().length, 2);
+});
+
+// Three helpers at work when the turn ends with `error`: one had finished, one was cut off, one is still open.
+const NET = 'API Error: Connection error.', LIMIT = "You've hit your 5-hour limit · resets in 2h";
+const crewCut = (error, ids = ['one', 'two', 'three']) => [
+  ...ids.flatMap((id) => [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { description: `Write part ${id}`, subagent_type: 'doc-writer', prompt: 'x', run_in_background: true } }] } },
+    { type: 'system', subtype: 'task_started', task_type: 'local_agent', task_id: 't-' + id, tool_use_id: id, is_backgrounded: true },
+  ]),
+  { type: 'system', subtype: 'task_notification', task_id: 't-one', tool_use_id: 'one', status: 'completed', summary: 'done' },
+  ...(ids.includes('two') ? [{ type: 'system', subtype: 'task_notification', task_id: 't-two', tool_use_id: 'two', status: 'failed', summary: `Agent "Write part two" failed: Agent terminated early due to an API error: ${error}` }] : []),
+  { type: 'result', subtype: 'success', is_error: true, result: error, session_id: 'sess-1', usage: {} },
+];
+const planned = (r, n) => r.until(async () => { const e = (await r.state()).schedule[0]; return e && (e.helpers || []).length === n && e; });
+const NAMED = (...who) => `These helpers were cut off before they finished: ${who.map((x) => `"Write part ${x}" (doc-writer, id t-${x})`).join('; ')}. First look at what they finished. Then continue each one with SendMessage to its id where that is possible, and hire a new one only if that fails.`;
+const GO_ON = 'Continue exactly where you left off and finish the original order.';
+
+test('after a usage limit the Foreman is told which helpers were cut off; the next time only about new ones', async (t) => {
+  const r = await rig(t);
+  r.script(crewCut(LIMIT));
+  await r.start();
+  const e = await planned(r, 2);
+  r.script([{ type: 'result', subtype: 'success', is_error: true, result: LIMIT, session_id: 'sess-1', usage: {} }]); // still no use
+  await r.post(`/api/schedule/${e.id}/now`);
+  await r.until(() => r.calls().length === 2);
+  assert.equal(r.calls()[1].text, `Your usage limit has reset. ${NAMED('two')} ${GO_ON}`, 'three is still at work in this session');
+  const again = await r.until(async () => (await r.state()).schedule.find((x) => x.id !== e.id));
+  await r.post(`/api/schedule/${again.id}/now`); // this turn ends well
+  await r.until(async () => r.calls().length === 3 && (await r.state()).jobs[0].status === 'waiting');
+  assert.equal(r.calls()[2].text, r.calls()[1].text, 'he had no turn to act on it');
+  r.script([{ type: 'result', subtype: 'success', is_error: true, result: LIMIT, session_id: 'sess-1', usage: {} }]);
+  const { id } = (await r.state()).jobs[0];
+  await r.post(`/api/jobs/${id}/message`, { text: 'more' });
+  const last = await planned(r, 1);
+  await r.post(`/api/schedule/${last.id}/now`);
+  await r.until(() => r.calls().length === 5);
+  assert.equal(r.calls()[4].text, `Your usage limit has reset. ${GO_ON}`);
+});
+
+test('after a lost connection and a restart of the server the helpers are still named', async (t) => {
+  const r = await rig(t);
+  r.script(crewCut(NET));
+  await r.start(); // no connection: the resume stays planned
+  await planned(r, 2);
+  const { id } = (await r.state()).jobs[0];
+  await r.post(`/api/jobs/${id}/end`);
+  await r.until(async () => !(await r.state()).live.length);
+  const done = (await r.events(id)).filter((x) => x.kind === 'worker.done').map((x) => `${x.workerId} ${x.status}`);
+  assert.deepEqual(done, ['one completed', 'two paused', 'three paused'], 'interrupted, neither failed nor finished');
+  await r.kill();
+  await r.boot();
+  r.script([{ type: 'result', subtype: 'success', is_error: true, result: NET, session_id: 'sess-1', usage: {} }]); // lost again at once
+  await r.connect();
+  await r.until(() => r.calls().length === 3);
+  const text = `The connection was lost for a while and is back. ${NAMED('two', 'three')} ${GO_ON}`;
+  assert.deepEqual(r.calls()[1], { resume: 'sess-1', text });
+  assert.equal(r.calls()[2].text, text, 'the new session passes them on');
+});
+
+test('with no helper cut off the message is the one it always was', async (t) => {
+  for (const [error, why] of [[LIMIT, 'Your usage limit has reset.'], [NET, 'The connection was lost for a while and is back.']]) {
+    const r = await rig(t);
+    r.script(crewCut(error, ['one']));
+    await r.start();
+    const e = await planned(r, 0);
+    await r.post(`/api/schedule/${e.id}/now`);
+    await r.until(() => r.calls().length === 2);
+    assert.equal(r.calls()[1].text, `${why} ${GO_ON}`);
+  }
 });

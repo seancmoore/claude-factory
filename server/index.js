@@ -468,7 +468,7 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
     setStatus(run, 'running');
   }
   if (raw.type === 'system' && raw.subtype === 'background_tasks_changed' && Array.isArray(raw.tasks)) noteBackground(run, raw.tasks);
-  for (const ev of run.norm.feed(raw)) {
+  for (const ev of run.norm.feed(raw, run.turnErr)) {
     if (run.guardStopped) break;
     if (ev.kind === 'job.result' && lostConnection(run, ev) && canRetry(run)) ev.cut = true; // job.paused comes right after it and says what happened
     if (ev.kind === 'job.result' && run.meta.resumeFrom && ev.costUsd > 0) {
@@ -482,6 +482,7 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
   }
   noteBehind(run); // a helper or command may just have started or ended behind the answer
+  noteCut(run);
 }
 
 // The foreman can build reusable workers and factories by writing a factory-save block (see crew.js).
@@ -550,6 +551,7 @@ function turnEnd(run, ev) {
   else if (!ev.limitHit) {
     run.meta.resumeAttempt = 0;
     if (!ev.isError) { run.meta.netAttempt = 0; run.meta.restarts = 0; }
+    if (!ev.isError && !run.meta.pausedUntil) { run.cutBefore = null; run.norm.settle(); }
   }
   if (!run.proc) { run.turnActive = false; return; } // demo
   run.pendingTurns = Math.max(0, (run.pendingTurns || 0) - 1);
@@ -644,7 +646,8 @@ function endRun(run, status, extra = {}) {
   // A shift the owner stopped stays stopped. (Server shutdown also stops shifts, but keeps their pending resumes.)
   if (status === 'stopped' && !shuttingDown) cancelSchedule(run.meta.id);
   run.timers.forEach(clearTimeout);
-  for (const ev of run.norm.finish(status)) emit(run, ev);
+  noteCut(run);
+  for (const ev of run.norm.finish(status, !!run.meta.pausedUntil)) emit(run, ev);
   run.meta.status = status;
   run.meta.endedAt = Date.now();
   run.meta.durationMs = run.meta.endedAt - run.meta.createdAt;
@@ -1052,6 +1055,21 @@ function plan(run, entry) {
   emit(run, { kind: 'job.paused', resumeAt: entry.at, why: entry.kind });
   pushJobs();
 }
+// The helpers a pause cut off, for the message that ends it. run.cutBefore: those of the shift this one resumes, until the
+// Foreman has had a turn to act on them.
+function cutHelpers(run, open) {
+  const known = new Set([...run.norm.workers.values()].map((w) => w.taskId));
+  return [...(run.cutBefore || []).filter((h) => !h.id || !known.has(h.id)), ...run.norm.unfinished(open)];
+}
+// They are kept in the plan, which is saved, and followed while the shift waits: a helper may end after the Foreman did.
+function noteCut(run) {
+  const entry = run.meta.pausedUntil && schedule.find((s) => s.jobId === run.meta.id);
+  if (!entry) return;
+  const helpers = cutHelpers(run);
+  if (JSON.stringify(helpers) === JSON.stringify(entry.helpers || [])) return;
+  entry.helpers = helpers;
+  saveSchedule();
+}
 const PLAN_MIN_MS = Number(process.env.FACTORY_PLAN_MIN_MS) || 1000;
 function armSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
@@ -1107,16 +1125,19 @@ const RESUME_WHY = {
   network: 'The connection was lost for a while and is back.',
   restart: 'The factory was restarted while you were working: helpers and background commands that were running are gone, so check what they finished.',
 };
+const cutText = (helpers) => (helpers.length ? ` These helpers were cut off before they finished: ${helpers.map((h) => `"${h.job}" (${h.type}${h.id ? `, id ${h.id}` : ''})`).join('; ')}. First look at what they finished. Then continue each one with SendMessage to its id where that is possible, and hire a new one only if that fails.` : '');
 let firing = null; // the plan that is being carried out: if its round fails at once, roundEnded() plans the next one
 // Starts the resume. Throws (and keeps the entry) if it could not start, so "Resume now" can say why.
 function fireSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
   scheduleTimers.delete(entry.id);
-  const msg = entry.prompt || `${RESUME_WHY[entry.kind] || RESUME_WHY.limit} Continue exactly where you left off and finish the original order.`;
+  const run = live.get(entry.jobId), here = run && run.proc && !run.closing;
+  const helpers = here ? cutHelpers(run, false) : entry.helpers || []; // in a session that is still open, a helper at work goes on by itself
+  const msg = entry.prompt || `${RESUME_WHY[entry.kind] || RESUME_WHY.limit}${cutText(helpers)} Continue exactly where you left off and finish the original order.`;
   const attempt = (entry.attempt || 0) + (entry.kind === 'limit' || !entry.kind ? 1 : 0);
-  const run = live.get(entry.jobId);
-  if (run && run.proc && !run.closing) {
+  if (here) {
     sendMessage(entry.jobId, msg, { auto: true });
+    for (const w of run.norm.workers.values()) w.told = !!w.cut;
     run.meta.resumeAttempt = attempt;
     run.meta.netAttempt = entry.netAttempt || 0;
   } else if (entry.standing) {
@@ -1137,10 +1158,11 @@ function fireSchedule(entry) {
     try { if (o && o.on) startRound(o, { resumeAttempt: attempt, netAttempt: entry.netAttempt, restarts: entry.restarts }); } finally { firing = null; }
   } else {
     const base = String(entry.title || '').replace(/\s*\(resumed\)$/, '');
-    runReal(
+    const meta = runReal(
       { prompt: msg, cwd: entry.cwd, mode: entry.mode, model: entry.model, profileId: entry.profileId, maxWorkers: entry.maxWorkers, delegate: entry.delegate, guard: entry.guard ?? undefined, resumeSessionId: entry.sessionId, autoResume: true },
       { title: base ? `${base.slice(0, 80)} (resumed)` : '', resumedFromJob: entry.jobId, resumeAttempt: attempt, netAttempt: entry.netAttempt, restarts: entry.restarts },
     );
+    live.get(meta.id).cutBefore = helpers;
   }
   dropEntry(entry);
   pushJobs();

@@ -69,6 +69,7 @@ function statusWord(s) {
   if (s === 'arriving') return { cls: 'arriving', word: 'arriving' };
   if (s === 'completed' || s === 'done') return { cls: 'done', word: 'done' };
   if (s === 'stopped') return { cls: 'stopped', word: 'stopped' };
+  if (s === 'paused') return { cls: 'stopped', word: 'interrupted' }; // a worker the usage limit or the network cut off
   return { cls: 'failed', word: s === 'failed' || s === 'error' ? 'failed' : String(s || 'failed') };
 }
 // s: a status, or what shiftWait() says.
@@ -1036,13 +1037,14 @@ function panelApply(tr, ev) {
       if (ev.summary) w.summary = ev.summary;
       if (ev.tokens != null) w.tokens = ev.tokens;
       if (ev.toolUses != null) w.toolUses = ev.toolUses;
-      w.activity = w.status === 'completed' ? 'Report delivered' : `Ended: ${w.status}`;
-      w.actIcon = w.status === 'completed' ? 'check' : 'x-circle';
+      const how = w.status === 'paused' ? 'interrupted' : w.status; // by the usage limit or a lost connection: it goes on later
+      w.activity = w.status === 'completed' ? 'Report delivered' : `Ended: ${how}`;
+      w.actIcon = w.status === 'completed' ? 'check' : w.status === 'paused' ? 'pause' : 'x-circle';
       for (const t of w.tools) if (t.status === 'running') t.status = 'ok';
       S.hireGroup = null;
       const ok = w.status === 'completed';
-      logEntry('ret' + (ok ? '' : ' stopped'), `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${ok ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(clip(plainText(w.summary) || w.description, 240))}</span></div><span class="ret-go">${icon(ok ? 'file' : 'warning')}</span>`, () => selectWorker(w.id));
-      ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color, true);
+      logEntry('ret' + (ok ? '' : ' stopped'), `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${ok ? 'delivered a report' : 'stopped (' + esc(how) + ')'}</b><span class="sub">${esc(clip(plainText(w.summary) || w.description, 240))}</span></div><span class="ret-go">${icon(ok ? 'file' : 'warning')}</span>`, () => selectWorker(w.id));
+      ticker(`${w.name} ${w.status === 'completed' ? 'finished' : how}`, w.color, true);
       cue(w.status === 'completed' ? 'report' : 'error');
       break;
     }
@@ -1399,7 +1401,7 @@ function renderPanels() {
 // The Main terminal's live card (polish round 3): while a shift is on screen it sits under the log and takes whatever
 // height the log does not use, so the column never shows a dead band. The Foreman (M), what he is doing, the crew on
 // the floor (faces, done ones dimmed) when there is room, and a thin strip with one segment per worker.
-const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);
+const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped', 'paused']);
 // One rule for the status words, shared by the Crew rail and the Main terminal card: "10 working · 1 arriving · 1 done ·
 // 1 failed", the word on each worker's own card (crewPhase, sim.js).
 function crewWords(c) {

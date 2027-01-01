@@ -11,11 +11,19 @@
 //   rate_limit_event, result
 
 const { parseReset, isLimitMessage } = require('./limits');
+const { isConnectionTrouble } = require('./overnight');
 
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
 // Tool results that only say a worker was started (or parked at a permission prompt), not its report:
 // "Async agent launched successfully", "Cloud agent launched.", "The agent has not finished. It is waiting ...".
 const LAUNCH_ACK = /^\s*(async agent launched|cloud agent launched|the agent has not finished)/i;
+
+// A helper the usage limit or the network stopped did not fail, it can be continued: it ends as 'paused'. Claude Code
+// (2.1.354) reports it as `failed`, a foreground one is also handed back as if it had finished. Both begin with its own
+// words for it. What a helper says about its work (a service that refused the connection) is not looked at.
+const isCutOff = (text) => isLimitMessage(text) || isConnectionTrouble(text);
+const CUT_RE = /^\s*(?:Agent ".*" failed: )?Agent terminated early due to an (API error: .*)/i;
+const endOf = (text, otherwise) => (isCutOff(String(text || '').match(CUT_RE)?.[1]) ? 'paused' : otherwise);
 
 const STATION_OF = {
   Read: 'archive', Glob: 'archive', Grep: 'archive', LS: 'archive', NotebookRead: 'archive',
@@ -126,7 +134,7 @@ function compactInput(input) {
 
 class Normalizer {
   constructor() {
-    this.workers = new Map(); // worker id (the hiring Agent call, or the task_id of a helper from an earlier shift) -> { id, taskId, done }
+    this.workers = new Map(); // worker id (the hiring Agent call, or the task_id of a helper from an earlier shift) -> { id, taskId, done, cut, type, job }
     this.taskToWorker = new Map(); // task_id -> worker id
     this.toolOwner = new Map(); // tool_use_id (non-agent) -> worker id or null (foreman)
     this.sessionId = null;
@@ -141,6 +149,25 @@ class Normalizer {
       if (p.background && !p.done) return true;
     }
     return false;
+  }
+
+  close(w, status) {
+    w.done = true;
+    w.cut = status === 'paused';
+    w.told = false;
+    return status;
+  }
+
+  // The helpers that did not get to finish: cut off, and (`open`) still at work in a session that may close on them. One
+  // whose own boss is on the list is left out: the boss carries it on.
+  unfinished(open = true) {
+    const all = [...this.workers.values()].filter((w) => w.cut || (open && !w.done));
+    return all.filter((w) => !all.some((p) => this.descendsFrom(w, p.id))).map((w) => ({ id: w.taskId, type: w.type, job: w.job }));
+  }
+
+  // The Foreman finished a turn. He knows of the helpers he was told about; one cut off during this turn is news to him still.
+  settle() {
+    for (const w of this.workers.values()) if (w.told) w.cut = false; else w.told = !!w.cut;
   }
 
   descendsFrom(w, ancestorId) {
@@ -172,7 +199,8 @@ class Normalizer {
     return !this.toolOwner.has(m.tool_use_id);
   }
 
-  feed(m) {
+  // stderr: what Claude Code said there during this turn. An error result may be empty.
+  feed(m, stderr = '') {
     const ev = [];
     const push = (kind, data) => ev.push({ kind, ...data });
 
@@ -203,7 +231,8 @@ class Normalizer {
             w.taskId = m.task_id;
             if (m.is_backgrounded) w.background = true;
             if (w.done) {
-              w.done = false;
+              w.done = w.cut = false;
+              for (const x of this.workers.values()) if (this.descendsFrom(x, wid)) x.cut = false; // its own helpers are its business again
               push('worker.reopened', {
                 workerId: wid, taskId: m.task_id, type: m.subagent_type || 'agent', description: m.description || 'Worker', prompt: m.prompt || '', background: !!w.background,
               });
@@ -214,7 +243,7 @@ class Normalizer {
             // task_started without a visible tool_use (e.g. nested): register it now
             const pw = m.parent_task_id ? this.taskToWorker.get(m.parent_task_id) : null;
             const parentWorker = pw && this.workers.has(pw) ? pw : null;
-            this.workers.set(wid, { id: wid, taskId: m.task_id, done: false, background: !!m.is_backgrounded, parent: parentWorker });
+            this.workers.set(wid, { id: wid, taskId: m.task_id, done: false, background: !!m.is_backgrounded, parent: parentWorker, type: m.subagent_type || 'agent', job: clip(m.description || 'Worker', 120) });
             push('worker.spawn', {
               workerId: wid, taskId: m.task_id, type: m.subagent_type || 'agent', description: m.description || 'Worker',
               prompt: m.prompt || '', background: !!m.is_backgrounded, depth: m.spawn_depth || (parentWorker ? 2 : 1), parentWorker,
@@ -244,16 +273,15 @@ class Normalizer {
           const wid = this.workerOfTask(m);
           const w = wid && this.workers.get(wid);
           if (!w || w.done) break;
-          w.done = true;
+          const status = this.close(w, endOf(m.summary, m.status || 'completed'));
           push('worker.done', {
-            workerId: wid, status: m.status || 'completed', summary: m.summary || '',
+            workerId: wid, status, summary: status === 'paused' ? '' : m.summary || '', // Claude Code's own text calls it failed
             tokens: m.usage?.total_tokens ?? null, toolUses: m.usage?.tool_uses ?? null, durationMs: m.usage?.duration_ms ?? null,
           });
           // Its foreground helpers cannot outlive it (normally their hand-backs came first): close any left open.
           for (const x of this.workers.values()) {
             if (x.done || x.background || !this.descendsFrom(x, wid) || this.underLiveBackground(x)) continue;
-            x.done = true;
-            push('worker.done', { workerId: x.id, status: m.status || 'completed', summary: '' });
+            push('worker.done', { workerId: x.id, status: this.close(x, status), summary: '' });
           }
           break;
         }
@@ -285,7 +313,7 @@ class Normalizer {
               });
               continue;
             }
-            this.workers.set(c.id, { id: c.id, taskId: null, done: false, background: !!inp.run_in_background, parent: owner });
+            this.workers.set(c.id, { id: c.id, taskId: null, done: false, background: !!inp.run_in_background, parent: owner, type: inp.subagent_type || 'general-purpose', job: clip(inp.description || 'Worker', 120) });
             push('worker.spawn', {
               workerId: c.id, type: inp.subagent_type || 'general-purpose', description: inp.description || 'Worker',
               prompt: inp.prompt || '', background: !!inp.run_in_background, model: inp.model || null,
@@ -353,8 +381,8 @@ class Normalizer {
             const fullText = Array.isArray(c.content) ? c.content.map((x) => x.text || '').join('\n') : String(c.content ?? '');
             push('worker.handback', { workerId: tid, isError: !!c.is_error, report: stripHandback(fullText).slice(0, 8000) });
             if (!w.done) {
-              w.done = true;
-              push('worker.done', { workerId: tid, status: c.is_error ? 'failed' : 'completed', summary: stripHandback(fullText).slice(0, 4000) });
+              const report = stripHandback(fullText);
+              push('worker.done', { workerId: tid, status: this.close(w, endOf(report, c.is_error ? 'failed' : 'completed')), summary: report.slice(0, 4000) });
             }
           }
         } else {
@@ -399,8 +427,9 @@ class Normalizer {
       });
       // The turn is over: foreground workers are finished. Background workers keep running into later turns, and so
       // do the helpers they hired (foreground to their parent, but the parent is still running them).
+      const end = !m.is_error ? 'completed' : isCutOff(m.result || stderr) ? 'paused' : 'failed';
       for (const w of this.workers.values()) {
-        if (!w.done && !w.background && !this.underLiveBackground(w)) { w.done = true; push('worker.done', { workerId: w.id, status: limitHit ? 'paused' : m.is_error ? 'failed' : 'completed', summary: '' }); }
+        if (!w.done && !w.background && !this.underLiveBackground(w)) push('worker.done', { workerId: w.id, status: this.close(w, end), summary: '' });
       }
       return ev;
     }
@@ -408,12 +437,12 @@ class Normalizer {
     return ev;
   }
 
-  // Process exited: close out stragglers.
-  finish(status) {
+  // Process exited: close out stragglers. paused: the shift waits for the usage limit or the connection and goes on later.
+  finish(status, paused = false) {
     const ev = [];
-    const st = status === 'stopped' ? 'killed' : status === 'failed' || status === 'interrupted' ? 'failed' : 'completed';
+    const st = status === 'stopped' ? 'killed' : paused ? 'paused' : status === 'failed' || status === 'interrupted' ? 'failed' : 'completed';
     for (const w of this.workers.values()) {
-      if (!w.done) { w.done = true; ev.push({ kind: 'worker.done', workerId: w.id, status: st, summary: '' }); }
+      if (!w.done) ev.push({ kind: 'worker.done', workerId: w.id, status: this.close(w, st), summary: '' });
     }
     return ev;
   }
