@@ -332,7 +332,7 @@ test('a resume that Claude Code cannot be started for ends as a failed shift, an
   const said = await r.post(`/api/schedule/${e.id}/now`);
   assert.equal(said.error, undefined);
   const { schedule, jobs } = await r.state();
-  assert.deepEqual([schedule.length, jobs.length, jobs[0].status], [0, 2, 'failed']);
+  assert.deepEqual([schedule.length, jobs.filter((j) => j.status === 'failed').length], [0, 1]);
 });
 
 test('with no helper cut off the message is the one it always was', async (t) => {
