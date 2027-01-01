@@ -50,6 +50,10 @@ function book(u, shift, session, usd, at) {
   add(u, usd - from, at);
   remember(u.runs, shift, { usd, over: false, at });
 }
+// Claude Code has saved its count of a session: the next process that opens the session goes on from it.
+function saved(u, session, usd, tail, at) {
+  if (session) remember(u.sessions, session, { usd, tail: good(tail) ? tail : 0, at });
+}
 // A shift is over. tail: our estimate for a turn that never reported its cost. clean: Claude Code ended by itself, and so
 // has saved its count for the shift that continues the session; lost: the part of ours that is not in that count.
 function close(u, shift, session, { tail = 0, clean = false, lost = 0 } = {}, at) {
@@ -57,7 +61,7 @@ function close(u, shift, session, { tail = 0, clean = false, lost = 0 } = {}, at
   const run = u.runs[shift];
   if (!run || run.over) return;
   run.over = true;
-  if (clean && session) remember(u.sessions, session, { usd: run.usd - lost, tail: good(tail) ? tail : 0, at });
+  if (clean) saved(u, session, run.usd - lost, tail, at);
 }
 // At the start: whatever the shift list knows and this ledger does not (its first start; a time with an older version).
 function catchUp(u, jobs) {
@@ -97,4 +101,4 @@ function view(u, open, now) {
   };
 }
 
-module.exports = { load, before, book, close, catchUp, setRate, view, STEP };
+module.exports = { load, before, book, saved, close, catchUp, setRate, view, STEP };

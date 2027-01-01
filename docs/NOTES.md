@@ -84,8 +84,10 @@ Code pass 3 (2026-12-15), behavior worth knowing:
   open; a message sent meanwhile goes to the old process as before. Tried with the real 2.1.354 against a local stand-in for the
   API: same session id, the cost goes on counting, system prompt and tools are the same text (so the cache holds), the new worker
   comes as one added line, and a process told to end still answers a helper's report that had just come in.
-  An old process that does not go is killed (never one that has ended by itself), and then its saved cost is too low: `countOn()` adds
-  what is missing to every later `costUsd`. A round that hangs during the switch gets no new process. A message held for a
+  After a clean switch the saved count goes into the ledger at once (`keepCount()`), for a shift that is stopped later. An old process
+  that does not go is killed (never one that has ended by itself), and then its saved cost is mostly too low (not where it still saves
+  on SIGTERM): the new process is asked what it starts from (`get_session_cost`, answered before the first message, free), and
+  `countOn()` adds what is missing to every later `costUsd`. A round that hangs during the switch gets no new process. A message held for a
   process that never spoke is named in the log as not delivered (`run.unsent`).
 - Crew: a factory-save can only grant or change hires up to the shift's tool level (Read only: research, Read +
   edit: edit, Full: all); this closes the pass 2 gap. Left over: a Read only shift can still rewrite a read/research
