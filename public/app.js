@@ -2348,7 +2348,7 @@ function renderForemanDetail(box) {
       <div class="sec" data-p="answer"></div>
     </div>`;
   if (!paintPanel(box, html, kv, S.foreman.items, foremanLook(), '<div class="muted tiny">Nothing yet. He is waiting for an order.</div>', {
-    hired: `<h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}${f.hires > f.hired.length ? ` · ${f.hires - f.hired.length} more by the crew` : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><i class="pw${breathes(w)}"><canvas class="av" ${avAttrs(w)}></canvas></i><span><b>${esc(w.name)}</b>${statusHtml(w.status, 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}`,
+    hired: `<h4>Hired ${f.hired.length ? f.hired.length + (f.hired.length === 1 ? ' worker' : ' workers') : ''}${f.hires > f.hired.length ? ` · ${f.hires - f.hired.length} more by the crew` : ''}</h4>${f.hired.length ? `<div class="crew-grid">${f.hired.map((w) => `<button type="button" class="cg" data-w="${esc(w.id)}" title="${esc(w.name)}: ${esc(w.description)}"><i class="pw${breathes(w)}"><canvas class="av" ${avAttrs(w)}></canvas></i><span><b>${esc(w.name)}</b>${statusHtml(shownStatus(w), 'small')}</span></button>`).join('')}</div>` : '<div class="muted tiny">Nobody yet. Small orders get handled solo.</div>'}`,
     answer: f.answer ? `<h4>Latest answer</h4><div class="report mdx">${mdOnce(f.answer)}</div>` : '',
   })) return false;
   wireTranscript(box, { worker: 'foreman', title: STAFF.foreman.name, color: '#e2bd6a' });

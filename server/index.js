@@ -491,7 +491,7 @@ function setStatus(run, status) {
   run.meta.status = status;
   clearTimeout(run.freeTimer);
   noteBehind(run); // before the event: the inbox reads the row to say what kind of answer this is
-  emit(run, { kind: 'job.status', status });
+  emit(run, { kind: 'job.status', status, ...(status === 'waiting' && run.cut ? { cut: true } : {}) });
   saveIndex();
   pushJobs();
 }
@@ -516,6 +516,7 @@ function onTurnEnd(run, ev) {
 }
 function turnEnd(run, ev) {
   run.last = { isError: !!ev.isError, result: ev.result };
+  run.cut = false; // plan() says it when this turn was cut off: then the wait that follows is no answer (the inbox reads it)
   if (ev.limitHit && ev.resetAt && run.meta.autoResume && !run.meta.demo) scheduleResume(run, ev.resetAt, ev.result);
   else if (ev.isError && !ev.limitHit && overnight.isConnectionTrouble(ev.result || run.turnErr)) scheduleRetry(run);
   else if (!ev.limitHit) {
@@ -994,6 +995,7 @@ function scheduleRetry(run) {
 function plan(run, entry) {
   run.meta.pausedUntil = entry.at;
   run.meta.pausedFor = entry.kind;
+  run.cut = true;
   // One resume per shift: a second limit notice replaces the first one's entry, and its timer goes too (it used to stay
   // armed, so the same shift was resumed twice into the same folder).
   for (const s of schedule) if (s.jobId === run.meta.id) { clearTimeout(scheduleTimers.get(s.id)); scheduleTimers.delete(s.id); }

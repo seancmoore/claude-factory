@@ -771,9 +771,11 @@ canvas.av.yc { width: 1.75rem; height: 1.75rem; }
 /* ---------- the factory cannot be reached (app.js goneQuiet) ---------- */
 /* Over everything, also an open sheet, and it takes no room and no clicks. Empty it is not there, but still announced. */
 .gone-note { position: fixed; z-index: 30; left: var(--cx, 50%); top: var(--under-top); transform: translateX(-50%); pointer-events: none; }
-/* Where the top belongs to tabs, a search or a way out it goes to the foot: the big conversation, a phone's, a sheet. */
+/* Where the top belongs to tabs, a search, a close button or a way out it goes to the foot: the big conversation, the crew
+   list while it is not clear of the middle, a phone's conversation and worker panel, a sheet. What it hides there scrolls clear. */
 [data-left="read"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); }
-@media (max-width: 760px) { [data-left="talk"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } }
+@media (max-width: 1180px) { [data-right="crew"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } .gone-note:not(:empty) ~ #crew .roster { padding-bottom: 7rem; } }
+@media (max-width: 760px) { :is([data-left="talk"], [data-right="worker"]) .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } .gone-note:not(:empty) ~ #detail .dbody { padding-bottom: 7rem; } }
 body[data-over] .gone-note { top: auto; bottom: var(--gap); left: 50%; --cx: 50vw; }
 .gone-note:not(:empty) {
   display: flex; align-items: flex-start; gap: .7rem; width: max-content; max-width: min(38rem, 2 * var(--cx, 50vw) - 2 * var(--gap), 200vw - 2 * var(--cx, 50vw) - 2 * var(--gap)); padding: .8rem 1.1rem;

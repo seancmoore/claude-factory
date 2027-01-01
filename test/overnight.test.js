@@ -66,6 +66,14 @@ process.stdin.on('data', (d) => {
     return setTimeout(() => process.exit(1), 50);
   }
   out({ type: 'system', subtype: 'init', session_id: 'sess-1', model: 'fake' });
+  if (has('wakes')) { // a background job ends later, and the Foreman goes on by himself with a question
+    const t = setInterval(() => {
+      if (!has('wake')) return;
+      clearInterval(t);
+      out({ type: 'system', subtype: 'init', session_id: 'sess-1', model: 'fake' });
+      out({ type: 'result', subtype: 'success', is_error: false, result: 'Shall I go on?', session_id: 'sess-1', usage: {} });
+    }, 50);
+  }
   if (has('hang')) return;
   if (has('drop')) { fs.rmSync(path.join(__dirname, 'drop')); return out({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: Connection error.', session_id: 'sess-1', usage: {} }); }
   out({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'sess-1', usage: {} });
@@ -97,6 +105,7 @@ async function rig(t, flags = []) {
     saved: () => { try { return fs.readFileSync(path.join(data, 'jobs/index.json'), 'utf8'); } catch { return ''; } },
     calls: () => { try { return fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } },
     state: () => request(port, 'GET', '/api/state'),
+    events: async (id) => (await request(port, 'GET', `/api/jobs/${id}/events`)).events,
     post: (p, body) => request(port, 'POST', p, { cwd: dir, ...body }),
     start: () => request(port, 'POST', '/api/jobs', { prompt: 'build it', mode: 'readonly', cwd: dir, delegate: false }),
     connect: () => new Promise((res) => { gate = net.createServer((s) => s.destroy()); gate.listen(online, '127.0.0.1', res); }),
@@ -148,6 +157,23 @@ test('a turn that loses its connection carries on in the same shift', async (t) 
   assert.match(r.calls()[1].text, /connection was lost.*Continue exactly where you left off/);
   await r.until(async () => { const x = await r.state(); return x.jobs[0].status === 'waiting' && !x.schedule.length && x.jobs[0].netAttempt === 0; });
   assert.equal((await r.state()).jobs.length, 1);
+});
+
+test('only the wait after a turn that was cut off is marked, not a question asked while the retry is still planned', async (t) => {
+  const r = await rig(t, ['drop', 'wakes']); // no connection: the retry stays planned
+  await r.start();
+  await r.until(async () => { const x = await r.state(); return x.schedule.length === 1 && x.jobs[0].status === 'waiting'; });
+  const { id } = (await r.state()).jobs[0];
+  const waits = async () => (await r.events(id)).filter((e) => e.kind === 'job.status' && e.status === 'waiting').map((e) => !!e.cut);
+  assert.deepEqual(await waits(), [true], 'the pause is no answer');
+  r.set('wake', true);
+  await r.until(async () => (await waits()).length === 2);
+  assert.deepEqual(await waits(), [true, false], 'the question is');
+  assert.ok((await r.state()).jobs[0].pausedUntil, 'the retry is still planned');
+  r.set('wakes', false);
+  await r.connect();
+  await r.until(async () => (await waits()).length === 3);
+  assert.deepEqual(await waits(), [true, false, false], 'and so is the answer after it');
 });
 
 test('continuing by hand takes the place of a planned resume', async (t) => {

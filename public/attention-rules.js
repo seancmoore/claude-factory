@@ -60,7 +60,9 @@ export function classify(ev, job) {
   if (!ev || typeof ev !== 'object') return null;
   switch (ev.kind) {
     case 'job.status':
-      if (ev.status !== 'waiting' || (job && job.pausedUntil)) return null; // a turn cut off by a pause is no answer: job.paused says it
+      // A turn cut off by a pause is no answer: job.paused says it. Only the server's mark counts, not a pause on the row: a
+      // turn the Foreman starts by himself meanwhile may end in a real question. A server from before the mark: one item too many.
+      if (ev.status !== 'waiting' || ev.cut) return null;
       return { kind: 'answered', level: 'info', title: behindWord(job) || 'Answer ready', body: titleOf(job) };
     case 'job.free': // what still worked behind the answer has ended, and the Foreman had nothing to add
       return { kind: 'answered', level: 'info', title: 'Waiting for you', body: titleOf(job) };

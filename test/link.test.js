@@ -7,6 +7,7 @@ const path = require('node:path');
 const PUB = path.join(__dirname, '..', 'public');
 const APP = fs.readFileSync(path.join(PUB, 'app.js'), 'utf8').replace(/\r\n/g, '\n');
 const HTML = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
+const CSS = fs.readFileSync(path.join(PUB, 'style.css'), 'utf8');
 
 // A clock that only moves when told to, and a server that is there (up), refuses, or takes the connection and says nothing (dumb).
 async function page(o = {}) {
@@ -108,5 +109,8 @@ test('while it is gone no shift is shown as running, and an ended one stays as i
   assert.match(APP, /resync\(\{ first: !helloSeen \}\)[^\n]*\.then\(backAgain\)/, 'only once the shifts have caught up');
   assert.match(HTML, /id="goneNote" role="status"/, 'read aloud');
   assert.match(APP, /if \(S\.gone\) \$\('btnSend'\)\.disabled = true;/);
+  assert.match(APP, /hired: `[^\n]*statusHtml\(shownStatus\(w\), 'small'\)/, "the list in the Foreman's panel says it too");
+  const foot = (sel, max) => CSS.split('\n').some((l) => l.startsWith(`@media (max-width: ${max}px)`) && l.slice(0, l.indexOf('.gone-note {')).includes(sel) && /\.gone-note \{ top: auto; bottom:/.test(l));
+  for (const [open, max] of [['[data-left="talk"]', 760], ['[data-right="worker"]', 760], ['[data-right="crew"]', 1180]]) assert.ok(foot(open, max), `the notice stays off the top of ${open}: the close button is there`);
   assert.match(APP, /tr\.ended \|\| S\.lost\) return;/, 'a list that could not be read is no ending');
 });
