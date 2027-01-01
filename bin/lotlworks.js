@@ -6,7 +6,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { exec, spawn } = require('child_process');
-const { endLeftovers } = require('../server/leftovers');
+const { endLeftovers, leftOpen } = require('../server/leftovers');
 
 const args = process.argv.slice(2);
 const portIdx = args.indexOf('--port');
@@ -27,7 +27,7 @@ const CRASH_CODE = 70, WAIT_MS = 2000, LIMITS = [[3, 30 * 60000, 'half an hour']
 const BAD_SIGNALS = ['SIGABRT', 'SIGSEGV', 'SIGBUS', 'SIGILL', 'SIGTRAP', 'SIGFPE'];
 const crashed = (code, signal) => BAD_SIGNALS.includes(signal) || code === CRASH_CODE || code === 134 || (code >= 0xC0000005 && code < 0xFFFFFFFF && code !== 0xC000013A); // (the last one is Ctrl+C)
 // Started from the shortcut nobody sees what is printed: it is kept beside the shifts too.
-const LOG = path.join(process.env.FACTORY_DATA || path.join(__dirname, '../data'), 'crash.log');
+const LOG = path.join(process.env.FACTORY_DATA || path.join(__dirname, '../data'), 'crash.log'), LEFT = path.join(path.dirname(LOG), 'leftovers.json');
 function say(text) { said++; told.push(text); console.error(text); try { fs.appendFileSync(LOG, `${new Date().toISOString()} ${text}\n`); } catch { /* printed at least */ } }
 let crashes = [], closing = false, said = 0, told = []; // told: since the last failure, for the page below
 
@@ -86,7 +86,7 @@ function ifFree(then) {
 let server = null, opened = args.includes('--no-open');
 // The server failed: end what it left, then start another one, unless that happens too often.
 function again(why, code, sessions = []) {
-  const now = Date.now(), clear = (then) => endLeftovers(sessions, now, { say, stopped: () => closing }, then);
+  const now = Date.now(), clear = (then) => endLeftovers(sessions, now, { say, stopped: () => closing, file: LEFT }, then);
   crashes = [...crashes.filter((at) => now - at < 24 * 3600000), now];
   told = [];
   hold();
@@ -127,7 +127,13 @@ function start(old) {
 }
 process.on('SIGINT', () => { closing = true; }); // Ctrl+C reaches the server too: it saves and ends, and then so does this
 process.on('SIGTERM', () => { closing = true; if (server) server.kill('SIGTERM'); });
-ifFree(() => (closing ? process.exit(1) : start(null)));
+ifFree(() => {
+  const left = leftOpen(LEFT), first = () => (closing ? process.exit(1) : release(() => start(null)));
+  if (!left) return first();
+  hold();
+  say('Lotlworks was closed before the sessions of its last server had ended for certain. It looks for them now, ends what is left and then starts.');
+  endLeftovers(left.sessions, left.until, { say, stopped: () => closing, file: LEFT }, first);
+});
 
 function openPage() {
   const cmd = process.platform === 'win32' ? `start "" "${ADDRESS}"` : process.platform === 'darwin' ? `open "${ADDRESS}"` : `xdg-open "${ADDRESS}"`;

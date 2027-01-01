@@ -1,6 +1,7 @@
 'use strict';
 // A server that fails leaves its sessions behind (bin/lotlworks.js starts the next one). The next server starts the orders
 // again, so they have to be gone for certain first, or two sessions would do the same work.
+const fs = require('fs');
 const { execFile } = require('child_process');
 const IS_WIN = process.platform === 'win32';
 
@@ -31,26 +32,48 @@ function processes(then, timeout = 20000) {
 }
 // The list can be old by the time it is here, and a number in it be another program's: only one born at the same moment is ended.
 // (.Handle is asked for first: as long as it is held, Windows does not give the number away.) It prints the number and the moment it
-// had ended, still held: what it started up to then, also after the list was made, is its own.
-const endAll = (list) => `foreach ($x in '${list.map((p) => `${p.pid} ${p.born}`).join(',')}'.Split(',')) { $id, $born = $x.Split(' '); try { $p = Get-Process -Id $id -ErrorAction Stop; $null = $p.Handle; if ([Math]::Abs(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() - [long]$born) -lt 1000) { try { $p.Kill() } catch { }; if ($p.WaitForExit(2000)) { '{0} {1}' -f $id, [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } } } catch { } }`;
+// had ended, or when waiting for that ran out, still held: what it started up to then, also after the list was made, is its own.
+const endAll = (list) => `foreach ($x in '${list.map((p) => `${p.pid} ${p.born}`).join(',')}'.Split(',')) { $id, $born = $x.Split(' '); try { $p = Get-Process -Id $id -ErrorAction Stop; $null = $p.Handle; if ([Math]::Abs(([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() - [long]$born) -lt 1000) { try { $p.Kill() } catch { }; $null = $p.WaitForExit(2000); '{0} {1}' -f $id, [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() } } catch { } }`;
 const groupLives = (pid) => { try { process.kill(-pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+// What still has to end is kept in a file until it has: a launcher that is closed in the middle (its window, the Task Manager) cannot
+// say so any more, and the next one goes on from there. Only on Windows, where each program is known by its number and the moment it
+// was born, so that also days later, or after a restart of the computer, no other one is taken for it. Elsewhere there is only the
+// number, and all of them are told to end at once.
+function keep(file, until, sessions) {
+  if (!file || !IS_WIN) return;
+  try {
+    if (!sessions.length) return fs.rmSync(file, { force: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ until, sessions }));
+    fs.renameSync(`${file}.tmp`, file);
+  } catch { /* the wait itself goes on */ }
+}
+function leftOpen(file) {
+  try {
+    const { until, sessions } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return IS_WIN && Number.isFinite(until) && sessions.length && sessions.every((s) => Number.isInteger(s.pid) && Number.isFinite(s.at)) ? { until, sessions } : null;
+  } catch { return null; }
+}
 
 // Ends them and calls then() once a look finds none of them. stopped(): the owner is closing everything, do not wait.
 // Without a list nothing is ended and nothing goes on: the number of a session says too little. It can be gone while Claude Code,
 // which it started, works on, and it can be another program's by now. So it says so, and asks again until there is one.
-// list: tests put their own in the place of the process list.
-function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, list = processes } = {}, then) {
+// file: where keep() writes. list: tests put their own in the place of the process list.
+function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, list = processes, file } = {}, then) {
   const seen = new Map(); // all found so far, number: { at, till }: one can outlive the parent it was found by
   let blind = 0, over = false; // blind: how many times in a row there was no list
   if (!sessions.length) return then();
+  const all = () => [...sessions, ...[...seen].map(([pid, s]) => ({ pid, ...s }))];
+  keep(file, until, sessions);
   const finish = () => { if (over) return; over = true; clearInterval(watch); then(); };
   const close = () => { // the owner closes everything: nobody looks any more
-    if (!over) say('Closed before the sessions of the last server had ended for certain: they may still be running. To be sure, restart the computer before you start Lotlworks again.');
+    if (!over) say(`Closed before the sessions of the last server had ended for certain: they may still be running. ${file && IS_WIN ? 'The next start of Lotlworks looks for them and ends them first. A restart of the computer ends them too.' : 'To be sure, restart the computer before you start Lotlworks again.'}`);
     finish();
   };
   const watch = setInterval(() => { if (stopped()) close(); }, 500); // a list can take a minute
   const end = (left, round) => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', endAll(left)], { windowsHide: true, timeout: 60000 }, (e, out) => {
     for (const [pid, till] of String(out || '').split(/\r?\n/).map((l) => l.trim().split(' ').map(Number))) if (seen.has(pid) && till) seen.get(pid).till = till;
+    if (!over) keep(file, until, all());
     again(round, left.length);
   });
   const again = (round, n) => {
@@ -73,13 +96,14 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, 
         return again(round);
       }
       blind = 0;
-      const left = family(table, [...sessions, ...[...seen].map(([pid, s]) => ({ pid, ...s }))], until);
-      if (!left.length) return finish();
+      const left = family(table, all(), until);
+      if (!left.length) { keep(file, until, []); return finish(); }
       for (const p of left) seen.set(p.pid, { at: p.born });
+      keep(file, until, all()); // before their parents end: by those they were found
       end(left, round);
     }, Math.min(20000 * (blind + 1), 60000)); // a busy computer gets more time
   }
   look(0);
 }
 
-module.exports = { family, endLeftovers };
+module.exports = { family, endLeftovers, leftOpen };

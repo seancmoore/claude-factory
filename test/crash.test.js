@@ -176,6 +176,65 @@ test('a second start during the wait starts no server, and closing says what may
   process.kill(old); await r.until(() => gone(old));
 });
 
+// The window closed, the Task Manager: no word is possible any more. The start after it has to know by itself.
+test('a launcher that is gone in the middle of the wait: the next start ends the old session first', { skip: process.platform !== 'win32' }, async (t) => {
+  const b = bomb(t, `${LAUNCHER} ${NO_LIST}`), r = await rig(t, [], b.env, 'bin/lotlworks.js');
+  r.set('slow', 180000);
+  await r.req('POST', '/api/standing', r.order);
+  const beat = (c) => c && Number(fs.readFileSync(path.join(r.dir, `beat-${c.pid}`), { encoding: 'utf8', flag: 'a+' }));
+  const old = await r.until(() => { const c = r.calls()[0]; return beat(c) && r.saved('standing.json')[0]?.on && c; });
+  t.after(() => { try { process.kill(old.pid); } catch { /* gone */ } });
+  b.set('', 'no-list'); b.set();
+  await r.until(() => /waits until that is known/.test(r.log()), 30000);
+  r.started().kill('SIGKILL');
+  await r.until(() => r.started().signalCode);
+  assert.ok(!gone(old.pid), 'the old session works on');
+  const boot = r.boot(); // the list still fails
+  await r.until(() => /was closed before the sessions of its last server had ended/.test(r.log()), 30000);
+  const f = await r.until(async () => { const got = await front(r); return got.waiting && got; });
+  assert.match(f.text, /was closed before the sessions of its last server had ended/);
+  assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'x', 'no second server beside it');
+  fs.rmSync(path.join(b.dir, 'no-list'));
+  await boot;
+  const seen = Date.now();
+  await wait(400);
+  assert.ok(beat(old) <= seen && gone(old.pid), 'it has ended before the next server is there');
+  assert.ok(!fs.existsSync(path.join(r.dir, 'data', 'leftovers.json')), 'nothing is left to be ended');
+});
+
+test('what is kept for the next start says what was found, and nothing that is not certain is ended by it', { skip: process.platform !== 'win32' }, async (t) => {
+  const { leftOpen } = require('../server/leftovers'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-left-')), file = path.join(dir, 'leftovers.json');
+  t.after(() => remove(dir));
+  assert.equal(leftOpen(file), null);
+  for (const text of ['', '{"until":1', '[]', '{"until":1,"sessions":[]}', '{"until":1,"sessions":[{"pid":"5","at":1}]}', '{"until":null,"sessions":[{"pid":5,"at":1}]}']) { fs.writeFileSync(file, text); assert.equal(leftOpen(file), null, text); }
+  const p = sleeper(t), at = Date.now(), until = at - 60000; // 999990 > p, both a minute older than they are: only the list says so
+  let look = 0;
+  const go = (sessions, o) => new Promise((done) => require('../server/leftovers').endLeftovers(sessions, until, { file, ...o }, done));
+  await go([{ pid: 999990, at: until }], { list: (then) => { look++; then([{ pid: p.pid, parent: 999990, born: until }]); }, stopped: () => look > 1 });
+  assert.ok(!gone(p.pid), 'its number, but born at another moment');
+  const left = leftOpen(file); // closed while it was still in the list
+  assert.equal(left.until, until); assert.deepEqual(left.sessions.map((s) => s.pid), [999990, p.pid]);
+  await go(left.sessions, { list: (then) => then([{ pid: p.pid, parent: 1, born: at }]) }); // after a restart of the computer, say
+  assert.ok(!gone(p.pid), 'a stranger with the same number'); assert.equal(leftOpen(file), null);
+});
+
+test('a program that takes long to end: what it still started meanwhile is found, what came later is not touched', { skip: process.platform !== 'win32' }, async (t) => {
+  const cp = require('child_process'), run = cp.execFile, file = require.resolve('../server/leftovers'), kept = require.cache[file];
+  delete require.cache[file];
+  cp.execFile = (c, a, ...more) => run(c, a.map((x) => x.replace('$p.Kill()', '')), ...more); // told to end, it does not within the two seconds
+  let slow; try { slow = require(file); } finally { cp.execFile = run; require.cache[file] = kept; }
+  const p = sleeper(t), at = Date.now(), P = (q, parent, born) => ({ pid: q.pid, parent, born });
+  let look = 0, late, other, lateAt, otherAt;
+  const done = new Promise((then) => slow.endLeftovers([{ pid: p.pid, at }], at - 60000, { stopped: () => look > 8, list: (say) => {
+    if (++look === 1) { late = sleeper(t); lateAt = Date.now(); return say([P(p, 1, at)]); }
+    if (!other) { p.kill(); other = sleeper(t); otherAt = Date.now(); } // it ends only now, unseen
+    if (look === 3) late.kill();
+    say([...(gone(late.pid) ? [] : [P(late, p.pid, lateAt)]), P(other, p.pid, otherAt)]);
+  } }, then));
+  await done;
+  assert.ok(look >= 3, 'the late one was found'); assert.ok(!gone(other.pid), 'a stranger lives');
+});
+
 test('what a session starts between the look and its end is found too', { skip: process.platform !== 'win32' }, async (t) => {
   const p = sleeper(t), at = Date.now(), P = (q, parent, born) => ({ pid: q.pid, parent, born });
   let look = 0, late, other, lateAt, otherAt;
