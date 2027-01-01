@@ -272,7 +272,15 @@ test('a note from another computer may be deleted, and one that cannot be read i
   t.after(() => remove(dir));
   fs.writeFileSync(file, JSON.stringify({ host: 'another' }));
   assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.match(said[0], /from another computer.*delete the file/); assert.ok(fs.existsSync(file));
-  fs.rmSync(file); fs.mkdirSync(file); // the simplest thing that is there and cannot be read
+  const L = require('../server/leftovers'), now = Date.now(), ours = [{ pid: 5, at: now - 3600000 }];
+  assert.ok(L.keep(file, now, ours)); assert.equal(JSON.parse(fs.readFileSync(file)).host, 'another', 'theirs is not written over');
+  assert.deepEqual(leftOpen(file, () => {}), { until: now, sessions: ours }, 'ours is beside it');
+  L.drop(file);
+  assert.deepEqual(fs.readdirSync(dir), ['leftovers.json'], 'ours is gone, theirs stays');
+  L.keep(file, now, ours); fs.rmSync(file); // the other computer is done with its own
+  assert.deepEqual(leftOpen(file, () => {}).sessions, ours); L.drop(file);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  fs.mkdirSync(file); // the simplest thing that is there and cannot be read
   assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.match(said[1], /could not be read \(EISDIR\).*Nothing is ended/);
   fs.rmdirSync(file);
   assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.equal(said.length, 2, 'no file: no word');
@@ -298,6 +306,17 @@ test('the window is closed while it works: the sessions end with it, and the shi
   assert.ok(gone(old.pid), 'the session has ended');
   assert.equal(r.saved('jobs/index.json')[0].status, 'running', 'cut off, not stopped'); assert.equal(r.saved('standing.json')[0].on, true);
   assert.ok(!fs.existsSync(note), 'nothing is left to be ended');
+});
+test('a note of another computer: the page says it in words, and it is still there after the end', { skip: process.platform !== 'win32' }, async (t) => {
+  const b = bomb(t, `if (String(process.argv[1]).endsWith('lotlworks.js')) fs.writeFileSync(process.env.FACTORY_DATA + '/leftovers.json', '{"host":"another"}');${CLOSING}`);
+  const r = await rig(t, [], b.env, 'bin/lotlworks.js'), note = path.join(r.dir, 'data', 'leftovers.json');
+  assert.match((await r.state()).startNote.text, /from another computer/);
+  r.set('slow', 180000);
+  await r.req('POST', '/api/standing', r.order);
+  await r.until(() => r.calls()[0]);
+  b.set('', 'close');
+  await r.until(() => r.started().exitCode != null);
+  assert.equal(fs.readFileSync(note, 'utf8'), '{"host":"another"}');
 });
 test('the window is closed and there is no time to end the sessions: the next start ends them first', { skip: process.platform !== 'win32' }, async (t) => {
   const { b, r, beat, old, note } = await working(t);

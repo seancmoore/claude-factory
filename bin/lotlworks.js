@@ -83,6 +83,7 @@ function ifFree(then) {
   };
   try { s.once('error', ask).listen(PORT, '127.0.0.1', () => s.close(then)); } catch { then(); } // (not a port number)
 }
+let refused = ''; // why a note about old sessions was not followed (leftOpen): the server says it on the page too
 let server = null, opened = args.includes('--no-open');
 // The server failed: end what it left, then start another one, unless that happens too often.
 function again(why, code, sessions = []) {
@@ -102,7 +103,7 @@ function start(old) {
   const tell = (m) => { if (old && old.connected) old.send(m, () => {}); };
   let next = null, p, up = false, sessions = []; // sessions: what it has running, as it tells us
   const failed = (why) => { if (old && p !== server) return tell({ gone: why }); if (crashes.length) return again(why, 1); console.error(`Could not start the server: ${why}`); process.exit(1); };
-  try { p = spawn(process.execPath, [path.join(__dirname, '../server/index.js')], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...process.env, FACTORY_LAUNCHER: '1', ...(old ? { FACTORY_AFTER: String(old.pid) } : {}) } }); } catch (e) { return failed(e.message); }
+  try { p = spawn(process.execPath, [path.join(__dirname, '../server/index.js')], { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...process.env, FACTORY_LAUNCHER: '1', ...(old ? { FACTORY_AFTER: String(old.pid) } : { FACTORY_START_NOTE: refused }) } }); } catch (e) { return failed(e.message); }
   if (!old) server = p;
   p.on('message', (m) => {
     if (m === 'listening') { up = true; if (!opened) { opened = true; openPage(); } }
@@ -128,7 +129,7 @@ function start(old) {
 process.on('SIGINT', () => { closing = true; }); // Ctrl+C reaches the server too: it saves and ends, and then so does this
 process.on('SIGTERM', () => { closing = true; if (server) server.kill('SIGTERM'); });
 ifFree(() => {
-  const left = leftOpen(LEFT, say), first = () => (closing ? process.exit(1) : release(() => start(null)));
+  const left = leftOpen(LEFT, (text) => { say(text); refused = refused ? `${refused} ${text}` : text; }), first = () => (closing ? process.exit(1) : release(() => start(null)));
   if (!left) return first();
   hold();
   say('Lotlworks was closed before the sessions of its last server had ended for certain. It looks for them now, ends what is left and then starts.');

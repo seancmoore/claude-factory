@@ -10,6 +10,7 @@ const KEY = 'factory.inbox';
 const NOTIFY_KEY = 'factory.notify';
 const TOLD_KEY = 'factory.inbox.told';
 const SHOW = 8; // rows in the popover
+const LOOK_MS = 10000, GIVE_UP_MS = 60000; // catchUp(): so long one look-up may keep the others waiting, and so long it is tried
 const HOLD_MS = 1500; // summary-less worker stops wait this long in case the shift end explains them
 
 const $ = (id) => document.getElementById(id);
@@ -334,14 +335,25 @@ function told(items = []) {
 
 // A question asked while this page was loading or had no contact came as no event. So each hello looks up the newest one of
 // every shift that waits, and it lands unless the inbox has had it: after a reload in silence, after an outage with one ping.
+// An answer that is late lands by itself when it comes.
 async function catchUp(ids, silent) {
+  let timer;
+  const late = {}, looks = ids.map(lookUp), limit = new Promise((r) => { timer = setTimeout(r, LOOK_MS, late); });
+  const found = await Promise.all(looks.map((p) => Promise.race([p, limit])));
+  clearTimeout(timer);
+  landMissed(found.filter((ev) => ev !== late), silent);
+  looks.forEach((p, i) => { if (found[i] === late) p.then((ev) => landMissed([ev], silent)); });
+}
+async function lookUp(id) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), GIVE_UP_MS);
+  try {
+    const r = await fetch(`/api/jobs/${id}/events?kinds=job.status,job.free&after=${told()[id] || 0}`, { signal: stop.signal });
+    return (await r.json()).events.at(-1);
+  } catch { return null; } finally { clearTimeout(timer); } // broken off again: the next hello looks again
+}
+function landMissed(found, silent) {
   const row = (id) => state.jobs.find((j) => j.id === id) || {};
-  const missed = (await Promise.all(ids.map(async (id) => {
-    try {
-      const r = await fetch(`/api/jobs/${id}/events?kinds=job.status,job.free&after=${told()[id] || 0}`);
-      return (await r.json()).events.at(-1);
-    } catch { return null; } // broken off again: the next hello looks again
-  }))).filter((ev) => ev && row(ev.job).status === 'waiting' && ev.seq > (told()[ev.job] || 0)) // not answered or told meanwhile
+  const missed = found.filter((ev) => ev && row(ev.job).status === 'waiting' && ev.seq > (told()[ev.job] || 0)) // not answered or told meanwhile
     .map((ev) => ({ ev, item: itemOf(ev, Math.min(Date.now(), row(ev.job).createdAt + ev.t || Infinity)) }))
     .filter((x) => x.item).sort((a, b) => a.item.at - b.item.at);
   const loud = silent ? null : missed.filter((x) => !suppressed(x.ev, viewNow())).pop();

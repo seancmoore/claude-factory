@@ -36,7 +36,8 @@ const { createHarbor } = require('./harbor');
 if (process.env.FACTORY_CHECK) process.exit(0); // every file loads: all that tryRestart() wants to know
 const LAUNCHED = process.env.FACTORY_LAUNCHER === '1';
 let after = Number(process.env.FACTORY_AFTER) || 0; // the server this one takes over from (its process number)
-for (const k of ['FACTORY_LAUNCHER', 'FACTORY_AFTER']) delete process.env[k]; // not for the shifts: one may start a factory of its own
+const startNote = process.env.FACTORY_START_NOTE ? { text: process.env.FACTORY_START_NOTE, at: Date.now() } : null; // what the launcher has to say on the page
+for (const k of ['FACTORY_LAUNCHER', 'FACTORY_AFTER', 'FACTORY_START_NOTE']) delete process.env[k]; // not for the shifts: one may start a factory of its own
 // One server at a time owns the data and the orders: it alone writes the shared files, starts plans and takes orders. This
 // one does once it has its port and the server before it has ended (ownWhenAlone), and no longer once it hands over.
 let owner = false;
@@ -221,7 +222,7 @@ function broadcast(obj) {
 }
 const BEAT_MS = 20000; // a word for every open page this often, so it notices a server that hangs; hello says that it comes (public/link.js)
 setInterval(() => tell('{"type":"beat"}'), BEAT_MS);
-const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining || !owner ? { restarting: true } : {}), ...(restartNote ? { restartNote } : {}) });
+const publicState = () => ({ jobs, live: [...live.keys()], schedule, standing: standing.map(standingLib.publicOrder), ...(draining || !owner ? { restarting: true } : {}), ...(restartNote ? { restartNote } : {}), ...(startNote ? { startNote } : {}) });
 // The shift list is a megabyte after some weeks, and one step of a shift changes it several times: so changes that follow
 // each other go out as one, and only the rows that can have changed: the live shifts, and each ended one once.
 const settled = new WeakSet(jobs); // rows every page has in their last form (a page starts with the whole list)
@@ -451,7 +452,8 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
   if (raw.type === 'system' && raw.subtype === 'background_tasks_changed' && Array.isArray(raw.tasks)) noteBackground(run, raw.tasks);
   for (const ev of run.norm.feed(raw)) {
     if (run.guardStopped) break;
-    if (ev.kind === 'job.result' && lostConnection(run, ev) && canRetry(run)) ev.cut = true; // job.paused comes right after it and says what happened
+    // job.paused comes right after it and says what happened, unless this very result is what brings the shift to its limit
+    if (ev.kind === 'job.result' && lostConnection(run, ev) && canRetry(run) && !guardLib.wouldStop(run.meta.guard, run.guardTally, ev, guardElapsed(run))) ev.cut = true;
     emit(run, ev);
     if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const PUB = path.join(__dirname, '..', 'public');
-const SRC = fs.readFileSync(path.join(PUB, 'attention.js'), 'utf8').replace(/\r\n/g, '\n').replace(/import (\{[^}]*\}) from '\.\/attention-rules\.js';/, 'const $1 = rules;');
+const SRC = fs.readFileSync(path.join(PUB, 'attention.js'), 'utf8').replace(/\r\n/g, '\n').replace(/import (\{[^}]*\}) from '\.\/attention-rules\.js';/, 'const $1 = rules;').replace('LOOK_MS = 10000', 'LOOK_MS = 60');
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
 // The server: shifts with their events. A page is a load of the browser's page; both keep what the storage holds.
@@ -35,6 +35,7 @@ function world() {
       const u = new URL(url, 'http://x'), id = u.pathname.split('/')[3], kinds = u.searchParams.get('kinds').split(',');
       w.asked.push(id);
       const events = w.shifts.get(id).filter((e) => kinds.includes(e.kind) && e.seq > Number(u.searchParams.get('after')));
+      if (id === w.slow) await new Promise((r) => { w.answer = r; });
       if (w.meanwhile) { const f = w.meanwhile; w.meanwhile = null; f(); }
       return { json: async () => ({ events }) };
     };
@@ -127,6 +128,19 @@ test('a pause is no question, answered while it was looked up neither, and broke
   w.down = false;
   await p.hello();
   assert.deepEqual(p.ids(), ['b:4']);
+});
+
+test('one answer that does not come holds back no other, and lands by itself when it does', async () => {
+  const w = world();
+  w.shift('a', TEXT); w.shift('b', TEXT);
+  const p = await w.load();
+  w.shift('a', ASKS); w.shift('b', ASKS);
+  w.slow = 'a';
+  await p.hello();
+  for (let i = 0; i < 100 && !p.ids().length; i++) await settle();
+  assert.deepEqual(p.ids(), ['b:2']); assert.equal(p.rings.length, 1);
+  w.answer(); await settle();
+  assert.deepEqual(p.ids().sort(), ['a:2', 'b:2']); assert.equal(p.rings.length, 2);
 });
 
 test('the shift on the screen: listed as read, and quiet', async () => {
