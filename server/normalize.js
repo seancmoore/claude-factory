@@ -154,14 +154,21 @@ class Normalizer {
   close(w, status) {
     w.done = true;
     w.cut = status === 'paused';
+    w.orphan = this.bossIsDone(w); // as it is now: a boss that finishes later knew of it
     w.told = false;
     return status;
   }
 
-  // The helpers that did not get to finish: cut off, and (`open`) still at work in a session that may close on them. Only
-  // the Foreman's own: one hired by another helper is that one's business, also when it went on or finished without it.
+  // Was it hired by a helper that has finished since? One that was cut off itself is still to be continued.
+  bossIsDone(w) {
+    const boss = w.parent && this.workers.get(w.parent);
+    return !!boss && boss.done && !boss.cut;
+  }
+
+  // The helpers that did not get to finish: cut off, and (`open`) still at work in a session that may close on them. One
+  // hired by another helper is that one's business, unless that one had finished by then: nobody else is left to name it.
   unfinished(open = true) {
-    return [...this.workers.values()].filter((w) => !w.parent && (w.cut || (open && !w.done))).map((w) => ({ id: w.taskId, type: w.type, job: w.job }));
+    return [...this.workers.values()].filter((w) => (w.cut ? !w.parent || w.orphan : open && !w.done && (!w.parent || this.bossIsDone(w)))).map((w) => ({ id: w.taskId, type: w.type, job: w.job }));
   }
 
   // The Foreman finished a turn. He knows of the helpers he was told about; one cut off during this turn is news to him still.
