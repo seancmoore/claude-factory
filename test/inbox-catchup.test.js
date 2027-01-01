@@ -167,3 +167,50 @@ test('the shift on the screen: listed as read, and quiet', async () => {
   await p.hello();
   assert.deepEqual([p.ids(), p.items()[0].read, p.rings, p.notes], [['a:2'], true, [], []]);
 });
+
+test('a turn that ended with an error is no answer: one item, also after a reload, and the next answer lands', async () => {
+  const w = world();
+  w.shift('a', TEXT);
+  const p = await w.load(), titles = () => p.items().map((x) => x.title);
+  p.live('a', { kind: 'job.result', isError: true, result: 'API Error: Connection error.' });
+  p.live('a', ASKS); // what the server says between that and the end, when the shift has used up its own limit
+  assert.deepEqual(titles(), ['Turn ended with an error']);
+  assert.deepEqual(p.rings, ['error']);
+  assert.deepEqual((await w.load()).items().map((x) => x.title), ['Turn ended with an error'], 'not looked up later either');
+  p.live('a', WORKS);
+  p.live('a', { kind: 'job.result', isError: false });
+  p.live('a', ASKS);
+  assert.deepEqual(titles(), ['Answer ready', 'Turn ended with an error']);
+  // an error the inbox leaves out (the usage limit) with no pause behind it: then the wait is the only word of it
+  p.live('a', WORKS);
+  p.live('a', { kind: 'job.result', isError: true, limitHit: true });
+  p.live('a', ASKS);
+  assert.equal(titles().length, 3);
+});
+
+test('a turn that ended with an error while the page was loading or had no contact is no answer either', async () => {
+  const w = world(), ERR = { kind: 'job.result', isError: true, result: 'API Error: Connection error.' }, OK = { kind: 'job.result', isError: false };
+  const titles = (p) => p.items().map((x) => x.title);
+  w.shift('a', TEXT, ERR, ASKS);
+  w.shift('b', ERR, ASKS, WORKS, OK, ASKS); // it has answered since
+  w.shift('c', { ...ERR, limitHit: true }, ASKS); // an error the inbox leaves out: the wait is the only word of it
+  let p = await w.load();
+  assert.deepEqual(p.ids().sort(), ['a:2', 'b:5', 'c:2']);
+  assert.equal(p.items().find((x) => x.job === 'a').title, 'Turn ended with an error');
+  assert.deepEqual(p.rings, []);
+  p.clear();
+  p = await w.load();
+  assert.deepEqual(p.ids(), [], 'cleared: it does not come back');
+  // it came as an event, then the contact was lost: known already, also after it was cleared
+  p.live('a', WORKS); p.live('a', ERR);
+  assert.deepEqual(titles(p), ['Turn ended with an error']);
+  w.shift('a', ASKS);
+  await p.hello();
+  assert.deepEqual([titles(p), p.rings], [['Turn ended with an error'], ['error']]);
+  // the whole turn went by without contact: one item, one sound
+  w.shift('a', WORKS, ERR, ASKS);
+  await p.hello();
+  assert.deepEqual([titles(p).length, p.rings], [2, ['error', 'error']]);
+  p.live('a', WORKS); p.live('a', OK); p.live('a', ASKS);
+  assert.equal(titles(p)[0], 'Answer ready');
+});

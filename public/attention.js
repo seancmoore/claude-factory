@@ -30,6 +30,7 @@ const state = {
   seen: new Map(), // job id -> highest seq classified on this page
   told: {}, // open shift -> seq of the newest answer the inbox has had, also one that was cleared since (told())
   held: new Map(), // job id -> [{ item, ev, timer }] worker stops waiting on the shift end
+  failed: new Map(), // job id -> the error its last turn ended with, if the inbox shows it
   open: false,
   notify: !!ls.get(NOTIFY_KEY, false),
 };
@@ -296,6 +297,12 @@ function itemOf(ev, at = Date.now()) {
   return c && { id: dedupeKey(c, ev), job: ev.job, ...c, at, read: false, demo: !!(job && job.demo) };
 }
 
+// The error that the turn up to this event ended with, if the inbox shows it. was: the same for the event before.
+function errorOf(ev, was) {
+  if (ev.kind === 'job.result') return ev.isError && itemOf(ev) ? ev : null;
+  return ev.kind === 'job.end' || (ev.kind === 'job.status' && ev.status === 'running') ? null : was;
+}
+
 function onEvent(ev) {
   if (!state.ready || !ev || !ev.job || ev.seq == null) return;
   const last = state.seen.get(ev.job) || 0;
@@ -308,7 +315,12 @@ function onEvent(ev) {
     for (const h of held) { clearTimeout(h.timer); if (ev.status === 'done') land(h.item, h.ev); }
   }
   const item = itemOf(ev);
+  // A turn that ended with an error the inbox shows has no answer, so the wait right behind it is no second item (but is told:
+  // a reload does not look it up). A limit of the shift ends it only after that wait.
+  const error = errorOf(ev, state.failed.get(ev.job));
+  if (error) state.failed.set(ev.job, error); else state.failed.delete(ev.job);
   if (!item) return;
+  if (ev.kind === 'job.status' && state.failed.has(ev.job)) { told([item]); return; }
   if (ev.kind === 'worker.done' && !ev.summary) {
     // finish() closes out every open worker with no summary right before job.end: wait to see why.
     const list = state.held.get(ev.job) || [];
@@ -348,17 +360,23 @@ async function catchUp(ids, silent) {
 async function lookUp(id) {
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), GIVE_UP_MS);
   try {
-    const r = await fetch(`/api/jobs/${id}/events?kinds=job.status,job.free&after=${told()[id] || 0}`, { signal: stop.signal });
-    return (await r.json()).events.at(-1);
+    const r = await fetch(`/api/jobs/${id}/events?kinds=job.status,job.free,job.result&after=${told()[id] || 0}`, { signal: stop.signal });
+    const { events } = await r.json(), ev = events.findLast((e) => e.kind !== 'job.result');
+    const error = ev && ev.kind === 'job.status' && ev.status === 'waiting' && events.reduce((was, e) => (e.seq > ev.seq ? was : errorOf(e, was)), null);
+    return error ? { ...error, wait: ev.seq } : ev; // no answer: the error lands in its place
   } catch { return null; } finally { clearTimeout(timer); } // broken off again: the next hello looks again
 }
 function landMissed(found, silent) {
   const row = (id) => state.jobs.find((j) => j.id === id) || {};
-  const missed = found.filter((ev) => ev && row(ev.job).status === 'waiting' && ev.seq > (told()[ev.job] || 0)) // not answered or told meanwhile
+  const missed = found.filter((ev) => ev && row(ev.job).status === 'waiting' && (ev.wait || ev.seq) > (told()[ev.job] || 0)) // not answered or told meanwhile
     .map((ev) => ({ ev, item: itemOf(ev, Math.min(Date.now(), row(ev.job).createdAt + ev.t || Infinity)) }))
-    .filter((x) => x.item).sort((a, b) => a.item.at - b.item.at);
+    .filter((x) => x.item && !(x.ev.wait && state.seen.get(x.ev.job) >= x.ev.seq)) // an error that came as an event has landed
+    .sort((a, b) => a.item.at - b.item.at);
   const loud = silent ? null : missed.filter((x) => !suppressed(x.ev, viewNow())).pop();
-  for (const x of missed) land(x.item, x.ev, x !== loud);
+  for (const { item, ev } of missed) {
+    if (ev.wait) told([{ kind: 'answered', job: ev.job, id: `${ev.job}:${ev.wait}` }]);
+    land(item, ev, ev !== loud?.ev);
+  }
   return !!loud;
 }
 
