@@ -96,3 +96,19 @@ test('a lost graphics context or a change of quality while he is being linked le
   jobs[1].done(); await tick();
   assert.deepEqual(seen(), ['coral|antenna', 'Cy']);
 });
+
+test('after a change to or from Low, a Foreman who comes back is linked first; the one at the desk and one on the same quality are not', async () => {
+  const { s, jobs, built, want, seen } = await office();
+  Object.assign(s, { sun: { shadow: { mapSize: { x: 1, setScalar(v) { this.x = v; } } } }, dyn: { i: 0 }, setupPost() {}, applyTheme() {}, resize() {} });
+  want(BOB); jobs.pop().done(); await tick();
+  for (const [tier, back, look, was] of [['low', ANN, 'gold|crown', ['mint|party', 'Bob']], ['high', BOB, 'mint|party', ['gold|crown', 'Ann']]]) {
+    s.setTier(tier); s.seatForeman();
+    assert.deepEqual([seen(), jobs.length], [was, 0], `${tier}: he stays where he is`);
+    want(back);
+    assert.deepEqual([seen(), jobs.length], [was, 1], `${tier}: the one before stays while he is linked`);
+    jobs.pop().done(); await tick();
+    assert.deepEqual(seen(), [look, back.name]);
+  }
+  s.setTier('balanced'); want(ANN);
+  assert.deepEqual([seen(), jobs.length, built.length], [['gold|crown', 'Ann'], 0, 1], 'High to Balanced changes no shader: back at once');
+});

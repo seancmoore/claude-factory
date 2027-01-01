@@ -773,3 +773,16 @@ canvas.av.yc { width: 1.75rem; height: 1.75rem; }
    of headroom under the banner's top edge. */
 .staff-dh { min-height: 160px; }
 .staff-dh .dh-art { align-self: flex-end; }
+
+/* ---------- the factory cannot be reached (app.js goneQuiet) ---------- */
+/* Over everything, also an open sheet, and it takes no room and no clicks. Empty it is not there, but still announced. */
+.gone-note { position: fixed; z-index: 30; left: var(--cx, 50%); top: var(--under-top); transform: translateX(-50%); pointer-events: none; }
+/* Where the top belongs to tabs, a search or a way out it goes to the foot: the big conversation, a phone's, a sheet. */
+[data-left="read"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); }
+@media (max-width: 760px) { [data-left="talk"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } }
+body[data-over] .gone-note { top: auto; bottom: var(--gap); left: 50%; --cx: 50vw; }
+.gone-note:not(:empty) {
+  display: flex; align-items: flex-start; gap: .7rem; width: max-content; max-width: min(38rem, 2 * var(--cx, 50vw) - 2 * var(--gap), 200vw - 2 * var(--cx, 50vw) - 2 * var(--gap)); padding: .8rem 1.1rem;
+  border-radius: var(--r-m); background: var(--surface); box-shadow: var(--sh1), var(--rim), inset .25rem 0 0 var(--note-side, var(--warn)); font-size: var(--fs-s); line-height: 1.45; color: var(--soft);
+}
+.gone-note b { color: var(--text); } .gone-note .ic { flex: none; width: 1.15rem; height: 1.15rem; margin-top: .05rem; color: var(--warn); } .gone-note .chk { color: var(--ok); } .gone-note:has(.chk) { --note-side: var(--ok); }

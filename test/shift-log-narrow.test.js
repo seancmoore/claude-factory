@@ -79,3 +79,7 @@ test('a low window, a phone held sideways: title, plans and shifts scroll as one
   }
   for (const [w, h] of [[1280, 800], [1366, 768], [390, 844]]) assert.equal(value('body > #shifts > .sheet-card', 'overflow-y', w, h), undefined, `${w}x${h} stays as it was`);
 });
+
+test('a plan whose title is one long word stays inside its card, narrow or wide', () => {
+  for (const w of [...PHONES, 1280]) assert.equal(value('.sched-row .sr-meta', 'overflow-wrap', w), 'anywhere', `${w}px`);
+});

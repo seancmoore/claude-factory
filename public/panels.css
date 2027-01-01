@@ -505,6 +505,7 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
 .sched { padding: 0 .875rem .375rem; }
 .sched-row { gap: .75rem; border-radius: 1rem; background: color-mix(in srgb, var(--warn) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 22%, transparent); cursor: default; }
 .sched-row .sr-ic { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); flex: none; }
+.sched-row .sr-meta { overflow-wrap: anywhere; } /* the title of a plan may be one long word, such as an address */
 @media (max-width: 760px) { /* narrow: the words get the whole width and wrap, crew and buttons go under them */
   body > #shifts > .sheet-card { width: 100vw; } /* like every sheet on a phone; world.css's own width for this one won over that */
   .sched { flex: none; max-height: 45%; overflow-y: auto; } /* many plans leave room for the shifts */
