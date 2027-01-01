@@ -657,6 +657,18 @@ body.view-2d .table-props { opacity: 1; }
   body.view-2d[data-order="compose"] .order > .actions { position: sticky; bottom: calc(1px - 1rem); z-index: 1; margin: .5rem calc(1px - 1rem) calc(1px - 1rem); padding: .5rem calc(1rem - 1px) calc(1rem - 1px); border-radius: 0 0 calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px); background: rgb(var(--s0)); }
   body.view-2d[data-order="compose"] .opt-crew input[type="range"] { transition: none; } /* wide at once: growing, it moved to the next line after the focus had been scrolled to */
 }
+/* A phone held sideways has no room for the sheet over the box: they stand side by side, the sheet left and the box right. */
+@media (min-width: 560px) and (max-height: 450px) and (orientation: landscape) {
+  body.view-2d[data-order="compose"] { --side: min(27rem, 50vw); }
+  body.view-2d[data-order="compose"] .order { left: auto; right: var(--gap); transform: none; width: var(--side); padding: 1.1rem 1rem 1rem; max-height: calc(100vh - var(--under-top) - var(--gap)); scroll-padding-block: .5rem 7.25rem; }
+  body.view-2d[data-order="compose"] .sheet2d { right: calc(var(--side) + var(--gap) + 1.6rem); bottom: calc(var(--gap) * 1.5); }
+  body.view-2d[data-order="compose"] :is(.boss, .welcome, .floor-tools) { display: none !important; }
+  body.view-2d[data-order="compose"] .order > .o-hi { padding-left: 0; } body.view-2d[data-order="compose"] .o-hi h1 { font-size: 1.2rem; }
+  body.view-2d[data-order="compose"] .order > :is(.opts, .actions) { flex-wrap: wrap; }
+  body.view-2d[data-order="compose"] #btnSend { flex: 1 1 auto; order: 0; }
+  body.view-2d[data-order="compose"] .order > .actions { position: sticky; bottom: calc(1px - 1rem); z-index: 1; margin: .5rem calc(1px - 1rem) calc(1px - 1rem); padding: .5rem calc(1rem - 1px) calc(1rem - 1px); border-radius: 0 0 calc(var(--r-xl) - 1px) calc(var(--r-xl) - 1px); background: rgb(var(--s0)); }
+  body.view-2d[data-order="compose"] .opt-crew input[type="range"] { transition: none; }
+}
 @media (max-width: 760px) and (max-height: 600px) and (orientation: portrait) { body.view-2d[data-order="compose"] .order > .welcome { display: none; } } /* the field before the examples */
 
 /* view switch: the outgoing canvas stays for --dur-view while it fades; the incoming one fades in and settles 1.5 % */
@@ -782,10 +794,13 @@ canvas.av.yc { width: 1.75rem; height: 1.75rem; }
    list while it is not clear of the middle, a phone's conversation and worker panel, a sheet. What it hides there scrolls clear. */
 [data-left="read"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); }
 @media (max-width: 1180px) { [data-right="crew"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } .gone-note:not(:empty) ~ #crew .roster { padding-bottom: 7rem; } }
-@media (max-width: 760px) { :is([data-left="talk"], [data-right="worker"]) .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } .gone-note:not(:empty) ~ #detail .dbody { padding-bottom: 7rem; } }
+@media (max-width: 760px) { [data-left="talk"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } }
+@media (max-width: 800px) { [data-right="worker"] .gone-note { top: auto; bottom: calc(var(--gap) * 1.5 + var(--oh, 4rem)); } .gone-note:not(:empty) ~ #detail .dbody { padding-bottom: 7rem; } }
 body[data-over] .gone-note { top: auto; bottom: var(--gap); left: 50%; --cx: 50vw; }
 .gone-note:not(:empty) {
   display: flex; align-items: flex-start; gap: .7rem; width: max-content; max-width: min(38rem, 2 * var(--cx, 50vw) - 2 * var(--gap), 200vw - 2 * var(--cx, 50vw) - 2 * var(--gap)); padding: .8rem 1.1rem;
   border-radius: var(--r-m); background: var(--surface); box-shadow: var(--sh1), var(--rim), inset .25rem 0 0 var(--note-side, var(--warn)); font-size: var(--fs-s); line-height: 1.45; color: var(--soft);
 }
+/* between two open panels it is as wide as what they leave free */
+@media (min-width: 1180px) { [data-left="talk"]:is([data-right="crew"], [data-right="worker"]) .gone-note:not(:empty) { max-width: min(38rem, 100vw - var(--fl, 0px) - var(--fr, 0px) - 2 * var(--gap)); } }
 .gone-note b { color: var(--text); } .gone-note .ic { flex: none; width: 1.15rem; height: 1.15rem; margin-top: .05rem; color: var(--warn); } .gone-note .chk { color: var(--ok); } .gone-note:has(.chk) { --note-side: var(--ok); }

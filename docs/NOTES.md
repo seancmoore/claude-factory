@@ -1780,3 +1780,6 @@ Measured on a week of real shifts and left alone: 1 hour cache for foremen and 5
 - 2D town: the scale of the plan decides, not the width of the panel. Under `FULL_PLATES` px per metre the plates have fixed places (`smallTown()`).
 - Upright phone up to 780 px high, 2D view: the open order box leaves the sheet 7rem (style.css, next to `.sheet2d`); its buttons stick to its lower edge.
 - Shift log under 500 px high: the sheet scrolls as one (panels.css), its title and Close stay on top. Both boxes have `scroll-padding-block`, or Tab leaves the focus behind the bar that stays.
+- Shift log, any height: many plans scroll in `.sched`; `.shift-list` keeps 10rem, a day and two rows.
+- Phone held sideways, 2D view: the open order box stands beside the sheet (`--side`, style.css), not over it.
+- `.order` is never wider than twice the way from `--cx` to the nearer edge of the window, else Talk pushes Send off the right side.
