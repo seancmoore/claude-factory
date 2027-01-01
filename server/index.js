@@ -151,14 +151,15 @@ let jobs = readJSON(INDEX, []);
 const THRIFTY = { effort: 'medium', maxWorkers: 3, workerCache: '5m', lightModel: 'claude-sonnet-5-6' };
 let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...THRIFTY, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
-if (!config.guardSeen && !guardLib.hasCaps(config.guard)) config.guard.maxCostUsd = 25; // once: switched off after this, it stays off
+const firstLimit = !config.guardSeen && !guardLib.hasCaps(config.guard); // once: switched off after this, it stays off
+if (firstLimit) config.guard.maxCostUsd = 25;
 config.guardSeen = true;
 config.staff = staffLib.normalizeStaff(config.staff); // the built-in staff's names and looks (Staff tab)
 config.factories = staffLib.withForemen(namesLib.normalizeFactories(config.factories), config.staff.foreman); // the three buildings: names (names.js), Foremen
 // One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
 const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !/^-/.test(String(m)) ? String(m) : '');
 const cleanCap = (n) => Math.ceil(Math.max(0, Math.min(64, Number(n) || 0))); // workers at once, 0 = no cap
-const CLEAN = { crewModel: cleanModel, lightModel: cleanModel, maxWorkers: cleanCap, effort: crewLib.cleanEffort, workerCache: (v) => (v === '1h' ? '1h' : '5m') };
+const CLEAN = { crewModel: cleanModel, lightModel: cleanModel, maxWorkers: (n) => (Number.isFinite(parseFloat(n)) ? cleanCap(parseFloat(n)) : THRIFTY.maxWorkers), effort: crewLib.cleanEffort, workerCache: (v) => (v === '1h' ? '1h' : '5m') };
 for (const [k, clean] of Object.entries(CLEAN)) config[k] = clean(config[k]);
 const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard, ...Object.fromEntries(Object.keys(CLEAN).map((k) => [k, config[k]])) });
 let crew = crewLib.loadCrew(CREW);
@@ -690,7 +691,7 @@ function runReal(body, extra = {}) {
   fs.mkdirSync(runDir, { recursive: true });
 
   // Simple jobs go to the Lookout on a cheaper model. Not where the whole shift runs on Haiku: there it would be the dearer one.
-  const light = meta.delegate && (!/haiku/i.test(meta.model) || /haiku/i.test(config.lightModel)) ? config.lightModel : '';
+  const light = meta.delegate && (!/haiku/i.test(meta.model || defaultModel()) || /haiku/i.test(config.lightModel)) ? config.lightModel : '';
   const mixed = !!(light && config.crewModel && light !== config.crewModel); // one model for everybody but the Lookout
   const lookout = light ? { model: light, shell: meta.mode === 'full' } : null;
 
@@ -737,7 +738,9 @@ function runReal(body, extra = {}) {
   };
   for (const [k, v] of Object.entries({ ...thrifty, ...standingLib.shiftEnv(own.env), ...(meta.standing ? standingLib.ROUND_ENV : {}), ...(extra.lean ? standingLib.LEAN_ENV : {}) })) if (v) env[k] ||= v;
   // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
-  // and a model the Foreman asks for on a hire. It would cover the Lookout too: with one, the agent definitions say it instead.
+  // and a model the Foreman asks for on a hire. It would cover the Lookout too: with one, the agent definitions say it instead,
+  // and a FORCE this server has inherited (started from inside a shift, say) must not reach the shift either.
+  if (lookout) delete env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE;
   if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel }, mixed ? {} : { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
 
   let proc;
@@ -1210,6 +1213,7 @@ function ownWhenAlone() {
   after = 0;
   owner = true;
   if (!fs.existsSync(CREW)) flushSync(CREW, crew);
+  if (firstLimit) saveConfig();
   if (interrupted.length) saveSchedule();
   setTimeout(() => packRest().catch((e) => console.error('Shift logs left unpacked:', e.message)), 5000).unref();
   for (const e of schedule) armSchedule(e);

@@ -58,7 +58,7 @@ const ALWAYS = [
   'save beside it under a clear name and say so', 'write a .csv next to it instead',
 ];
 const CAP = ['(up to 4 workers at once)', 'Claude Code refuses more than that', 'about 4 workers in all'];
-const LOOKOUT = ['(subagent_type "lookout") runs on a cheaper model and is allowed in every factory', 'Hire it for finding files and facts', 'Never give it code to write, a review', 'do not send it again: give the job to a normal worker', 'Set no model on a hire'];
+const LOOKOUT = ['(subagent_type "lookout") runs on a cheaper model and is allowed in every factory', 'Hire it for finding files and facts', 'Never give it code to write, a review', 'do not send it again: give the job to a normal worker', 'Never pass a model on a hire'];
 const HAS_CREW = ['Your list of agent types says what to hire each one for'];
 const AUTO = [
   'This Lotlworks install has saved factories and a saved crew', 'decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type',

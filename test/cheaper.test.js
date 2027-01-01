@@ -73,8 +73,14 @@ test('the Lookout: a cheaper model for simple jobs, the crew model for everybody
   assert.equal((await shift(r, { delegate: false })).agents.lookout, undefined, 'without a Foreman nobody sends it');
   assert.equal((await shift(r, { model: 'haiku' })).agents.lookout, undefined, 'it would be the dearer one');
 
+  fs.mkdirSync(path.join(r.dir, 'claude-home'), { recursive: true });
+  fs.writeFileSync(path.join(r.dir, 'claude-home', 'settings.json'), '{"model":"haiku"}');
+  assert.equal((await shift(r)).agents.lookout, undefined, 'nor where Default is Haiku');
+  fs.rmSync(path.join(r.dir, 'claude-home', 'settings.json'));
+
   await set(r, { crewModel: OPUS });
   c = await shift(r);
+  assert.match(c.foreman, /Never pass a model on a hire/);
   assert.deepEqual([after(c, '--model'), sub(c, 'MODEL'), sub(c, 'MODEL_FORCE')], [OPUS, OPUS, '']);
   for (const [id, a] of Object.entries(c.agents)) assert.equal(a.model, id === 'lookout' ? SONNET : OPUS, id);
   await set(r, { crewModel: SONNET });
@@ -86,14 +92,27 @@ test('the Lookout: a cheaper model for simple jobs, the crew model for everybody
   assert.throws(() => C.cleanCrew({ hires: [{ id: 'lookout', name: 'Mine' }] }), /reserved for the built-in Lookout/);
 });
 
+test('a FORCE the server was started with does not put the Lookout on another model', async (t) => {
+  const r = await rig(t, [], { CLAUDE_CODE_SUBAGENT_MODEL: OPUS, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
+  let c = await shift(r);
+  assert.deepEqual([c.agents.lookout.model, sub(c, 'MODEL_FORCE')], [SONNET, '']);
+  await set(r, { crewModel: OPUS });
+  c = await shift(r);
+  assert.deepEqual([c.agents.lookout.model, sub(c, 'MODEL'), sub(c, 'MODEL_FORCE')], [SONNET, OPUS, '']);
+  await set(r, { crewModel: '', lightModel: '' });
+  assert.equal(sub(await shift(r), 'MODEL_FORCE'), '1', 'with no Lookout it is the owner\'s to decide');
+});
+
 test('the cost limit comes on once, and only where no limit was set', async (t) => {
   const r = await rig(t);
   const file = path.join(r.dir, 'data', 'config.json');
   const restart = async (config) => { await r.kill(); if (config) fs.writeFileSync(file, JSON.stringify(config)); await r.boot(); return (await r.state()).settings.guard; };
   const off = { maxCostUsd: 0, maxTokens: 0, maxMinutes: 0 };
-  assert.deepEqual(await restart({ guard: off }), { ...off, maxCostUsd: 25 });
+  assert.deepEqual(await restart({ guard: off, maxWorkers: null }), { ...off, maxCostUsd: 25 });
+  await r.until(() => r.saved('config.json').guardSeen === true, 20000, 'the flag is saved at once, with nothing else changed');
+  assert.equal((await r.state()).settings.maxWorkers, 3, 'no number is the default, not "no cap"');
   assert.deepEqual((await set(r, { guard: off })).guard, off);
-  await r.until(() => r.saved('config.json').guard?.maxCostUsd === 0);
+  await r.until(() => r.saved('config.json').guard?.maxCostUsd === 0 && r.saved('config.json').guardSeen);
   assert.deepEqual(await restart(), off, 'switched off, it stays off');
   assert.deepEqual(await restart({ guard: { ...off, maxMinutes: 30 } }), { ...off, maxMinutes: 30 });
 });
@@ -125,4 +144,16 @@ test('a shift that continues a session is not charged for what the session had c
   const u = U.load(null);
   U.book(u, '1', 's', 20, 1000); U.close(u, '1', 's', { clean: true }, 1000);
   assert.deepEqual([U.before(u, 's', 24), U.before(u, 's', 3), U.before(u, 'other', 9)], [20, 0, null]);
+});
+
+test('the launch slider: the factory\'s own number, else the one from Settings, and no number from before', () => {
+  const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8').replace(/\r\n/g, '\n');
+  const code = ['const crewLabel = .*', 'const crewSlider = .*', 'const ownCap = .*', 'function crewDefault[^]*?\\n}'].map((re) => app.match(new RegExp(re))[0]).join('\n');
+  const kept = { workers: 6, crewMax: 9 }, opt = { workers: {}, profile: { value: 'auto' } };
+  const S = { settings: { maxWorkers: 3 }, crew: { profiles: [{ id: 'big', maxWorkers: 12 }, { id: 'plain', maxWorkers: 0 }] } };
+  const at = (id, n = 3) => { opt.profile.value = id; S.settings.maxWorkers = n; crewDefault(); return opt.workers.value; };
+  const crewDefault = new Function('opt', 'S', 'store', '$', code + '\nreturn crewDefault;')(opt, S, { set: (k, v) => { kept[k] = v; } }, () => ({}));
+  assert.deepEqual([at('auto'), at('plain', 5), at('big', 5), at('auto', 0)], [3, 5, 12, 33]);
+  assert.equal(kept.crewMax, null, 'a number picked by hand gives way');
+  assert.doesNotMatch(app, /store\.[gs]et\('workers'/);
 });

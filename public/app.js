@@ -2557,10 +2557,18 @@ const crewLabel = (v) => (+v >= 33 ? 'Any' : String(v));
 const crewSlider = (n) => (+n > 0 ? Math.min(32, Math.round(+n)) : 33);
 opt.model.value = store.get('model', '');
 opt.mode.value = store.get('mode', 'readonly');
-opt.workers.value = store.get('workers', 3); // with none picked here: the default from Settings, once it is known
+// Under a new name since the default became 3: a number stored before that no longer counts.
+opt.workers.value = store.get('crewMax', null) ?? 3; // with none picked here: crewDefault(), once it is known
 opt.delegate.checked = store.get('delegate', true);
 $('crewVal').textContent = crewLabel(opt.workers.value);
-opt.workers.oninput = () => { $('crewVal').textContent = crewLabel(opt.workers.value); store.set('workers', +opt.workers.value); };
+opt.workers.oninput = () => { $('crewVal').textContent = crewLabel(opt.workers.value); store.set('crewMax', +opt.workers.value); };
+// With no number picked by hand: the chosen factory's own, or else the one from Settings.
+const ownCap = () => S.crew?.profiles.find((x) => x.id === opt.profile.value)?.maxWorkers || 0;
+function crewDefault() {
+  store.set('crewMax', null);
+  opt.workers.value = crewSlider(ownCap() || (S.settings?.maxWorkers ?? 3));
+  $('crewVal').textContent = crewLabel(opt.workers.value);
+}
 opt.model.onchange = () => store.set('model', opt.model.value);
 // Settings, "One model for the whole crew": while it is on it decides for every new shift, so the pickers say so. The
 // composer's gives way to the model's name (a click opens Settings); a worker's and a factory's own choice stays
@@ -2637,10 +2645,10 @@ function prefetchCrewLooks() {
 }
 function applyProfileDefaults() {
   const p = S.crew && S.crew.profiles.find((x) => x.id === opt.profile.value);
+  crewDefault();
   if (!p) return;
   opt.mode.value = p.mode; store.set('mode', p.mode);
   if (p.model !== undefined) { opt.model.value = [...opt.model.options].some((o) => o.value === p.model) ? p.model : ''; store.set('model', opt.model.value); }
-  opt.workers.value = crewSlider(p.maxWorkers || S.settings?.maxWorkers); opt.workers.oninput();
   if (p.cwd) { opt.cwd.value = p.cwd; store.set('cwd', p.cwd); markCwd(); }
 }
 
@@ -3553,10 +3561,10 @@ function renderSettings(body) {
       <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
         <div class="set-row"><div><b>Close finished shifts after</b><span>A shift that has answered and has nothing running stays open this long for a follow-up, then closes to free its memory. The answer stays in Reports, where you can pick the shift back up (0 keeps it open until you clock out).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 10}"><em>min</em></span></div>
         <div class="set-row"><div><b>Pick shifts back up by themselves</b><span>After a usage limit, a lost connection, the computer sleeping, or a restart in the middle of the work, a shift carries on without you.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
-        <div class="set-row"><div><b>One model for the whole crew</b><span>Runs the Foreman and every worker of new shifts on this model, whatever a worker is set to. Only the Lookout keeps the model under Simple jobs. Off lets each worker keep its own.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
+        <div class="set-row"><div><b>One model for the whole crew</b><span>Runs the whole crew of new shifts on this model, except the Lookout and, while it is on, workers from your own Claude agents folder that have a model of their own. Off lets each worker keep its own.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
         <div class="set-row"><div><b>Simple jobs</b><span>Finding files, looking things up and counting go to the Lookout, a built-in worker on this cheaper model. Off gives them to the rest of the crew.</span></div><span class="ctl"><select id="setLightModel" aria-label="Model for simple jobs">${crewModelOptions(s.lightModel || '')}</select></span></div>
         <div class="set-row"><div><b>Effort</b><span>How hard the Foreman and the workers of new shifts think. More effort helps with hard jobs and uses more. A worker with its own effort keeps it. Not set leaves it to Claude Code.</span></div><span class="ctl"><select id="setEffort" aria-label="Effort">${optionsOf([['', 'Not set'], ...EFFORTS], s.effort ?? '')}</select></span></div>
-        <div class="set-row"><div><b>Workers at once</b><span>The most workers a new shift has at work at the same time. A factory or an order can have its own number (0 is no cap).</span></div><span class="ctl"><input id="setWorkers" type="number" min="0" max="32" value="${s.maxWorkers ?? 3}" aria-label="Workers at once"></span></div>
+        <div class="set-row"><div><b>Workers at once</b><span>The most workers a new shift has at work at the same time. Factories and standing orders with 0 use this number. 0 here is no cap.</span></div><span class="ctl"><input id="setWorkers" type="number" min="0" max="32" value="${s.maxWorkers ?? 3}" aria-label="Workers at once"></span></div>
         <div class="set-row"><div><b>Worker memory</b><span>How long Claude keeps a worker's conversation at hand between two steps. 1 hour pays only when your workers often wait 5 to 60 minutes; otherwise it costs more.</span></div><span class="ctl"><select id="setCache" aria-label="Worker memory">${optionsOf([['5m', '5 minutes'], ['1h', '1 hour']], s.workerCache)}</select></span></div>
         <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>
         <div class="set-row"><div><b>Claude Code</b><span>The command every real shift runs.</span></div><span class="ctl"><button type="button" class="code-chip" id="setClaude" title="Copy the path">${icon('terminal')}<code>${esc(SHOW_FOLDER ? 'claude' : shortPath(S.claude || 'not found'))}</code>${icon('copy')}</button></span></div>
@@ -3572,20 +3580,24 @@ function renderSettings(body) {
   requestAnimationFrame(paintQuality); // the pill needs the laid-out buttons
   $('setClaude').onclick = async () => { try { await navigator.clipboard.writeText(S.claude || ''); flashMsg('Path copied'); } catch { /* clipboard blocked */ } };
   $('setClaude').title = S.claude ? `Copy ${S.claude}` : 'Claude Code was not found';
-  const saveSettings = async () => {
+  // Only what was changed is sent: a page that has been open for long must not put the other settings back.
+  const saveSettings = async (changed) => {
     try {
-      const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify({ idleMinutes: +$('setIdle').value, autoResume: $('setResume').checked, crewModel: $('setCrewModel').value,
-        lightModel: $('setLightModel').value, effort: $('setEffort').value, maxWorkers: +$('setWorkers').value, workerCache: $('setCache').value }) });
-      if (settings.maxWorkers !== S.settings.maxWorkers) { opt.workers.value = crewSlider(settings.maxWorkers); opt.workers.oninput(); }
+      const { settings } = await api('/api/settings', { method: 'PUT', body: JSON.stringify(changed) });
       S.settings = settings;
-      S.idleArmedAt = Date.now(); // the server starts every waiting shift's idle minutes again
+      if (changed.maxWorkers != null && !ownCap()) crewDefault();
+      if (changed.idleMinutes != null) S.idleArmedAt = Date.now(); // the server starts every waiting shift's idle minutes again
       paintCrewModel();
       flashMsg('Saved');
     } catch (e) { $('setMsg').textContent = e.message; }
   };
-  $('setIdle').onchange = saveSettings;
-  $('setResume').onchange = saveSettings;
-  for (const id of ['setCrewModel', 'setLightModel', 'setEffort', 'setWorkers', 'setCache']) $(id).onchange = saveSettings;
+  $('setIdle').onchange = () => saveSettings({ idleMinutes: +$('setIdle').value });
+  $('setResume').onchange = () => saveSettings({ autoResume: $('setResume').checked });
+  $('setWorkers').onchange = () => { // emptied: the saved number comes back, it is not "no cap"
+    if ($('setWorkers').value === '') $('setWorkers').value = S.settings.maxWorkers ?? 3;
+    else saveSettings({ maxWorkers: +$('setWorkers').value });
+  };
+  for (const [id, key] of Object.entries({ setCrewModel: 'crewModel', setLightModel: 'lightModel', setEffort: 'effort', setCache: 'workerCache' })) $(id).onchange = () => saveSettings({ [key]: $(id).value });
   $('setQuality').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-q]');
     if (!b || b.dataset.q === savedQuality()) return;
@@ -3836,8 +3848,8 @@ function veilAfterFirstFrame() {
     applyStaff(s.staff);
     applyNames(s.factories);
     paintCrewModel();
-    if (store.get('workers', null) == null) { opt.workers.value = crewSlider(S.settings.maxWorkers ?? 3); $('crewVal').textContent = crewLabel(opt.workers.value); }
     renderProfiles();
+    if (store.get('crewMax', null) == null) crewDefault();
     opt.cwd.value = SHOW_FOLDER || store.get('cwd', '') || s.defaultCwd;
     markCwd();
     store.set('defaultCwd', s.defaultCwd);

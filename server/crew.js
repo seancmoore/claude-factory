@@ -310,7 +310,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly, look
     const loose = crew.hires.filter((h) => !onProfile.has(h.id));
     if (loose.length) { lines.push('\nOther saved workers:'); for (const h of loose) lines.push(line(h)); }
   }
-  if (lookout) lines.push(`\nSimple jobs: ${LOOKOUT.name} (subagent_type "${LOOKOUT.id}") runs on a cheaper model and is allowed in every factory, also where only the saved crew is. Hire it for ${simpleJobs(lookout.shell)}. Never give it code to write, a review or anything that needs judgement. If its answer is thin, do not send it again: give the job to a normal worker.${mixed ? ' Set no model on a hire yourself.' : ''}`);
+  if (lookout) lines.push(`\nSimple jobs: ${LOOKOUT.name} (subagent_type "${LOOKOUT.id}") runs on a cheaper model and is allowed in every factory, also where only the saved crew is. Hire it for ${simpleJobs(lookout.shell)}. Never give it code to write, a review or anything that needs judgement. If its answer is thin, do not send it again: give the job to a normal worker.${mixed ? ' Never pass a model on a hire, whoever it is: the crew\'s model is set already, and yours would replace it.' : ''}`);
   if (round) {
     lines.push('\nThis is a round of a standing order: its brief is final. There is no front desk here, also where a factory\'s brief mentions one.');
     return lines.join('\n');

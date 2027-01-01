@@ -259,7 +259,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. A small warning appears under the crew's faces only when something went wrong; click it or press **X**.
 - **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
 - **The harbor.** Send a video to an inbox of your own, and the ideas in it arrive by cargo ship for you to hand to a factory. A history shows what recent checks brought and what you did with each idea. Locked until you set it up. See [The harbor](#the-harbor-ideas-from-videos-you-send).
-- **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order (new installs start with $25 per shift). A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
+- **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order (it starts at $25 per shift, also on an older install that had no limit). A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
 ## The harbor: ideas from videos you send
