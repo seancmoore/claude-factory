@@ -63,6 +63,8 @@ const css = `
 #guardMeter.gd-stop .gd-lbl { color: var(--warn); }
 #guardMeter.gd-stop .gd-txt { flex: 1 1 auto; text-align: left; white-space: normal; color: var(--soft); }
 #guardMeter.gd-stop .gd-act { flex: 0 0 auto; margin-top: 4px; }
+#guardMeter .gd-err { grid-column: 1 / -1; flex: 1 0 100%; margin: 0; color: var(--bad); line-height: 1.4; overflow-wrap: anywhere; }
+#guardMeter .gd-err:empty { display: none; }
 #gdPop input[type=number]::-webkit-inner-spin-button, #gdPop input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 #gdPop input[type=number] { -moz-appearance: textfield; }
 .entry.gd-log { color: color-mix(in srgb, var(--warn) 85%, var(--soft)); }
@@ -102,7 +104,8 @@ function raised(g) {
 }
 
 async function api(method, url, body) {
-  const r = await fetch(url, { method, headers: { 'content-type': 'application/json', 'x-factory': '1' }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(url, { method, headers: { 'content-type': 'application/json', 'x-factory': '1' }, body: body ? JSON.stringify(body) : undefined })
+    .catch(() => { throw new Error('the factory server does not answer'); });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
@@ -303,13 +306,23 @@ function tick() {
   meter.title = `${label}: ${text}. The server stops this shift at 100%.`;
 }
 
+// Why a button did not work, in words under it. The meter is a status region, so it is read out too.
+function meterError(text) {
+  let p = meter.querySelector('.gd-err');
+  if (!p) { p = document.createElement('p'); p.className = 'gd-err'; meter.append(p); }
+  p.textContent = text;
+}
+
 async function raiseLive(id, guard) {
   const b = $('gdRaise');
   if (b) { b.disabled = true; b.textContent = 'Raising'; }
+  meterError('');
   try {
     await api('PUT', `/api/jobs/${encodeURIComponent(id)}/guard`, { guard: raised(guard) });
   } catch (e) {
-    if (b) { b.disabled = false; b.textContent = 'Raise 50%'; b.title = 'Could not raise: ' + e.message; }
+    if (!b?.isConnected) return; // the meter shows something else by now
+    b.disabled = false; b.textContent = 'Raise 50%';
+    meterError('Could not raise: ' + e.message);
     return;
   }
   state.lastKey = '';
@@ -323,7 +336,11 @@ async function continueHigher(shiftGuard) {
   for (const k of Object.values(KEY)) if (up[k] > 0) next[k] = Math.max(cfg[k] || 0, up[k]);
   const b = $('gdContinue');
   if (b) b.disabled = true;
-  try { await putSettings(next); } catch (e) { if (b) { b.disabled = false; b.title = 'Could not save: ' + e.message; } return; }
+  meterError('');
+  try { await putSettings(next); } catch (e) {
+    if (b?.isConnected) { b.disabled = false; meterError('Could not save: ' + e.message); }
+    return;
+  }
   window.factory?.reply?.(); // the order box, addressed to this shift
   if (b) { b.textContent = `New limits: ${summary(state.config)}`; }
 }

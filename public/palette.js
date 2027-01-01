@@ -58,7 +58,7 @@ const STYLE = `
 [data-theme="day"] .pal-card { box-shadow: 0 1.75rem 5rem rgba(80, 60, 30, 0.18), 0 2px .5rem rgba(80, 60, 30, 0.08), inset 0 0 0 1px var(--ring-hi); }
 .pal-field { display: flex; align-items: center; gap: .75rem; padding: 1rem 1.25rem .875rem; border-bottom: 1px solid var(--ring); }
 .pal-field svg { flex: none; color: var(--faint); }
-#palInput { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: 500 1rem/1.4 var(--sans); padding: 2px 0; }
+#palInput { flex: 1; min-width: 0; border: 0; border-radius: .25rem; outline-offset: .3125rem; background: transparent; color: var(--text); font: 500 1rem/1.4 var(--sans); padding: 2px 0; }
 #palInput::placeholder { color: var(--faint); font-weight: 400; }
 .pal-field .pal-kbd { opacity: 0.8; }
 #palList { max-height: min(52vh, 28.75rem); overflow-y: auto; padding: .375rem .5rem .5rem; scroll-padding: .5rem; }

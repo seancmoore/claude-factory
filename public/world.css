@@ -150,6 +150,7 @@ body.booting :is(.order, .boss, .puck, .floor-tools) { visibility: hidden; } /* 
 .actions > .spacer { display: block; }
 .o-meter { flex: 1 0 100%; } .o-meter:not(:has(> :not(.hidden))) { display: none; }
 :is([data-order="status"], [data-order="reply"], [data-order="slim"]) .order:has(> .o-meter > :not(.hidden)) { flex-wrap: wrap; } [data-order="slim"] .o-meter { display: none; }
+[data-order="status"] .order:has(> .o-meter > :not(.hidden)) { border-radius: var(--r-xl); } /* tall now: a full pill would cut its own buttons */
 #prompt { display: block; width: 100%; border: 0; background: none; padding: 0; margin: 0; resize: none; outline: 0; box-shadow: none; field-sizing: content; }
 #prompt::placeholder { color: var(--faint); opacity: 1; }
 [data-order="compose"] .order { width: 54rem; border-radius: var(--r-xl); padding: 1.35rem 1.5rem 1.25rem; flex-direction: column; flex-wrap: nowrap; align-items: stretch; max-height: calc(100vh - 7rem); overflow-y: auto; }

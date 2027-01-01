@@ -109,6 +109,7 @@ function layout() {
   const bar = $('replay');
   const scrub = $('rpScrub');
   const br = bar.getBoundingClientRect();
+  bar.style.setProperty('--rp-h', `${br.height}px`); // the chapters list fits above it
   const sr = scrub.getBoundingClientRect();
   if (!sr.width) return;
   const width = Math.max(1, sr.width - THUMB);
@@ -291,10 +292,12 @@ function injectStyle() {
 .rpm-tip div { overflow: hidden; text-overflow: ellipsis; }
 .rpm-tip .more { color: var(--faint); }
 #rpChapters.on { box-shadow: inset 0 0 0 1px var(--ring-hi); color: var(--text); }
-#rpChaptersPop { position: absolute; right: .5rem; bottom: calc(100% + .625rem); z-index: 4; width: 20rem; border-radius: 1.125rem; background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); padding: .375rem; font-family: var(--sans); }
+#rpChaptersPop { position: absolute; right: .5rem; bottom: calc(100% + .625rem); z-index: 4; width: 20rem; border-radius: 1.125rem; background: var(--panel); box-shadow: var(--shadow), inset 0 0 0 1px var(--ring-hi); padding: .375rem; font-family: var(--sans);
+  display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100vh - 2 * var(--gap) - var(--rp-h, 3.6rem) - .625rem); }
+.replay:has(#rpChaptersPop) { z-index: 10; } /* in a low window the open list lies over the top bar, not under it */
 .rpm-pop-head { padding: .5rem .625rem .375rem; font-size: .75rem; font-weight: 600; color: var(--soft); letter-spacing: .02em; }
 .rpm-pop-head span { color: var(--faint); font-weight: 500; margin-left: 4px; }
-.rpm-list { max-height: 20rem; overflow-y: auto; scrollbar-width: thin; }
+.rpm-list { max-height: 20rem; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .rpm-row { display: flex; align-items: center; gap: .625rem; width: 100%; padding: .375rem .625rem; border: 0; border-radius: .6875rem; background: none; color: var(--text); font: .7813rem var(--sans); text-align: left; cursor: pointer; }
 .rpm-row:hover, .rpm-row:focus-visible { background: var(--card-hi); }
 .rpm-row:focus-visible { outline-offset: -2px; } /* inside the row: the list cuts off what sticks out */

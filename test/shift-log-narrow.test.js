@@ -65,3 +65,7 @@ test('a wide window keeps its one line', () => {
   assert.equal(value('.srow .tt', 'flex-basis', 1280), undefined);
   assert.equal(value('.srow .tt .ttl', 'white-space', 1280), 'nowrap');
 });
+
+test('a plan whose title is one long word stays inside its card, narrow or wide', () => {
+  for (const w of [...PHONES, 1280]) assert.equal(value('.sched-row .sr-meta', 'overflow-wrap', w), 'anywhere', `${w}px`);
+});

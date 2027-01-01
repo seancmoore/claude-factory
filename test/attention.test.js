@@ -40,6 +40,16 @@ rt('job.end: failed and interrupted alert, done and stopped do not', (m) => {
   assert.equal(m.classify({ kind: 'job.end', status: 'stopped' }, job), null);
 });
 
+rt('a turn cut off by a pause is no answer: the inbox hears of the pause only', (m) => {
+  const ev = { kind: 'job.status', status: 'waiting' }, at = Date.now() + 3600000;
+  for (const why of ['limit', 'network']) {
+    const row = { ...job, status: 'waiting', pausedUntil: at }; // as the page has it by then: the pause is told first
+    assert.equal(m.classify({ kind: 'job.paused', resumeAt: at, why }, row).kind, 'paused');
+    assert.equal(m.classify(ev, row), null);
+    assert.equal(m.classify(ev, { ...row, behind: { workers: 1 } }), null);
+    assert.equal(m.classify(ev, { ...row, pausedUntil: null }).kind, 'answered', 'carried on: its next answer is news again');
+  }
+});
 rt('job.result: blocked tools listed once, limit hit is left to job.paused, errors alert', (m) => {
   const b = m.classify({ kind: 'job.result', permissionDenials: ['Bash', 'Write', 'Bash', 'Bash'] }, job);
   assert.equal(b.kind, 'blocked');

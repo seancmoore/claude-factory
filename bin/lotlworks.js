@@ -128,7 +128,7 @@ function start(old) {
 process.on('SIGINT', () => { closing = true; }); // Ctrl+C reaches the server too: it saves and ends, and then so does this
 process.on('SIGTERM', () => { closing = true; if (server) server.kill('SIGTERM'); });
 ifFree(() => {
-  const left = leftOpen(LEFT), first = () => (closing ? process.exit(1) : release(() => start(null)));
+  const left = leftOpen(LEFT, say), first = () => (closing ? process.exit(1) : release(() => start(null)));
   if (!left) return first();
   hold();
   say('Lotlworks was closed before the sessions of its last server had ended for certain. It looks for them now, ends what is left and then starts.');
