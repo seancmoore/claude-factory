@@ -434,7 +434,7 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
   background: color-mix(in srgb, var(--bg0) 32%, var(--panel)); box-shadow: inset 0 0 0 1px var(--ring-hi);
 }
 [data-theme="day"] .set-row .ctl input[type=number], [data-theme="day"] .set-row .ctl select { background: #fff; }
-.set-row .ctl select { width: 8rem; }
+.set-row .ctl select { width: 11rem; }
 .set-row .ctl.vol input[type=range] { width: 9.375rem; accent-color: var(--accent); }
 .set-row .ctl .switch { display: block; }
 /* 3D quality (visual round 9): a four-way segmented control with sprite icons; the chosen tier's icon is lavender */

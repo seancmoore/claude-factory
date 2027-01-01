@@ -112,6 +112,7 @@ function frontDeskAgent({ roster = [], notes = '', name = FRONT_DESK.name } = {}
     description: `${name} (${FRONT_DESK.title}). Hire FIRST, in the foreground, for every non-trivial order or follow-up: send the owner's exact words plus the factory brief; she returns a clean brief and ready-to-send worker prompts.`,
     prompt: parts.join('\n\n'),
     tools: ['Read', 'Glob', 'Grep'],
+    model: 'sonnet', effort: 'medium', // she rewrites an order and does none of it
   };
 }
 

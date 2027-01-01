@@ -171,7 +171,7 @@ body.booting :is(.order, .boss, .puck, .floor-tools) { visibility: hidden; } /* 
 .opt select, .opt input:not([type]) { appearance: none; border: 0; background: none; padding: 0; margin: 0; height: 100%; outline: 0; box-shadow: none; font: inherit; color: inherit; field-sizing: content; max-width: 11rem; text-overflow: ellipsis; cursor: pointer; }
 .opt option { background: var(--panel); color: var(--text); }
 .opt input:not([type]) { min-width: 3rem; max-width: 12rem; cursor: text; }
-.opt:has(#optProfile) { flex: 0 .2 auto; min-width: 6.5rem; } .opt:has(#optCwd) { flex: 0 4 auto; min-width: 6.5rem; } .opt select, .opt input:not([type]) { min-width: 0; }
+.opt:has(#optProfile) { flex: 0 1 auto; min-width: 6.5rem; } .opt:has(#optCwd) { flex: 0 9999 auto; min-width: 6.5rem; } .opt select, .opt input:not([type]) { min-width: 0; }
 /* the slider comes out of its chip when pointed at or focused; the words make room for it */
 .opt-crew i { font-style: normal; } .opt-crew b { display: inline-block; min-width: 1.1em; } .opt-crew input[type="range"] { width: 0; margin: 0 0 0 -.42rem; opacity: 0; transition: width var(--d2) var(--out), opacity var(--d1); }
 .opt-crew:is(:hover, :focus-within) input[type="range"] { width: 6rem; margin: 0; opacity: 1; } .opt-crew:is(:hover, :focus-within) i { display: none; }
@@ -422,7 +422,7 @@ body > .sheet > .tx-card { width: min(100vw - 5rem, 62rem); }
 .he-tpl { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; font-size: var(--fs-s); color: var(--faint); } .he-tpl small { margin-left: .4rem; color: var(--faint); font-weight: 450; }
 @media (max-width: 760px) { /* the Hiring hall on a phone: labels and rows of fields wrap, nothing scrolls sideways or is cut off */
   #hallTabs button { padding: 0 .5rem; } .hall-split > * { min-width: 0; }
-  .hall-edit .field > span { white-space: normal; } .hall-edit .frow { flex-wrap: wrap; } .hall-edit .frow > .field:not([style]) { flex: 1 1 8rem; }
+  .hall-edit .field > span { white-space: normal; } .hall-edit .frow { flex-wrap: wrap; } .hall-edit .frow > .field:not([style]) { flex: 1 1 8rem; } .hall-edit .frow > .field:not([style]):has(> select) { flex-basis: 11rem; }
   .set-group .set-row { flex-wrap: wrap; gap: .6rem 1rem; } .set-row > div { flex: 1 1 9rem; } .set-row .ctl { width: auto; max-width: 100%; }
   .qseg button { padding: 0 .55rem; } .qseg button svg.ic { display: none; }
   .staff-dh .dh-art, .staff-dh canvas.av.hero { width: 6.5rem; height: 6.5rem; } .staff-dh .dh-art { align-self: flex-end; margin-left: 0; } .staff-name { font-size: 1.35rem; }
