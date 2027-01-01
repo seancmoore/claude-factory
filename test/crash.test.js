@@ -243,6 +243,77 @@ test('what is kept for the next start says what was found, and nothing that is n
   assert.ok(!gone(p.pid), 'a stranger with the same number'); assert.equal(leftOpen(file), null);
 });
 
+test('clock and uptime drift apart over days: an old session is still found, one that is not certain is not, and it says so', { skip: process.platform !== 'win32' }, (t) => {
+  const { leftOpen, family } = require('../server/leftovers'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-left-')), file = path.join(dir, 'leftovers.json'), uptime = os.uptime;
+  t.after(() => { os.uptime = uptime; return remove(dir); });
+  const now = Date.now(), D = 24 * 3600000, saved = now - 3 * D, until = saved - 60000, s = { pid: 5, at: until - 3600000, till: until + 1000 };
+  const note = (drift, { up = 9 * D, days = 3, ...more } = {}) => { // up: how long the computer was up when it was written
+    const said = [], at = now - days * D;
+    os.uptime = () => (up + days * D + drift) / 1000;
+    fs.writeFileSync(file, JSON.stringify({ host: os.hostname(), uptime: up / 1000, saved: at, until: at - 60000, sessions: [{ ...s, at: at - 60000 - 3600000, till: at - 59000 }], ...more }));
+    return { left: leftOpen(file, (x) => said.push(x)), said };
+  };
+  assert.equal(note(9000).left.until, until); assert.equal(note(9000).said.length, 0);
+  for (const drift of [30000, -30000]) {
+    const { left, said } = note(drift);
+    assert.match(said.join(), /has drifted by 30 seconds/); assert.equal(said.length, 1);
+    const born = (ms) => family([{ pid: 7, parent: 5, born: until + ms }], left.sessions, left.until).length;
+    assert.equal(born(-60000), 1, 'its own'); assert.equal(born(-29000), 0, 'after a step back of 30 seconds a stranger looks like this');
+  }
+  for (const [what, got] of Object.entries({ 'too much for three days': note(50000), 'too much for an hour': note(15000, { days: 1 / 24 }), 'a restart moves it by as much': note(30000, { up: 20000 }), 'a session that had only just begun': note(30000, { sessions: [s, { pid: 6, at: until - 20000 }] }) })) {
+    assert.equal(got.left, null, what); assert.match(got.said.join(), /Nothing is ended by it/, what);
+  }
+});
+
+test('a note from another computer may be deleted, and one that cannot be read is not passed over in silence', { skip: process.platform !== 'win32' }, (t) => {
+  const { leftOpen } = require('../server/leftovers'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-left-')), file = path.join(dir, 'leftovers.json'), said = [];
+  t.after(() => remove(dir));
+  fs.writeFileSync(file, JSON.stringify({ host: 'another' }));
+  assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.match(said[0], /from another computer.*delete the file/); assert.ok(fs.existsSync(file));
+  fs.rmSync(file); fs.mkdirSync(file); // the simplest thing that is there and cannot be read
+  assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.match(said[1], /could not be read \(EISDIR\).*Nothing is ended/);
+  fs.rmdirSync(file);
+  assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.equal(said.length, 2, 'no file: no word');
+});
+
+// Windows tells a closed console window as SIGHUP, and ends a process that does not listen for it at once. (Tried with a real window too.)
+const CLOSING = `if (String(process.argv[1]).endsWith('index.js')) { const cp = require('child_process'), run = cp.execFile;
+  cp.execFile = (c, ...a) => (c === 'taskkill' && fs.existsSync(__dirname + '/no-kill') ? {} : run(c, ...a));
+  setInterval(() => { if (!fs.existsSync(__dirname + '/close')) return; fs.rmSync(__dirname + '/close'); if (!process.emit('SIGHUP')) process.exit(1); }, 50).unref(); }`;
+async function working(t) { // a factory in a window, with a session at work
+  const b = bomb(t, CLOSING), r = await rig(t, [], b.env, 'bin/lotlworks.js');
+  r.set('slow', 180000);
+  await r.req('POST', '/api/standing', r.order);
+  const beat = (c) => Number(c && fs.statSync(path.join(r.dir, `beat-${c.pid}`), { throwIfNoEntry: false })?.size && fs.readFileSync(path.join(r.dir, `beat-${c.pid}`), 'utf8'));
+  const old = await r.until(() => { const c = r.calls()[0]; return beat(c) && r.saved('standing.json')[0]?.on && r.saved('jobs/index.json')[0]?.sessionId && c; });
+  return { b, r, beat, old, note: path.join(r.dir, 'data', 'leftovers.json') };
+}
+test('the window is closed while it works: the sessions end with it, and the shift stays one to go on with', async (t) => {
+  const { b, r, old, note } = await working(t);
+  b.set('', 'close');
+  await r.until(() => r.started().exitCode != null);
+  await wait(300);
+  assert.ok(gone(old.pid), 'the session has ended');
+  assert.equal(r.saved('jobs/index.json')[0].status, 'running', 'cut off, not stopped'); assert.equal(r.saved('standing.json')[0].on, true);
+  assert.ok(!fs.existsSync(note), 'nothing is left to be ended');
+});
+test('the window is closed and there is no time to end the sessions: the next start ends them first', { skip: process.platform !== 'win32' }, async (t) => {
+  const { b, r, beat, old, note } = await working(t);
+  let ended = false; // then its number may be another program's
+  t.after(() => { if (!ended) try { process.kill(old.pid); } catch { /* gone */ } });
+  b.set('', 'no-kill'); b.set('', 'close');
+  const t0 = Date.now();
+  await r.until(() => fs.existsSync(note), 2000, 'written down at once');
+  await r.until(() => r.started().exitCode != null);
+  assert.ok(Date.now() - t0 < 7000, 'it does not wait for ever'); assert.ok(!gone(old.pid), 'the old session works on'); assert.ok(fs.existsSync(note));
+  await r.boot();
+  const seen = Date.now();
+  await wait(400);
+  ended = gone(old.pid);
+  assert.ok(ended && beat(old) <= seen, 'it has ended before the next server is there'); assert.match(r.log(), /was closed before the sessions of its last server had ended/);
+  assert.ok(!fs.existsSync(note));
+});
+
 test('a program that takes long to end: what it still started meanwhile is found, what came later is not touched', { skip: process.platform !== 'win32' }, async (t) => {
   const cp = require('child_process'), run = cp.execFile, file = require.resolve('../server/leftovers'), kept = require.cache[file];
   delete require.cache[file];

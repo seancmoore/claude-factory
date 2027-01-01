@@ -52,16 +52,30 @@ function keep(file, until, sessions) {
 const drop = (file) => { try { fs.rmSync(file, { force: true }); } catch { /* looked at again at the next start */ } };
 // Number and birth only say enough on the same computer, not restarted since (then nothing is left anyway) and with a steady clock:
 // the computer's start, counted back from now, has to be where it was. When in doubt there is nothing to go on from.
+// Over days clock and uptime drift apart by themselves, a few seconds a day (DRIFT: nearly nine). A clock put back by as much looks
+// the same, and then a program born after the failure can seem to be up to that much older. So that much before the failure counts
+// as after it, and a session that was not clearly older than that is left alone.
+const STEADY = 10000, DRIFT = 1e-4;
 function leftOpen(file, say = () => {}) {
   let text, f;
-  try { text = IS_WIN && fs.readFileSync(file, 'utf8'); } catch { /* none, as a rule */ }
+  try { text = IS_WIN && fs.readFileSync(file, 'utf8'); } catch (e) {
+    if (e.code !== 'ENOENT') say(`The note about old sessions (leftovers.json) could not be read (${e.code}). Nothing is ended by it. If old sessions may still be running, restart the computer.`);
+  }
   if (typeof text !== 'string') return null;
   try { f = JSON.parse(text); } catch { /* damaged */ }
   const { host, uptime, saved, until, sessions } = f || {}, now = Date.now(), up = os.uptime(), here = host === os.hostname();
   const time = (n, from) => Number.isFinite(n) && n >= from && n <= saved;
-  if (here && up >= uptime && saved <= now && Math.abs((now - up * 1000) - (saved - uptime * 1000)) < 10000 && time(until, 0) && Array.isArray(sessions) && sessions.length
-    && sessions.every((s) => s && Number.isInteger(s.pid) && time(s.at, 0) && (s.till === undefined || time(s.till, until)))) return { until, sessions };
-  if (!here || !(up < uptime)) say('The note about old sessions (leftovers.json) is damaged, from another computer, or from before a restart or a change of the clock. Nothing is ended by it. If old sessions may still be running, restart the computer.');
+  const moved = Math.abs((now - up * 1000) - (saved - uptime * 1000)), less = moved + 2000; // less: with the second family() allows, and one more
+  if (here && up >= uptime && saved <= now && time(until, 0) && Array.isArray(sessions) && sessions.length
+    && sessions.every((s) => s && Number.isInteger(s.pid) && time(s.at, 0) && (s.till === undefined || time(s.till, until)))) {
+    if (moved < STEADY) return { until, sessions };
+    if (moved < Math.min(STEADY + (now - saved) * DRIFT, uptime * 1000) && sessions.every((s) => s.at + 5000 < until - less)) { // (a restart moves it by the uptime at least)
+      say(`The clock has drifted by ${Math.round(moved / 1000)} seconds since the note about old sessions (leftovers.json) was written. What they started in the last moments before that may be left alone. To be sure that nothing of it runs, restart the computer.`);
+      return { until: until - less, sessions: sessions.map(({ till, ...s }) => (till ? { ...s, till: till - less } : s)) };
+    }
+  }
+  if (host && !here) say('The note about old sessions (leftovers.json in the data folder) is from another computer. Nothing is ended by it, and it stays for that computer. If it is not needed there any more, delete the file, and this is not said again.');
+  else if (!here || !(up < uptime)) say('The note about old sessions (leftovers.json) is damaged, or from before a restart or a change of the clock. Nothing is ended by it. If old sessions may still be running, restart the computer.');
   if (here || !host) drop(file); // another computer may still need its own
   return null;
 }
@@ -118,4 +132,4 @@ function endLeftovers(sessions, until, { say = () => {}, stopped = () => false, 
   look(0);
 }
 
-module.exports = { family, endLeftovers, leftOpen };
+module.exports = { family, endLeftovers, leftOpen, keep, drop };
