@@ -78,7 +78,7 @@ const isFree = (port) => new Promise((done) => { const s = net.createServer(); s
 // A free port is not enough: between that look and the start of the server, and while a server restarts, another test would see it
 // free too. So whoever takes a port also listens on the one 6000 higher, until its process ends: no other test, in this file or
 // another, gets the port meanwhile. The system drops it with the process, so a test that is killed leaves nothing locked.
-const hold = (port) => new Promise((done) => { const s = net.createServer(); s.once('error', () => done(null)); s.listen(port, '127.0.0.1', () => { s.unref(); done(s); }); });
+const hold = (port) => new Promise((done) => { const s = net.createServer((c) => c.destroy()); s.once('error', () => done(null)); s.listen(port, '127.0.0.1', () => { s.unref(); done(s); }); });
 async function freePort() {
   for (;;) {
     const port = 20000 + Math.floor(Math.random() * 6000), held = await hold(port + 6000);
