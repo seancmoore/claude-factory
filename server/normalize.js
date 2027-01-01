@@ -171,6 +171,11 @@ class Normalizer {
     return [...this.workers.values()].filter((w) => (w.cut ? !w.parent || w.orphan : open && !w.done && (!w.parent || this.bossIsDone(w)))).map((w) => ({ id: w.taskId, type: w.type, job: w.job }));
   }
 
+  // A message to the Foreman names those cut off by now.
+  tell() {
+    for (const w of this.workers.values()) w.told = !!w.cut;
+  }
+
   // The Foreman finished a turn. He knows of the helpers he was told about; one cut off during this turn is news to him still.
   settle() {
     for (const w of this.workers.values()) if (w.told) w.cut = false; else w.told = !!w.cut;

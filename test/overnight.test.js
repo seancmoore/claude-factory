@@ -91,7 +91,7 @@ function request(port, method, p, body) {
     r.on('error', reject); r.end(data);
   });
 }
-async function rig(t, flags = []) {
+async function rig(t, flags = [], env = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-night-')), data = path.join(dir, 'data');
   fs.mkdirSync(data);
   fs.writeFileSync(path.join(dir, 'fake.js'), FAKE);
@@ -115,7 +115,7 @@ async function rig(t, flags = []) {
     async boot() {
       let log = '';
       proc = spawn(process.execPath, [path.join(ROOT, 'server/index.js')], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-        env: { ...process.env, FACTORY_NAMING: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: `127.0.0.1:${online}`, FACTORY_ONLINE_EVERY_MS: '100', FACTORY_NET_RETRY_MS: '100', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50' } });
+        env: { ...process.env, FACTORY_NAMING: 'off', FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: dir, CLAUDE_BIN: bin, FACTORY_ONLINE_HOST: `127.0.0.1:${online}`, FACTORY_ONLINE_EVERY_MS: '100', FACTORY_NET_RETRY_MS: '100', FACTORY_RESTART_WAIT_MS: '100', FACTORY_ORPHAN_WAIT_MS: '1500', FACTORY_PLAN_MIN_MS: '50', ...env } });
       proc.stdout.on('data', (d) => { log += d; }); proc.stderr.on('data', (d) => { log += d; });
       await r.until(() => { assert.equal(proc.exitCode, null, log); return log.includes('is open at'); });
     },
@@ -263,6 +263,26 @@ test('after a usage limit the Foreman is told which helpers were cut off; the ne
   await r.post(`/api/schedule/${last.id}/now`);
   await r.until(() => r.calls().length === 5);
   assert.equal(r.calls()[4].text, `Your usage limit has reset. ${GO_ON}`);
+});
+
+test('one answer to the resume and to a line of the owner clears the list, but not a helper cut off in that very turn', async (t) => {
+  const r = await rig(t, [], { FACTORY_SETTLE_MS: '300' });
+  r.script(crewCut(LIMIT, ['one', 'two']));
+  await r.start();
+  const e = await planned(r, 1);
+  r.script([]); // no answer of its own
+  await r.post(`/api/schedule/${e.id}/now`);
+  await r.until(() => r.calls().length === 2);
+  assert.match(r.calls()[1].text, /"Write part two"/);
+  r.script([...crewCut(LIMIT, ['three']).slice(0, 2), // it starts three, which dies
+    { type: 'system', subtype: 'task_notification', task_id: 't-three', tool_use_id: 'three', status: 'failed', summary: `Agent "Write part three" failed: Agent terminated early due to an API error: ${LIMIT}` },
+    { type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: 'sess-1', usage: {} }]);
+  await r.post(`/api/jobs/${e.jobId}/message`, { text: 'and keep it short' });
+  await r.until(async () => r.calls().length === 3 && (await r.state()).jobs[0].status === 'waiting');
+  r.script([{ type: 'result', subtype: 'success', is_error: true, result: LIMIT, session_id: 'sess-1', usage: {} }]);
+  await r.post(`/api/jobs/${e.jobId}/message`, { text: 'more' });
+  const next = await r.until(async () => (await r.state()).schedule.find((x) => x.helpers));
+  assert.deepEqual(next.helpers.map((h) => h.id), ['t-three']);
 });
 
 test('after a lost connection and a restart of the server the helpers are still named', async (t) => {
