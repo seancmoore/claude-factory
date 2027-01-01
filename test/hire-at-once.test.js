@@ -22,7 +22,10 @@ const num = (f) => (has(f) ? Number(fs.readFileSync(path.join(__dirname, f), 'ut
 let cost = num('cost-' + session); // like the real one: the count is saved only when it ends by itself
 const say = (...content) => out({ type: 'assistant', message: { id: 'm' + Math.random(), role: 'assistant', content } });
 const text = (t) => say({ type: 'text', text: t });
-const answer = (bad) => out({ total_cost_usd: cost += num('price'), type: 'result', subtype: 'success', is_error: !!bad, result: 'done', session_id: session, usage: {} });
+const answer = (bad) => {
+  out({ total_cost_usd: cost += num('price'), type: 'result', subtype: 'success', is_error: !!bad, result: 'done', session_id: session, usage: {} });
+  if (has('eager')) keep(); // as if it had been saved while it was ended: a kill on Windows leaves no time for that
+};
 const tasks = (n) => out({ type: 'system', subtype: 'background_tasks_changed', tasks: Array(n).fill({ task_id: 'b', task_type: 'local_bash' }) });
 const save = (o) => text('\`\`\`factory-save\\n' + JSON.stringify({ hires: [{ id: 'scout', name: 'Scout', title: 'Finder', when: 'Finding', style: 'Look twice.', tools: 'research', color: 'blue', hat: 'cap' }], ...o }) + '\\n\`\`\`');
 const hire = () => {
@@ -245,6 +248,44 @@ test('a process that ended by itself without saving its count: the ledger does n
   assert.equal((await s.row()).costUsd, 25);
   s.r.set('price', '20');
   await nextShift(s, 'stop', 45);
+});
+
+test('an old process that crashes in the switch and has saved nothing: a turn that costs as much does not hide it, nor from the limit', async (t) => {
+  const s = await shift(t, 'save a scout', { guard: { maxCostUsd: 50 } }, { FACTORY_EXIT_WAIT_MS: '10000' }, { forgets: '', price: 20 });
+  await s.answered(1);
+  await s.send('hire it');
+  await s.answered(2);
+  assert.ok(!s.killed());
+  assert.equal((await s.row()).costUsd, 40);
+  await s.send('three');
+  await s.r.until(async () => (await s.row()).status === 'stopped', 20000);
+  assert.equal((await s.events('job.guard')).at(-1).value, 60);
+});
+
+// SIGTERM on macOS and Linux leaves time to save the count; a kill on Windows does not, so there it is saved with the answer.
+for (const files of [process.platform === 'win32' ? { eager: '' } : { saves: '' }, {}]) {
+  test(`stopped, then continued twice: each dollar counts once (${Object.keys(files)[0] ? 'the count was saved while it was ended' : 'nothing was saved'})`, async (t) => {
+    const s = await shift(t, 'one', {}, {}, { price: 20, ...files });
+    await s.answered(1);
+    await nextShift(s, 'stop', 40);
+    s.row = () => job(s.r, 1);
+    await nextShift(s, 'stop', 60);
+  });
+}
+
+test('a count nobody has seen is rounded: a small turn after it is not taken for a count that began again', async (t) => {
+  const s = await shift(t, 'one', {}, {}, { price: 20 });
+  await s.answered(1);
+  const { id, sessionId } = await s.row();
+  await s.r.req('POST', `/api/jobs/${id}/stop`, {});
+  await s.r.until(async () => !(await s.r.state()).live.length, 20000);
+  s.r.set('cost-' + sessionId, '30.006'); // saved in the middle of a turn: it says 30.01
+  s.r.set('price', '0.001');
+  await s.r.req('POST', '/api/jobs', { prompt: 'next', cwd: s.r.dir, mode: 'full', resumeSessionId: sessionId });
+  s.row = () => job(s.r, 1);
+  await s.answered(2);
+  const e = (await s.events('job.result')).at(-1), own = e.costUsd - e.costBefore;
+  assert.ok(own >= 0.001 && own < 0.011, String(own));
 });
 
 test('a clean switch, then a kill, with a version that does not say what it starts from: it is the count of the clean switch', async (t) => {

@@ -86,8 +86,10 @@ Code pass 3 (2026-12-15), behavior worth knowing:
   comes as one added line, and a process told to end still answers a helper's report that had just come in.
   After a clean switch the saved count goes into the ledger at once (`keepCount()`), for a shift that is stopped later. An old process
   that does not go is killed (never one that has ended by itself), and then its saved cost is mostly too low (not where it still saves
-  on SIGTERM): the new process is asked what it starts from (`get_session_cost`, answered before the first message, free), and
-  `countOn()` adds what is missing to every later `costUsd`. A round that hangs during the switch gets no new process. A message held for a
+  on SIGTERM). So after every switch, and when a shift continues a session we have a count of, the new process is asked what it starts
+  from (`get_session_cost`, answered before the first message, free; `askCount()`, `startCount()`). After a switch what is missing is
+  added to every later `costUsd`. 2.1.354 on Windows, against a local stand-in for the API: the count is saved after a normal end and
+  after Ctrl+Break, not after a forced kill. SIGTERM itself was not tried; it most likely saves, and both are counted right. A round that hangs during the switch gets no new process. A message held for a
   process that never spoke is named in the log as not delivered (`run.unsent`).
 - Crew: a factory-save can only grant or change hires up to the shift's tool level (Read only: research, Read +
   edit: edit, Full: all); this closes the pass 2 gap. Left over: a Read only shift can still rewrite a read/research

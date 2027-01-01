@@ -210,6 +210,23 @@ fs.renameSync = (a, b) => { if (!String(a).endsWith('index.json.tmp')) return re
   assert.deepEqual(late, []);
 });
 
+// The server is closed while an ordinary save of the shift list is being written, or waits for somebody who holds the file.
+for (const [when, code] of Object.entries({
+  'is written': "const real = fs.writeFile; fs.writeFile = (f, v, cb) => { real(f, v, cb); if (String(f).endsWith('index.json.tmp') && v.includes('prompt')) process.emit('SIGINT'); };",
+  'waits to be renamed': "const real = fs.renameSync; fs.renameSync = (a, b) => { if (!String(a).endsWith('index.json.tmp') || !fs.readFileSync(a, 'utf8').includes('prompt')) return real(a, b); setImmediate(() => process.emit('SIGINT')); throw Object.assign(new Error('held'), { code: 'EPERM' }); };",
+})) {
+  test(`a save that comes too late at closing leaves nothing behind (it ${when})`, async (t) => {
+    const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'late.js').replace(/\\/g, '/');
+    t.after(() => remove(path.dirname(pre)));
+    fs.writeFileSync(pre, "const fs = require('fs'); " + code);
+    const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` });
+    await r.req('POST', '/api/jobs', { prompt: 'x', cwd: r.dir });
+    await r.until(() => r.started().exitCode != null);
+    assert.equal(r.saved('jobs/index.json').length, 1, 'the last save was made');
+    assert.deepEqual(fs.readdirSync(path.join(r.dir, 'data/jobs')).filter((f) => f.endsWith('.tmp')), []);
+  });
+}
+
 test('a new version that never answers is ended, and the old one goes on', async (t) => {
   const c = copy(t), r = await rig(t, [], { FACTORY_HANDOVER_MS: '3000' }, path.join(c.app, 'server/index.js'));
   const { pid } = await r.state(), mark = path.join(r.dir, 'next.beats');
