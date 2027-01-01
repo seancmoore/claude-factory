@@ -117,8 +117,10 @@ test('the wait before the next start has a page that says why, also when the por
   assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'xx');
 });
 
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const sleeper = (t) => { const p = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' }); t.after(() => p.kill()); return p; };
+// When Windows says it was born. Date.now() after the start can be more than the allowed second later on a busy computer.
+const bornAt = (p) => new Promise((done, no) => { execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', `([DateTimeOffset](Get-Process -Id ${p.pid}).StartTime).ToUnixTimeMilliseconds()`], { windowsHide: true }, (e, out) => (e ? no(e) : done(Number(out)))); });
 const clear = (sessions, o) => new Promise((r) => require('../server/leftovers').endLeftovers(sessions, Date.now(), o, r));
 
 const NO_LIST = `const cp = require('child_process'), run = cp.execFile; // instead of the list, a program that is never done in time
@@ -245,13 +247,13 @@ test('what is kept for the next start says what was found, and nothing that is n
 
 test('clock and uptime drift apart over days: an old session is still found, one that is not certain is not, and it says so', { skip: process.platform !== 'win32' }, (t) => {
   const { leftOpen, family } = require('../server/leftovers'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-left-')), file = path.join(dir, 'leftovers.json'), uptime = os.uptime;
-  t.after(() => { os.uptime = uptime; return remove(dir); });
+  t.after(() => remove(dir));
   const now = Date.now(), D = 24 * 3600000, saved = now - 3 * D, until = saved - 60000, s = { pid: 5, at: until - 3600000, till: until + 1000 };
   const note = (drift, { up = 9 * D, days = 3, ...more } = {}) => { // up: how long the computer was up when it was written
     const said = [], at = now - days * D;
     os.uptime = () => (up + days * D + drift) / 1000;
     fs.writeFileSync(file, JSON.stringify({ host: os.hostname(), uptime: up / 1000, saved: at, until: at - 60000, sessions: [{ ...s, at: at - 60000 - 3600000, till: at - 59000 }], ...more }));
-    return { left: leftOpen(file, (x) => said.push(x)), said };
+    try { return { left: leftOpen(file, (x) => said.push(x)), said }; } finally { os.uptime = uptime; }
   };
   assert.equal(note(9000).left.until, until); assert.equal(note(9000).said.length, 0);
   for (const drift of [30000, -30000]) {
@@ -319,7 +321,7 @@ test('a program that takes long to end: what it still started meanwhile is found
   delete require.cache[file];
   cp.execFile = (c, a, ...more) => run(c, a.map((x) => x.replace('$p.Kill()', '')), ...more); // told to end, it does not within the two seconds
   let slow; try { slow = require(file); } finally { cp.execFile = run; require.cache[file] = kept; }
-  const p = sleeper(t), at = Date.now(), P = (q, parent, born) => ({ pid: q.pid, parent, born });
+  const p = sleeper(t), at = await bornAt(p), P = (q, parent, born) => ({ pid: q.pid, parent, born });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-left-')), note = path.join(dir, 'leftovers.json');
   t.after(() => remove(dir));
   let look = 0, late, other, lateAt, otherAt, saved = false; // saved: its end is in the file before the next look
@@ -336,10 +338,10 @@ test('a program that takes long to end: what it still started meanwhile is found
 });
 
 test('what a session starts between the look and its end is found too', { skip: process.platform !== 'win32' }, async (t) => {
-  const p = sleeper(t), at = Date.now(), P = (q, parent, born) => ({ pid: q.pid, parent, born });
+  const p = sleeper(t), at = await bornAt(p), P = (q, parent, born) => ({ pid: q.pid, parent, born });
   let look = 0, late, other, lateAt, otherAt;
   await new Promise((done) => require('../server/leftovers').endLeftovers([{ pid: p.pid, at }], at - 60000, { list: (then) => { // it failed a minute ago
-    if (++look === 1) { late = sleeper(t); lateAt = Date.now(); return then([P(p, 1, at)]); } // made just before `late` was there
+    if (++look === 1) { late = sleeper(t); return bornAt(late).then((ms) => { lateAt = ms; then([P(p, 1, at)]); }); } // made just before `late` was there
     if (!other) { other = sleeper(t); otherAt = Date.now(); } // p has ended: its number may be another program's
     then([...(gone(late.pid) ? [] : [P(late, p.pid, lateAt)]), P(other, p.pid, otherAt)]);
   } }, done));
@@ -367,7 +369,7 @@ test('a list that times out: the next server is not there before the old session
 });
 
 test('what was found once is not lost when its parent ends first', { skip: process.platform !== 'win32' }, async (t) => {
-  const child = sleeper(t), at = Date.now(), P = (pid, parent) => ({ pid, parent, born: at });
+  const child = sleeper(t), at = await bornAt(child), P = (pid, parent) => ({ pid, parent, born: at });
   let look = 0;
   const seen = [];
   await clear([{ pid: 999990, at }], { list: (then) => { // 999990 > 999991 > child; the one in between is gone at the second look
