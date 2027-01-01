@@ -384,9 +384,9 @@ replay bar rises in. Status dots breathe (2.4 s) rather than ping; the header st
 halo out of the dot (2.4 s running, 3.2 s otherwise, 4.8 s idle). `prefers-reduced-motion: reduce` turns every
 animation and transition down to 1 ms and removes hover lifts.
 Motion is smooth or it is left out. Move and fade with `transform` and `opacity`; animating a size makes the browser lay
-the page out on every frame, so it is the exception. Parts that overlap fade as one group, with the opacity on the parent
-they share, never one by one: half faded, they show through each other. Cards that do not overlap may still follow each
-other 30 to 40 ms apart.
+the page out on every frame, so it is the exception. Parts that overlap and enter or leave together fade as one group, with
+the opacity on the parent they share, never one by one: half faded, they show through each other. Cards that do not
+overlap may still follow each other 30 to 40 ms apart, and one newcomer may pop into a stack by itself.
 
 - Labels and chips in the 3D overlay: rounded pills in the panel's own colour (near opaque, never blurred glass), 11 to
   12 px, never overlapping each other more than one row. Over the town each factory has a sign: name, status, what it is
@@ -638,3 +638,5 @@ harder to read, and tests are green.
   for every frame although nothing in it moved. A haze under the lamps was tried and dropped: it burned the pools white.
 - 2026-12-31 a button's label stays on one line and its row wraps instead (Spacing and shape). Because in a phone-width
   window "Use for next shift" in the Hiring hall broke onto four lines. Its list and form stack again under 1100 px.
+- 2026-12-31 motion is smooth or left out, and overlapping parts that enter or leave together fade as one group (Motion).
+  Because half-faded parts show through each other, and no rule said so for the page.
