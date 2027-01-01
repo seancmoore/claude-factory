@@ -44,13 +44,14 @@ const noEmDash = (s) => s.replace(/\s*\u2014\s*/g, ', ');
 
 // The events a dossier is made of; the rest (thinking, tokens, progress) is most of a history.
 const KINDS = ['job.created', 'job.message', 'job.result', 'job.end', 'worker.spawn', 'worker.reopened', 'worker.handback', 'worker.done',
-  'worker.tool', 'foreman.tool', 'worker.toolResult', 'foreman.toolResult'];
+  'worker.tool', 'foreman.tool', 'worker.toolResult', 'foreman.toolResult', 'crew.ready'];
 
 function buildMarkdown(meta = {}, events = []) {
   meta = meta || {};
   events = Array.isArray(events) ? events : [];
   const created = events.find((e) => e.kind === 'job.created') || {};
-  const crewSnap = Array.isArray(created.crew) ? created.crew : [];
+  const savedNow = events.flatMap((e) => (e.kind === 'crew.ready' && e.hires) || []); // saved in this shift
+  const crewSnap = [...savedNow, ...(Array.isArray(created.crew) ? created.crew : [])];
   const demo = meta.demo ?? created.demo ?? false;
 
   // Crew, in hiring order.

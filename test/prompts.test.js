@@ -77,6 +77,7 @@ const DESK = [
   'ids are lowercase-with-dashes and must not be general-purpose', 'Reusing an existing id updates', '"factory" is optional', 'a save can only give what this shift\'s own access allows',
   'model is "", haiku', 'effort, if you set it, is one of low, medium', 'color is one of', 'hat is one of', 'only the owner can give a factory full access or a folder',
   'a distinct, specific working style and a name no saved worker already uses', '2 to 5 workers is usually right', 'Briefly tell the user what you saved', 'You do not need to hire anyone to build a crew',
+  'can be hired in this shift too, from the user\'s next message on', 'add "hireNow": true beside "hires" and end your turn there, with nothing left running in the background', 'Leave it out otherwise, because it costs an extra turn', 'save just its "id" again with "hireNow": true',
 ];
 const WORKERS = [
   'a command that is moved to the background by itself: your report can stop it, and its result is lost',

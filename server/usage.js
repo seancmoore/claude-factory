@@ -51,13 +51,13 @@ function book(u, shift, session, usd, at) {
   remember(u.runs, shift, { usd, over: false, at });
 }
 // A shift is over. tail: our estimate for a turn that never reported its cost. clean: Claude Code ended by itself, and so
-// has saved its count for the shift that continues the session.
-function close(u, shift, session, { tail = 0, clean = false } = {}, at) {
+// has saved its count for the shift that continues the session; lost: the part of ours that is not in that count.
+function close(u, shift, session, { tail = 0, clean = false, lost = 0 } = {}, at) {
   add(u, tail, at);
   const run = u.runs[shift];
   if (!run || run.over) return;
   run.over = true;
-  if (clean && session) remember(u.sessions, session, { usd: run.usd, tail: good(tail) ? tail : 0, at });
+  if (clean && session) remember(u.sessions, session, { usd: run.usd - lost, tail: good(tail) ? tail : 0, at });
 }
 // At the start: whatever the shift list knows and this ledger does not (its first start; a time with an older version).
 function catchUp(u, jobs) {
