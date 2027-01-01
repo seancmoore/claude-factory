@@ -1626,13 +1626,14 @@ export class FloorSim {
     if (!w.hasDesk) {
       // Crew Desks is full: wait outside until someone clocks out. A worker who is already done and has no tool
       // left needs no desk: they skip the walk to one and go straight to handing in the report and clocking out.
-      const finished = w.doneQueued && !(w.cur && w.cur.kind === 'tool') && !w.queue.some((q) => q.kind === 'tool');
+      // So does one who is already leaving: work they are woken for waits until they have clocked in again.
+      const finished = (w.cur && w.cur.kind === 'exit') || (w.doneQueued && !(w.cur && w.cur.kind === 'tool') && !w.queue.some((q) => q.kind === 'tool'));
       if (finished) {
         if (w.queue.some((q) => q.walkIn)) w.queue = w.queue.filter((q) => !q.walkIn);
       } else {
         const i = this.claimDesk(w.id);
-        if (i < 0) return;
-        w.desk = i; w.hasDesk = true;
+        if (i < 0 && !w.walk) return; // a planned walk goes on (woken on the way in): others have planned around it
+        if (i >= 0) { w.desk = i; w.hasDesk = true; }
       }
     }
     if (w.state !== 'hidden') w.appear = Math.min(1, w.appear + dt * 3);
