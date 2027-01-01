@@ -28,6 +28,7 @@ const guardLib = require('./guard');
 const staffLib = require('./staff');
 const frontDeskLib = require('./front-desk');
 const labelLib = require('./label');
+const leftovers = require('./leftovers');
 const outputLib = require('./output');
 const usageLib = require('./usage');
 const { createHarbor } = require('./harbor');
@@ -127,7 +128,7 @@ const writeJSONSync = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v,
 const SAVE_AGAIN = 10;
 const writers = new Map();
 function writeJSONAtomic(f, get) {
-  if (!owner) return; // a save that comes late must not overwrite the next server's files
+  if (!owner || shuttingDown) return; // a save that comes late must not overwrite the next server's files, or the last save (saveAll)
   let w = writers.get(f);
   if (!w) writers.set(f, (w = { busy: false, again: false, fails: 0 }));
   if (w.busy) { w.again = true; return; }
@@ -907,8 +908,10 @@ function tellSessions(pid, over) {
   if (LAUNCHED && process.connected) process.send({ sessions: [...sessions].map(([p, at]) => ({ pid: p, at })) }, () => {});
 }
 
+const killing = new Set(); // Windows: what taskkill still works on. It ends with this server (shutdown)
+let killFailed = false;
 function killTree(pid) {
-  if (IS_WIN) execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {});
+  if (IS_WIN) { const k = execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, (e) => { killing.delete(k); if (e) killFailed = true; }); killing.add(k); }
   else { try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } } }
 }
 
@@ -1637,17 +1640,32 @@ function saveAll() {
   const ideas = harbor.toSave(); // null: nothing to save
   return [...(ideas ? [[HARBOR_STATE, ideas]] : []), [INDEX, jobs], [SCHEDULE, schedule], [STANDING, standing], [CREW, crew], [CONFIG, config], [USAGE, usage]].map(([f, v]) => flushSync(f, v)).every(Boolean);
 }
+// A closed terminal window (SIGHUP) leaves about 5 seconds on Windows. Ending the sessions can take longer, so what has to end is
+// written down first, and the next start ends what is left of it (leftovers.js).
+const LEFT = path.join(DATA, 'leftovers.json');
+const LEAVE_MS = 4000;
 function shutdown() {
+  if (shuttingDown) return; // the window's close, and then the launcher that is gone
   shuttingDown = true;
+  const by = Date.now() + LEAVE_MS, open = [...sessions].map(([pid, at]) => ({ pid, at }));
+  killFailed = false;
+  const noted = open.length > 0 && leftovers.keep(LEFT, Date.now(), open);
   if (namer?.pid) killTree(namer.pid);
   harbor.stop();
   for (const run of live.values()) closeUsage(run, false); // before the last save: they end too late for it
   for (const id of live.keys()) stopRun(id);
   if (owner) saveAll();
-  setTimeout(() => process.exit(0), 300);
+  const leave = () => {
+    const busy = IS_WIN && (killing.size > 0 || sessions.size > 0);
+    if (busy && Date.now() < by) return setTimeout(leave, 50);
+    if (noted && !busy && !killFailed) leftovers.drop(LEFT);
+    process.exit(0);
+  };
+  setTimeout(leave, 300);
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+process.on('SIGHUP', shutdown);
 if (LAUNCHED) process.on('disconnect', shutdown); // the launcher is gone
 // An error nobody caught: what is in memory can no longer be trusted, so nothing more is written. The launcher ends the
 // sessions and starts the next server, which goes on from the lists on the disk.
