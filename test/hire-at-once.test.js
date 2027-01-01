@@ -48,7 +48,7 @@ process.stdin.on('data', (d) => {
     if (/save/.test(line)) save(/now/.test(line) ? { hireNow: true } : {});
     if (/hire/.test(line)) hire();
     if (/again/.test(line) || has('again')) save({ hireNow: true });
-    if (has('limit') && /^Your usage limit has reset/.test(line)) { limit(); continue; }
+    if (/^Your usage limit has reset/.test(line)) { if (has('limit')) limit(); else answer(); continue; } // its text has the word "fails" in it
     if (!/silent/.test(line)) answer(/fail/.test(line));
   }
 });
@@ -69,9 +69,9 @@ process.stdin.on('end', () => {
     say({ type: 'tool_use', id: 'bg', name: 'Agent', input: { subagent_type: 'scout', description: 'Look', prompt: 'go', run_in_background: true } });
     out({ type: 'system', subtype: 'task_started', task_type: 'local_agent', task_id: 't-bg', tool_use_id: 'bg', is_backgrounded: true });
     if (how === 'limit') { limit(); return leave(); }
-    out({ type: 'system', subtype: 'task_notification', task_id: 't-bg', tool_use_id: 'bg', status: 'failed', summary: 'Agent "Look" failed: Agent terminated early due to an API error: You have hit your 5-hour limit' });
+    if (!/open/.test(how)) out({ type: 'system', subtype: 'task_notification', task_id: 't-bg', tool_use_id: 'bg', status: 'failed', summary: 'Agent "Look" failed: Agent terminated early due to an API error: You have hit your 5-hour limit' });
     limit();
-    const w = setInterval(() => { if (has('go')) { clearInterval(w); answer(); leave(); } }, 20);
+    const w = setInterval(() => { if (has('go')) { clearInterval(w); if (!/open/.test(how)) answer(); leave(); } }, 20);
     return;
   }
   setTimeout(() => { text('late report'); answer(); log({ late: has('data/kills') ? 'hurried' : 'late' }); leave(); }, 2000);
@@ -311,6 +311,26 @@ test('good turns before the one that answers a held resume message do not clear 
   const again = await plan(s, e.id);
   assert.match(s.lines()[2].text, /cut off before they finished: "Look"/);
   assert.deepEqual(again.helpers, CUT);
+});
+
+test('a resume message held while a helper is still open names it, and it stays on the list until that was read', async (t) => {
+  for (const again of [true, false]) { // does the turn that reads it hit the limit again?
+    const s = await shift(t, 'save a scout', { autoResume: true }, { FACTORY_EXIT_WAIT_MS: '20000' }, { late: 'limit, still open', ...(again ? { limit: '' } : {}) });
+    await s.answered(1);
+    await s.send('hire it');
+    const e = await plan(s);
+    await s.r.req('POST', `/api/schedule/${e.id}/now`);
+    s.r.set('go'); // the old process ends without a word about it
+    if (!again) {
+      await s.answered(3);
+      s.r.set('limit');
+      await s.send('Your usage limit has reset, I think');
+    }
+    const next = await plan(s, e.id);
+    assert.match(s.lines()[2].text, /cut off before they finished: "Look" \(scout, id t-bg\)/);
+    assert.deepEqual(next.helpers || [], again ? CUT : []);
+    assert.deepEqual((await s.events('worker.done')).filter((x) => x.workerId === 'bg').map((x) => x.status), ['paused']);
+  }
 });
 
 test('a message that was held for a process that does not start is not lost without a word', async (t) => {

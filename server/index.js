@@ -567,11 +567,13 @@ function reopen(run) {
   })();
 }
 function reopened(run) {
-  const { lines } = run.held, ids = run.newHires;
+  const { lines, named } = run.held, ids = run.newHires;
   run.held = run.newHires = null;
   run.goOn = false;
   noteBackground(run, []); // what was still open has ended with the old process
-  for (const ev of run.norm.finish('failed', !!run.meta.pausedUntil)) emit(run, ev); // paused: its last turn hit the limit
+  // paused: its last turn hit the limit. Also when the message that ends that pause is among the lines: it names them already.
+  for (const ev of run.norm.finish('failed', !!run.meta.pausedUntil || named)) emit(run, ev);
+  if (named) run.norm.tell();
   if (!openSession(run, run.norm.sessionId)) return;
   if (run.switched?.killed) askCount(run); // before the messages: they add to it
   emit(run, { kind: 'crew.ready', hires: crewSnapshot(null).filter((h) => ids.has(h.id)) });
@@ -652,8 +654,7 @@ function turnEnd(run, ev) {
   else if (!ev.limitHit) {
     run.meta.resumeAttempt = 0;
     if (!ev.isError) { run.meta.netAttempt = 0; run.meta.restarts = 0; }
-    // Not while a message waits behind this turn (held for a new process, or queued): it may be the one that names them.
-    if (!ev.isError && !run.meta.pausedUntil && !run.held && !(run.pendingTurns > 1)) { run.cutBefore = null; run.norm.settle(); }
+    if (!(run.pendingTurns > 1)) settleCut(run);
   }
   tellCut(run);
   if (!run.proc) { run.turnActive = false; return; } // demo
@@ -668,6 +669,7 @@ function turnEnd(run, ev) {
       if (run.ended || run.pendingTurns <= 0) return;
       if ((run.lastRawAt || 0) > since) return; // output is flowing: a real turn is under way
       run.pendingTurns = 0;
+      settleCut(run); // one answer to several lines: they have all been read
       toWaiting(run);
     }, SETTLE_MS);
     return;
@@ -1199,6 +1201,11 @@ function noteCut(run) {
   entry.helpers = helpers;
   saveSchedule();
 }
+// A good turn of the Foreman: he has read which helpers were cut off. Not while a message waits behind it (held for a new
+// process, or queued): it may be the one that names them.
+function settleCut(run) {
+  if (!run.last.isError && !run.meta.pausedUntil && !run.held) { run.cutBefore = null; run.norm.settle(); }
+}
 // A helper died on the limit or the network. Only the end of the turn shows if that pauses the shift too: then job.paused
 // says it. If not, this tells the inbox why the helper stopped.
 function tellCut(run) {
@@ -1268,12 +1275,13 @@ function fireSchedule(entry) {
   clearTimeout(scheduleTimers.get(entry.id));
   scheduleTimers.delete(entry.id);
   const run = live.get(entry.jobId), here = run && run.proc && !run.closing;
-  const helpers = here ? cutHelpers(run, false) : entry.helpers || []; // in a session that is still open, a helper at work goes on by itself
+  const helpers = here ? cutHelpers(run, !!run.held) : entry.helpers || []; // in a session that stays open, a helper at work goes on by itself
   const msg = entry.prompt || `${RESUME_WHY[entry.kind] || RESUME_WHY.limit}${cutText(helpers)} Continue exactly where you left off and finish the original order.`;
   const attempt = (entry.attempt || 0) + (entry.kind === 'limit' || !entry.kind ? 1 : 0);
   if (here) {
     sendMessage(entry.jobId, msg, { auto: true });
-    for (const w of run.norm.workers.values()) w.told = !!w.cut;
+    run.norm.tell();
+    if (run.held) run.held.named = true;
     run.meta.resumeAttempt = attempt;
     run.meta.netAttempt = entry.netAttempt || 0;
   } else if (entry.standing) {
