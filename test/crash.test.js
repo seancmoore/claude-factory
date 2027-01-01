@@ -351,9 +351,9 @@ test('a note of another computer: the page says it in words, with the same time 
   assert.deepEqual((await next(updated.pid)).startNote, startNote, 'after a failure');
   r.set('slow', 600000);
   await r.req('POST', '/api/standing', r.order);
-  await r.until(() => r.calls()[0]);
+  const old = await r.until(() => r.calls()[0]);
   b.set('', 'close');
-  await r.until(() => r.started().exitCode != null);
+  await r.until(() => r.started().exitCode != null && gone(old.pid)); // on a busy computer the session ends a little after the server
   assert.equal(fs.readFileSync(note, 'utf8'), '{"host":"another"}');
 });
 test('the window is closed and there is no time to end the sessions: the next start ends them first', { skip: process.platform !== 'win32' }, async (t) => {
