@@ -69,6 +69,7 @@ function statusWord(s) {
   if (s === 'arriving') return { cls: 'arriving', word: 'arriving' };
   if (s === 'completed' || s === 'done') return { cls: 'done', word: 'done' };
   if (s === 'stopped') return { cls: 'stopped', word: 'stopped' };
+  if (s === 'paused') return { cls: 'stopped', word: 'interrupted' }; // a worker the usage limit or the network cut off
   return { cls: 'failed', word: s === 'failed' || s === 'error' ? 'failed' : String(s || 'failed') };
 }
 // s: a status, or what shiftWait() says.
@@ -1037,13 +1038,14 @@ function panelApply(tr, ev) {
       if (ev.summary) w.summary = ev.summary;
       if (ev.tokens != null) w.tokens = ev.tokens;
       if (ev.toolUses != null) w.toolUses = ev.toolUses;
-      w.activity = w.status === 'completed' ? 'Report delivered' : `Ended: ${w.status}`;
-      w.actIcon = w.status === 'completed' ? 'check' : 'x-circle';
+      const how = w.status === 'paused' ? 'interrupted' : w.status; // by the usage limit or a lost connection: it goes on later
+      w.activity = w.status === 'completed' ? 'Report delivered' : `Ended: ${how}`;
+      w.actIcon = w.status === 'completed' ? 'check' : w.status === 'paused' ? 'pause' : 'x-circle';
       for (const t of w.tools) if (t.status === 'running') t.status = 'ok';
       S.hireGroup = null;
       const ok = w.status === 'completed';
-      logEntry('ret' + (ok ? '' : ' stopped'), `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${ok ? 'delivered a report' : 'stopped (' + esc(w.status) + ')'}</b><span class="sub">${esc(clip(plainText(w.summary) || w.description, 240))}</span></div><span class="ret-go">${icon(ok ? 'file' : 'warning')}</span>`, () => selectWorker(w.id));
-      ticker(`${w.name} ${w.status === 'completed' ? 'finished' : w.status}`, w.color, true);
+      logEntry('ret' + (ok ? '' : ' stopped'), `${avatarHtml(w)}<div class="line"><b>${esc(w.name)} ${ok ? 'delivered a report' : 'stopped (' + esc(how) + ')'}</b><span class="sub">${esc(clip(plainText(w.summary) || w.description, 240))}</span></div><span class="ret-go">${icon(ok ? 'file' : 'warning')}</span>`, () => selectWorker(w.id));
+      ticker(`${w.name} ${w.status === 'completed' ? 'finished' : how}`, w.color, true);
       cue(w.status === 'completed' ? 'report' : 'error');
       break;
     }
@@ -1401,7 +1403,9 @@ function renderPanels() {
 // The Main terminal's live card (polish round 3): while a shift is on screen it sits under the log and takes whatever
 // height the log does not use, so the column never shows a dead band. The Foreman (M), what he is doing, the crew on
 // the floor (faces, done ones dimmed) when there is room, and a thin strip with one segment per worker.
-const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped']);
+const BAD_ST = new Set(['failed', 'error', 'killed', 'interrupted', 'stopped', 'paused']);
+// The colour of a worker on the strip, its faces and the folded rail. Interrupted is grey there too, not the red of a failure.
+const segOf = (w) => (w.status === 'paused' ? 'cut' : BAD_ST.has(w.status) ? 'bad' : w.status === 'working' ? 'run' : 'ok');
 // One rule for the status words, shared by the Crew rail and the Main terminal card: "10 working · 1 arriving · 1 done ·
 // 1 failed", the word on each worker's own card (crewPhase, sim.js).
 function crewWords(c) {
@@ -1472,10 +1476,9 @@ function renderLiveCard(st) {
   if ($('lcSub').textContent !== sub) $('lcSub').textContent = sub;
   // done workers go first in the strip, so it fills from the left like a progress bar
   const ws = S.order.map((id) => S.workers.get(id));
-  const seg = (w) => (BAD_ST.has(w.status) ? 'bad' : w.status === 'working' ? 'run' : 'ok');
-  const order = [...ws].sort((a, b) => ['ok', 'bad', 'run'].indexOf(seg(a)) - ['ok', 'bad', 'run'].indexOf(seg(b)));
-  setHTML($('lcStrip'), n ? order.map((w) => `<i class="${seg(w)}"></i>`).join('') : wait ? '<i class="ok"></i>' : '<i class="idle"></i>');
-  syncLiveCrew(ws.slice(0, 24), seg);
+  const place = (w) => ['ok', 'cut', 'bad', 'run'].indexOf(segOf(w)), order = [...ws].sort((a, b) => place(a) - place(b));
+  setHTML($('lcStrip'), n ? order.map((w) => `<i class="${segOf(w)}"></i>`).join('') : wait ? '<i class="ok"></i>' : '<i class="idle"></i>');
+  syncLiveCrew(ws.slice(0, 24));
   // the worker panel's banner (L, bare) of everyone on the crew, rendered in idle time before anyone opens it
   const want = [];
   for (const w of ws) { const k = w.morph + '|' + hatOf(w); if (!prewarmed.has(k)) { prewarmed.add(k); want.push({ morph: w.morph, hat: hatOf(w), face: 'focus', bare: true, size: 120 }); } }
@@ -1484,14 +1487,14 @@ function renderLiveCard(st) {
 
 // The live card's row of faces, kept in step one face at a time (polish round 5): a new hire adds one canvas and a
 // status change swaps a class and repaints that face only, where the whole row used to be rebuilt and repainted.
-function syncLiveCrew(ws, seg) {
+function syncLiveCrew(ws) {
   const box = $('lcCrew');
   const have = new Map([...box.children].map((el) => [el.dataset.w, el]));
   let prev = null;
   for (const w of ws) {
     let el = have.get(w.id);
     have.delete(w.id);
-    const cls = `lc-w ${seg(w)}`, title = `${w.name}: ${w.status}`, look = avAttrs(w);
+    const cls = `lc-w ${segOf(w)}`, title = `${w.name}: ${w.status}`, look = avAttrs(w);
     if (!el) {
       el = document.createElement('span');
       el.dataset.w = w.id;
@@ -1777,7 +1780,7 @@ function renderRail() {
       if (w.quiet) el.style.animation = 'none';
       railEls.set(w.id, el);
     }
-    const cls = `w ${BAD_ST.has(w.status) ? 'bad' : w.status === 'working' ? 'run' : 'ok'}${S.selected === w.id ? ' on' : ''}`, look = avAttrs(w);
+    const cls = `w ${segOf(w)}${S.selected === w.id ? ' on' : ''}`, look = avAttrs(w);
     if (el.className !== cls) el.className = cls;
     if (el._look !== look) { el._look = look; el.style.setProperty('--c', w.color); if (setHTML(el.firstChild, `<canvas class="av" ${look}></canvas>`)) paintAvatars(el); }
     const act = clip(activityOf(w), 44), [b, sm] = el.lastChild.children;

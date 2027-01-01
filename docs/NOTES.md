@@ -1624,6 +1624,11 @@ call. Its own lines keep the `parent_tool_use_id` of the Agent call that first h
 - Finished in this shift and woken: `worker.reopened`, same worker id. The sim (`reopen`) keeps them, or lets them clock in
   again. A woken helper counts as open work for the idle close.
 - `/transcript?worker=` takes either id. `test/woken-helpers.test.js` has the real event shape.
+- Cut off by the usage limit or the network: `worker.done` with status `paused` and the `reason` (`cutReason()`), "interrupted" on the page, counted as
+  stopped. The CLI itself says `failed`, or hands a foreground one back like a success with "Agent terminated early due to an API error: ..." first.
+  The plan keeps them (`entry.helpers`, `noteCut()`), `cutText()` names them in the message that ends the pause, and a good turn of the Foreman after
+  that clears them (`settle()`). Only the Foreman's own helpers: one hired by another helper is left to that one.
+  Problems shows the reason as a warning. The inbox waits for the end of the turn: `job.paused`, or `worker.cut` when the shift went on. Rounds of standing orders start a new session and are not told. Tests: `test/cut-off-helpers.test.js`, `overnight`.
 Crew cards: the step in plain words (a command's own `description`), the helper's last line under it (`.says`). Reports:
 "Latest update from the Foreman" while a shift works (`progressOf`, read from the page's own events).
 ## Visual round 12: the factory floor as a film set (2026-12-24)

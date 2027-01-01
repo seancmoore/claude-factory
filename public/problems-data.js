@@ -28,6 +28,7 @@ export function hintFor(item, meta = {}) {
   if (item.kind === 'limit') {
     return meta.autoResume ? 'The factory will auto-resume when the limit resets (see Shift log).' : 'Turn on Auto-resume in Hiring hall, Settings.';
   }
+  if (item.kind === 'worker' && item.severity === 'warn') return 'The usage limit, the connection or a busy API stopped this worker. The Foreman can continue it, or hire a new one.';
   const text = `${str(item.title)}\n${str(item.detail)}`;
   if (/File has not been read yet/.test(text)) return 'Claude Code needs a Read before an Edit; usually harmless, the worker retries.';
   if (/Folder not found/.test(text)) return 'Pick an existing folder in the composer.';
@@ -83,10 +84,11 @@ export function collectProblems(events, meta = {}) {
         break;
       }
       case 'worker.handback':
-        if (ev.isError) failWorker(ev, ev.report);
+        if (ev.isError && !ev.reason) failWorker(ev, ev.report); // with a reason it was cut off: worker.done says so
         break;
       case 'worker.done':
         if (ev.status === 'failed') failWorker(ev, ev.summary);
+        else if (ev.status === 'paused' && ev.reason) add({ kind: 'worker', severity: 'warn', title: 'Worker interrupted', detail: clip(ev.reason), workerId: ev.workerId || null, t: ev.t || 0 }, `cut|${ev.workerId}`);
         break;
       case 'job.result': {
         if (ev.limitHit) {
