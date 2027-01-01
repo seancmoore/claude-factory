@@ -193,9 +193,9 @@ for (const script of ['server/index.js', 'bin/lotlworks.js']) {
 test('a save that failed is not tried again once the new server has the files', async (t) => {
   const pre = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cf-pre-')), 'no-rename.js').replace(/\\/g, '/');
   t.after(() => remove(path.dirname(pre)));
-  // the ordinary save of the shift list always fails; the last one before the hand-over (renameSync) works
-  fs.writeFileSync(pre, `const fs = require('fs'), real = fs.rename;
-fs.rename = (a, b, cb) => { if (!String(b).endsWith('index.json')) return real(a, b, cb); fs.appendFileSync(__filename + '.log', process.pid + ' ' + Date.now() + '\\n'); cb(Object.assign(new Error('no'), { code: 'EIO' })); };`);
+  // the ordinary save of the shift list always fails; the last one before the hand-over (index.json.last.tmp) works
+  fs.writeFileSync(pre, `const fs = require('fs'), real = fs.renameSync;
+fs.renameSync = (a, b) => { if (!String(a).endsWith('index.json.tmp')) return real(a, b); fs.appendFileSync(__filename + '.log', process.pid + ' ' + Date.now() + '\\n'); throw Object.assign(new Error('no'), { code: 'EIO' }); };`);
   const r = await rig(t, [], { NODE_OPTIONS: `--require "${pre}"` });
   const { pid } = await r.state();
   await r.req('POST', '/api/jobs', { prompt: 'x', cwd: r.dir });
