@@ -198,10 +198,11 @@ const deskName = (staff) => (staff && staff.secretary && staff.secretary.name) |
 
 // --agents payload for Claude Code: { slug: { description, prompt, tools?, model?, effort? } }.
 // With no profile (Auto), every saved worker is on call. The front desk is always on call, listed first.
-// o: { staff (data/config.json staff, for her display name), notes (the owner's private house notes) }.
+// o: { staff (data/config.json staff, for her display name), notes (the owner's private house notes),
+//   also (ids of workers on call besides the profile's own) }.
 function agentsFor(profile, crew, o = {}) {
   const hires = [];
-  const ids = profile ? [...profile.crew] : crew.hires.map((h) => h.id);
+  const ids = profile ? [...profile.crew, ...(o.also || [])] : crew.hires.map((h) => h.id);
   for (const id of ids) {
     const h = crew.hires.find((x) => x.id === id);
     if (h && !hires.includes(h)) hires.push(h);
@@ -230,6 +231,7 @@ function savePromptLines() {
     ' "hires": [{"id": "sneaker-scout", "name": "Scout", "title": "Sneaker deal scout", "when": "When to hire this worker.", "style": "Their personality, method and rules, written as instructions to them.", "tools": "research", "model": "", "color": "blue", "hat": "cap"}]}',
     FENCE,
     `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}, and a save can only give what this shift's own access allows (Read only: read or research; Read + edit: up to edit; all only from a Full access shift). model is "", haiku, sonnet or opus. effort, if you set it, is one of ${EFFORTS.join(', ')}. Leave model "" and effort out unless the user asks for one: the Foreman then picks both on every hire. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly or edits (only the owner can give a factory full access or a folder, in the Hiring hall). Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
+    'A saved worker can be hired in this shift too, from the user\'s next message on. If this very order still has a job for one, add "hireNow": true beside "hires" and end your turn there, with nothing left running in the background: Lotlworks writes to you once it can be hired, and you go on. Leave it out otherwise, because it costs an extra turn. If a saved worker is missing from your agent types, save just its "id" again with "hireNow": true.',
   ];
 }
 
