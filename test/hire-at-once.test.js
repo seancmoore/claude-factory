@@ -23,6 +23,7 @@ let cost = num('cost-' + session); // like the real one: the count is saved only
 const say = (...content) => out({ type: 'assistant', message: { id: 'm' + Math.random(), role: 'assistant', content } });
 const text = (t) => say({ type: 'text', text: t });
 const answer = (bad) => out({ total_cost_usd: cost += num('price'), type: 'result', subtype: 'success', is_error: !!bad, result: 'done', session_id: session, usage: {} });
+const limit = () => out({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your 5-hour limit · resets in 2h", session_id: session, usage: {} });
 const tasks = (n) => out({ type: 'system', subtype: 'background_tasks_changed', tasks: Array(n).fill({ task_id: 'b', task_type: 'local_bash' }) });
 const save = (o) => text('\`\`\`factory-save\\n' + JSON.stringify({ hires: [{ id: 'scout', name: 'Scout', title: 'Finder', when: 'Finding', style: 'Look twice.', tools: 'research', color: 'blue', hat: 'cap' }], ...o }) + '\\n\`\`\`');
 const hire = () => {
@@ -47,6 +48,7 @@ process.stdin.on('data', (d) => {
     if (/save/.test(line)) save(/now/.test(line) ? { hireNow: true } : {});
     if (/hire/.test(line)) hire();
     if (/again/.test(line) || has('again')) save({ hireNow: true });
+    if (has('limit') && /^Your usage limit has reset/.test(line)) { limit(); continue; }
     if (!/silent/.test(line)) answer(/fail/.test(line));
   }
 });
@@ -63,6 +65,15 @@ process.stdin.on('end', () => {
   out({ type: 'system', subtype: 'init', session_id: session, model: 'fake' });
   if (how === 'hangs') return setInterval(() => {}, 1000);
   if (how === 'leaves work') { tasks(1); say({ type: 'tool_use', id: 'bg', name: 'Agent', input: { subagent_type: 'scout', description: 'Look', prompt: 'go', run_in_background: true } }); }
+  if (/limit/.test(how)) { // the helper it starts in its last turn goes down with it
+    say({ type: 'tool_use', id: 'bg', name: 'Agent', input: { subagent_type: 'scout', description: 'Look', prompt: 'go', run_in_background: true } });
+    out({ type: 'system', subtype: 'task_started', task_type: 'local_agent', task_id: 't-bg', tool_use_id: 'bg', is_backgrounded: true });
+    if (how === 'limit') { limit(); return leave(); }
+    out({ type: 'system', subtype: 'task_notification', task_id: 't-bg', tool_use_id: 'bg', status: 'failed', summary: 'Agent "Look" failed: Agent terminated early due to an API error: You have hit your 5-hour limit' });
+    limit();
+    const w = setInterval(() => { if (has('go')) { clearInterval(w); answer(); leave(); } }, 20);
+    return;
+  }
   setTimeout(() => { text('late report'); answer(); log({ late: has('data/kills') ? 'hurried' : 'late' }); leave(); }, 2000);
 });
 `;
@@ -272,6 +283,34 @@ test('work that ended with the old process does not keep the shift busy', async 
   await s.send('two');
   await s.answered(2);
   assert.equal((await s.row()).behind, undefined);
+});
+
+const CUT = [{ id: 't-bg', type: 'scout', job: 'Look' }];
+const plan = (s, not) => s.r.until(async () => (await s.r.state()).schedule.find((e) => e.id !== not), 20000, 'a planned resume');
+test('a helper the old process started in its last turn, which hit the limit, is named when the limit is over', async (t) => {
+  const s = await shift(t, 'save a scout', { autoResume: true }, {}, { late: 'limit' });
+  await s.answered(1);
+  await s.send('hire it');
+  await s.answered(2);
+  assert.deepEqual((await s.events('worker.done')).filter((e) => e.workerId === 'bg').map((e) => e.status), ['paused']);
+  const e = await plan(s);
+  assert.deepEqual(e.helpers, CUT);
+  await s.r.req('POST', `/api/schedule/${e.id}/now`);
+  await s.answered(3);
+  assert.match(s.lines()[2].text, /cut off before they finished: "Look" \(scout, id t-bg\)/);
+});
+
+test('good turns before the one that answers a held resume message do not clear the helpers it names', async (t) => {
+  const s = await shift(t, 'save a scout', { autoResume: true }, { FACTORY_EXIT_WAIT_MS: '20000' }, { late: 'limit, then a good turn', limit: '' });
+  await s.answered(1);
+  await s.send('hire it');
+  const e = await plan(s);
+  await s.r.req('POST', `/api/schedule/${e.id}/now`);
+  assert.equal(s.lines().length, 1, 'held for the new process');
+  s.r.set('go'); // the old one ends with a good turn; the new one answers "hire it" well, and the resume message hits the limit
+  const again = await plan(s, e.id);
+  assert.match(s.lines()[2].text, /cut off before they finished: "Look"/);
+  assert.deepEqual(again.helpers, CUT);
 });
 
 test('a message that was held for a process that does not start is not lost without a word', async (t) => {
