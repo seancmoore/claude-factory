@@ -51,7 +51,7 @@ process.stdin.on('data', (d) => {
   }
 });
 const keep = () => has('forgets') || fs.writeFileSync(path.join(__dirname, 'cost-' + session), String(cost));
-if (has('saves')) process.on('SIGTERM', () => { keep(); process.exit(143); });
+if (has('saves')) process.on('SIGTERM', () => { if (has('saves')) keep(); process.exit(143); });
 process.stdin.on('end', () => {
   if (has('saves') && process.platform === 'win32') keep(); // a kill there leaves no time for it
   if (has('deaf')) return setInterval(() => {}, 1000);
@@ -232,6 +232,7 @@ test('a process that saved its count while it was killed is not counted twice, n
   await s.answered(2);
   assert.ok(s.killed());
   assert.equal((await s.row()).costUsd, 40);
+  fs.rmSync(path.join(s.r.dir, 'saves')); // this is about the switch: the Stop itself saves nothing here
   await nextShift(s, 'stop', 60);
 });
 
