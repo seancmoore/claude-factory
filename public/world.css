@@ -260,8 +260,9 @@ body:not(.no-msg)[data-order="status"] #btnCompose, [data-order="reply"] #btnCom
 .words { position: fixed; z-index: 5; left: var(--gap); top: var(--under-top); bottom: var(--gap); width: 25rem; border-radius: var(--r-xl); display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--sh2), var(--rim); opacity: 0; visibility: hidden; transform: translateX(-2rem) scale(.96); transform-origin: 0 100%; transition: opacity var(--d1), transform var(--d2) var(--in), visibility 0s var(--d2), width var(--d3) var(--out), bottom var(--d3) var(--out); }
 [data-left="talk"] .words, [data-left="read"] .words { opacity: 1; visibility: visible; transform: none; transition: opacity var(--d2), transform var(--d3) var(--spring), width var(--d3) var(--out), bottom var(--d3) var(--out); }
 [data-left="read"] .words { width: 47rem; bottom: calc(var(--gap) + max(var(--oh, 4rem), 3rem) + .65rem); }
-.w-head { padding: .85rem .85rem .5rem 1rem; gap: .1rem; }
-.w-tabs button { padding: 0 .65rem; } [data-left="read"] .w-tabs button { padding: 0 .85rem; }
+/* four tabs with their numbers and four buttons fit side by side; where they ever do not, buttons go up to a line of their own and none is cut off */
+.w-head { padding: .85rem .6rem .5rem .85rem; gap: .1rem 0; flex-wrap: wrap-reverse; justify-content: flex-end; } .w-head .ib.sm { width: 1.75rem; }
+.w-tabs button { padding: 0 .42rem; } [data-left="read"] .w-tabs button { padding: 0 .85rem; }
 .w-sub { padding: .1rem 1.3rem .55rem; display: grid; gap: .1rem; } .w-sub > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .w-sub > b:empty { display: none; }
 .w-meta { display: flex; gap: .7rem; align-items: center; font-size: var(--fs-s); color: var(--faint); white-space: nowrap; overflow: hidden; }
 .w-nums { display: flex; flex-wrap: wrap; gap: .1rem .9rem; font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; } .w-nums b { font-weight: 620; color: var(--soft, inherit); font-variant-numeric: tabular-nums; }
@@ -320,6 +321,7 @@ body.zen :is(.hud, .rail, .puck, .floor-tools, .order, .caption, .boss, .words, 
   .bldg-bar .bc:not(.on):not(.blk) b, .bldg-bar .nm-pen, .stat:has(#stToday) span, .bc.blk b { display: none; }
   .hud.tl .bc { padding: 0 .65rem; } .hud.tl .bc.on b { max-width: 6.5rem; } .stats { padding: 0 .8rem; }
   .bc.blk { margin-left: .5rem; } .bc.blk::before { left: -.25rem; }
+  #btnWide { display: none; } [data-left="read"] .w-tabs button { padding: 0 .36rem; } .w-tabs button { padding: 0 .36rem; } /* the page is as wide as it gets */
   .words, [data-left="read"] .words { width: calc(100vw - 2 * var(--gap)); } [data-left="talk"] .words { bottom: calc(var(--gap) * 2 + var(--oh, 4rem)); }
   [data-left="read"] :is(.w-sub, #log) { padding-inline: 1.2rem; } [data-left="read"] .words .wait-note { margin-inline: 1.1rem; }
   #crew, .detail { right: var(--gap); left: var(--gap); width: auto; z-index: 7; } .detail { top: auto; bottom: calc(var(--gap) * 2 + var(--oh, 4rem)); transform: none; max-height: 62vh; animation: rise-in2 var(--d2) var(--out); } #crew { bottom: calc(var(--gap) * 2 + var(--oh, 4rem)); }

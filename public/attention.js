@@ -30,6 +30,7 @@ const state = {
   seen: new Map(), // job id -> highest seq classified on this page
   told: {}, // open shift -> seq of the newest answer the inbox has had, also one that was cleared since (told())
   held: new Map(), // job id -> [{ item, ev, timer }] worker stops waiting on the shift end
+  failed: new Set(), // shifts whose last turn ended with an error that the inbox shows
   open: false,
   notify: !!ls.get(NOTIFY_KEY, false),
 };
@@ -308,7 +309,12 @@ function onEvent(ev) {
     for (const h of held) { clearTimeout(h.timer); if (ev.status === 'done') land(h.item, h.ev); }
   }
   const item = itemOf(ev);
+  // A turn that ended with an error the inbox shows has no answer, so the wait right behind it is no second item (but is told:
+  // a reload does not look it up). A limit of the shift ends it only after that wait.
+  if (ev.kind === 'job.result' && item && ev.isError) state.failed.add(ev.job);
+  else if (ev.kind === 'job.result' || ev.kind === 'job.end' || (ev.kind === 'job.status' && ev.status === 'running')) state.failed.delete(ev.job);
   if (!item) return;
+  if (ev.kind === 'job.status' && state.failed.has(ev.job)) { told([item]); return; }
   if (ev.kind === 'worker.done' && !ev.summary) {
     // finish() closes out every open worker with no summary right before job.end: wait to see why.
     const list = state.held.get(ev.job) || [];

@@ -167,3 +167,23 @@ test('the shift on the screen: listed as read, and quiet', async () => {
   await p.hello();
   assert.deepEqual([p.ids(), p.items()[0].read, p.rings, p.notes], [['a:2'], true, [], []]);
 });
+
+test('a turn that ended with an error is no answer: one item, also after a reload, and the next answer lands', async () => {
+  const w = world();
+  w.shift('a', TEXT);
+  const p = await w.load(), titles = () => p.items().map((x) => x.title);
+  p.live('a', { kind: 'job.result', isError: true, result: 'API Error: Connection error.' });
+  p.live('a', ASKS); // what the server says between that and the end, when the shift has used up its own limit
+  assert.deepEqual(titles(), ['Turn ended with an error']);
+  assert.deepEqual(p.rings, ['error']);
+  assert.deepEqual((await w.load()).items().map((x) => x.title), ['Turn ended with an error'], 'not looked up later either');
+  p.live('a', WORKS);
+  p.live('a', { kind: 'job.result', isError: false });
+  p.live('a', ASKS);
+  assert.deepEqual(titles(), ['Answer ready', 'Turn ended with an error']);
+  // an error the inbox leaves out (the usage limit) with no pause behind it: then the wait is the only word of it
+  p.live('a', WORKS);
+  p.live('a', { kind: 'job.result', isError: true, limitHit: true });
+  p.live('a', ASKS);
+  assert.equal(titles().length, 3);
+});

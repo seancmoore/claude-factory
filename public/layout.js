@@ -234,7 +234,14 @@ export function createLayout(A) {
   });
   // the order is on its way: the box folds and lets go of the keys, so the floor is bright and the shortcuts work at once
   order.addEventListener('sent', () => { ui.want = ''; $('prompt').blur(); sync(); });
-  addEventListener('resize', () => { freeKey = asked = ''; sync(); });
+  // The bottom row glides when a panel opens, but goes with the window at once: on its way from the old middle it hung over the new edge.
+  addEventListener('resize', () => {
+    const row = [order, $('replay')];
+    for (const e of row) e.style.transition = 'none';
+    freeKey = asked = ''; sync();
+    void order.offsetWidth; // the new place has to count before the glide is back
+    for (const e of row) e.style.transition = '';
+  });
   if (typeof ResizeObserver !== 'undefined') {
     const seen = new ResizeObserver((es) => {
       for (const e of es) { const h = Math.round(e.borderBoxSize?.[0]?.blockSize ?? e.target.offsetHeight); if (e.target === order) oh = h; else ph = h; }
