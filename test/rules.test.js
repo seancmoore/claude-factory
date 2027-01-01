@@ -71,6 +71,7 @@ function outside(re, allowed, only = () => true) {
 test('a shift is written to only through writeTurn()', () => {
   const found = outside(/\bstdin\s*\??\.\s*(?:write|end)\s*\(\s*(?!\s|\))|\bpipe(?:line)?\s*\([^;]*?\bstdin\b/g, {
     'server/index.js writeTurn': 'the one place',
+    'server/index.js askCount': 'no user line: a question to the program itself, which starts no turn and gets no `result`',
     'server/index.js nextName': 'not a shift: the short helper process that names one, asked once',
   });
   none(found, "Rule: a user line to a shift goes through writeTurn() (server/index.js). It counts the turn and stops the idle timer: a line written past it lets the shift close in the middle of its work.");

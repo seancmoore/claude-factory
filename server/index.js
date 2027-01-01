@@ -463,6 +463,7 @@ function startRun(meta, extraCreated = {}) {
 function handleRaw(run, raw, line = JSON.stringify(raw)) {
   run.rawStream.write(line + '\n');
   run.quietFrom = run.lastRawAt = awake();
+  if (raw.type === 'control_response') return startCount(run, raw.response); // before the next line: it is no answer to a message
   if (!run.held) run.unsent = null; // the new process speaks: it has what was held for it
   if (run.guardStopped || run.ended) return; // stopped by its limit: kept in the raw log, never shown
   // A turn Claude starts by itself (a background worker finished) shows up as new output while we are waiting.
@@ -572,6 +573,7 @@ function reopened(run) {
   noteBackground(run, []); // what was still open has ended with the old process
   for (const ev of run.norm.finish('failed')) emit(run, ev);
   if (!openSession(run, run.norm.sessionId)) return;
+  if (run.switched?.killed) askCount(run); // before the messages: they add to it
   emit(run, { kind: 'crew.ready', hires: crewSnapshot(null).filter((h) => ids.has(h.id)) });
   for (const text of lines) writeTurn(run, text);
   if (run.closing) run.proc.stdin.end(); // clocked out meanwhile: what was written is still answered
@@ -579,12 +581,38 @@ function reopened(run) {
   pushJobs();
 }
 // Claude Code saves what a session has cost only when it ends by itself. After one that was killed the next counts on from the
-// last saved count, so what is missing (run.lost) is added to all it reports.
-function countOn(run, usd) {
-  const s = run.switched, lost = run.lost || 0, from = run.savedCost ?? run.costBefore ?? 0;
+// last saved count, so what is missing (run.lost) is added to all it reports. One that is being killed may still save its count
+// (SIGTERM), so the new process is asked what it starts from. An older version does not say: then the last saved count it is.
+function askCount(run) {
+  run.proc.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'start-count', request: { subtype: 'get_session_cost' } }) + '\n');
+}
+function switchedFrom(run, killed) {
+  const cost = run.meta.costUsd, own = cost - (run.lost || 0); // own: as the old process counted it
+  if (!(cost > 0)) return;
+  run.switched = { killed, cost, own, tail: run.guardTally.estimate, from: run.savedCost ?? run.costBefore ?? 0 };
+  if (!killed) keepCount(run, own, run.switched.tail); // at once: the shift can be stopped before the new process reports
+}
+function startCount(run, answer) {
+  const s = run.switched, said = Number(/cost:\s*\$([\d.,]+)/i.exec(answer?.response?.text)?.[1].replaceAll(',', ''));
+  if (!s || !(said >= 0)) return;
+  const start = [s.own, s.from].find((n) => Math.abs(n - said) < 0.01) ?? said; // it is rounded to a cent
   run.switched = null;
-  if (s?.cost > 0 && (s.killed || usd + lost < s.cost)) run.lost = s.cost + s.tail - (usd >= from ? from : 0);
-  else if (s?.cost > 0) run.savedCost = s.cost - lost;
+  run.lost = Math.max(0, s.cost + s.tail - start);
+  keepCount(run, start);
+}
+function keepCount(run, usd, tail) {
+  run.savedCost = usd;
+  usageLib.saved(usage, run.meta.sessionId, usd, tail, Date.now());
+  saveUsage();
+}
+function countOn(run, usd) {
+  const s = run.switched;
+  run.switched = null;
+  if (s && (s.killed || usd + (run.lost || 0) < s.cost)) {
+    const start = usd >= s.from ? s.from : 0;
+    run.lost = s.cost + s.tail - start;
+    if (!s.killed) keepCount(run, start); // it had not saved its count after all
+  }
   return usd + (run.lost || 0);
 }
 
@@ -899,7 +927,7 @@ function openSession(run, session) {
     if (run.proc !== proc) return; // the session goes on in another process
     if (!run.held || run.stopping || run.stuck || run.ended || shuttingDown) return run.finish(code);
     for (const s of [proc.stdout, proc.stderr]) s.destroy();
-    run.switched = { killed: run.held.killed && code !== 0, cost: meta.costUsd, tail: run.guardTally.estimate };
+    switchedFrom(run, run.held.killed && code !== 0);
     reopened(run);
   };
   proc.on('close', over);

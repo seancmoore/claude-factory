@@ -35,19 +35,27 @@ let buf = '', open = false;
 process.stdin.on('data', (d) => {
   buf += d;
   for (let i; (i = buf.indexOf('\\n')) >= 0; buf = buf.slice(i + 1)) {
-    const line = JSON.parse(buf.slice(0, i)).message.content[0].text.split('\\n')[0];
+    const said = JSON.parse(buf.slice(0, i));
+    if (said.type === 'control_request') { // an older version does not know the question
+      out({ type: 'control_response', response: has('older') ? { subtype: 'error', error: 'Unsupported control request subtype' } : { subtype: 'success', response: { text: 'Estimated cost:        $' + cost.toFixed(2) + '\\nTotal duration (API):  0s' } } });
+      continue;
+    }
+    const line = said.message.content[0].text.split('\\n')[0];
     log({ text: line, resume: arg('--resume'), scout: agents.scout });
     out({ type: 'system', subtype: 'init', session_id: session, model: 'fake' });
     if (/background/.test(line)) { open = true; tasks(1); const w = setInterval(() => { if (has('bg-end')) { clearInterval(w); open = false; log({ bg: 'ended' }); tasks(0); } }, 20); }
     if (/save/.test(line)) save(/now/.test(line) ? { hireNow: true } : {});
     if (/hire/.test(line)) hire();
     if (/again/.test(line) || has('again')) save({ hireNow: true });
-    answer(/fail/.test(line));
+    if (!/silent/.test(line)) answer(/fail/.test(line));
   }
 });
+const keep = () => has('forgets') || fs.writeFileSync(path.join(__dirname, 'cost-' + session), String(cost));
+if (has('saves')) process.on('SIGTERM', () => { if (has('saves')) keep(); process.exit(143); });
 process.stdin.on('end', () => {
+  if (has('saves') && process.platform === 'win32') keep(); // a kill there leaves no time for it
   if (has('deaf')) return setInterval(() => {}, 1000);
-  const leave = () => { fs.writeFileSync(path.join(__dirname, 'cost-' + session), String(cost)); log({ exit: open ? 'cut off' : 'clean' }); process.exit(0); };
+  const leave = () => { keep(); log({ exit: open ? 'cut off' : 'clean' }); process.exit(0); };
   if (has('holder')) require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 8000)'], { cwd: require('os').tmpdir(), stdio: ['ignore', 'inherit', 'ignore'], detached: true, windowsHide: true }).unref();
   if (!has('late')) return leave();
   const how = fs.readFileSync(path.join(__dirname, 'late'), 'utf8');
@@ -183,6 +191,72 @@ test('an old process that does not go is killed: the message arrives, and what w
   const u = usage.load(null); // the next shift of the session starts from the count that was saved, which is without the lost part
   usage.book(u, 'a', 's', 40, 1e12); usage.close(u, 'a', 's', { clean: true, lost: 20 }, 1e12);
   assert.equal(usage.before(u, 's', 25), 20);
+});
+
+// The shift is over, and the session goes on in a new one with a limit that only its own 20 dollars fit in.
+async function nextShift(s, how, spent, limit = 30) {
+  const { id, sessionId } = await s.row();
+  await s.r.req('POST', `/api/jobs/${id}/${how}`, {});
+  await s.r.until(async () => !(await s.r.state()).live.length, 20000);
+  const n = s.lines().length;
+  const next = await s.r.req('POST', '/api/jobs', { prompt: 'next', cwd: s.r.dir, mode: 'full', resumeSessionId: sessionId, guard: { maxCostUsd: limit } });
+  const row = async () => (await s.r.state()).jobs.find((j) => j.id === (next.id || next.job.id));
+  await s.r.until(async () => s.lines().length > n && ['waiting', 'stopped'].includes((await row()).status), 20000);
+  const { events } = await s.r.req('GET', `/api/jobs/${(await row()).id}/events`), last = events.filter((e) => e.kind === 'job.result').at(-1);
+  assert.equal(last.costUsd - (last.costBefore || 0), 20, 'on its row');
+  assert.ok(!events.some((e) => e.kind === 'job.guard'), 'in its limit');
+  assert.equal((await s.r.state()).usage.week, spent, 'in the total');
+}
+for (const first of [false, true]) for (const two of ['hire it', 'stay silent']) {
+  test(`save, switch, Stop, continue: each dollar counts once (${first ? 'continued' : 'new'} session, ${two})`, async (t) => {
+    const s = await shift(t, 'save a scout', {}, {}, { price: 20 });
+    await s.answered(1);
+    let n = 1; // lines answered
+    if (first) {
+      await nextShift(s, 'end', 40, 500);
+      s.row = () => job(s.r, 1);
+      await s.send('save a scout');
+      await s.answered(n = 3);
+    }
+    await s.send(two);
+    if (two === 'hire it') await s.answered(++n);
+    else await s.r.until(() => s.lines().length > n, 20000);
+    await nextShift(s, 'stop', n * 20 + 20);
+  });
+}
+
+test('a process that saved its count while it was killed is not counted twice, nor after a Stop', async (t) => {
+  const s = await shift(t, 'save a scout', {}, {}, { deaf: '', saves: '', price: 20 });
+  await s.answered(1);
+  await s.send('hire it');
+  await s.answered(2);
+  assert.ok(s.killed());
+  assert.equal((await s.row()).costUsd, 40);
+  fs.rmSync(path.join(s.r.dir, 'saves')); // this is about the switch: the Stop itself saves nothing here
+  await nextShift(s, 'stop', 60);
+});
+
+test('a process that ended by itself without saving its count: the ledger does not keep one', async (t) => {
+  const s = await shift(t, 'save a scout', {}, {}, { forgets: '', price: 20 });
+  await s.answered(1);
+  s.r.set('price', '5');
+  await s.send('hire it');
+  await s.answered(2);
+  assert.equal((await s.row()).costUsd, 25);
+  s.r.set('price', '20');
+  await nextShift(s, 'stop', 45);
+});
+
+test('a clean switch, then a kill, with a version that does not say what it starts from: it is the count of the clean switch', async (t) => {
+  const s = await shift(t, 'save a scout', {}, {}, { older: '', price: 20 });
+  await s.answered(1);
+  await s.send('save once more');
+  await s.answered(2);
+  s.r.set('deaf', '');
+  await s.send('hire it');
+  await s.answered(3);
+  assert.ok(s.killed());
+  assert.equal((await s.row()).costUsd, 60);
 });
 
 test('a round that hangs during the switch is ended, and gets no new process', async (t) => {
