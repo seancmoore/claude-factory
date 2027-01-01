@@ -335,14 +335,15 @@ function told(items = []) {
 
 // A question asked while this page was loading or had no contact came as no event. So each hello looks up the newest one of
 // every shift that waits, and it lands unless the inbox has had it: after a reload in silence, after an outage with one ping.
-// An answer that is late lands by itself when it comes.
+// An answer that is late lands by itself when it comes; of all the late ones only the first rings.
 async function catchUp(ids, silent) {
   let timer;
   const late = {}, looks = ids.map(lookUp), limit = new Promise((r) => { timer = setTimeout(r, LOOK_MS, late); });
   const found = await Promise.all(looks.map((p) => Promise.race([p, limit])));
   clearTimeout(timer);
   landMissed(found.filter((ev) => ev !== late), silent);
-  looks.forEach((p, i) => { if (found[i] === late) p.then((ev) => landMissed([ev], silent)); });
+  let quiet = silent;
+  looks.forEach((p, i) => { if (found[i] === late) p.then((ev) => { if (landMissed([ev], quiet)) quiet = true; }); });
 }
 async function lookUp(id) {
   const stop = new AbortController(), timer = setTimeout(() => stop.abort(), GIVE_UP_MS);
@@ -358,6 +359,7 @@ function landMissed(found, silent) {
     .filter((x) => x.item).sort((a, b) => a.item.at - b.item.at);
   const loud = silent ? null : missed.filter((x) => !suppressed(x.ev, viewNow())).pop();
   for (const x of missed) land(x.item, x.ev, x !== loud);
+  return !!loud;
 }
 
 function land(item, ev, silent = false) {

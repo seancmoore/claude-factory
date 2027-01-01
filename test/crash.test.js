@@ -278,7 +278,10 @@ test('a note from another computer may be deleted, and one that cannot be read i
   L.drop(file);
   assert.deepEqual(fs.readdirSync(dir), ['leftovers.json'], 'ours is gone, theirs stays');
   L.keep(file, now, ours); fs.rmSync(file); // the other computer is done with its own
-  assert.deepEqual(leftOpen(file, () => {}).sessions, ours); L.drop(file);
+  assert.deepEqual(leftOpen(file, () => {}).sessions, ours);
+  const [own] = fs.readdirSync(dir);
+  fs.writeFileSync(path.join(dir, own), '{'); // damaged: the message names the file it is about
+  assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.ok(said.pop().includes(`(${own}) is damaged`));
   assert.deepEqual(fs.readdirSync(dir), []);
   fs.mkdirSync(file); // the simplest thing that is there and cannot be read
   assert.equal(leftOpen(file, (x) => said.push(x)), null); assert.match(said[1], /could not be read \(EISDIR\).*Nothing is ended/);
@@ -307,10 +310,18 @@ test('the window is closed while it works: the sessions end with it, and the shi
   assert.equal(r.saved('jobs/index.json')[0].status, 'running', 'cut off, not stopped'); assert.equal(r.saved('standing.json')[0].on, true);
   assert.ok(!fs.existsSync(note), 'nothing is left to be ended');
 });
-test('a note of another computer: the page says it in words, and it is still there after the end', { skip: process.platform !== 'win32' }, async (t) => {
+test('a note of another computer: the page says it in words, with the same time after an update and a failure, and it is still there after the end', { skip: process.platform !== 'win32' }, async (t) => {
   const b = bomb(t, `if (String(process.argv[1]).endsWith('lotlworks.js')) fs.writeFileSync(process.env.FACTORY_DATA + '/leftovers.json', '{"host":"another"}');${CLOSING}`);
   const r = await rig(t, [], b.env, 'bin/lotlworks.js'), note = path.join(r.dir, 'data', 'leftovers.json');
-  assert.match((await r.state()).startNote.text, /from another computer/);
+  const { pid, startNote } = await r.state();
+  assert.match(startNote.text, /from another computer/);
+  const next = (old) => r.until(async () => { const s = await up(r); return s && s.pid !== old && s; }, 90000);
+  await r.req('POST', '/api/restart');
+  const updated = await next(pid);
+  assert.deepEqual(updated.startNote, startNote, 'after an update');
+  await r.until(async () => !(await up(r))?.restarting);
+  b.set();
+  assert.deepEqual((await next(updated.pid)).startNote, startNote, 'after a failure');
   r.set('slow', 180000);
   await r.req('POST', '/api/standing', r.order);
   await r.until(() => r.calls()[0]);

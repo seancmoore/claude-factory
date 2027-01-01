@@ -85,10 +85,10 @@ function check(guard, t, elapsedMs) {
   return { level: best.level, limit: best.limit, value: best.value, cap: best.cap };
 }
 
-// Raise or lower a live shift's caps. Warnings re-arm for every limit whose cap went up (or was turned off).
 // Would this event stop the shift? Asked before it is counted, so the event itself can still say so.
 const wouldStop = (guard, t, ev, elapsedMs) => check(guard, addEvent({ ...t, warned: { ...t.warned } }, ev), elapsedMs)?.level === 'stop';
 
+// Raise or lower a live shift's caps. Warnings re-arm for every limit whose cap went up (or was turned off).
 function updateGuard(t, oldGuard, newGuard) {
   for (const limit of LIMITS) {
     const k = KEY[limit];

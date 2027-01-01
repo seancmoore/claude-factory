@@ -190,6 +190,9 @@ test('a lost connection is one item in the inbox, and an error no retry follows 
   await r.post('/api/jobs', { prompt: 'dear', mode: 'readonly', delegate: false, guard: { maxCostUsd: 0.5 } });
   await r.until(async () => (await r.state()).jobs[0].status === 'stopped');
   assert.equal((await items())[0], 'Turn ended with an error', 'its own limit stops it at that result');
+  r.set('drop', true);
+  await r.post('/api/jobs', { prompt: 'on', mode: 'readonly', delegate: false, resumeSessionId: 'an-old-session', guard: { maxCostUsd: 0.5 } }); await waits();
+  assert.deepEqual(await items(), ['Lost the connection to Claude'], 'what the session had cost before does not count for the limit');
 });
 
 test('continuing by hand takes the place of a planned resume', async (t) => {

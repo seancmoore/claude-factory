@@ -36,8 +36,8 @@ const { createHarbor } = require('./harbor');
 if (process.env.FACTORY_CHECK) process.exit(0); // every file loads: all that tryRestart() wants to know
 const LAUNCHED = process.env.FACTORY_LAUNCHER === '1';
 let after = Number(process.env.FACTORY_AFTER) || 0; // the server this one takes over from (its process number)
-const startNote = process.env.FACTORY_START_NOTE ? { text: process.env.FACTORY_START_NOTE, at: Date.now() } : null; // what the launcher has to say on the page
-for (const k of ['FACTORY_LAUNCHER', 'FACTORY_AFTER', 'FACTORY_START_NOTE']) delete process.env[k]; // not for the shifts: one may start a factory of its own
+const startNote = process.env.FACTORY_START_NOTE ? { text: process.env.FACTORY_START_NOTE, at: Number(process.env.FACTORY_START_NOTE_AT) || Date.now() } : null; // what the launcher has to say on the page, and since when
+for (const k of ['FACTORY_LAUNCHER', 'FACTORY_AFTER', 'FACTORY_START_NOTE', 'FACTORY_START_NOTE_AT']) delete process.env[k]; // not for the shifts: one may start a factory of its own
 // One server at a time owns the data and the orders: it alone writes the shared files, starts plans and takes orders. This
 // one does once it has its port and the server before it has ended (ownWhenAlone), and no longer once it hands over.
 let owner = false;

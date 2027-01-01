@@ -73,9 +73,10 @@ const STEADY = 10000, DRIFT = 1e-4;
 // (The one in the usual place is newer than the one beside it, and has all of it: endLeftovers.)
 const leftOpen = (file, say = () => {}) => readNote(file, say) || readNote(beside(file), say);
 function readNote(file, say) {
+  const name = path.basename(file);
   let text, f;
   try { text = IS_WIN && fs.readFileSync(file, 'utf8'); } catch (e) {
-    if (e.code !== 'ENOENT') say(`The note about old sessions (leftovers.json) could not be read (${e.code}). Nothing is ended by it. If old sessions may still be running, restart the computer.`);
+    if (e.code !== 'ENOENT') say(`The note about old sessions (${name}) could not be read (${e.code}). Nothing is ended by it. If old sessions may still be running, restart the computer.`);
   }
   if (typeof text !== 'string') return null;
   try { f = JSON.parse(text); } catch { /* damaged */ }
@@ -86,12 +87,12 @@ function readNote(file, say) {
     && sessions.every((s) => s && Number.isInteger(s.pid) && time(s.at, 0) && (s.till === undefined || time(s.till, until)))) {
     if (moved < STEADY) return { until, sessions };
     if (moved < Math.min(STEADY + (now - saved) * DRIFT, uptime * 1000) && sessions.every((s) => s.at + 5000 < until - less)) { // (a restart moves it by the uptime at least)
-      say(`The clock has drifted by ${Math.round(moved / 1000)} seconds since the note about old sessions (leftovers.json) was written. What they started in the last moments before that may be left alone. To be sure that nothing of it runs, restart the computer.`);
+      say(`The clock has drifted by ${Math.round(moved / 1000)} seconds since the note about old sessions (${name}) was written. What they started in the last moments before that may be left alone. To be sure that nothing of it runs, restart the computer.`);
       return { until: until - less, sessions: sessions.map(({ till, ...s }) => (till ? { ...s, till: till - less } : s)) };
     }
   }
-  if (host && !here) say('The note about old sessions (leftovers.json in the data folder) is from another computer. Nothing is ended by it, and it stays for that computer. If it is not needed there any more, delete the file, and this is not said again.');
-  else if (!here || !(up < uptime)) say('The note about old sessions (leftovers.json) is damaged, or from before a restart or a change of the clock. Nothing is ended by it. If old sessions may still be running, restart the computer.');
+  if (host && !here) say(`The note about old sessions (${name} in the data folder) is from another computer. Nothing is ended by it, and it stays for that computer. If it is not needed there any more, delete the file, and this is not said again.`);
+  else if (!here || !(up < uptime)) say(`The note about old sessions (${name}) is damaged, or from before a restart or a change of the clock. Nothing is ended by it. If old sessions may still be running, restart the computer.`);
   if (here || !host) remove(file); // another computer may still need its own
   return null;
 }
