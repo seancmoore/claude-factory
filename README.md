@@ -245,6 +245,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Reports.** Every answer in one place, one entry per piece of work, however many shifts it took. Search them, copy or export them, and pick the work back up from there.
 - **Continue any shift.** Every real shift that has ended has a **Continue** button that goes on in the same session.
 - **One model for the whole crew.** In Hiring hall, Settings you can run the Foreman and every worker of new shifts on one model, whatever a saved worker is set to.
+- **Cheaper by default.** New shifts think with medium effort, have at most 3 workers at once and give simple jobs (finding files, looking things up, counting) to the **Lookout**, a built-in worker on a cheaper model. All of it can be changed in Hiring hall, Settings.
 - **Replay.** Every shift is saved. Scrub through it at 1× to 8×, or download the raw Claude stream. A replay plays in a building just like a live shift (a free one, or the one that finished longest ago) and gives it back when you close the replay.
 - **Shift log.** Search past shifts by their order text, filter them with the All, Live, Done and Failed chips, and press **Run again** to put an old order back in the order box. A demo you run again stays a demo: it never turns into a real shift.
 - **Demo shifts.** Scripted shifts that use no tokens, so you can see it working before you spend anything. Type "rush hour" before pressing Demo for a packed floor with twelve workers, or "find me a winter jacket" for the shopping crew. Add `?seed=42` to the address to make every demo from that tab play out the same way each time.
@@ -258,7 +259,7 @@ You can also skip the forms. Give the foreman an order such as *set up a reusabl
 - **Problems.** Every tool error, blocked tool, failed worker and usage limit in one list, each with a plain-English fix. A small warning appears under the crew's faces only when something went wrong; click it or press **X**.
 - **Replay chapters.** The replay bar shows ticks for orders, hires, reports, failures and the answer. Hover a tick to see what happened, click it to jump there, or press **]** and **[** to step through them. The Chapters button lists them all.
 - **The harbor.** Send a video to an inbox of your own, and the ideas in it arrive by cargo ship for you to hand to a factory. A history shows what recent checks brought and what you did with each idea. Locked until you set it up. See [The harbor](#the-harbor-ideas-from-videos-you-send).
-- **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order. A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
+- **Shift limits.** Set a cost, token or time limit with the **Limits** button under your order (it starts at $25 per shift, also on an older install that had no limit). A shift gets a heads up at 80% and is stopped at 100%, and you can raise the limit and carry on.
 - **Performance readout.** Press **P** to show frames per second, the worst frame, and (in 3D) draw calls and triangles.
 
 ## The harbor: ideas from videos you send
@@ -349,6 +350,7 @@ A saved worker is a Claude Code custom subagent that Lotlworks manages for you:
 | Working style | the agent's system prompt |
 | Tools | the agent's tool allowlist: read only, research, research + edits, or everything |
 | Model | the agent's model (or the same as the shift) |
+| Effort | how hard the agent thinks (or the same as the crew) |
 
 Put workers on a factory and they're passed to every shift run under it. Your crew lives in `data/crew.json`, and each saved worker keeps a record of how often it has been hired.
 

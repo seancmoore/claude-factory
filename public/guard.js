@@ -221,7 +221,7 @@ function usedOf(tr, row) {
         est += estimate(ev);
         break;
       case 'job.result':
-        if (typeof ev.costUsd === 'number' && ev.costUsd > 0) { reported = Math.max(reported, ev.costUsd); est = 0; }
+        if (typeof ev.costUsd === 'number' && ev.costUsd > 0) { reported = Math.max(reported, ev.costUsd - (ev.costBefore || 0)); est = 0; }
         break;
       case 'job.status':
         if (demo) break;

@@ -392,7 +392,7 @@ async function send() {
   $('hbErr').textContent = '';
   if (!prompt) { $('hbText').focus(); return; } // never sends by itself
   const v = (id) => $(id)?.value || '', w = Number(v('optWorkers')), typed = v('hbCwd').trim();
-  const order = { prompt, model: v('optModel'), mode: chosen('hbMode'), maxWorkers: w >= 33 ? 0 : w || 4, delegate: !!$('optDelegate')?.checked, profileId: v('optProfile'), cwd: (typed !== standIn() && realFolder(typed, folders())) || app()?.S?.defaultCwd, building: Number(chosen('hbFactory')) };
+  const order = { prompt, model: v('optModel'), mode: chosen('hbMode'), maxWorkers: w >= 33 ? 0 : w || undefined, delegate: !!$('optDelegate')?.checked, profileId: v('optProfile'), cwd: (typed !== standIn() && realFolder(typed, folders())) || app()?.S?.defaultCwd, building: Number(chosen('hbFactory')) };
   f.sending = true;
   paint();
   readMarks(); // another tab may have sent one of them

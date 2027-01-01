@@ -138,8 +138,8 @@ test('a claude .cmd shim in a folder with spaces starts, and Auto registers ever
     const ai = args.indexOf('--agents');
     assert.ok(ai >= 0, 'Auto passes --agents');
     const agents = JSON.parse(fs.readFileSync(args[ai + 1], 'utf8'));
-    assert.equal(Object.keys(agents).length, (await s.state()).crew.hires.length + 1, 'every saved worker plus the front desk');
-    assert.ok(agents.secretary, 'the built-in front desk is on call with no crew entry');
+    assert.equal(Object.keys(agents).length, (await s.state()).crew.hires.length + 2, 'every saved worker plus the front desk and the Lookout');
+    assert.ok(agents.secretary && agents.lookout, 'the built-in front desk and the Lookout are on call with no crew entry');
   } finally { await s.stop(); }
 });
 
@@ -172,7 +172,7 @@ test('the Staff tab API renames and restyles the Foreman and the Secretary, and 
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual(r.body.staff.foreman, { name: 'Big Boss', morph: 'gold', hat: 'tophat' });
     assert.deepEqual(r.body.staff.secretary, { name: 'Mina', morph: 'coral', hat: 'crown' });
-    const saved = await s.until(() => { try { return JSON.parse(fs.readFileSync(path.join(s.data, 'config.json'), 'utf8')).staff; } catch { return null; } });
+    const saved = await s.until(() => { try { const v = JSON.parse(fs.readFileSync(path.join(s.data, 'config.json'), 'utf8')).staff; return v.foreman.name === 'Big Boss' && v; } catch { return null; } });
     assert.deepEqual(saved, r.body.staff, 'saved in config.json');
     fs.writeFileSync(path.join(s.data, 'front-desk.md'), 'Glossary: "the shop" = the storefront repo.');
     const id = await start(s);

@@ -35,12 +35,17 @@ function remember(map, id, entry) {
   if (ids.length > KEEP) for (const old of ids.sort((a, b) => map[a].at - map[b].at).slice(0, ids.length - KEEP)) delete map[old];
 }
 
+// What a session had cost before the shift that now reports `usd`: its last clean end (and what we had estimated after it),
+// 0 when the count has started again, null when this ledger does not know the session.
+function before(u, session, usd) {
+  const s = u.sessions[session];
+  return s ? (s.usd <= usd ? Math.min(usd, s.usd + s.tail) : 0) : null;
+}
 // A turn of a shift has ended: usd is what its session has cost by now, as Claude Code counts it.
 function book(u, shift, session, usd, at) {
   if (!good(usd)) return;
-  const run = u.runs[shift], s = u.sessions[session];
-  // The first number of a shift goes on from the last clean end of its session (and what we had estimated after it).
-  let from = run ? run.usd : s && s.usd <= usd ? Math.min(usd, s.usd + s.tail) : 0;
+  const run = u.runs[shift];
+  let from = run ? run.usd : before(u, session, usd) ?? 0;
   if (from > usd) from = 0; // the count has started again
   add(u, usd - from, at);
   remember(u.runs, shift, { usd, over: false, at });
@@ -92,4 +97,4 @@ function view(u, open, now) {
   };
 }
 
-module.exports = { load, book, close, catchUp, setRate, view, STEP };
+module.exports = { load, before, book, close, catchUp, setRate, view, STEP };

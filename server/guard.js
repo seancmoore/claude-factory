@@ -39,7 +39,8 @@ function estimateCost(u) {
 function createTally() {
   return { tokens: 0, reportedCost: 0, estimate: 0, warned: {}, stopped: false };
 }
-// The cost the shift has run up: what Claude Code last reported (total_cost_usd is cumulative per session) plus the
+// The cost the shift has run up: what Claude Code last reported (total_cost_usd is cumulative per session; costBefore
+// is what earlier shifts of the session had run up, index.js handleRaw) plus the
 // estimate of everything used since that report.
 const costOf = (t) => t.reportedCost + t.estimate;
 
@@ -50,7 +51,7 @@ function addEvent(t, ev) {
     t.estimate += estimateCost(ev);
   } else if (ev.kind === 'job.result' && typeof ev.costUsd === 'number' && Number.isFinite(ev.costUsd) && ev.costUsd > 0) {
     // A cost of 0 is "not reported" (demos send 0); a real session's cumulative cost after a turn is never 0.
-    t.reportedCost = Math.max(t.reportedCost, ev.costUsd);
+    t.reportedCost = Math.max(t.reportedCost, ev.costUsd - (ev.costBefore || 0));
     t.estimate = 0;
   }
   return t;
@@ -119,9 +120,9 @@ function warnText({ limit, value, cap }) {
   const unit = limit === 'tokens' ? ' token' : limit === 'minutes' ? ' minute' : '';
   return `Heads up: this shift has used ${p.used} of its ${p.cap}${unit} limit.`;
 }
-function stopText({ limit, value, cap }) {
+function stopText({ limit, value, cap }, round = false) {
   const p = fmtPair(limit, value, cap);
-  return `Stopped by its limit: ${p.used} of ${p.cap}${p.unit}. Continue this session to keep going, or raise the limit.`;
+  return `Stopped by its limit: ${p.used} of ${p.cap}${p.unit}. ${round ? 'The next round starts by itself.' : 'Continue this session to keep going.'} The Limits button under your order changes the limit for new shifts.`;
 }
 
 module.exports = {
