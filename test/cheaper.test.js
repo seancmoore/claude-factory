@@ -47,9 +47,17 @@ test('effort, workers at once and the cache: the defaults, other choices, and of
 });
 
 test('what the owner has in the environment wins', async (t) => {
-  const r = await rig(t, [], { CLAUDE_CODE_SUBAGENT_EFFORT: 'low', CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '9', CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h' });
+  const r = await rig(t, [], { CLAUDECODE: '', CLAUDE_CODE_SUBAGENT_EFFORT: 'low', CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '9', CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: '1h' });
   const c = await shift(r);
   assert.deepEqual([sub(c, 'EFFORT'), cap(c), sub(c, 'PROMPT_CACHE_TTL')], ['low', '9', '1h']);
+});
+
+test('a server started from inside a shift does not pass on the cap and effort of that shift', async (t) => {
+  const r = await rig(t, [], { CLAUDECODE: '1', CLAUDE_CODE_SUBAGENT_EFFORT: 'max', CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '3' });
+  const got = async () => { const c = await shift(r); return [sub(c, 'EFFORT'), cap(c)]; };
+  assert.deepEqual(await got(), ['medium', '']);
+  await set(r, { maxWorkers: 8, effort: 'low' });
+  assert.deepEqual(await got(), ['low', '8']);
 });
 
 test('a reviewer thinks hard until its row says otherwise', () => {
@@ -65,14 +73,22 @@ test('the Foreman picks model and effort for every hire, and leaves alone what t
   // As in a server started from inside a shift: none of it may overrule the Foreman.
   const r = await rig(t, [], { CLAUDE_CODE_SUBAGENT_MODEL: OPUS, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1', CLAUDE_CODE_EFFORT_LEVEL: 'max' });
   const env = (c) => [sub(c, 'MODEL'), sub(c, 'MODEL_FORCE'), c.env.CLAUDE_CODE_EFFORT_LEVEL || ''];
+  const { crew } = await r.state();
+  crew.hires.find((h) => h.id === 'fit-checker').model = 'haiku';
+  await r.req('PUT', '/api/crew', { crew });
   let c = await shift(r);
   assert.match(c.foreman, /owner explicitly asks you to pass both `model` and `effort` on every Agent call/);
   assert.match(c.foreman, /- sonnet, low: finding files.*\n- sonnet, medium: .*\n- opus, medium: .*\n- opus, high: code and pull request review/);
-  assert.match(c.foreman, /- deal-hunter: Dash, Deal hunter \(set by the owner: model haiku\)\n/);
+  assert.match(c.foreman, /- deal-hunter: Dash, Deal hunter\n- fit-checker: Taylor, Size and fit expert \(set by the owner: model haiku\)\n/);
   assert.match(c.foreman, /- code-reviewer: Rex, Code reviewer \(set by the owner: effort high\)\n/);
   assert.match(c.foreman, /- test-writer: Tess, Test writer\n/);
   assert.deepEqual(env(c), ['', '', '']);
   assert.deepEqual([c.agents.secretary.model, c.agents.secretary.effort], ['sonnet', 'medium']);
+
+  c = await shift(r, { model: 'haiku' }); // nobody dearer than the Foreman
+  assert.match(c.foreman, /- haiku, low: finding[^]*\n- haiku, high: code and/);
+  assert.doesNotMatch(c.foreman, /- (sonnet|opus), /);
+  assert.equal(c.agents.secretary.model, 'haiku');
 
   await set(r, { crewModel: OPUS });
   c = await shift(r);
@@ -126,12 +142,15 @@ test('a shift that continues a session is not charged for what the session had c
 
 test('the launch slider: the factory\'s own number, else the one from Settings, and no number from before', () => {
   const app = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8').replace(/\r\n/g, '\n');
-  const code = ['const crewLabel = .*', 'const crewSlider = .*', 'const ownCap = .*', 'function crewDefault[^]*?\\n}'].map((re) => app.match(new RegExp(re))[0]).join('\n');
-  const kept = { workers: 6, crewMax: 3, crewCap: 9 }, opt = { workers: {}, profile: { value: 'auto' } };
+  const code = ['const crewLabel = .*', 'const crewSlider = .*', 'const ownCap = .*', 'function crewDefault[^]*?\\n}', 'function showCap.*', 'function useSettings[^]*?\\n}'].map((re) => app.match(new RegExp(re))[0]).join('\n');
+  const kept = { workers: 6, crewMax: 3, crewCap: 9 }, opt = { workers: {}, profile: { value: 'auto', options: [] }, mode: { options: [] }, model: { options: [] } };
   const S = { settings: { maxWorkers: 0 }, crew: { profiles: [{ id: 'big', maxWorkers: 12 }, { id: 'plain', maxWorkers: 0 }] } };
   const at = (id, n = 0) => { opt.profile.value = id; S.settings.maxWorkers = n; crewDefault(); return opt.workers.value; };
-  const crewDefault = new Function('opt', 'S', 'store', '$', code + '\nreturn crewDefault;')(opt, S, { set: (k, v) => { kept[k] = v; } }, () => ({}));
+  const [crewDefault, useSettings] = new Function('opt', 'S', 'store', '$', code + '\nreturn [crewDefault, useSettings];')(opt, S, { set: (k, v) => { kept[k] = v; } }, () => ({}));
   assert.deepEqual([at('auto'), at('plain', 5), at('big', 5), at('auto', 3)], [33, 5, 12, 3]);
   assert.equal(kept.crewCap, null, 'a number picked by hand gives way');
+  kept.crewCap = 9;
+  useSettings({ maxWorkers: 3 });
+  assert.deepEqual([opt.workers.value, kept.crewCap], [3, 9], 'Run again: its cap is for that order only');
   assert.doesNotMatch(app, /store\.[gs]et\('(workers|crewMax)'/);
 });

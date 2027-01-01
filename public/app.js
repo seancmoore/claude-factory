@@ -2567,9 +2567,9 @@ opt.workers.oninput = () => { $('crewVal').textContent = crewLabel(opt.workers.v
 const ownCap = () => S.crew?.profiles.find((x) => x.id === opt.profile.value)?.maxWorkers || 0;
 function crewDefault() {
   store.set('crewCap', null);
-  opt.workers.value = crewSlider(ownCap() || S.settings?.maxWorkers);
-  $('crewVal').textContent = crewLabel(opt.workers.value);
+  showCap(crewSlider(ownCap() || S.settings?.maxWorkers));
 }
+function showCap(v) { opt.workers.value = v; $('crewVal').textContent = crewLabel(opt.workers.value); }
 opt.model.onchange = () => store.set('model', opt.model.value);
 // Settings, "One model for the whole crew": while it is on it decides for every new shift, so the pickers say so. The
 // composer's gives way to the model's name (a click opens Settings); a worker's and a factory's own choice stays
@@ -2683,6 +2683,7 @@ async function startShift(prompt, { forceNew } = {}) {
   } finally {
     S.starting--;
   }
+  showCap(store.get('crewCap', null) ?? crewSlider(ownCap() || S.settings?.maxWorkers));
   S.mine.add(job.id);
   if (!S.jobs.some((x) => x.id === job.id)) S.jobs = [job, ...S.jobs]; // the stream may bring it a moment later; its seat depends on it
   if (forceNew || !viewed(tracks.get(job.id))) await watch(job.id);
@@ -2761,7 +2762,7 @@ function useSettings(j) {
   if (has(opt.mode, j.mode)) { opt.mode.value = j.mode; store.set('mode', j.mode); }
   opt.model.value = has(opt.model, j.model || '') ? j.model || '' : ''; store.set('model', opt.model.value);
   if (j.cwd) { opt.cwd.value = j.cwd; store.set('cwd', j.cwd); markCwd(); }
-  if (j.maxWorkers != null) { opt.workers.value = crewSlider(j.maxWorkers); opt.workers.oninput(); }
+  if (j.maxWorkers != null) showCap(crewSlider(j.maxWorkers)); // for this order only: not stored, and startShift() puts the usual one back
   if (j.delegate != null) { opt.delegate.checked = !!j.delegate; store.set('delegate', opt.delegate.checked); }
 }
 function runAgain(j) {
@@ -3067,7 +3068,7 @@ $('rpClose').onclick = () => exitReplay();
 
 // ---------- Hiring hall ----------
 const TOOLSET_LABEL = { read: 'Read files only', research: 'Research (read + web)', edit: 'Research + edit files', all: 'Everything the shift allows' };
-const MODEL_LABEL = { '': 'The Foreman picks', haiku: 'Haiku (fast, cheap)', sonnet: 'Sonnet', opus: 'Opus (smartest)' };
+const MODEL_LABEL = { '': 'Up to the Foreman', haiku: 'Haiku (fast, cheap)', sonnet: 'Sonnet', opus: 'Opus (smartest)' };
 const EFFORTS = [['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['xhigh', 'Extra high'], ['max', 'Max']];
 const optionsOf = (list, cur) => list.map(([v, n]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('');
 const HAT_LABEL = { hardhat: 'Hard hat', explorer: 'Explorer', beret: 'Beret', antenna: 'Antenna', beanie: 'Beanie', cap: 'Cap', tophat: 'Top hat', chef: 'Chef', visor: 'Visor', bucket: 'Bucket hat', flower: 'Flower crown', tiara: 'Tiara', party: 'Party hat', pirate: 'Pirate hat', none: 'No hat' };
@@ -3394,7 +3395,7 @@ function hireEditor(h, factories) {
         <label class="field grow"><span>Tools</span><select id="heTools">${Object.entries(TOOLSET_LABEL).map(([k, v]) => `<option value="${k}" ${h.tools === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="field grow"><span>Model</span><select id="heModel" ${forcedModel() ? 'disabled' : ''}>${Object.entries(MODEL_LABEL).map(([k, v]) => `<option value="${k}" ${h.model === k ? 'selected' : ''}>${v}</option>`).join('')}</select>${forcedModelHint()}</label>
       </div>
-      <label class="field"><span>Effort <em class="muted">How hard they think</em></span><select id="heEffort">${optionsOf([['', 'The Foreman picks'], ...EFFORTS], h.effort || '')}</select></label>
+      <label class="field"><span>Effort <em class="muted">How hard they think</em></span><select id="heEffort">${optionsOf([['', 'Up to the Foreman'], ...EFFORTS], h.effort || '')}</select></label>
       <div class="field"><span>Color</span><div class="swatches">${morphs.map((m) => `<button class="sw ${h.color === m ? 'on' : ''}" data-m="${m}" title="${m}" aria-label="${m}" style="--a:${MORPHS[m].body};--b:${MORPHS[m].gill}"></button>`).join('')}</div></div>
       <div class="field"><span>Hat</span><div class="chips">${Object.entries(HAT_LABEL).map(([k, v]) => `<button class="chipb ${h.hat === k ? 'on' : ''}" data-hat="${k}">${v}</button>`).join('')}</div></div>
       <label class="field he-id"><span>Worker id</span><input id="heId" value="${esc(h.id)}" ${isNew ? '' : 'disabled'} spellcheck="false" title="Used as the subagent type. Lowercase letters, numbers and dashes."></label>
@@ -3550,7 +3551,7 @@ function paintQuality() {
   const hint = $('setQualityNow');
   if (hint) hint.textContent = q === 'auto' && scene3d ? `Drawing on ${QUALITY_NAMES[scene3d.quality] || scene3d.quality} right now.` : '';
 }
-const CREW_MODELS = [['', 'The Foreman picks'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
+const CREW_MODELS = [['', 'Up to the Foreman'], ['claude-opus-5-6', 'Opus 5.6'], ['claude-sonnet-5-6', 'Sonnet 5.6'], ['claude-haiku-5-5', 'Haiku 5.5'], ['claude-fable-5-2', 'Fable 5.2']];
 function crewModelOptions(cur) {
   const list = CREW_MODELS.some(([v]) => v === cur) ? CREW_MODELS : [...CREW_MODELS, [cur, cur]]; // one set by hand in config.json
   return optionsOf(list, cur);
@@ -3562,8 +3563,8 @@ function renderSettings(body) {
       <section class="set-sec"><h3>${icon('clock')}Shifts</h3><div class="set-group">
         <div class="set-row"><div><b>Close finished shifts after</b><span>A shift that has answered and has nothing running stays open this long for a follow-up, then closes to free its memory. The answer stays in Reports, where you can pick the shift back up (0 keeps it open until you clock out).</span></div><span class="ctl"><input id="setIdle" type="number" min="0" max="1440" value="${s.idleMinutes ?? 10}"><em>min</em></span></div>
         <div class="set-row"><div><b>Pick shifts back up by themselves</b><span>After a usage limit, a lost connection, the computer sleeping, or a restart in the middle of the work, a shift carries on without you.</span></div><span class="ctl"><label class="switch"><input type="checkbox" id="setResume" ${s.autoResume !== false ? 'checked' : ''}><i></i></label></span></div>
-        <div class="set-row"><div><b>One model for the whole crew</b><span>The Foreman picks a model for every worker by how hard its job is, and a worker with its own model keeps it. A model chosen here runs the Foreman and every worker of new shifts instead.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
-        <div class="set-row"><div><b>Effort</b><span>How hard the Foreman of a new shift thinks. It picks the effort of every worker by the job; one hired without an effort gets this one too. More effort helps with hard jobs and uses more. Not set leaves it to Claude Code.</span></div><span class="ctl"><select id="setEffort" aria-label="Effort">${optionsOf([['', 'Not set'], ...EFFORTS], s.effort ?? '')}</select></span></div>
+        <div class="set-row"><div><b>One model for the whole crew</b><span>With Delegate on, the Foreman picks a model for every worker by how hard its job is, and a worker with its own model keeps it. A model chosen here runs the Foreman and every worker of new shifts instead.</span></div><span class="ctl"><select id="setCrewModel" aria-label="One model for the whole crew">${crewModelOptions(s.crewModel || '')}</select></span></div>
+        <div class="set-row"><div><b>Effort</b><span>How hard the Foreman of a new shift thinks. With Delegate on it picks every worker's effort by the job; one hired without an effort gets this one too. More effort helps with hard jobs and uses more. Not set leaves it to Claude Code.</span></div><span class="ctl"><select id="setEffort" aria-label="Effort">${optionsOf([['', 'Not set'], ...EFFORTS], s.effort ?? '')}</select></span></div>
         <div class="set-row"><div><b>Workers at once</b><span>The most workers a new shift has at work at the same time. 0 is no cap: the Foreman hires as many as the job needs. Factories and standing orders with 0 use this number.</span></div><span class="ctl"><input id="setWorkers" type="number" min="0" max="32" value="${s.maxWorkers ?? 0}" aria-label="Workers at once"></span></div>
         <div class="set-row"><div><b>Worker memory</b><span>How long Claude keeps a worker's conversation at hand between two steps. 1 hour pays only when your workers often wait 5 to 60 minutes; otherwise it costs more.</span></div><span class="ctl"><select id="setCache" aria-label="Worker memory">${optionsOf([['5m', '5 minutes'], ['1h', '1 hour']], s.workerCache)}</select></span></div>
         <div class="set-row"><div><b>Reset saved crew</b><span>Put the example factories and workers back. Your shift history is not touched.</span></div><span class="ctl"><button class="ghost small" id="setReset">Reset crew</button></span></div>

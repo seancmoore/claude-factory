@@ -101,7 +101,7 @@ function readNotes(dataDir) {
 
 // The --agents entry. roster: the saved workers on call this shift ({ id, name, title, when }).
 // name: the owner's display name for her (Staff tab). Only the name is swapped in; the instructions are fixed.
-function frontDeskAgent({ roster = [], notes = '', name = FRONT_DESK.name } = {}) {
+function frontDeskAgent({ roster = [], notes = '', name = FRONT_DESK.name, haiku } = {}) {
   const parts = [PROMPT.replace('{{NAME}}', () => name)];
   if (roster.length) {
     parts.push('SAVED WORKERS ON CALL THIS SHIFT (use these ids in Split and worker blocks):\n' +
@@ -112,7 +112,7 @@ function frontDeskAgent({ roster = [], notes = '', name = FRONT_DESK.name } = {}
     description: `${name} (${FRONT_DESK.title}). Hire FIRST, in the foreground, for every non-trivial order or follow-up: send the owner's exact words plus the factory brief; she returns a clean brief and ready-to-send worker prompts.`,
     prompt: parts.join('\n\n'),
     tools: ['Read', 'Glob', 'Grep'],
-    model: 'sonnet', effort: 'medium', // she rewrites an order and does none of it
+    model: haiku ? 'haiku' : 'sonnet', effort: 'medium', // she rewrites an order and does none of it; never dearer than the shift
   };
 }
 

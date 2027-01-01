@@ -41,7 +41,7 @@ const SEED_HIRES = [
     style: 'You trust nothing at face value. Read the 1 to 3 star reviews first, check forums and Reddit threads, and look for patterns: defects, sizing problems, bad customer service, review stuffing. Summarize the real risks in plain words with links.',
   },
   {
-    id: 'deal-hunter', name: 'Dash', title: 'Deal hunter', color: 'coral', hat: 'cap', model: 'haiku', tools: 'research',
+    id: 'deal-hunter', name: 'Dash', title: 'Deal hunter', color: 'coral', hat: 'cap', model: '', tools: 'research',
     when: 'Quickly sweeping many stores for the same item to compare prices and stock.',
     style: 'You are fast and thorough. Check at least five different stores or marketplaces for the same item, note price, stock and shipping time, and return a compact comparison table sorted by total price.',
   },
@@ -208,6 +208,7 @@ function agentsFor(profile, crew, o = {}) {
   }
   const out = {};
   if (!o.round) out[FRONT_DESK_ID] = frontDeskLib.frontDeskAgent({
+    haiku: o.haiku,
     name: deskName(o.staff),
     notes: o.notes || '',
     roster: hires.map((h) => ({ id: h.id, name: h.name, title: h.title, when: h.when })),
@@ -255,11 +256,11 @@ const PICKS = [
   ['opus', 'medium', 'normal building, writing, design, research that needs judgement'],
   ['opus', 'high', 'code and pull request review (never lower), hard bugs, architecture, security, anything costly to get wrong'],
 ];
-const pickLines = (oneModel) => [
+const pickLines = (oneModel, haiku) => [ // haiku: the Foreman is on it, so everybody is
   oneModel
     ? '\nEffort: the owner explicitly asks you to pass `effort` on every Agent call, for saved and built-in workers alike, chosen by how hard that job is. Never pass `model`: the whole crew is on one model already.'
     : '\nModel and effort: the owner explicitly asks you to pass both `model` and `effort` on every Agent call, for saved and built-in workers alike, chosen by how hard that job is.',
-  ...PICKS.map(([model, effort, jobs]) => `- ${oneModel ? '' : `${model}, `}${effort}: ${jobs}.`),
+  ...PICKS.map(([model, effort, jobs]) => `- ${oneModel ? '' : `${haiku ? 'haiku' : model}, `}${effort}: ${jobs}.`),
   `In doubt take the later line${oneModel ? '' : ', but never a model stronger than your own'}. If a worker's result is not good enough, hire a fresh one a step up instead of repeating the same hire. What the crew list shows as set by the owner stays: leave that one out of the call.`,
 ];
 
@@ -267,7 +268,7 @@ const pickLines = (oneModel) => [
 // round: a round of a standing order. Its brief is written already and nobody is there to talk to, so it goes without the
 // front desk and the manual for saving crews. readonly: a Read only shift, where nobody can write a file. oneModel: the whole
 // crew is on one model (Settings), so there is only an effort to pick.
-function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly, oneModel }) {
+function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly, oneModel, haiku }) {
   const most = maxWorkers > 0 ? `, but at most ${maxWorkers} at once: Claude Code refuses more` : '';
   const fmName = staff && staff.foreman && staff.foreman.name;
   const lines = [
@@ -311,7 +312,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly, oneM
     const loose = crew.hires.filter((h) => !onProfile.has(h.id));
     if (loose.length) { lines.push('\nOther saved workers:'); for (const h of loose) lines.push(line(h)); }
   }
-  lines.push(...pickLines(oneModel));
+  lines.push(...pickLines(oneModel, haiku));
   if (round) {
     lines.push('\nThis is a round of a standing order: its brief is final. There is no front desk here, also where a factory\'s brief mentions one.');
     return lines.join('\n');
