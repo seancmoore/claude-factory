@@ -289,7 +289,7 @@ test('the limits setting is saved, cleaned, and survives a restart', async (t) =
   let s = await startServer(t);
   const data = s.data;
   try {
-    assert.deepEqual((await s.state()).settings.guard, { maxCostUsd: 25, maxTokens: 0, maxMinutes: 0 });
+    assert.deepEqual((await s.state()).settings.guard, { maxCostUsd: 0, maxTokens: 0, maxMinutes: 0 });
     const put = await s.req('PUT', '/api/settings', { guard: { maxCostUsd: 5, maxTokens: 200000, maxMinutes: 'x' } });
     assert.equal(put.status, 200);
     assert.deepEqual(put.body.settings.guard, { maxCostUsd: 5, maxTokens: 200000, maxMinutes: 0 });

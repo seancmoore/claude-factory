@@ -48,7 +48,7 @@ test('what to hire a worker for is said once: in the list Claude Code makes of -
 // Every rule by a few of its own words. A rule that is new or worded differently is changed here too, on purpose.
 const ALWAYS = [
   'You are the Foreman of Lotlworks', 'break it into independent pieces and delegate them to subagents with the Agent tool', 'launching several Agent calls in a single message',
-  'handle them all, in parallel where possible', 'description of 3 to 6 words', 'Run workers in the foreground (run_in_background: false)', 'never start a sleep or heartbeat just to hold it open',
+  'Hire as many workers as the job really needs, each with one clear job', 'handle them all, in parallel where possible', 'description of 3 to 6 words', 'Run workers in the foreground (run_in_background: false)', 'never start a sleep or heartbeat just to hold it open',
   'Do light coordination yourself', 'combine the reports into one clear final answer', 'answer it directly without hiring anyone',
   'one job with a clear end', 'the goal, what to hand back, what not to touch, and which files (and which parts of them) to read', 'several workers with one job each cost far less than one worker with a long list',
   'hire a fresh worker; message an old one only for a short follow-up', 'part of its job is left, hire a fresh one for that part',
@@ -57,8 +57,10 @@ const ALWAYS = [
   'count the job done when the local file is saved', 'never a reason to stop, wait or hand the user manual steps', 'say once, in a line, that it is behind the local file',
   'save beside it under a clear name and say so', 'write a .csv next to it instead',
 ];
-const CAP = ['(up to 4 workers at once)', 'Claude Code refuses more than that', 'about 4 workers in all'];
-const LOOKOUT = ['(subagent_type "lookout") runs on a cheaper model and is allowed in every factory', 'Hire it for finding files and facts', 'Never give it code to write, a review', 'do not send it again: give the job to a normal worker', 'Never pass a model on a hire'];
+const CAP = ['each with one clear job, but at most 4 at once: Claude Code refuses more'];
+const PICKS = ['finding files or text, counting', 'clear routine work that is easy to check', 'normal building, writing', 'review (never lower), hard bugs', 'In doubt take the later line', 'hire a fresh one a step up instead of repeating', 'set by the owner stays: leave that one out of the call'];
+const BOTH = ['asks you to pass both `model` and `effort` on every Agent call', '- sonnet, low: ', '- opus, high: ', 'never a model stronger than your own'];
+const ONE_MODEL = ['asks you to pass `effort` on every Agent call', 'Never pass `model`: the whole crew is on one model already', '- low: ', '- high: '];
 const HAS_CREW = ['Your list of agent types says what to hire each one for'];
 const AUTO = [
   'This Lotlworks install has saved factories and a saved crew', 'decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type',
@@ -70,7 +72,7 @@ const MIXED_CREW = ['You may still use the built-in worker types (Explore, gener
 const ROUND = ['This is a round of a standing order: its brief is final', 'There is no front desk here'];
 const DESK = [
   'turns the owner\'s words into a clear brief', 'For every new order or follow-up that is more than trivial, FIRST hire secretary in the foreground', 'with the owner\'s exact words plus',
-  'Use her rewritten brief and her suggested sub-prompts', 'She is allowed in every factory', 'Skip her for trivial one-liners',
+  'Use her rewritten brief and her suggested sub-prompts', 'She is allowed in every factory', 'Skip her for trivial one-liners', 'pass neither for her', 'Leave model "" and effort out unless the user asks',
   'Building reusable crews: when the user asks you to set up', 'ONE fenced code block with the language tag factory-save', 'saves it to the Hiring hall', 'Only do this when the user asks for something reusable', 'The block is JSON:', '"onlyCrew": false', '"style": "Their personality, method and rules',
   'ids are lowercase-with-dashes and must not be general-purpose', 'Reusing an existing id updates', '"factory" is optional', 'a save can only give what this shift\'s own access allows',
   'model is "", haiku', 'effort, if you set it, is one of low, medium', 'color is one of', 'hat is one of', 'only the owner can give a factory full access or a folder',
@@ -102,9 +104,9 @@ function keepsEveryRule(text, rules, where) {
 test('the Foreman keeps every rule, in every kind of shift', () => {
   for (const f of [null, ...crew.profiles]) for (const round of [false, true]) for (const readonly of [false, true]) for (const maxWorkers of [0, 4]) {
     const kind = !f ? [...AUTO, ...HAS_CREW] : !f.crew.length ? [] : [...OWN_CREW, ...HAS_CREW, ...(f.onlyCrew ? ONLY_CREW : MIXED_CREW)];
-    const limit = maxWorkers ? CAP : ['(as many workers as the job genuinely benefits from)'];
+    const limit = maxWorkers ? [...CAP, ...ONE_MODEL] : BOTH;
     const reports = readonly ? 'Ask workers for short reports. ' : 'Ask workers for short reports with long detail in files. ';
-    keepsEveryRule(C.foremanPrompt({ maxWorkers, profile: f, crew, round, readonly, ...(maxWorkers ? { lookout: {}, mixed: true } : {}) }), [...ALWAYS, ...limit, ...(maxWorkers ? LOOKOUT : []), reports, ...kind, ...(round ? ROUND : DESK)], `${f ? f.id : 'auto'}${round ? ', round' : ''}${readonly ? ', read only' : ''}`);
+    keepsEveryRule(C.foremanPrompt({ maxWorkers, profile: f, crew, round, readonly, oneModel: maxWorkers > 0 }), [...ALWAYS, ...limit, ...PICKS, reports, ...kind, ...(round ? ROUND : DESK)], `${f ? f.id : 'auto'}${round ? ', round' : ''}${readonly ? ', read only' : ''}`);
   }
 });
 
