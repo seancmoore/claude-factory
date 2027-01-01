@@ -522,6 +522,14 @@ canvas.av.fmini { width: 1.625rem; height: 1.625rem; }
   .sched-row .tt { order: 0; flex-basis: calc(100% - 2.5rem); }
   .sched-row .acts { flex-basis: 100%; }
 }
+@media (max-height: 500px) { /* low, a phone held sideways: no room for two lists that scroll by themselves, so the sheet scrolls as one under its title */
+  body > #shifts > .sheet-card { height: calc(100vh - 2.5rem); overflow-y: auto; scroll-padding-block: 4rem .5rem; } /* the focus never stops under the title */
+  #shifts .panel-head { position: sticky; top: 0; z-index: 2; padding-block: .6rem .4rem; background: rgb(var(--s1)); }
+  #shifts .panel-head .muted { display: none; }
+  #shifts .controls, #shifts .sched, #shifts .shift-list { flex: none; max-height: none; overflow: visible; }
+  #shifts .sl-day { position: static; z-index: auto; } /* a z-index counts here without a position too: the days would lie over Close */
+  .srow .more { opacity: 1; }
+}
 
 /* ================= replay play button ================= */
 #rpPlay .ic { width: .9375rem; height: .9375rem; }
