@@ -176,6 +176,18 @@ test('only the wait after a turn that was cut off is marked, not a question aske
   assert.deepEqual(await waits(), [true, false, false], 'and so is the answer after it');
 });
 
+test('a lost connection is one item in the inbox, and an error no retry follows still shows', async (t) => {
+  const { classify } = await import('../public/attention-rules.js');
+  const r = await rig(t, ['drop']); // no connection: the retry stays planned
+  const items = async () => { const { id } = (await r.state()).jobs[0]; return (await r.events(id)).map((e) => classify(e, null)).filter(Boolean).map((x) => x.title); };
+  const waits = () => r.until(async () => (await r.state()).jobs[0].status === 'waiting');
+  await r.start(); await waits();
+  assert.deepEqual(await items(), ['Lost the connection to Claude']);
+  r.set('drop', true);
+  await r.post('/api/jobs', { prompt: 'again', mode: 'readonly', delegate: false, autoResume: false }); await waits();
+  assert.equal((await items())[0], 'Turn ended with an error', 'nobody tries again: the error is the news');
+});
+
 test('continuing by hand takes the place of a planned resume', async (t) => {
   const r = await rig(t, ['drop']); // no connection: the resume stays planned
   await r.start();

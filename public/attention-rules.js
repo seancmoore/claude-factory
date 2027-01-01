@@ -85,6 +85,9 @@ export function classify(ev, job) {
       if (denied.length) {
         return { kind: 'blocked', level: 'warn', title: 'Tools were blocked', body: `Blocked: ${denied.join(', ')}. The shift's access mode does not allow ${denied.length > 1 ? 'them' : 'it'}.` };
       }
+      // The same for a lost connection, but only with the server's mark: an error no retry follows (given up, switched off, or
+      // a server from before the mark) still shows.
+      if (ev.cut) return null;
       if (ev.isError) return { kind: 'failed', level: 'error', title: 'Turn ended with an error', body: ev.result ? clip(ev.result, 140) : titleOf(job) };
       // A real shift says it is ready with job.status waiting; a scripted demo never waits, so its answer is the cue.
       if (job && job.demo) return { kind: 'answered', level: 'info', title: 'Answer ready', body: titleOf(job) };

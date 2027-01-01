@@ -2474,9 +2474,8 @@ export class Scene3D {
     RL.uBLK.value.set(T.lampI * T.hall, T.fill, T.sunIn, T.crew);
     this.bulbMat.emissiveIntensity = T.bulb;
     this.shadeMat.emissiveIntensity = T.shade * 0.18; // a soft glowing back from above, not a second bulb
-    this.contact.material.opacity = T.contact * (this.post ? 0.6 : 1);
     this.poolRest = new THREE.Color(T.poolRest);
-    if (this.post) this.post.setLook(T.post);
+    this.tierLook();
     this.shadowDirty = 3;
     if (this.windowMat && this.windowMat.userData.scenes) { const m = this.windowMat; m.map = m.emissiveMap = m.userData.scenes[night ? 0 : 1]; m.color.set(night ? '#4a4a60' : '#b9b9b9'); m.emissive.set('#ffffff'); m.emissiveIntensity = night ? 0.95 : 0.35; }
     else if (this.windowMat) { this.windowMat.emissive.set(T.window); this.windowMat.emissiveIntensity = night ? T.windowI : 0; this.windowMat.color.set(night ? '#1b2238' : '#a9c6de'); } // polish round 6: daylight, not a night town, behind the glass by day
@@ -2485,6 +2484,11 @@ export class Scene3D {
     if (this.imats) this.imats.sync(T);
     this.decor?.applyTheme?.(this.themeName, this.T);
     this.set?.applyTheme(this.themeName);
+  }
+  // What of the theme depends on the quality: all a change of tier has to set.
+  tierLook() {
+    this.contact.material.opacity = this.T.contact * (this.post ? 0.6 : 1);
+    if (this.post) this.post.setLook(this.T.post);
   }
   // q: 'auto' | 'high' | 'balanced' | 'low'. Auto picks its starting tier again (and may step once more).
   setQuality(q) {
@@ -2500,13 +2504,40 @@ export class Scene3D {
   // parallel while the old tier keeps drawing, and the switch comes when it is ready (LINK_MAX s at most).
   changeTier(t, then) {
     const n = (this.tierN = (this.tierN || 0) + 1), r = this.renderer, cfg = TIERS[t];
-    const go = () => { if (this.tierN !== n || this.disposed) return; this.tierN++; this.setTier(t); if (then) then(); };
+    let post = null; // the post stack of the tier that comes, linked with the rest
+    const gone = () => this.tierN !== n || this.disposed;
+    const go = () => { if (gone()) { if (post) post.dispose(); return; } this.tierN++; this.setTier(t, post); if (then) then(); };
     if (!r.compileAsync || !!cfg.shadow === r.shadowMap.enabled) { go(); return; }
     if (!this.linked) { go(); this.linkT0 = 0; return; } // still loading: the first frame waits for the new set instead
-    const was = r.shadowMap.enabled, prev = r.getRenderTarget(), rt = cfg.post ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
-    let p;
-    try { r.shadowMap.enabled = !!cfg.shadow; r.setRenderTarget(rt); p = r.compileAsync(this.firstSeen(), this.camera, this.scene); } catch { /* built in the first frame instead */ } finally { r.shadowMap.enabled = was; r.setRenderTarget(prev); if (rt) rt.dispose(); }
-    Promise.race([Promise.resolve(p).catch(() => {}), new Promise((res) => setTimeout(res, LINK_MAX * 1000))]).then(go);
+    if (cfg.post && !this.post) { post = this.makePost(); if (post) { post.setTier(cfg); this.setupStill(post); } }
+    const ready = inSlices(this.linkTier({ shadow: !!cfg.shadow, post, gone }), 8).catch(() => {}); // a failure: built in the first frame instead
+    Promise.race([ready, new Promise((res) => setTimeout(res, LINK_MAX * 1000))]).then(go);
+  }
+  // Everything tier `next` draws with, a few meshes at a time. In one go that alone held the page for a second, and three.js
+  // only waits for the program a material used last: the old tier, still drawing, hid the new ones, so they were not linked.
+  *linkTier(next) {
+    const list = [], sky = this.skyTwin();
+    this.firstSeen().traverseVisible((o) => { if (o.material) list.push(o); });
+    if (sky) list.push(sky);
+    yield* this.compileParts(list, next);
+    if (next.post && !next.gone()) yield next.post.compileAsync();
+    yield this.programsIdle();
+    for (const p of [...this.renderer.info.programs]) { if (next.gone()) return; if (!p.isReady || p.isReady()) { p.getUniforms(); p.getAttributes(); } yield; }
+  }
+  // three.js makes the sky's material itself, inside the first frame that draws it for a new target, and that frame waited
+  // 0.5 to 1.5 s for its link. This mesh is never drawn; it has the same shader (WebGLBackground), so that one is there.
+  skyTwin() {
+    const bg = this.scene.background;
+    if (!bg || !bg.isTexture) return null;
+    if (!this.skyMesh) {
+      const lib = THREE.ShaderLib.background, geo = new THREE.PlaneGeometry(2, 2).deleteAttribute('normal');
+      const m = new THREE.ShaderMaterial({ name: 'BackgroundMaterial', uniforms: THREE.UniformsUtils.clone(lib.uniforms), vertexShader: lib.vertexShader, fragmentShader: lib.fragmentShader, depthTest: false, depthWrite: false, fog: false });
+      Object.defineProperty(m, 'map', { get() { return this.uniforms.t2D.value; } });
+      this.skyMesh = new THREE.Mesh(geo, m);
+    }
+    const m = this.skyMesh.material;
+    m.uniforms.t2D.value = bg; m.toneMapped = THREE.ColorManagement.getTransfer(bg.colorSpace) !== THREE.SRGBTransfer;
+    return this.skyMesh;
   }
   // What the next frames show, as a root for compileAsync: everything visible, and the particle pools hidden while empty.
   firstSeen() {
@@ -2517,9 +2548,9 @@ export class Scene3D {
     };
     return vis;
   }
-  // Draw tier t. Shadows only recompile the materials when they switch on or off (Low <-> the others).
-  setTier(t) {
-    const was = this.quality, cfg = TIERS[t];
+  // Draw tier t (post: its stack, when changeTier() made it ahead). Shadows only recompile the materials when they switch on or off (Low <-> the others).
+  setTier(t, post = null) {
+    const cfg = TIERS[t];
     this.quality = t;
     this.city?.setTier?.(t);
     if (this.sparks) this.sparks.keep = this.bits.keep = t === 'low' ? 0.5 : 1; // low quality: half the particles
@@ -2538,27 +2569,27 @@ export class Scene3D {
     this.shadowDirty = 3;
     this.dyn = { i: cfg.post ? this.dyn.i : 0, ema: 0, slow: 0, fast: 0, hold: 1 };
     this.renderScale = cfg.post ? RENDER_SCALES[this.dyn.i] : 1;
-    this.setupPost();
-    if (was !== t || !this.post) this.applyTheme();
+    this.setupPost(post);
+    this.tierLook(); // not applyTheme(): that paints the whole town's ground again (0.25 s) for the same colours
     this.resize();
   }
   // High and Balanced get the post stack (AO, bloom, grade, tilt-shift); Low renders straight to the canvas.
-  setupPost() {
+  makePost() { try { return new Post(this.renderer, this.scene, this.camera); } catch (e) { console.warn('post stack unavailable', e); return null; } }
+  setupPost(made) {
     const cfg = TIERS[this.quality];
-    if (cfg.post && !this.post) {
-      try { this.post = new Post(this.renderer, this.scene, this.camera); } catch (e) { console.warn('post stack unavailable', e); this.post = null; }
-    } else if (!cfg.post && this.post) { this.post.dispose(); this.post = null; }
+    if (cfg.post && !this.post) this.post = made || this.makePost();
+    else if (!cfg.post && this.post) { this.post.dispose(); this.post = null; }
     if (this.post) { this.post.setTier(cfg); this.post.setScale(this.renderScale); this.setupStill(); }
   }
   // The kept picture (still.js) belongs to the post stack; ?still=0 or factory.scene3d.stillOff turns it off.
-  setupStill() {
-    if (!this.post || this.post.still || this.stillFailed || !this.roomLamps || /[?&]still=0(&|$)/.test(location.search)) return;
+  setupStill(post = this.post) {
+    if (!post || post.still || this.stillFailed || !this.roomLamps || /[?&]still=0(&|$)/.test(location.search)) return;
     try {
       const st = new Still(this.renderer, this.scene, this.camera, { sun: this.sun, floor: this.floor, lamps: { pos: RL.uRLPos.value, rect: RL.uRLRect.value, color: RL.uRLColor.value, level: () => this.T.lampI },
         focus: () => this.cam.r, over: [this.capMaterial()],
         town: () => (this.blockView || !this.city ? null : [...(this.city.trees || []), ...(this.city.bldSets || []), this.city.poles, this.city.nearBlocks, this.city.nearRoofs, ...this.shells.flatMap((sh, i) => (i === this.shown ? [] : [sh.body, sh.metal, sh.roof]))].filter((m) => m && m.isMesh && !m.userData.noCast)) });
-      this.post.still = st;
-      this.post.setSize(...this.post.css);
+      post.still = st;
+      post.setSize(...post.css);
       // these change inside their shaders only: the wall caps glow with their room's work, the lamp shades swing
       this.capMaterial().userData.over = true;
       this.floor.traverse((o) => { const m = o.material; if (m && m.customProgramCacheKey && /\|sway/.test(m.customProgramCacheKey())) m.userData.live = true; });
@@ -3159,26 +3190,29 @@ export class Scene3D {
     Promise.race([this.envLit, new Promise((res) => setTimeout(res, 3000))]).then(() => inSlices(this.compileParts(all), 8)).catch(() => {}).then(() => { this.settled = true; });
     this.settlePrograms();
   }
-  *compileParts(list) {
+  // next: the tier that comes instead of the one that draws ({ shadow, post, gone() }, see linkTier)
+  *compileParts(list, next) {
     const root = new THREE.Object3D(), r = this.renderer;
     let part;
     root.traverse = root.traverseVisible = (f) => part.forEach(f);
     for (let i = 0; i < list.length; i += 4) {
+      if (next && next.gone()) return;
       part = list.slice(i, i + 4);
-      const prev = r.getRenderTarget();
+      const prev = r.getRenderTarget(), was = r.shadowMap.enabled, post = next ? next.post : this.post;
       const n = r.info.programs.length;
-      try { r.setRenderTarget((this.post && this.post.sceneRT) || null); r.compile(root, this.camera, this.scene); } finally { r.setRenderTarget(prev); }
+      try { if (next) r.shadowMap.enabled = next.shadow; r.setRenderTarget((post && post.sceneRT) || null); r.compile(root, this.camera, this.scene); } finally { r.shadowMap.enabled = was; r.setRenderTarget(prev); }
       // new shaders go to the driver a handful at a time: with all of them in its queue every frame waited behind them
       // (3 s without a picture, just as the veil lifted)
-      if (r.info.programs.length > n) yield this.programsIdle(); else yield;
+      if (r.info.programs.length > n) yield this.programsIdle(next ? 6 : 0); else yield;
     }
   }
-  programsIdle() {
+  // (most: how many may still be in it; a change of quality has somebody waiting for it, one at a time took 13 s)
+  programsIdle(most = 0) {
     const t0 = performance.now();
-    return new Promise((res) => { const look = () => { if (this.idlePrograms() || performance.now() - t0 > LINK_MAX * 1000) res(); else setTimeout(look, 30); }; setTimeout(look, 30); });
+    return new Promise((res) => { const look = () => { if (this.idlePrograms(most) || performance.now() - t0 > LINK_MAX * 1000) res(); else setTimeout(look, 30); }; setTimeout(look, 30); });
   }
   // Nothing left in the driver's queue: whoever draws now does not wait for somebody else's shader.
-  idlePrograms() { try { return (this.renderer.info.programs || []).every((p) => !p.isReady || p.isReady()); } catch { return true; } }
+  idlePrograms(most = 0) { try { return (this.renderer.info.programs || []).filter((p) => p.isReady && !p.isReady()).length <= most; } catch { return true; } }
   // A mesh's first draw sends its buffers to the graphics card, reads its program's uniforms and, on Direct3D, builds the
   // real shader. All of the floor's in one first frame froze the page for 0.7 to 1.4 s, so each mesh is drawn once ahead
   // of that, a few at a time, into one pixel of the target the floor draws into, with its shadow (into a small map of its

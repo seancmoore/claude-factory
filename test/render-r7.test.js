@@ -132,23 +132,42 @@ test('the full-screen effect shaders link with the first frame, not inside it', 
 });
 
 test('a quality switch that rebuilds every shader links them first; a newer choice wins', async () => {
-  const src = method('changeTier');
+  const { inSlices } = await import('../public/slices.js');
+  const src = ['changeTier', '\\*linkTier', '\\*compileParts'].map(method).join(',\n');
   const make = (enabled, linked = true) => {
     let free; const log = [];
-    const r = { shadowMap: { enabled }, getRenderTarget: () => null, setRenderTarget() {}, compileAsync() { log.push('link ' + r.shadowMap.enabled); return new Promise((f) => { free = f; }); } };
-    const o = new Function('TIERS', 'THREE', 'LINK_MAX', 'setTimeout', `return ({${src}});`)({ low: {}, balanced: { post: true, shadow: 1024 }, high: { post: true, shadow: 2048 } }, { WebGLRenderTarget: class { dispose() {} } }, 20, () => {});
-    return Object.assign(o, { renderer: r, linked, log, firstSeen: () => null, setTier(t) { log.push('set ' + t); r.shadowMap.enabled = t !== 'low'; }, free: () => free() });
+    const programs = [{ isReady: () => true, getUniforms() { log.push('read'); }, getAttributes() {} }, { isReady: () => false, getUniforms() { log.push('read one that still links'); } }];
+    const r = { info: { programs }, shadowMap: { enabled }, rt: 'old', getRenderTarget: () => r.rt, setRenderTarget(t) { r.rt = t; }, compileAsync() {}, compile(root) { const k = []; root.traverse((o) => k.push(o.name)); log.push(`link ${k} shadow ${r.shadowMap.enabled} for ${r.rt}`); } };
+    const o = new Function('TIERS', 'THREE', 'LINK_MAX', 'setTimeout', 'inSlices', `return ({${src}});`)({ low: {}, balanced: { post: true, shadow: 1024 }, high: { post: true, shadow: 2048 } }, { Object3D: class {} }, 20, () => {}, inSlices);
+    return Object.assign(o, { renderer: r, linked, log, post: enabled ? {} : null, firstSeen: () => ({ traverseVisible: (f) => 'abcde'.split('').forEach((name) => f({ name, material: {} })) }), skyTwin: () => ({ name: 'sky' }),
+      makePost: () => ({ sceneRT: 'post', setTier() {}, compileAsync() { log.push('link post'); }, dispose() { log.push('dispose post'); } }), setupStill() {},
+      programsIdle: () => new Promise((f) => { free = f; }), setTier(t, post) { log.push('set ' + t + (post ? ' with its post' : '')); r.shadowMap.enabled = t !== 'low'; this.post = t === 'low' ? null : post || {}; }, free: () => free() });
   };
-  const tick = () => new Promise((f) => setImmediate(f));
+  const tick = async () => { for (let i = 0; i < 20; i++) await new Promise((f) => setImmediate(f)); };
   let s = make(true);
   s.changeTier('low'); await tick();
-  assert.deepEqual(s.log, ['link false'], 'the old tier keeps drawing');
-  assert.equal(s.renderer.shadowMap.enabled, true);
+  assert.deepEqual(s.log, ['link a,b,c,d shadow false for null', 'link e,sky shadow false for null'], 'the old tier keeps drawing; the sky is linked too');
+  assert.equal(s.renderer.shadowMap.enabled, true); assert.equal(s.renderer.rt, 'old');
   s.free(); await tick();
-  assert.deepEqual(s.log, ['link false', 'set low']);
+  assert.deepEqual(s.log.slice(2), ['read', 'set low'], 'only once nothing is left in the queue');
+  s = make(false); s.changeTier('high'); await tick(); s.free(); await tick();
+  assert.deepEqual(s.log, ['link a,b,c,d shadow true for post', 'link e,sky shadow true for post', 'link post', 'read', 'set high with its post']);
   s = make(true); s.changeTier('high'); assert.deepEqual(s.log, ['set high'], 'same shaders: at once');
   s = make(true, false); s.changeTier('low'); assert.deepEqual(s.log, ['set low'], 'nothing drawn yet: at once');
   s = make(true, false); s.linkT0 = 5; s.changeTier('low'); assert.equal(s.linkT0, 0, 'and the first frame waits for the new shaders');
-  s = make(true); s.changeTier('low'); s.changeTier('balanced'); s.free(); await tick();
-  assert.deepEqual(s.log, ['link false', 'set balanced'], 'the earlier choice is dropped');
+  s = make(false); s.changeTier('high'); await tick(); s.changeTier('low'); s.free(); await tick();
+  assert.deepEqual(s.log.slice(3), ['set low', 'dispose post'], 'the earlier choice is dropped, and its post stack with it');
+  s = make(false); for (const step of s.compileParts([{}, {}], { shadow: true, gone: () => true })) assert.fail('goes on: ' + step);
+  assert.deepEqual(s.log, [], 'and links nothing more');
+});
+
+test('a change of quality does not paint the town again, and the sky has the shader three.js will ask for', () => {
+  assert.ok(!method('setTier').includes('this.applyTheme'));
+  assert.match(method('setTier'), /this\.tierLook\(\)/);
+  assert.match(method('applyTheme'), /this\.tierLook\(\)/);
+  // WebGLBackground in three.js: when one of these changes, skyTwin() has to follow
+  const three = read('vendor/three.module.js'), at = three.indexOf("name: 'BackgroundMaterial'"), own = three.slice(at, at + 900), twin = method('skyTwin');
+  assert.ok(at > 0);
+  for (const k of ['depthTest: false', 'depthWrite: false', 'fog: false', "deleteAttribute\\( ?'normal' ?\\)", 'return this\\.uniforms\\.t2D\\.value', "name: 'BackgroundMaterial'"]) { assert.match(twin, new RegExp(k)); assert.match(own, new RegExp(k)); }
+  assert.match(three.slice(at, at + 1500), /toneMapped = ColorManagement\.getTransfer\( background\.colorSpace \) !== SRGBTransfer/);
 });

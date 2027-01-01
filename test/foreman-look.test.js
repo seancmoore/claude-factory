@@ -88,7 +88,7 @@ test('a lost graphics context or a change of quality while he is being linked le
   want(BOB); jobs[0].fail(new Error('context lost')); await tick();
   assert.deepEqual(seen(), ['mint|party', 'Bob']);
   want(CY);
-  Object.assign(s, { sun: { shadow: { mapSize: { x: 1 } } }, dyn: { i: 0 }, setupPost() {}, applyTheme() {}, resize() {} });
+  Object.assign(s, { sun: { shadow: { mapSize: { x: 1 } } }, dyn: { i: 0 }, setupPost() {}, tierLook() {}, resize() {} });
   const version = () => { let v = 0; built[1].traverse((o) => { if (o.material) v += o.material.version; }); return v; }, before = version();
   s.setTier('low');
   assert.ok(version() > before, 'his materials follow the new quality, though he is not on the floor yet');
@@ -99,7 +99,7 @@ test('a lost graphics context or a change of quality while he is being linked le
 
 test('after a change to or from Low, a Foreman who comes back is linked first; the one at the desk and one on the same quality are not', async () => {
   const { s, jobs, built, want, seen } = await office();
-  Object.assign(s, { sun: { shadow: { mapSize: { x: 1, setScalar(v) { this.x = v; } } } }, dyn: { i: 0 }, setupPost() {}, applyTheme() {}, resize() {} });
+  Object.assign(s, { sun: { shadow: { mapSize: { x: 1, setScalar(v) { this.x = v; } } } }, dyn: { i: 0 }, setupPost() {}, tierLook() {}, resize() {} });
   want(BOB); jobs.pop().done(); await tick();
   for (const [tier, back, look, was] of [['low', ANN, 'gold|crown', ['mint|party', 'Bob']], ['high', BOB, 'mint|party', ['gold|crown', 'Ann']]]) {
     s.setTier(tier); s.seatForeman();
