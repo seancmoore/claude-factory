@@ -75,6 +75,9 @@ test('a low window, a phone held sideways: title, plans and shifts scroll as one
       assert.equal(value(s, 'max-height', w, h), 'none', `${s} at ${w}x${h}`);
     }
     assert.equal(value('#shifts .panel-head', 'position', w, h), 'sticky', `${w}x${h}: Close stays in reach`);
+    const z = (s) => +(value('#shifts ' + s, 'z-index', w, h) ?? value(s, 'z-index', w, h)) || 0; // auto counts as 0
+    assert.ok(z('.panel-head') > z('.sl-day'), `${w}x${h}: the day headings pass under the title and Close`);
+    assert.equal(value('body > #shifts > .sheet-card', 'scroll-padding-block', w, h), '4rem .5rem', `${w}x${h}: the focus never stops under the title`);
     assert.equal(value('.srow .more', 'opacity', w, h), '1', `${w}x${h}: Delete is seen, not only tapped`);
   }
   for (const [w, h] of [[1280, 800], [1366, 768], [390, 844]]) assert.equal(value('body > #shifts > .sheet-card', 'overflow-y', w, h), undefined, `${w}x${h} stays as it was`);

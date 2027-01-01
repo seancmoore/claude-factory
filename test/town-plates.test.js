@@ -132,8 +132,9 @@ test('a wide panel with room for them keeps the full plates beside their buildin
 test('an upright phone with the order box open: the box leaves a town to see and tap, and its buttons stay in sight', async () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
   const block = /@media \(max-width: 760px\) and \(max-height: 780px\) and \(orientation: portrait\) \{([\s\S]*?)\n\}/.exec(css)[1].replace(/\r/g, '');
-  const m = /body\.view-2d\[data-order="compose"\] \.order \{ max-height: max\((\d+)rem, calc\(100vh - (\d+)px - 2 \* var\(--gap\) - (\d+)rem\)\); \}/.exec(block).slice(1).map(Number);
+  const m = /body\.view-2d\[data-order="compose"\] \.order \{ max-height: max\((\d+)rem, calc\(100vh - (\d+)px - 2 \* var\(--gap\) - (\d+)rem\)\); scroll-padding-block: \.5rem 7\.5rem; \}/.exec(block).slice(1).map(Number);
   assert.match(block, /\.order > \.actions \{ position: sticky; bottom: calc\(1px - 1rem\);/);
+  assert.match(block, /\.opt-crew input\[type="range"\] \{ transition: none; \}/, 'Tab to "Up to": it has its width before the focus is scrolled to');
   const { s, texts, draw } = await town(), gaps = 2 * 0.7 * 16; // --gap on a phone (world.css)
   for (const [w, h] of [[320, 480], [320, 568], [320, 640], [320, 700], [320, 780], [360, 640], [390, 664]]) {
     const box = Math.max(m[0] * 16, h - m[1] - gaps - m[2] * 16), panel = Math.floor(h - 100 - gaps - box);
