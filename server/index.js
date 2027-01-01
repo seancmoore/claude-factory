@@ -147,14 +147,20 @@ function writeJSONAtomic(f, get) {
 }
 const flushSync = (f, v) => { try { writeJSONSync(f, v); return true; } catch (e) { console.error(`Could not save ${f}: ${e.message}`); return false; } };
 let jobs = readJSON(INDEX, []);
-let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...readJSON(CONFIG, {}) };
+// What a new shift may use unless the owner says otherwise (docs/NOTES.md, "Cheaper by default").
+const THRIFTY = { effort: 'medium', maxWorkers: 3, workerCache: '5m', lightModel: 'claude-sonnet-5-6' };
+let config = { recentCwds: [DEFAULT_CWD], idleMinutes: 10, autoResume: true, ...THRIFTY, ...readJSON(CONFIG, {}) };
 config.guard = guardLib.normalizeGuard(config.guard); // shift limits for new shifts (all 0 = off)
+if (!config.guardSeen && !guardLib.hasCaps(config.guard)) config.guard.maxCostUsd = 25; // once: switched off after this, it stays off
+config.guardSeen = true;
 config.staff = staffLib.normalizeStaff(config.staff); // the built-in staff's names and looks (Staff tab)
 config.factories = staffLib.withForemen(namesLib.normalizeFactories(config.factories), config.staff.foreman); // the three buildings: names (names.js), Foremen
 // One model for the whole crew ('' = off: each worker keeps its own). A model id or alias; anything else reads as off.
 const cleanModel = (m) => (/^[\w.:-]{1,80}(\[1m\])?$/.test(String(m || '')) && !/^-/.test(String(m)) ? String(m) : '');
-config.crewModel = cleanModel(config.crewModel);
-const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard, crewModel: config.crewModel });
+const cleanCap = (n) => Math.ceil(Math.max(0, Math.min(64, Number(n) || 0))); // workers at once, 0 = no cap
+const CLEAN = { crewModel: cleanModel, lightModel: cleanModel, maxWorkers: cleanCap, effort: crewLib.cleanEffort, workerCache: (v) => (v === '1h' ? '1h' : '5m') };
+for (const [k, clean] of Object.entries(CLEAN)) config[k] = clean(config[k]);
+const publicSettings = () => ({ idleMinutes: config.idleMinutes, autoResume: config.autoResume, guard: config.guard, ...Object.fromEntries(Object.keys(CLEAN).map((k) => [k, config[k]])) });
 let crew = crewLib.loadCrew(CREW);
 let schedule = readJSON(SCHEDULE, []);
 let standing = standingLib.load(readJSON(STANDING, [])); // orders that repeat until the owner stops them (standing.js)
@@ -314,7 +320,7 @@ function guardTick(run, ev) {
   run.guardStopped = true;
   run.meta.stopReason = 'guard';
   emit(run, { kind: 'job.guard', level, limit, value, cap });
-  emit(run, { kind: 'job.stderr', text: guardLib.stopText(hit) });
+  emit(run, { kind: 'job.stderr', text: guardLib.stopText(hit, !!run.meta.standing) });
   queueMicrotask(() => stopRun(run.meta.id));
 }
 function armGuardClock(run) {
@@ -387,7 +393,7 @@ function newMeta(body, demo) {
     sessionId: body.resumeSessionId || null, // until its own init says otherwise
     profileId: profile ? profile.id : 'auto',
     profileName: profile ? profile.name : 'Auto',
-    maxWorkers: Math.max(0, Math.min(64, Number(body.maxWorkers) || 0)),
+    maxWorkers: cleanCap(body.maxWorkers ?? (demo ? 0 : config.maxWorkers)),
     delegate: body.delegate !== false,
     autoResume: body.autoResume ?? config.autoResume,
     // Shift limits: a real shift gets the request's or the saved ones; a demo none unless the request sets them.
@@ -452,6 +458,12 @@ function handleRaw(run, raw, line = JSON.stringify(raw)) {
   for (const ev of run.norm.feed(raw)) {
     if (run.guardStopped) break;
     if (ev.kind === 'job.result' && lostConnection(run, ev) && canRetry(run)) ev.cut = true; // job.paused comes right after it and says what happened
+    if (ev.kind === 'job.result' && run.meta.resumeFrom && ev.costUsd > 0) {
+      // The cost counts from the session's first day. What earlier shifts ran up in it is no part of this one's limit;
+      // where the ledger does not know it, it is all but our own estimate of this shift.
+      run.costBefore ??= usageLib.before(usage, run.meta.resumeFrom, ev.costUsd) ?? Math.max(0, ev.costUsd - run.guardTally.estimate);
+      ev.costBefore = run.costBefore;
+    }
     emit(run, ev);
     if (ev.kind === 'foreman.text' && !run.meta.demo && ev.text.includes(crewLib.SAVE_LANG)) handleSaves(run, ev.text);
     if (ev.kind === 'job.result') onTurnEnd(run, ev);
@@ -665,7 +677,8 @@ function runReal(body, extra = {}) {
   const meta = newMeta(body, false);
   if (config.crewModel) meta.model = config.crewModel;
   if (extra.title) meta.title = String(extra.title).slice(0, 90);
-  if (extra.standing) { meta.standing = extra.standing; meta.effort = extra.effort || ''; }
+  if (extra.standing) meta.standing = extra.standing;
+  meta.effort = extra.effort || config.effort;
   if (extra.resumedFromJob) meta.resumedFromJob = extra.resumedFromJob;
   for (const k of ['resumeAttempt', 'netAttempt', 'restarts']) if (extra[k]) meta[k] = extra[k];
   const cwd = meta.cwd;
@@ -676,6 +689,11 @@ function runReal(body, extra = {}) {
   const runDir = path.join(RUNS, meta.id);
   fs.mkdirSync(runDir, { recursive: true });
 
+  // Simple jobs go to the Lookout on a cheaper model. Not where the whole shift runs on Haiku: there it would be the dearer one.
+  const light = meta.delegate && (!/haiku/i.test(meta.model) || /haiku/i.test(config.lightModel)) ? config.lightModel : '';
+  const mixed = !!(light && config.crewModel && light !== config.crewModel); // one model for everybody but the Lookout
+  const lookout = light ? { model: light, shell: meta.mode === 'full' } : null;
+
   const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...modeArgs(meta.mode)];
   // --resume keeps the model the session started on, so a shift that hit that model's usage limit would resume on it
   // again. With no model picked, resume on the user's current default model instead.
@@ -685,12 +703,12 @@ function runReal(body, extra = {}) {
   if (extra.lean) args.push(...standingLib.LEAN_ARGS);
   if (meta.delegate) {
     const sp = path.join(runDir, 'foreman.md');
-    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing, readonly: meta.mode === 'readonly' }));
+    fs.writeFileSync(sp, crewLib.foremanPrompt({ maxWorkers: meta.maxWorkers, profile, crew, staff, round: !!meta.standing, readonly: meta.mode === 'readonly', lookout, mixed }));
     args.push('--append-system-prompt-file', sp);
   }
   // Auto (no profile) puts every saved worker on call, as its foreman prompt says. The front desk is always on call,
   // with the owner's private house notes (<data>/front-desk.md) if there are any.
-  const agents = crewLib.agentsFor(profile, crew, { staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing });
+  const agents = crewLib.agentsFor(profile, crew, { staff, notes: frontDeskLib.readNotes(DATA), round: !!meta.standing, lookout, crewModel: mixed ? config.crewModel : '' });
   if (Object.keys(agents).length) {
     const ap = path.join(runDir, 'agents.json');
     fs.writeFileSync(ap, JSON.stringify(agents, null, 1));
@@ -708,14 +726,19 @@ function runReal(body, extra = {}) {
   args.push('--append-subagent-system-prompt-file', wp);
   if (meta.resumeFrom) args.push('--resume', meta.resumeFrom);
 
-  const run = startRun(meta, { hires: Object.keys(agents), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
+  const run = startRun(meta, { hires: Object.keys(agents), ...(lookout ? { crew: [...crewSnapshot(profile), { ...crewLib.LOOKOUT, model: light, onProfile: true }] } : {}), ...(meta.resumedFromJob ? { resumedFromJob: meta.resumedFromJob } : {}) });
   const env = { ...process.env };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
-  for (const [k, v] of Object.entries({ ...standingLib.shiftEnv(own.env), ...(meta.standing ? standingLib.ROUND_ENV : {}), ...(extra.lean ? standingLib.LEAN_ENV : {}) })) env[k] ||= v;
+  const thrifty = { // what the owner has set in the environment wins; an older Claude Code ignores what it does not know
+    CLAUDE_CODE_SUBAGENT_EFFORT: meta.effort,
+    CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: meta.maxWorkers ? String(meta.maxWorkers) : '',
+    CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL: config.workerCache,
+  };
+  for (const [k, v] of Object.entries({ ...thrifty, ...standingLib.shiftEnv(own.env), ...(meta.standing ? standingLib.ROUND_ENV : {}), ...(extra.lean ? standingLib.LEAN_ENV : {}) })) if (v) env[k] ||= v;
   // FORCE (Claude Code 2.1.257+) also covers workers with their own model, built-in ones such as Explore and web-fetch,
-  // and a model the Foreman asks for on a hire.
-  if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
+  // and a model the Foreman asks for on a hire. It would cover the Lookout too: with one, the agent definitions say it instead.
+  if (config.crewModel) Object.assign(env, { CLAUDE_CODE_SUBAGENT_MODEL: config.crewModel }, mixed ? {} : { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' });
 
   let proc;
   try { proc = spawn(CLAUDE_CMD, CLAUDE_SHELL ? args.map(shellQuote) : args, { cwd, env, shell: CLAUDE_SHELL, windowsHide: true, detached: !IS_WIN }); } catch (e) {
@@ -1119,7 +1142,7 @@ const roundOf = (o) => [...live.values()].find((r) => r.meta.standing?.id === o.
 function startRound(o, extra = {}) {
   if (roundOf(o)) return;
   const meta = runReal(
-    { prompt: standingLib.roundPrompt(o, o.round + 1), cwd: o.cwd, mode: o.mode, profileId: o.profileId, maxWorkers: o.maxWorkers, delegate: true, autoResume: true },
+    { prompt: standingLib.roundPrompt(o, o.round + 1), cwd: o.cwd, mode: o.mode, profileId: o.profileId, maxWorkers: o.maxWorkers || undefined, delegate: true, autoResume: true },
     { ...extra, title: `${o.title} · round ${o.round + 1}`, standing: { id: o.id, round: o.round + 1 }, effort: o.effort, lean: !o.allTools },
   );
   o.round += 1;
@@ -1523,7 +1546,7 @@ const server = http.createServer(async (req, res) => {
         if (body.idleMinutes != null) config.idleMinutes = Math.max(0, Math.min(1440, Number(body.idleMinutes) || 0));
         if (body.autoResume != null) config.autoResume = !!body.autoResume;
         if (body.guard != null) config.guard = guardLib.normalizeGuard(body.guard);
-        if (body.crewModel != null) config.crewModel = cleanModel(body.crewModel);
+        for (const [k, clean] of Object.entries(CLEAN)) if (body[k] != null) config[k] = clean(body[k]);
         saveConfig();
         // Re-arm the idle close of shifts that are already waiting, so the new setting applies to them too.
         if (body.idleMinutes != null) for (const r of live.values()) if (r.proc && !r.turnActive && !r.closing && !r.ended) armIdle(r);

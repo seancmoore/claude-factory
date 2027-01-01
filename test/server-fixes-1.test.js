@@ -138,8 +138,8 @@ test('a claude .cmd shim in a folder with spaces starts, and Auto registers ever
     const ai = args.indexOf('--agents');
     assert.ok(ai >= 0, 'Auto passes --agents');
     const agents = JSON.parse(fs.readFileSync(args[ai + 1], 'utf8'));
-    assert.equal(Object.keys(agents).length, (await s.state()).crew.hires.length + 1, 'every saved worker plus the front desk');
-    assert.ok(agents.secretary, 'the built-in front desk is on call with no crew entry');
+    assert.equal(Object.keys(agents).length, (await s.state()).crew.hires.length + 2, 'every saved worker plus the front desk and the Lookout');
+    assert.ok(agents.secretary && agents.lookout, 'the built-in front desk and the Lookout are on call with no crew entry');
   } finally { await s.stop(); }
 });
 

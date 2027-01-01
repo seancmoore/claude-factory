@@ -10,7 +10,9 @@ const frontDeskLib = require('./front-desk');
 const SLUG = /^[a-z][a-z0-9-]{1,39}$/;
 // The front desk is built in (front-desk.js): no saved hire may take her id. "danielle" was her id when she was a
 // saved hire; an old crew.json that still has that hire loads without it (kept in the crew.json.bad-<time> copy).
-const RESERVED_IDS = [frontDeskLib.FRONT_DESK_ID, 'danielle'];
+// The Lookout is built in too: simple jobs on a cheaper model (Settings, "Simple jobs"), in every factory.
+const LOOKOUT = { id: 'lookout', name: 'Lookout', title: 'Simple jobs', color: 'snow', hat: 'explorer' };
+const RESERVED_IDS = [frontDeskLib.FRONT_DESK_ID, 'danielle', LOOKOUT.id];
 const MORPHS = ['pink', 'blue', 'gold', 'wild', 'lavender', 'melanoid', 'mint', 'peach', 'copper', 'snow', 'coral', 'sky', 'black'];
 const HATS = ['hardhat', 'explorer', 'beret', 'antenna', 'beanie', 'cap', 'tophat', 'chef', 'visor', 'bucket', 'flower', 'party', 'pirate', 'none'];
 const TOOLSETS = {
@@ -20,6 +22,9 @@ const TOOLSETS = {
   all: null, // inherit every tool the shift's access mode allows
 };
 const MODELS = ['', 'haiku', 'sonnet', 'opus'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const cleanEffort = (v) => (EFFORTS.includes(v) ? v : ''); // '' = not set: a worker's is the crew's, the crew's is Claude Code's own
+const REVIEWERS = ['code-reviewer', 'pr-reviewer']; // think hard, unless their row says otherwise
 
 const SEED_HIRES = [
   {
@@ -67,19 +72,19 @@ const SEED_HIRES = [
 const SEED_PROFILES = [
   {
     id: 'general', name: 'General factory', icon: '🏭', brief: '', crew: [], onlyCrew: false,
-    mode: 'readonly', model: '', maxWorkers: 6, cwd: '',
+    mode: 'readonly', model: '', maxWorkers: 0, cwd: '',
   },
   {
     id: 'shopping', name: 'Personal shopping', icon: '🛍️',
     brief: 'This factory handles the owner\'s personal shopping research. Budget matters. Always give links, final prices with shipping, and one clear recommendation. Never buy anything, place orders, or enter payment details.',
     crew: ['stingy-shopper', 'quality-snob', 'review-skeptic', 'deal-hunter', 'fit-checker'], onlyCrew: true,
-    mode: 'readonly', model: '', maxWorkers: 5, cwd: '',
+    mode: 'readonly', model: '', maxWorkers: 0, cwd: '',
   },
   {
     id: 'code', name: 'Code shop', icon: '🛠️',
     brief: 'This factory works on software projects. Keep changes small and match the existing code style.',
     crew: ['code-reviewer', 'test-writer', 'doc-writer'], onlyCrew: false,
-    mode: 'edits', model: '', maxWorkers: 6, cwd: '',
+    mode: 'edits', model: '', maxWorkers: 0, cwd: '',
   },
 ];
 
@@ -88,7 +93,7 @@ const str = (v, n) => String(v ?? '').slice(0, n);
 function cleanHire(h) {
   if (!h || typeof h.id !== 'string' || !SLUG.test(h.id)) throw new Error(`Worker id must be lowercase letters, numbers and dashes (got "${h && h.id}")`);
   if (['general-purpose', 'explore', 'plan', 'web-fetch', 'claude'].includes(h.id.toLowerCase())) throw new Error(`"${h.id}" is a built-in worker type; pick another id`);
-  if (RESERVED_IDS.includes(h.id)) throw new Error(`"${h.id}" is reserved for the built-in front desk; pick another id`);
+  if (RESERVED_IDS.includes(h.id)) throw new Error(`"${h.id}" is reserved for ${h.id === LOOKOUT.id ? 'the built-in Lookout' : 'the built-in front desk'}; pick another id`);
   const name = str(h.name, 30).trim();
   if (!name) throw new Error('Every worker needs a name');
   return {
@@ -98,6 +103,7 @@ function cleanHire(h) {
     color: MORPHS.includes(h.color) ? h.color : /^#[0-9a-f]{6}$/i.test(h.color || '') ? h.color : 'pink',
     hat: HATS.includes(h.hat) ? h.hat : 'hardhat',
     model: MODELS.includes(h.model) ? h.model : '',
+    effort: h.effort === undefined && REVIEWERS.includes(h.id) ? 'high' : cleanEffort(h.effort),
     tools: Object.prototype.hasOwnProperty.call(TOOLSETS, h.tools) ? h.tools : 'research',
     when: str(h.when, 600).trim() || `${name}, ${str(h.title, 60)}`,
     style: str(h.style, 4000).trim(),
@@ -116,7 +122,7 @@ function cleanProfile(p, hireIds) {
     onlyCrew: !!p.onlyCrew,
     mode: ['readonly', 'edits', 'full'].includes(p.mode) ? p.mode : 'readonly',
     model: str(p.model, 60),
-    maxWorkers: Math.max(0, Math.min(64, Number(p.maxWorkers) || 0)),
+    maxWorkers: Math.max(0, Math.min(64, Number(p.maxWorkers) || 0)), // 0 = the default from Settings
     cwd: str(p.cwd, 500),
   };
 }
@@ -183,7 +189,19 @@ function agentDef(h) {
   };
   if (TOOLSETS[h.tools]) a.tools = TOOLSETS[h.tools];
   if (h.model) a.model = h.model;
+  if (h.effort) a.effort = h.effort;
   return a;
+}
+
+const simpleJobs = (shell) => `finding files and facts, looking things up, counting, ${shell ? 'running one check, taking and looking at screenshots' : 'looking at screenshots'}`;
+// o: { model, shell: the shift has full access }
+function lookoutAgent({ model, shell }) {
+  return {
+    description: `${LOOKOUT.name} (${LOOKOUT.title}). Fast and cheap, for ${simpleJobs(shell)}. Not for writing code, reviews or anything that needs judgement.`,
+    prompt: 'You are the Lookout on a Lotlworks crew. You do one simple job: find, look up, count, check or look at something. Change no files. Report exactly what you found, with paths, line numbers, links or numbers, and say plainly what you could not find or are not sure of. Leave judgement to the Foreman.',
+    tools: [...TOOLSETS.read, 'WebSearch', 'WebFetch', ...(shell ? ['Bash', 'PowerShell'] : [])],
+    model, effort: 'medium',
+  };
 }
 
 // The front desk (the Secretary, front-desk.js) is built in: on call in every shift (every factory, only-crew ones
@@ -191,9 +209,10 @@ function agentDef(h) {
 const FRONT_DESK_ID = frontDeskLib.FRONT_DESK_ID;
 const deskName = (staff) => (staff && staff.secretary && staff.secretary.name) || frontDeskLib.FRONT_DESK.name;
 
-// --agents payload for Claude Code: { slug: { description, prompt, tools?, model? } }.
+// --agents payload for Claude Code: { slug: { description, prompt, tools?, model?, effort? } }.
 // With no profile (Auto), every saved worker is on call. The front desk is always on call, listed first.
-// o: { staff (data/config.json staff, for her display name), notes (the owner's private house notes) }.
+// o: { staff (data/config.json staff, for her display name), notes (the owner's private house notes),
+//   lookout ({ model, shell }: adds the Lookout), crewModel (written into everybody else's definition) }.
 function agentsFor(profile, crew, o = {}) {
   const hires = [];
   const ids = profile ? [...profile.crew] : crew.hires.map((h) => h.id);
@@ -205,9 +224,11 @@ function agentsFor(profile, crew, o = {}) {
   if (!o.round) out[FRONT_DESK_ID] = frontDeskLib.frontDeskAgent({
     name: deskName(o.staff),
     notes: o.notes || '',
-    roster: hires.map((h) => ({ id: h.id, name: h.name, title: h.title, when: h.when })),
+    roster: [...hires, ...(o.lookout ? [{ ...LOOKOUT, when: simpleJobs(o.lookout.shell) }] : [])].map((h) => ({ id: h.id, name: h.name, title: h.title, when: h.when })),
   });
   for (const h of hires) out[h.id] = agentDef(h);
+  if (o.crewModel) for (const a of Object.values(out)) a.model = o.crewModel;
+  if (o.lookout) out[LOOKOUT.id] = lookoutAgent(o.lookout);
   return out;
 }
 
@@ -223,7 +244,7 @@ function savePromptLines() {
     '{"factory": {"id": "sneaker-shopping", "name": "Sneaker shopping", "icon": "👟", "brief": "What this factory is for and the rules every shift should follow.", "crew": ["sneaker-scout", "resale-checker"], "onlyCrew": false, "mode": "readonly"},',
     ' "hires": [{"id": "sneaker-scout", "name": "Scout", "title": "Sneaker deal scout", "when": "When to hire this worker.", "style": "Their personality, method and rules, written as instructions to them.", "tools": "research", "model": "", "color": "blue", "hat": "cap"}]}',
     FENCE,
-    `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}, and a save can only give what this shift's own access allows (Read only: read or research; Read + edit: up to edit; all only from a Full access shift). model is "", haiku, sonnet or opus. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly or edits (only the owner can give a factory full access or a folder, in the Hiring hall). Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
+    `Rules: ids are lowercase-with-dashes and must not be general-purpose, explore, plan or web-fetch. Reusing an existing id updates that worker or factory. "factory" is optional (leave it out to only save workers). tools is one of ${Object.keys(TOOLSETS).join(', ')}, and a save can only give what this shift's own access allows (Read only: read or research; Read + edit: up to edit; all only from a Full access shift). model is "", haiku, sonnet or opus. effort, if you set it, is one of ${EFFORTS.join(', ')}. color is one of ${MORPHS.join(', ')}. hat is one of ${HATS.join(', ')}. mode is readonly or edits (only the owner can give a factory full access or a folder, in the Hiring hall). Give each worker a distinct, specific working style and a name no saved worker already uses; 2 to 5 workers is usually right. Briefly tell the user what you saved. You do not need to hire anyone to build a crew; just design it.`,
   ];
 }
 
@@ -244,13 +265,16 @@ function workerRules() {
 
 // staff: data/config.json staff (names only reach the prompt; the instructions are fixed).
 // round: a round of a standing order. Its brief is written already and nobody is there to talk to, so it goes without the
-// front desk and the manual for saving crews. readonly: a Read only shift, where nobody can write a file.
-function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly }) {
+// front desk and the manual for saving crews. readonly: a Read only shift, where nobody can write a file. lookout: as in agentsFor.
+// mixed: the whole crew is on one model, except the Lookout.
+function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly, lookout, mixed }) {
   const cap = maxWorkers > 0 ? `up to ${maxWorkers} workers at once` : 'as many workers as the job genuinely benefits from';
+  const few = `${maxWorkers} worker${maxWorkers === 1 ? '' : 's'}`;
+  const plan = maxWorkers > 0 ? ` Claude Code refuses more than that. Plan an order with about ${few} in all${round ? '' : ' besides the front desk'}, and with more only when the job really has that many separate parts.` : '';
   const fmName = staff && staff.foreman && staff.foreman.name;
   const lines = [
     'You are the Foreman of Lotlworks, a visual workspace where the user watches your crew of subagents work on a live factory floor.' + (fmName && fmName !== 'Foreman' ? ` Your name is ${fmName}.` : ''),
-    `For any request with more than one meaningful part, break it into independent pieces and delegate them to subagents with the Agent tool, launching several Agent calls in a single message so they run in parallel (${cap}). If one order contains several unrelated tasks, handle them all, in parallel where possible.`,
+    `For any request with more than one meaningful part, break it into independent pieces and delegate them to subagents with the Agent tool, launching several Agent calls in a single message so they run in parallel (${cap}).${plan} If one order contains several unrelated tasks, handle them all, in parallel where possible.`,
     'Give every Agent call a short, specific description of 3 to 6 words, because it is printed on the worker\'s job ticket.',
     'Run workers in the foreground (run_in_background: false) so their reports come back to you.',
     'The factory keeps your session open for as long as a background worker or command is running, so never start a sleep or heartbeat just to hold it open.',
@@ -286,6 +310,7 @@ function foremanPrompt({ maxWorkers, profile, crew, staff, round, readonly }) {
     const loose = crew.hires.filter((h) => !onProfile.has(h.id));
     if (loose.length) { lines.push('\nOther saved workers:'); for (const h of loose) lines.push(line(h)); }
   }
+  if (lookout) lines.push(`\nSimple jobs: ${LOOKOUT.name} (subagent_type "${LOOKOUT.id}") runs on a cheaper model and is allowed in every factory, also where only the saved crew is. Hire it for ${simpleJobs(lookout.shell)}. Never give it code to write, a review or anything that needs judgement. If its answer is thin, do not send it again: give the job to a normal worker.${mixed ? ' Set no model on a hire yourself.' : ''}`);
   if (round) {
     lines.push('\nThis is a round of a standing order: its brief is final. There is no front desk here, also where a factory\'s brief mentions one.');
     return lines.join('\n');
@@ -388,4 +413,4 @@ function applySave(crew, data, { maxMode = 'edits' } = {}) {
   return { crew: cleaned, hires: savedHires, factory };
 }
 
-module.exports = { FRONT_DESK_ID, RESERVED_IDS, MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, workerRules, foremanPrompt, extractSaves, applySave };
+module.exports = { LOOKOUT, EFFORTS, cleanEffort, FRONT_DESK_ID, RESERVED_IDS, MORPHS, HATS, TOOLSETS, MODELS, SEED_HIRES, SEED_PROFILES, SAVE_LANG, cleanCrew, seedCrew, loadCrew, agentsFor, workerRules, foremanPrompt, extractSaves, applySave };

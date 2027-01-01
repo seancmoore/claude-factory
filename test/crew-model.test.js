@@ -60,7 +60,7 @@ test('one model for the whole crew reaches the Foreman and forces every worker',
   assert.equal(modelArg(off), '');
   assert.deepEqual([off.sub, off.force], ['', '']);
 
-  const put = await s.req('PUT', '/api/settings', { crewModel: 'claude-opus-5-6' });
+  const put = await s.req('PUT', '/api/settings', { crewModel: 'claude-opus-5-6', lightModel: '' }); // with the Lookout: cheaper.test.js
   assert.equal(put.settings.crewModel, 'claude-opus-5-6');
   const on = await s.shift({ model: 'haiku' });
   assert.equal(modelArg(on), 'claude-opus-5-6');

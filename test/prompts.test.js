@@ -57,6 +57,8 @@ const ALWAYS = [
   'count the job done when the local file is saved', 'never a reason to stop, wait or hand the user manual steps', 'say once, in a line, that it is behind the local file',
   'save beside it under a clear name and say so', 'write a .csv next to it instead',
 ];
+const CAP = ['(up to 4 workers at once)', 'Claude Code refuses more than that', 'about 4 workers in all'];
+const LOOKOUT = ['(subagent_type "lookout") runs on a cheaper model and is allowed in every factory', 'Hire it for finding files and facts', 'Never give it code to write, a review', 'do not send it again: give the job to a normal worker', 'Set no model on a hire'];
 const HAS_CREW = ['Your list of agent types says what to hire each one for'];
 const AUTO = [
   'This Lotlworks install has saved factories and a saved crew', 'decide which factory it belongs to (if any), follow that factory\'s brief, and rehire its saved workers by passing their id as subagent_type',
@@ -71,7 +73,7 @@ const DESK = [
   'Use her rewritten brief and her suggested sub-prompts', 'She is allowed in every factory', 'Skip her for trivial one-liners',
   'Building reusable crews: when the user asks you to set up', 'ONE fenced code block with the language tag factory-save', 'saves it to the Hiring hall', 'Only do this when the user asks for something reusable', 'The block is JSON:', '"onlyCrew": false', '"style": "Their personality, method and rules',
   'ids are lowercase-with-dashes and must not be general-purpose', 'Reusing an existing id updates', '"factory" is optional', 'a save can only give what this shift\'s own access allows',
-  'model is "", haiku', 'color is one of', 'hat is one of', 'only the owner can give a factory full access or a folder',
+  'model is "", haiku', 'effort, if you set it, is one of low, medium', 'color is one of', 'hat is one of', 'only the owner can give a factory full access or a folder',
   'a distinct, specific working style and a name no saved worker already uses', '2 to 5 workers is usually right', 'Briefly tell the user what you saved', 'You do not need to hire anyone to build a crew',
 ];
 const WORKERS = [
@@ -99,9 +101,9 @@ function keepsEveryRule(text, rules, where) {
 test('the Foreman keeps every rule, in every kind of shift', () => {
   for (const f of [null, ...crew.profiles]) for (const round of [false, true]) for (const readonly of [false, true]) for (const maxWorkers of [0, 4]) {
     const kind = !f ? [...AUTO, ...HAS_CREW] : !f.crew.length ? [] : [...OWN_CREW, ...HAS_CREW, ...(f.onlyCrew ? ONLY_CREW : MIXED_CREW)];
-    const limit = maxWorkers ? '(up to 4 workers at once)' : '(as many workers as the job genuinely benefits from)';
+    const limit = maxWorkers ? CAP : ['(as many workers as the job genuinely benefits from)'];
     const reports = readonly ? 'Ask workers for short reports. ' : 'Ask workers for short reports with long detail in files. ';
-    keepsEveryRule(C.foremanPrompt({ maxWorkers, profile: f, crew, round, readonly }), [...ALWAYS, limit, reports, ...kind, ...(round ? ROUND : DESK)], `${f ? f.id : 'auto'}${round ? ', round' : ''}${readonly ? ', read only' : ''}`);
+    keepsEveryRule(C.foremanPrompt({ maxWorkers, profile: f, crew, round, readonly, ...(maxWorkers ? { lookout: {}, mixed: true } : {}) }), [...ALWAYS, ...limit, ...(maxWorkers ? LOOKOUT : []), reports, ...kind, ...(round ? ROUND : DESK)], `${f ? f.id : 'auto'}${round ? ', round' : ''}${readonly ? ', read only' : ''}`);
   }
 });
 
