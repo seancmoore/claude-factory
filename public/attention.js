@@ -8,6 +8,7 @@ import {
 
 const KEY = 'factory.inbox';
 const NOTIFY_KEY = 'factory.notify';
+const TOLD_KEY = 'factory.inbox.told';
 const SHOW = 8; // rows in the popover
 const HOLD_MS = 1500; // summary-less worker stops wait this long in case the shift end explains them
 
@@ -26,6 +27,7 @@ const state = {
   jobs: [], // /api/state job rows, for titles and pruning
   ready: false, // first hello seen: only events after it count
   seen: new Map(), // job id -> highest seq classified on this page
+  told: {}, // open shift -> seq of the newest answer the inbox has had, also one that was cleared since (told())
   held: new Map(), // job id -> [{ item, ev, timer }] worker stops waiting on the shift end
   open: false,
   notify: !!ls.get(NOTIFY_KEY, false),
@@ -288,6 +290,11 @@ function viewNow() {
   return { viewing: S ? S.viewing : null, mode: S ? S.mode : 'idle', hidden: document.hidden };
 }
 
+function itemOf(ev, at = Date.now()) {
+  const job = state.jobs.find((j) => j.id === ev.job), c = classify(ev, job);
+  return c && { id: dedupeKey(c, ev), job: ev.job, ...c, at, read: false, demo: !!(job && job.demo) };
+}
+
 function onEvent(ev) {
   if (!state.ready || !ev || !ev.job || ev.seq == null) return;
   const last = state.seen.get(ev.job) || 0;
@@ -299,10 +306,8 @@ function onEvent(ev) {
     state.held.delete(ev.job);
     for (const h of held) { clearTimeout(h.timer); if (ev.status === 'done') land(h.item, h.ev); }
   }
-  const job = state.jobs.find((j) => j.id === ev.job);
-  const c = classify(ev, job);
-  if (!c) return;
-  const item = { id: dedupeKey(c, ev), job: ev.job, ...c, at: Date.now(), read: false, demo: !!(job && job.demo) };
+  const item = itemOf(ev);
+  if (!item) return;
   if (ev.kind === 'worker.done' && !ev.summary) {
     // finish() closes out every open worker with no summary right before job.end: wait to see why.
     const list = state.held.get(ev.job) || [];
@@ -314,13 +319,43 @@ function onEvent(ev) {
   land(item, ev);
 }
 
-function land(item, ev) {
+// What the inbox has had, here or in another tab; with items: these too.
+function told(items = []) {
+  const all = state.told, top = (id, seq) => { all[id] = Math.max(all[id] || 0, Number(seq) || 0); };
+  for (const [id, seq] of Object.entries({ ...ls.get(TOLD_KEY, {}) })) top(id, seq);
+  for (const x of items) if (x.kind === 'answered') top(x.job, x.id.split(':').pop());
+  if (items.length && state.jobs.length) { // an ended shift never asks again
+    const keep = new Set([...state.jobs.filter((j) => j.status === 'running' || j.status === 'waiting'), ...items.map((x) => ({ id: x.job }))].map((j) => j.id));
+    for (const id of Object.keys(all)) if (!keep.has(id)) delete all[id];
+  }
+  if (items.length) ls.set(TOLD_KEY, all);
+  return all;
+}
+
+// A question asked while this page was loading or had no contact came as no event. So each hello looks up the newest one of
+// every shift that waits, and it lands unless the inbox has had it: after a reload in silence, after an outage with one ping.
+async function catchUp(ids, silent) {
+  const row = (id) => state.jobs.find((j) => j.id === id) || {};
+  const missed = (await Promise.all(ids.map(async (id) => {
+    try {
+      const r = await fetch(`/api/jobs/${id}/events?kinds=job.status,job.free&after=${told()[id] || 0}`);
+      return (await r.json()).events.at(-1);
+    } catch { return null; } // broken off again: the next hello looks again
+  }))).filter((ev) => ev && row(ev.job).status === 'waiting' && ev.seq > (told()[ev.job] || 0)) // not answered or told meanwhile
+    .map((ev) => ({ ev, item: itemOf(ev, Math.min(Date.now(), row(ev.job).createdAt + ev.t || Infinity)) }))
+    .filter((x) => x.item).sort((a, b) => a.item.at - b.item.at);
+  const loud = silent ? null : missed.filter((x) => !suppressed(x.ev, viewNow())).pop();
+  for (const x of missed) land(x.item, x.ev, x !== loud);
+}
+
+function land(item, ev, silent = false) {
   if (state.items.some((x) => x.id === item.id)) return;
   const quiet = suppressed(ev, viewNow());
   if (quiet) item.read = true;
-  state.items = addItem(state.items, item);
+  state.items = addItem(state.items, item).sort((a, b) => b.at - a.at);
+  told([item]);
   save();
-  if (quiet) return;
+  if (quiet || silent) return;
   const sound = factory().sound;
   if (sound && sound.on) {
     try {
@@ -356,15 +391,21 @@ function connect() {
   // app.js holds the event stream and passes every message on, before it changes any of it
   const take = (msg) => {
     if (msg.type === 'hello' || msg.type === 'jobs') onJobs(msg);
-    if (msg.type === 'hello') state.ready = true;
+    if (msg.type === 'hello') {
+      const open = new Set(msg.live);
+      catchUp(state.jobs.filter((j) => j.status === 'waiting' && open.has(j.id)).map((j) => j.id), !state.ready);
+      state.ready = true;
+    }
     if (msg.type === 'event') onEvent(msg.event);
   };
   window.addEventListener('factory:stream', (e) => take(e.detail));
-  if (window.factory && window.factory.hello) take(window.factory.hello); // it greeted before this file was here
+  const S = appState(); // it greeted before this file was here, and app.js knows what has changed since
+  if (S && window.factory.hello) take({ ...window.factory.hello, jobs: S.jobs, live: [...S.live] });
 }
 
 mount();
 renderBadge();
+told(state.items); // also the ones from before this list was kept
 setInterval(() => { if (state.open) renderPop(); }, 30000);
 connect();
 // For scripts and the screenshot harness.
