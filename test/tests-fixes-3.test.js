@@ -7,20 +7,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const net = require('node:net');
 const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
+const { freePort } = require('./rig');
 
 const SERVER = path.join(__dirname, '..', 'server', 'index.js');
 const IS_WIN = process.platform === 'win32';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const freePort = () => new Promise((resolve, reject) => {
-  const s = net.createServer();
-  s.unref();
-  s.on('error', reject);
-  s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
-});
 
 function noClaude(dir) {
   const marker = path.join(dir, 'claude-was-called.txt');

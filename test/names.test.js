@@ -4,11 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const net = require('net');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 const names = require('../server/names');
-const { remove } = require('./rig');
+const { remove, freePort } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -81,11 +80,6 @@ test('no "Building N" is left on screen, and names go into HTML escaped', () => 
   assert.doesNotMatch(read('public/scene3d.js'), /innerHTML[^\n]*factoryName/);
 });
 
-const freePort = () => new Promise((resolve, reject) => {
-  const srv = net.createServer();
-  srv.on('error', reject);
-  srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
-});
 async function startServer(data) {
   const port = await freePort(), base = `http://127.0.0.1:${port}`;
   const proc = spawn(process.execPath, [path.join(ROOT, 'server', 'index.js')], { env: { ...process.env, FACTORY_PORT: String(port), FACTORY_DATA: data, FACTORY_WORKSPACE: path.join(data, 'ws'), FACTORY_ONLINE_HOST: 'off' }, stdio: 'ignore' });

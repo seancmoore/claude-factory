@@ -9,6 +9,7 @@ const http = require('http');
 const net = require('net');
 const { spawn, spawnSync } = require('child_process');
 const O = require('../server/overnight');
+const { freePort } = require('./rig');
 
 const ROOT = path.join(__dirname, '..');
 const IS_WIN = process.platform === 'win32';
@@ -81,7 +82,6 @@ process.stdin.on('data', (d) => {
 });
 process.stdin.on('end', () => process.exit(0));
 `;
-const freePort = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 function request(port, method, p, body) {
   return new Promise((resolve, reject) => {
     const data = body ? JSON.stringify(body) : '';
@@ -127,7 +127,7 @@ async function rig(t, flags = []) {
     async until(fn, ms = 20000) { for (const t0 = Date.now(); ;) { const v = await fn(); if (v) return v; assert.ok(Date.now() - t0 < ms, 'timed out: ' + fn); await wait(50); } },
   };
   t.after(async () => {
-    try { for (const id of (await r.state()).live) await request(port, 'POST', `/api/jobs/${id}/stop`); await wait(300); } catch { /* not up */ }
+    try { const s = await r.state(); if (s.defaultCwd !== dir) throw new Error('not our server'); for (const id of s.live) await request(port, 'POST', `/api/jobs/${id}/stop`); await wait(300); } catch { /* not up */ }
     if (proc && proc.exitCode == null) await r.kill();
     if (gate) gate.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
