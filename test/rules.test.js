@@ -88,6 +88,7 @@ test('JSON state files are written only through writeJSONAtomic()', () => {
     'server/index.js ownWhenAlone CREW': 'the first crew.json, before anybody can change the crew',
     'server/index.js runReal ap': 'agents.json: written once for one shift before it starts, no state',
     'server/index.js runReal hp': 'hooks.json: the same',
+    'server/leftovers.js keep': 'leftovers.json: written by the launcher, which has no server, and at once, because it can be closed at any moment; the same write and rename',
   }, (call) => json.test(call));
   none(found, 'Rule: a JSON state file is written with writeJSONAtomic(file, () => value) (server/index.js). A plain write can leave half a file after a crash, or fail when Windows has the file open.');
 });

@@ -176,6 +176,94 @@ test('a second start during the wait starts no server, and closing says what may
   process.kill(old); await r.until(() => gone(old));
 });
 
+// The window closed, the Task Manager: no word is possible any more. The start after it has to know by itself.
+test('a launcher that is gone in the middle of the wait: the next start ends the old session first', { skip: process.platform !== 'win32' }, async (t) => {
+  const b = bomb(t, `${LAUNCHER} ${NO_LIST}`), r = await rig(t, [], b.env, 'bin/lotlworks.js');
+  r.set('slow', 180000);
+  await r.req('POST', '/api/standing', r.order);
+  const beat = (c) => c && Number(fs.readFileSync(path.join(r.dir, `beat-${c.pid}`), { encoding: 'utf8', flag: 'a+' }));
+  const old = await r.until(() => { const c = r.calls()[0]; return beat(c) && r.saved('standing.json')[0]?.on && c; });
+  let ended = false; // then its number may be another program's
+  t.after(() => { if (!ended) try { process.kill(old.pid); } catch { /* gone */ } });
+  b.set('', 'no-list'); b.set();
+  await r.until(() => /waits until that is known/.test(r.log()), 30000);
+  r.started().kill('SIGKILL');
+  await r.until(() => r.started().signalCode);
+  assert.ok(!gone(old.pid), 'the old session works on');
+  const boot = r.boot(); // the list still fails
+  await r.until(() => /was closed before the sessions of its last server had ended/.test(r.log()), 30000);
+  const f = await r.until(async () => { const got = await front(r); return got.waiting && got; });
+  assert.match(f.text, /was closed before the sessions of its last server had ended/);
+  assert.equal(fs.readFileSync(path.join(b.dir, 'starts'), 'utf8'), 'x', 'no second server beside it');
+  fs.rmSync(path.join(b.dir, 'no-list'));
+  await boot;
+  const seen = Date.now();
+  await wait(400);
+  ended = gone(old.pid);
+  assert.ok(beat(old) <= seen && ended, 'it has ended before the next server is there');
+  assert.ok(!fs.existsSync(path.join(r.dir, 'data', 'leftovers.json')), 'nothing is left to be ended');
+});
+
+test('a file from before a restart of the computer holds nothing up, also when there is never a list', { skip: process.platform !== 'win32' }, async (t) => {
+  const b = bomb(t, `${NO_LIST}
+    if (String(process.argv[1]).endsWith('lotlworks.js')) { const os = require('os'), now = Date.now(); fs.writeFileSync(__dirname + '/no-list', '');
+      fs.writeFileSync(process.env.FACTORY_DATA + '/leftovers.json', JSON.stringify({ host: os.hostname(), uptime: os.uptime() + 5000, saved: now - 60000, until: now - 90000, sessions: [{ pid: 999990, at: now - 3600000 }] })); }`);
+  const r = await rig(t, [], b.env, 'bin/lotlworks.js'); // (waits until the server is there)
+  assert.ok(!fs.existsSync(path.join(r.dir, 'data', 'leftovers.json'))); assert.ok(!/old sessions|waits until/.test(r.log()));
+});
+
+test('what is kept for the next start says what was found, and nothing that is not certain is ended by it', { skip: process.platform !== 'win32' }, async (t) => {
+  const { leftOpen } = require('../server/leftovers'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-left-')), file = path.join(dir, 'leftovers.json');
+  t.after(() => remove(dir));
+  assert.equal(leftOpen(file), null);
+  const now = Date.now(), H = 3600000, up = os.uptime(), s = { pid: 5, at: now - 9 * H };
+  const note = (more, said) => { fs.writeFileSync(file, typeof more === 'string' ? more : JSON.stringify({ host: os.hostname(), uptime: up, saved: now, until: now - H, sessions: [s], ...more })); return leftOpen(file, said); };
+  assert.ok(note({ sessions: [s, { pid: 6, at: now - 60000, till: now - 1000 }] }), 'also one that was born after the failure');
+  const bad = { 'cut off': '{"until":1', empty: '', null: 'null', list: '[]', 'no session': { sessions: [] }, 'not a number': { sessions: [{ pid: '5', at: 1 }] }, 'nobody': { sessions: [null] }, 'no failure': { until: null },
+    'without name and uptime': { host: undefined, uptime: undefined }, 'another computer': { host: 'another' },
+    'clock put back': { saved: now + H }, 'clock put back a while ago': { saved: now - 60000, uptime: up - 2 * H / 1000 }, 'restarted, longer up than before': { saved: now - 9 * H, until: now - 9 * H, uptime: up - 1, sessions: [{ pid: 5, at: now - 10 * H }] },
+    'failed later than saved': { until: now + H }, 'born later than saved': { sessions: [{ ...s, at: now + H }] }, 'ended later than saved': { sessions: [{ ...s, till: now + H }] }, 'ended before the failure': { sessions: [{ ...s, till: now - 2 * H }] }, 'end is no time': { sessions: [{ ...s, till: 'x' }] } };
+  for (const [what, more] of Object.entries(bad)) {
+    const said = [];
+    assert.equal(note(more, (x) => said.push(x)), null, what); assert.equal(said.length, 1, what);
+    assert.equal(fs.existsSync(file), what === 'another computer', what);
+  }
+  assert.equal(note({ uptime: up + 1000 }, () => assert.fail('a restart is no news')), null); assert.ok(!fs.existsSync(file));
+  const p = sleeper(t), at = Date.now(), until = at - 60000; // 999990 > p, both a minute older than they are: only the list says so
+  let look = 0, said = '';
+  const go = (sessions, o) => new Promise((done) => require('../server/leftovers').endLeftovers(sessions, until, { file, ...o }, done));
+  await go([{ pid: 999990, at: until }], { list: (then) => { look++; then([{ pid: p.pid, parent: 999990, born: until }]); }, stopped: () => look > 1, say: (x) => { said = x; } });
+  assert.match(said, /The next start of Lotlworks looks for them/);
+  assert.ok(!gone(p.pid), 'its number, but born at another moment');
+  await go([{ pid: 999990, at: until }], { file: path.join(dir, 'none', 'leftovers.json'), list: () => {}, stopped: () => true, say: (x) => { said = x; } });
+  assert.match(said, /restart the computer before you start/, 'it could not be written: no promise');
+  const left = leftOpen(file); // closed while it was still in the list
+  assert.equal(left.until, until); assert.deepEqual(left.sessions.map((s) => s.pid), [999990, p.pid]);
+  await go(left.sessions, { list: (then) => then([{ pid: p.pid, parent: 1, born: at }]) }); // after a restart of the computer, say
+  assert.ok(!gone(p.pid), 'a stranger with the same number'); assert.equal(leftOpen(file), null);
+});
+
+test('a program that takes long to end: what it still started meanwhile is found, what came later is not touched', { skip: process.platform !== 'win32' }, async (t) => {
+  const cp = require('child_process'), run = cp.execFile, file = require.resolve('../server/leftovers'), kept = require.cache[file];
+  delete require.cache[file];
+  cp.execFile = (c, a, ...more) => run(c, a.map((x) => x.replace('$p.Kill()', '')), ...more); // told to end, it does not within the two seconds
+  let slow; try { slow = require(file); } finally { cp.execFile = run; require.cache[file] = kept; }
+  const p = sleeper(t), at = Date.now(), P = (q, parent, born) => ({ pid: q.pid, parent, born });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-left-')), note = path.join(dir, 'leftovers.json');
+  t.after(() => remove(dir));
+  let look = 0, late, other, lateAt, otherAt, saved = false; // saved: its end is in the file before the next look
+  const watch = setInterval(() => { try { if (look === 1 && /"till":/.test(fs.readFileSync(note, 'utf8'))) saved = true; } catch { /* not there yet */ } }, 50);
+  t.after(() => clearInterval(watch));
+  const done = new Promise((then) => slow.endLeftovers([{ pid: p.pid, at }], at - 60000, { file: note, stopped: () => look > 8, list: (say) => {
+    if (++look === 1) { late = sleeper(t); lateAt = Date.now(); return say([P(p, 1, at)]); }
+    if (!other) { p.kill(); other = sleeper(t); otherAt = Date.now(); } // it ends only now, unseen
+    if (look === 3) late.kill();
+    say([...(gone(late.pid) ? [] : [P(late, p.pid, lateAt)]), P(other, p.pid, otherAt)]);
+  } }, then));
+  await done;
+  assert.ok(saved); assert.ok(look >= 3, 'the late one was found'); assert.ok(!gone(other.pid), 'a stranger lives');
+});
+
 test('what a session starts between the look and its end is found too', { skip: process.platform !== 'win32' }, async (t) => {
   const p = sleeper(t), at = Date.now(), P = (q, parent, born) => ({ pid: q.pid, parent, born });
   let look = 0, late, other, lateAt, otherAt;
